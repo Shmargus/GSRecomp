@@ -23,6 +23,7 @@
 #include "runtime_bus_bridge.h"
 #ifdef GBARECOMP_HAVE_IMGUI
 #include "imgui.h"
+#include "touch_ui.h"
 #endif
 
 namespace gsr::save_editor {
@@ -274,7 +275,7 @@ inline void draw() {
     if (ImGui::BeginCombo("##EditHero", hero->name.c_str())) {
         for (const Hero& h : snap.heroes) {
             ImGui::PushID(static_cast<int>(h.id));
-            if (ImGui::Selectable(h.name.c_str(), h.id == chosen)) chosen = h.id;
+            if (gbarecomp::touch_ui::selectable(h.name.c_str(), h.id == chosen)) chosen = h.id;
             if (h.id == chosen) ImGui::SetItemDefaultFocus();
             ImGui::PopID();
         }
@@ -324,7 +325,7 @@ inline void draw() {
         // Equipped items stay: the game's own menus take them off first.
         const bool equipped = (word & random_weapons::kEquipped) != 0;
         ImGui::BeginDisabled(equipped);
-        if (ImGui::SmallButton(ui_text("Remove"))) ask(Op::Remove, hero->id, slot);
+        if (gbarecomp::touch_ui::small_button(ui_text("Remove"))) ask(Op::Remove, hero->id, slot);
         ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::TextUnformatted(row.c_str());
@@ -346,7 +347,7 @@ inline void draw() {
             std::transform(low.begin(), low.end(), low.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
             if (!want.empty() && low.find(want) == std::string::npos) continue;
             ImGui::PushID(n.first);
-            if (ImGui::Selectable(n.second.c_str(), n.first == pick)) pick = n.first;
+            if (gbarecomp::touch_ui::selectable(n.second.c_str(), n.first == pick)) pick = n.first;
             ImGui::PopID();
         }
         ImGui::EndCombo();
@@ -375,7 +376,7 @@ inline void draw() {
             if (!((hero->djinn[e] >> i) & 1u)) continue;
             any_djinni = true;
             ImGui::PushID(static_cast<int>(1000 + e * 32u + i));
-            if (ImGui::SmallButton(ui_text("Remove"))) ask(Op::TakeDjinni, hero->id, e * 32u + i);
+            if (gbarecomp::touch_ui::small_button(ui_text("Remove"))) ask(Op::TakeDjinni, hero->id, e * 32u + i);
             ImGui::SameLine();
             ImGui::Text("%s (%s)", djinni_name(e, i).c_str(), ui_text(kElementNames[e]));
             ImGui::PopID();
@@ -396,7 +397,7 @@ inline void draw() {
                 const int v = static_cast<int>(e * 32u + i);
                 const std::string row = djinni_name(e, i) + " (" + ui_text(kElementNames[e]) + ")";
                 ImGui::PushID(v);
-                if (ImGui::Selectable(row.c_str(), v == djinni)) djinni = v;
+                if (gbarecomp::touch_ui::selectable(row.c_str(), v == djinni)) djinni = v;
                 ImGui::PopID();
             }
         if (!listed) ImGui::TextUnformatted(ui_text("Every Djinni is already held."));

@@ -22,6 +22,7 @@
 #include "host_config_ui.h"
 #ifdef GBARECOMP_HAVE_IMGUI
 #include "imgui.h"
+#include "touch_ui.h"
 #endif
 
 namespace gsr::run_sheet {
@@ -263,7 +264,7 @@ inline void draw() {
     if (ImGui::Button(gbarecomp::ui_text(shown ? "Hide spoilers" : "Show spoilers"))) shown = !shown;
     if (!shown) return;
     for (const Section& section : sheet.sections) {
-        if (!ImGui::TreeNode(section.title.c_str())) continue;
+        if (!ImGui::TreeNodeEx(section.title.c_str(), gbarecomp::touch_ui::destination_density ? ImGuiTreeNodeFlags_FramePadding : 0)) continue;
         for (const std::string& row : section.lines) ImGui::TextWrapped("%s", row.c_str());
         ImGui::TreePop();
     }

@@ -190,7 +190,8 @@ inline void draw_contents(const Game& g, const Counts& c) {
     const std::size_t count_all = all.size(), places = g.places.size();
     bool value = c.chests_only;
     if (ImGui::Checkbox(gbarecomp::ui_text("Chests only###ChestsOnly"), &value)) gbarecomp::game_option_set(kChestsOnlyKey, value ? 1 : 0);
-    ImGui::SameLine();
+    gbarecomp::touch_ui::same_line_if_fits(ImGui::CalcTextSize(gbarecomp::ui_text("Contents###Contents"), nullptr, true).x +
+        ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x);
     value = c.contents;
     if (ImGui::Checkbox(gbarecomp::ui_text("Contents###Contents"), &value)) gbarecomp::game_option_set(kContentsKey, value ? 1 : 0);
     ImGui::BeginChild("##places");

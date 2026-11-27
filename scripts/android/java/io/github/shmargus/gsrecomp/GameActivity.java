@@ -48,6 +48,7 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
     private Presentation companion;
     // The SDL thread also checks these three fields when the host passes Android Back.
     private volatile CompanionView companionView;
+    private CompanionMenu menuPane;
     private CompanionSkin menuSkin;
     private Bitmap chart;
     private String area = "";
@@ -162,6 +163,10 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
     // Sent by the game's Video > Display page. SDL delivers it on the UI thread.
     @Override
     protected boolean onUnhandledMessage(int command, Object param) {
+        if (command == COMMAND_USER + 1) {
+            if (menuPane != null) menuPane.showMenu((Integer)param);
+            return true;
+        }
         if (command != COMMAND_USER) return super.onUnhandledMessage(command, param);
         chooseCompanionScreen();
         return true;
@@ -282,11 +287,12 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
             dismissCompanion();
             fullscreenParams = mSurface.getLayoutParams();
             companionView = createCompanionView(this);
-            mLayout.addView(companionView);
+            menuPane = new CompanionMenu(companionView);
+            mLayout.addView(menuPane);
             Log.i(TAG, "Companion attached in other pane");
         }
         place(mSurface, game);
-        place(companionView, other);
+        place(menuPane, other);
         return true;
     }
 
@@ -304,7 +310,8 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
 
     private void clearPanes() {
         if (fullscreenParams == null) return;
-        mLayout.removeView(companionView);
+        mLayout.removeView(menuPane);
+        menuPane = null;
         companionView = null;
         mSurface.setLayoutParams(fullscreenParams);
         fullscreenParams = null;
@@ -314,10 +321,12 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
         Presentation window = new Presentation(this, display);
         window.getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
         CompanionView tracker = createCompanionView(window.getContext());
-        window.setContentView(tracker);
+        CompanionMenu menu = new CompanionMenu(tracker);
+        window.setContentView(menu);
         window.setOnDismissListener(dialog -> {
             if (companion == window) {
                 companion = null;
+                menuPane = null;
                 companionView = null;
             }
             Log.i(TAG, "Companion dismissed display=" + display.getDisplayId());
@@ -325,6 +334,7 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
         window.show();
         companion = window;
         companionView = tracker;
+        menuPane = menu;
         Log.i(TAG, "Companion attached display=" + display.getDisplayId());
     }
 
@@ -380,6 +390,8 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
             if (companionView != null) companionView.display(displayState);
         });
     }
+
+    public CompanionMenu.Target getCompanionMenuTarget() { return CompanionMenu.target(); }
 
     private void selectSettingsPage(CompanionSettingsView.Page page) {
         settingsPage = page;
@@ -451,6 +463,7 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
         if (companion != null) {
             companion.dismiss();
             companion = null;
+            menuPane = null;
             companionView = null;
         }
     }

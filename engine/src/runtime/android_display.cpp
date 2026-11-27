@@ -8,6 +8,7 @@
 // The answer is kept per display and asked again only when the display's
 // bounds change (rotation, a folding phone), which SDL reads natively.
 #include "android_display.h"
+#include "android_menu.h"
 #include "host_config_ui.h"
 
 #include <SDL.h>
@@ -259,4 +260,18 @@ bool android_companion_back() {
             handled = env->CallBooleanMethod(activity, method);
         });
     return handled;
+}
+
+// Java enters through libmain. SDL's event queue is shared with the running
+// title's engine library, which owns ImGui and the rendering context.
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_shmargus_gsrecomp_CompanionMenu_notifyMenuEvent(JNIEnv*, jclass, jint action,
+        jint generation, jint x, jint y) {
+    SDL_Event event{};
+    event.type = SDL_USEREVENT;
+    event.user.code = android_menu::kSurfaceEvent + 1 + action;
+    event.user.windowID = static_cast<Uint32>(generation);
+    event.user.data1 = reinterpret_cast<void*>(static_cast<intptr_t>(x));
+    event.user.data2 = reinterpret_cast<void*>(static_cast<intptr_t>(y));
+    SDL_PushEvent(&event);
 }

@@ -262,8 +262,11 @@ inline std::string entry_location(const Game& g, int slot) {
 inline void draw_contents(const Game& g, const Found& f) {
     if (folded < 0) folded = gbarecomp::game_option_get(kFoldedKey, 0);
     const ImGuiStyle& style = ImGui::GetStyle();
-    const float line_h = ImGui::GetTextLineHeight() + style.ItemSpacing.y;
-    const int element_rows = (g.per_element + g.columns - 1) / g.columns;
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    const float target = gbarecomp::touch_ui::companion_target();
+    const int columns = target > 0 ? std::clamp(int(avail.x / target), 1, g.columns) : g.columns;
+    const float line_h = std::max(target, ImGui::GetTextLineHeight()) + style.ItemSpacing.y;
+    const int element_rows = (g.per_element + columns - 1) / columns;
     const bool show_all = gbarecomp::game_option_get(kShowAllKey, 0) != 0;
     float fixed_h = 0.0f;
     int rows = 0;
@@ -274,9 +277,8 @@ inline void draw_contents(const Game& g, const Found& f) {
             fixed_h += style.ItemSpacing.y;
         }
     }
-    const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const float cell = std::max(8.0f, rows ? std::min(avail.x / g.columns, (avail.y - fixed_h) / rows)
-                                           : avail.x / g.columns);
+    const float cell = std::max(std::max(8.0f, target), rows ? std::min(avail.x / columns, (avail.y - fixed_h) / rows)
+                                           : avail.x / columns);
     ImDrawList* list = ImGui::GetWindowDrawList();
     const bool ready = pictures_ready.load(std::memory_order_acquire);
     int hovered = -1;
@@ -292,7 +294,7 @@ inline void draw_contents(const Game& g, const Found& f) {
         const ImVec2 origin = ImGui::GetCursorScreenPos();
         for (int i = 0; i < g.per_element; ++i) {
             const bool bright = (f.have[e] >> i) & 1u;
-            const ImVec2 lo(origin.x + (i % g.columns) * cell, origin.y + (i / g.columns) * cell);
+            const ImVec2 lo(origin.x + (i % columns) * cell, origin.y + (i / columns) * cell);
             if (!bright && !show_all) {
                 draw_question_mark(list, lo, cell);
             } else if (ready) {
@@ -307,7 +309,7 @@ inline void draw_contents(const Game& g, const Found& f) {
             if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(lo, ImVec2(lo.x + cell, lo.y + cell)))
                 hovered = e * g.per_element + i;
         }
-        ImGui::Dummy(ImVec2(cell * g.columns, cell * element_rows));
+        ImGui::Dummy(ImVec2(cell * columns, cell * element_rows));
     }
     if (hovered >= 0) {
         ImGui::BeginTooltip();
@@ -346,7 +348,8 @@ inline void draw_page() {
     const Found f = found_now(g);
     ImGui::AlignTextToFramePadding();
     ImGui::TextColored(kGold, "%s", title(g, f).c_str());
-    ImGui::SameLine();
+    gbarecomp::touch_ui::same_line_if_fits(ImGui::CalcTextSize(gbarecomp::ui_text("Show all###DjinnShowAll"), nullptr, true).x +
+        ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x);
     bool show_all = gbarecomp::game_option_get(kShowAllKey, 0) != 0;
     if (ImGui::Checkbox(gbarecomp::ui_text("Show all###DjinnShowAll"), &show_all))
         gbarecomp::game_option_set(kShowAllKey, show_all ? 1 : 0);

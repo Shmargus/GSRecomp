@@ -93,6 +93,7 @@ void config_ui_open_cheats() {
 #include <SDL.h>
 #ifdef __ANDROID__
 #include <SDL_system.h>
+#include "android_menu.h"
 #endif
 #include "gl_platform.h"
 #include "touch_ui.h"
@@ -153,6 +154,8 @@ int g_video_section = 0;
 // (fit_phone_menu).
 ImGuiStyle g_phone_base_style;
 float g_phone_font_px = 0.0f;
+float g_phone_destination_density = 0.0f, g_phone_font_scale = 1.0f;
+bool g_companion_navigation = false;
 bool g_setting_label_hovered = false;
 bool g_help_panel_visible = true;
 bool g_fit_default_window = false;
@@ -413,7 +416,13 @@ bool native_button(const char* label, ImVec2 size = ImVec2(0, 0)) {
     for (ImGuiCol role : {ImGuiCol_Button, ImGuiCol_ButtonHovered, ImGuiCol_ButtonActive})
         ImGui::PushStyleColor(role, ImVec4(0,0,0,0));
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0);
-    const bool pressed = ImGui::Button(ui_text(label), size);
+    const char* text = ui_text(label);
+    if (touch_ui::destination_density) {
+        const float target = touch_ui::companion_target();
+        if (size.x == 0) size.x = std::max(target, ImGui::CalcTextSize(text, nullptr, true).x + 2 * ImGui::GetStyle().FramePadding.x);
+        size.y = std::max(target, size.y);
+    }
+    const bool pressed = ImGui::Button(text, size);
     ImGui::PopStyleVar();
     ImGui::PopStyleColor(3);
     const bool focus = ImGui::IsItemFocused();
@@ -991,7 +1000,7 @@ void draw_controls_page(ConfigUiState* st) {
     float button_label_w = 0;
     for (const auto& button : kButtons)
         button_label_w = std::max(button_label_w, ImGui::CalcTextSize(ui_text(button.label)).x);
-    const float clear_w = ImGui::CalcTextSize("x").x + style.FramePadding.x * 2;
+    const float clear_w = std::max(touch_ui::companion_target(), ImGui::CalcTextSize("x").x + style.FramePadding.x * 2);
     const float bind_w = ImGui::CalcTextSize(ui_text("press a button...")).x + style.FramePadding.x * 2;
     const bool stacked = ImGui::GetContentRegionAvail().x <
         button_label_w + (bind_w + clear_w) * slots + style.CellPadding.x * (2 + slots * 4);
@@ -1557,7 +1566,7 @@ void draw_quit_confirmation(ConfigUiState* st) {
     // The entire prompt, including both choices, must fit in the 1x window.
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, style.FramePadding);
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
-                        ImVec2(style.FramePadding.x, style.ItemInnerSpacing.y));
+                        ImVec2(style.FramePadding.x, touch_ui::destination_density ? style.FramePadding.y : style.ItemInnerSpacing.y));
     const char* opt_out = ui_text("Don't ask again");
     const char* warning = ui_text(kQuitWarning);
     const ImVec2 maximum_size(
@@ -1575,7 +1584,7 @@ void draw_quit_confirmation(ConfigUiState* st) {
         style.PopupBorderSize + style.ItemSpacing.y) +
         6 * style.FramePadding.y;
     float font_scale = 1.0f;
-    if (available > std::max(button_padding, checkbox_padding) &&
+    if (!touch_ui::destination_density && available > std::max(button_padding, checkbox_padding) &&
         maximum_size.y > fixed_height) {
         font_scale = std::min({font_scale, (available - button_padding) / button_text,
                                (available - checkbox_padding) / checkbox_text});
@@ -1607,7 +1616,7 @@ void draw_quit_confirmation(ConfigUiState* st) {
          (ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
           ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)));
     ImGui::SetItemDefaultFocus();
-    ImGui::SameLine();
+    touch_ui::same_line_if_fits(ImGui::CalcTextSize(ui_text("Quit Game")).x + 2 * style.FramePadding.x);
     const bool quit = native_button("Quit Game");
     if (cancel) st->quit_confirmation = Confirmation::Cancel;
     else if (quit) st->quit_confirmation = st->quit_dont_ask_again
@@ -1626,6 +1635,8 @@ void draw_bind_conflict(ConfigUiState* st) {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowViewport(viewport->ID);
     ImGui::SetNextWindowPos(viewport->GetWorkCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (touch_ui::destination_density)
+        ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), viewport->WorkSize);
     if (!ImGui::BeginPopupModal(title.c_str(), nullptr,
             ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings))
         return;
@@ -1644,9 +1655,9 @@ void draw_bind_conflict(ConfigUiState* st) {
     }
     const bool remove = native_button("Remove it there");
     ImGui::SetItemDefaultFocus();
-    ImGui::SameLine();
+    touch_ui::same_line_if_fits(ImGui::CalcTextSize(ui_text("Keep both")).x + 2 * ImGui::GetStyle().FramePadding.x);
     const bool keep = native_button("Keep both");
-    ImGui::SameLine();
+    touch_ui::same_line_if_fits(ImGui::CalcTextSize(ui_text("Cancel")).x + 2 * ImGui::GetStyle().FramePadding.x);
     const bool cancel = native_button("Cancel") ||
         (!ImGui::IsWindowAppearing() &&
          (ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
@@ -1929,6 +1940,9 @@ bool config_ui_init(SDL_Window* window, SDL_Renderer* renderer,
 
 void config_ui_shutdown() {
     if (!g_ready) return;
+#ifdef __ANDROID__
+    android_menu::close();
+#endif
     if (g_use_opengl) {
         // A torn-off viewport's GL context may be current (ImGui switches
         // contexts per viewport). Restore the MAIN context first so
@@ -2021,7 +2035,7 @@ void config_ui_set_visible(bool on) {
     if (!g_ready) return;
     if (on && !g_visible) g_config_window_recover = true;
     g_visible = on;
-    if (!on) { g_capture = Capture::None; g_pending_bind = {}; }
+    if (!on) { g_capture = Capture::None; g_pending_bind = {}; g_companion_navigation = false; }
 }
 
 void config_ui_toggle() { config_ui_set_visible(!g_visible); }
@@ -2029,6 +2043,12 @@ void config_ui_toggle() { config_ui_set_visible(!g_visible); }
 bool config_ui_handle_event(const SDL_Event* e, bool quit_modal) {
     if (!g_ready || !e) return false;
 
+#ifdef __ANDROID__
+    if (android_menu::handle_event(*e)) return true;
+    if (android_menu::active() && (e->type == SDL_MOUSEMOTION ||
+        e->type == SDL_MOUSEBUTTONDOWN || e->type == SDL_MOUSEBUTTONUP || e->type == SDL_MOUSEWHEEL))
+        return true; // Host coordinates cannot activate controls on the other panel.
+#endif
     // A live capture outranks everything: the very next key or pad press is
     // the binding and must not reach ImGui (which would treat it as UI input)
     // or the guest (which would treat it as gameplay).
@@ -2037,7 +2057,7 @@ bool config_ui_handle_event(const SDL_Event* e, bool quit_modal) {
         if (e->type == SDL_CONTROLLERBUTTONDOWN) return true;
     }
 
-    if (!quit_modal && g_visible && g_capture == Capture::None &&
+    if (!quit_modal && g_visible && !g_companion_navigation && g_capture == Capture::None &&
         !config_ui_text_input_active() &&
         e->type == SDL_CONTROLLERBUTTONDOWN &&
         e->cbutton.button == SDL_CONTROLLER_BUTTON_B &&
@@ -2053,6 +2073,11 @@ bool config_ui_handle_event(const SDL_Event* e, bool quit_modal) {
     // jump by the window scale. So give ImGui the same real position it reads
     // between drags.
     SDL_Event event = *e;
+    if (g_companion_navigation && (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) &&
+        event.key.keysym.sym == SDLK_AC_BACK) {
+        event.key.keysym.sym = SDLK_ESCAPE;
+        event.key.keysym.scancode = SDL_SCANCODE_ESCAPE;
+    }
     if (event.type == SDL_MOUSEMOTION && g_window &&
         event.motion.windowID == SDL_GetWindowID(g_window)) {
         int global_x = 0, global_y = 0, window_x = 0, window_y = 0;
@@ -2099,7 +2124,7 @@ bool config_ui_handle_event(const SDL_Event* e, bool quit_modal) {
 bool config_ui_capture_key(ConfigUiState* st, int scancode, int keycode,
                            unsigned mods) {
     if (!g_visible || g_capture == Capture::None) return false;
-    if (keycode == SDLK_ESCAPE) { g_capture = Capture::None; return true; }
+    if (keycode == SDLK_ESCAPE || (g_companion_navigation && keycode == SDLK_AC_BACK)) { g_capture = Capture::None; return true; }
     if (g_capture == Capture::Key && g_capture_index >= 0) {
         request_bind(st, Capture::Key, g_capture_index, 0, scancode, 0);
     } else if (g_capture == Capture::Hotkey && g_capture_index >= 0) {
@@ -2149,7 +2174,7 @@ int g_phone_page = -1;  // -1: the home grid
 // pixels so it stays sharp, and 48 dp rows. Sized from the font actually in
 // use, which the game's menu art replaces after start-up. Sizes come from the
 // unscaled style each time; colours are kept as they are.
-void fit_phone_menu() {
+void fit_phone_menu(float font_scale) {
     if (!touch_ui::kEnabled) return;
     // The menu art's 8 px letters (FontSize) draw at Scale 2. The text is
     // a bit smaller than 16 dp so more fits: 12 dp, rounded to a whole number
@@ -2158,11 +2183,14 @@ void fit_phone_menu() {
     constexpr float kMenuTextDp = 12.0f;
     const ImFont* font = ImGui::GetFont();
     const float px = font ? font->FontSize * font->Scale : 0.0f;
-    if (px <= 0.0f || px == g_phone_font_px) return;
+    if (px <= 0.0f || (px == g_phone_font_px && g_phone_font_scale == font_scale &&
+        g_phone_destination_density == touch_ui::destination_density)) return;
+    g_phone_destination_density = touch_ui::destination_density;
+    g_phone_font_scale = font_scale;
     g_phone_font_px = px;
     const float art = font->FontSize;
     const float multiple = std::max(1.0f,
-        std::round(kMenuTextDp * touch_ui::density(g_window) / art));
+        std::round(kMenuTextDp * touch_ui::density(g_window) * font_scale / art));
     const float s = multiple * art / px;
     ImGuiStyle& style = ImGui::GetStyle();
     ImGuiStyle sized = g_phone_base_style;
@@ -2172,7 +2200,7 @@ void fit_phone_menu() {
     touch_ui::apply_style(g_window, s, px * s);
 }
 
-void draw_phone_menu(ConfigUiState* st) {
+void draw_phone_menu(ConfigUiState* st, bool popup_was_open, bool editing_was_active) {
     struct Tile { const char* name; int id; };  // id: g_selected_page; -2 quits
     Tile tiles[12];
     int count = 0;
@@ -2194,11 +2222,12 @@ void draw_phone_menu(ConfigUiState* st) {
     ImGui::SetNextWindowPos(viewport->Pos);
     ImGui::SetNextWindowSize(viewport->Size);
     ImGui::SetNextWindowViewport(viewport->ID);
+    const bool companion = touch_ui::destination_density > 0;
     const ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar |
         ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
         ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking |
-        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar |
-        ImGuiWindowFlags_NoScrollWithMouse;
+        ImGuiWindowFlags_NoSavedSettings | (companion ? 0 :
+            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     bool resume = false;
     if (ImGui::Begin("###PhoneMenu", nullptr, flags)) {
         draw_menu_frame(ImGui::GetWindowPos(), ImGui::GetWindowSize());
@@ -2247,21 +2276,30 @@ void draw_phone_menu(ConfigUiState* st) {
         ImGui::AlignTextToFramePadding();
         ImGui::TextColored(kGold, "%s", ui_text(title));
         const float resume_w = ImGui::CalcTextSize(ui_text("Resume")).x + style.FramePadding.x * 2;
-        ImGui::SameLine(ImGui::GetContentRegionMax().x - resume_w);
+        if (!companion || ImGui::GetItemRectMax().x + style.ItemSpacing.x + resume_w <=
+                ImGui::GetWindowPos().x + ImGui::GetContentRegionMax().x)
+            ImGui::SameLine(ImGui::GetContentRegionMax().x - resume_w);
         if (native_button("Resume")) resume = true;
         ImGui::Spacing();
 
         if (g_phone_page < 0) {
             // Home: up to four tiles a row, as large as the screen allows.
-            constexpr int kColumns = 4;
-            const int rows = (count + kColumns - 1) / kColumns;
+            if (companion) ImGui::BeginChild("PhoneGrid", ImVec2(0, 0), ImGuiChildFlags_NavFlattened);
+            int columns = 4;
             const ImVec2 avail = ImGui::GetContentRegionAvail();
             const float gap = style.ItemSpacing.x * 2;
-            const float tile_w = (avail.x - gap * (kColumns - 1)) / kColumns;
+            if (companion) {
+                float min_w = touch_ui::min_target(g_window);
+                for (int i = 0; i < count; ++i)
+                    min_w = std::max(min_w, ImGui::CalcTextSize(ui_text(tiles[i].name)).x + 2 * style.FramePadding.x);
+                columns = std::clamp(static_cast<int>((avail.x + gap) / (min_w + gap)), 1, 4);
+            }
+            const int rows = (count + columns - 1) / columns;
+            const float tile_w = (avail.x - gap * (columns - 1)) / columns;
             const float tile_h = std::max(touch_ui::min_target(g_window),
                 std::min(tile_w * 0.6f, (avail.y - gap * (rows - 1)) / rows));
             for (int i = 0; i < count; ++i) {
-                if (i % kColumns) ImGui::SameLine(0, gap);
+                if (i % columns) ImGui::SameLine(0, gap);
                 else if (i) ImGui::Dummy(ImVec2(0, gap - style.ItemSpacing.y));
                 ImGui::PushID(i);
                 if (native_button(tiles[i].name, ImVec2(tile_w, tile_h))) {
@@ -2281,9 +2319,11 @@ void draw_phone_menu(ConfigUiState* st) {
                 }
                 ImGui::PopID();
             }
+            if (companion) ImGui::EndChild();
         } else {
             // One page, scrolled with the finger (touch_ui::drag_scroll).
             ImGui::BeginChild("PhonePage", ImVec2(0, 0), ImGuiChildFlags_NavFlattened);
+            if (companion) ImGui::PushTextWrapPos(0);
             switch (g_phone_page) {
                 case 0:
                     draw_video_page(st);
@@ -2299,6 +2339,7 @@ void draw_phone_menu(ConfigUiState* st) {
                 case 9: if (g_trackers_page_draw) g_trackers_page_draw(); break;
                 default: draw_troubleshooting_page(st); break;
             }
+            if (companion) ImGui::PopTextWrapPos();
             ImGui::EndChild();
         }
         // Back (the phone's back gesture arrives as Escape): a page goes
@@ -2306,7 +2347,9 @@ void draw_phone_menu(ConfigUiState* st) {
         if (st->quit_confirmation != ConfigUiState::QuitConfirmation::Open &&
             !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId) &&
             !config_ui_text_input_active() &&
-            ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+            (!g_companion_navigation || (!popup_was_open && !editing_was_active && g_capture == Capture::None)) &&
+            (ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
+                (g_companion_navigation && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)))) {
             if (g_phone_page >= 0) g_phone_page = -1;
             else resume = true;
         }
@@ -2352,10 +2395,20 @@ void config_ui_draw(ConfigUiState* st) {
         else           io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
     }
     ImGui_ImplSDL2_NewFrame();
+    float font_scale = 1.0f;
+#ifdef __ANDROID__
+    const bool companion = android_menu::begin(g_visible && !st->controller_prompt,
+                                                g_use_opengl ? nullptr : g_renderer);
+    touch_ui::destination_density = companion ? android_menu::density() : 0.0f;
+    if (companion) {
+        g_companion_navigation = true;
+        font_scale = android_menu::font_scale();
+    }
+#endif
     ImGui::NewFrame();
     if (g_capture_wait_release && !gamepad_button_held()) g_capture_wait_release = false;
     touch_ui::drag_scroll(g_window);
-    fit_phone_menu();
+    fit_phone_menu(font_scale);
 #if defined(__ANDROID__)
     {
         // Phone check: what sizes the menu (logged once per session).
@@ -2376,7 +2429,7 @@ void config_ui_draw(ConfigUiState* st) {
 #endif
 
     if (g_visible && touch_ui::kEnabled) {
-        draw_phone_menu(st);
+        draw_phone_menu(st, popup_was_open, text_input_was_active);
     } else if (g_visible) {
         const ImGuiViewport* viewport = ImGui::GetMainViewport();
         const bool viewport_changed = g_config_work_size.x != viewport->WorkSize.x ||
@@ -2716,6 +2769,10 @@ void config_ui_draw(ConfigUiState* st) {
     } else {
         ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), g_renderer);
     }
+#ifdef __ANDROID__
+    if (companion) android_menu::finish();
+    touch_ui::destination_density = 0.0f;
+#endif
 }
 
 }  // namespace gbarecomp

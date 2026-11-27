@@ -9,6 +9,7 @@
 #include "game_options.h"
 #include "host_config_ui.h"
 #include "imgui.h"
+#include "touch_ui.h"
 #include "imgui_internal.h"
 // SDL.h can rename the game runner's main on Windows.
 #include <SDL_video.h>
@@ -169,13 +170,15 @@ inline void end(Window& w) {
 inline bool fold_header(int id, bool open, const char* text) {
     ImDrawList* list = ImGui::GetWindowDrawList();
     const ImU32 gold = ImGui::ColorConvertFloat4ToU32(kGold);
-    const float h = ImGui::GetTextLineHeight();
+    const float line = ImGui::GetTextLineHeight();
+    const float h = std::max(line, gbarecomp::touch_ui::companion_target());
     const ImVec2 head = ImGui::GetCursorScreenPos();
     ImGui::PushID(id);
-    const bool clicked = ImGui::InvisibleButton("##fold", ImVec2(std::max(1.0f, ImGui::GetContentRegionAvail().x), h));
+    const bool clicked = ImGui::InvisibleButton("##fold", ImVec2(std::max(1.0f, ImGui::GetContentRegionAvail().x), h),
+        gbarecomp::touch_ui::destination_density ? ImGuiButtonFlags_EnableNav : 0);
     ImGui::PopID();
-    ImGui::RenderArrow(list, ImVec2(head.x, head.y + h * 0.1f), gold, open ? ImGuiDir_Down : ImGuiDir_Right, 0.7f);
-    list->AddText(ImVec2(head.x + h, head.y), gold, text);
+    ImGui::RenderArrow(list, ImVec2(head.x, head.y + (h - line) * 0.5f + line * 0.1f), gold, open ? ImGuiDir_Down : ImGuiDir_Right, 0.7f);
+    list->AddText(ImVec2(head.x + line, head.y + (h - line) * 0.5f), gold, text);
     return clicked;
 }
 
