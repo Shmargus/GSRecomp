@@ -1,21 +1,32 @@
 package io.github.shmargus.gsrecomp;
 
 import android.app.Presentation;
+import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.res.Configuration;
+import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
 import android.util.Log;
 import android.view.Display;
 import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.RelativeLayout;
 
+import androidx.core.graphics.Insets;
 import androidx.core.util.Consumer;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.window.java.layout.WindowInfoTrackerCallbackAdapter;
 import androidx.window.layout.DisplayFeature;
 import androidx.window.layout.FoldingFeature;
 import androidx.window.layout.WindowInfoTracker;
 import androidx.window.layout.WindowLayoutInfo;
+
+import org.libsdl.app.SDLSurface;
 
 import java.util.ArrayList;
 
@@ -25,23 +36,32 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
     // Non-null only while the debug probe is resumed. All callbacks run on the UI thread.
     private DisplayManager displays;
     private Presentation companion;
+    private Button paneButton;
+    private ViewGroup.LayoutParams fullscreenParams;
     private int taps;
 
     private WindowInfoTrackerCallbackAdapter windowTracker;
-    private final Consumer<WindowLayoutInfo> layoutListener = GameActivity::logWindowLayout;
+    private FoldingFeature hinge;
+    private final Consumer<WindowLayoutInfo> layoutListener = this::onWindowLayout;
+    private final ViewTreeObserver.OnGlobalLayoutListener contentListener = () -> {
+        if (hinge != null) reconcileDisplays();
+    };
 
-    private static void logWindowLayout(WindowLayoutInfo layout) {
+    private void onWindowLayout(WindowLayoutInfo layout) {
+        hinge = null;
         for (DisplayFeature feature : layout.getDisplayFeatures()) {
             if (feature instanceof FoldingFeature) {
                 FoldingFeature fold = (FoldingFeature) feature;
                 if (fold.isSeparating()) {
-                    Log.i(TAG, "Game separating hinge bounds=" + fold.getBounds().toShortString()
-                            + " orientation=" + fold.getOrientation());
-                    return;
+                    hinge = fold;
+                    break;
                 }
             }
         }
-        Log.i(TAG, "Game separating hinge absent");
+        Log.i(TAG, hinge == null ? "Game separating hinge absent"
+                : "Game separating hinge bounds=" + hinge.getBounds().toShortString()
+                + " orientation=" + hinge.getOrientation());
+        reconcileDisplays();
     }
 
     @Override
@@ -54,6 +74,7 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
     @Override
     protected void onStop() {
         windowTracker.removeWindowLayoutInfoListener(layoutListener);
+        hinge = null;
         super.onStop();
     }
 
@@ -66,6 +87,7 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
         if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0) return;
         displays = getSystemService(DisplayManager.class);
         displays.registerDisplayListener(this, null);
+        if (mLayout != null) mLayout.getViewTreeObserver().addOnGlobalLayoutListener(contentListener);
         reconcileDisplays();
     }
 
@@ -90,6 +112,8 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
         Display host = getWindow().getDecorView().getDisplay();
         if (host == null) return; // Initial resume can precede decor attachment.
 
+        if (hinge != null && showPanes()) return;
+        clearPanes();
         ArrayList<Integer> candidates = new ArrayList<>();
         Display target = null;
         for (Display display : displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)) {
@@ -114,10 +138,86 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
         }
     }
 
+    private boolean showPanes() {
+        if (mLayout == null || !mLayout.isLaidOut()) return false;
+        // FoldingFeature bounds are window-relative. Intersect the inset-safe
+        // window with SDL's actual content before converting to parent coordinates.
+        View decor = getWindow().getDecorView();
+        WindowInsetsCompat windowInsets = ViewCompat.getRootWindowInsets(mLayout);
+        Insets insets = windowInsets == null ? Insets.NONE : windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+        int[] origin = new int[2];
+        mLayout.getLocationInWindow(origin);
+        Rect game = new Rect(insets.left, insets.top,
+                decor.getWidth() - insets.right, decor.getHeight() - insets.bottom);
+        if (!game.intersect(origin[0], origin[1], origin[0] + mLayout.getWidth(),
+                origin[1] + mLayout.getHeight())) return false;
+        game.offset(-origin[0], -origin[1]);
+        Rect other = new Rect(game);
+        Rect fold = new Rect(hinge.getBounds());
+        fold.offset(-origin[0], -origin[1]);
+        if (hinge.getOrientation() == FoldingFeature.Orientation.HORIZONTAL) {
+            if (fold.left > game.left || fold.right < game.right) return false;
+            game.bottom = fold.top;
+            other.top = fold.bottom;
+        } else {
+            if (fold.top > game.top || fold.bottom < game.bottom) return false;
+            if (mLayout.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL) {
+                game.left = fold.right;
+                other.right = fold.left;
+            } else {
+                game.right = fold.left;
+                other.left = fold.right;
+            }
+        }
+        if (game.isEmpty() || other.isEmpty()) return false;
+        if (paneButton == null) {
+            dismissCompanion();
+            fullscreenParams = mSurface.getLayoutParams();
+            paneButton = createCounter(this);
+            mLayout.addView(paneButton);
+        }
+        place(mSurface, game);
+        place(paneButton, other);
+        return true;
+    }
+
+    private static void place(View child, Rect pane) {
+        RelativeLayout.LayoutParams current = (RelativeLayout.LayoutParams) child.getLayoutParams();
+        if (current.width == pane.width() && current.height == pane.height()
+                && current.leftMargin == pane.left && current.topMargin == pane.top) return;
+        RelativeLayout.LayoutParams params = new RelativeLayout.LayoutParams(pane.width(), pane.height());
+        params.addRule(RelativeLayout.ALIGN_PARENT_LEFT);
+        params.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+        params.leftMargin = pane.left;
+        params.topMargin = pane.top;
+        child.setLayoutParams(params);
+    }
+
+    private void clearPanes() {
+        if (paneButton == null) return;
+        mLayout.removeView(paneButton);
+        paneButton = null;
+        mSurface.setLayoutParams(fullscreenParams);
+        fullscreenParams = null;
+    }
+
     private void showCompanion(Display display) {
         Presentation window = new Presentation(this, display);
         window.getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
-        Button button = new Button(window.getContext());
+        window.setContentView(createCounter(window.getContext()));
+        window.setOnDismissListener(dialog -> {
+            if (companion == window) companion = null;
+            Log.i(TAG, "Companion dismissed display=" + display.getDisplayId());
+        });
+        window.show();
+        companion = window;
+        Log.i(TAG, "Companion attached display=" + display.getDisplayId() + " taps=" + taps);
+    }
+
+    private Button createCounter(Context context) {
+        Button button = new Button(context);
+        button.setFocusable(false); // D-pad and gamepad events stay with SDL.
         button.setAllCaps(false);
         button.setTextSize(32);
         button.setText("Taps " + taps);
@@ -128,22 +228,23 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
         button.setOnClickListener(view -> {
             ++taps;
             button.setText("Taps " + taps);
-            Log.i(TAG, "Companion click display=" + display.getDisplayId() + " taps=" + taps);
+            Log.i(TAG, "Companion click display=" + view.getDisplay().getDisplayId() + " taps=" + taps);
         });
-        window.setContentView(button);
-        window.setOnDismissListener(dialog -> {
-            if (companion == window) companion = null;
-            Log.i(TAG, "Companion dismissed display=" + display.getDisplayId());
-        });
-        window.show();
-        companion = window;
-        Log.i(TAG, "Companion attached display=" + display.getDisplayId() + " taps=" + taps);
+        return button;
     }
 
     @Override
-    public boolean dispatchTouchEvent(MotionEvent event) {
-        if (displays != null) traceTouch("Game", getWindow().getDecorView().getDisplay(), event);
-        return super.dispatchTouchEvent(event);
+    protected SDLSurface createSDLSurface(Context context) {
+        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0) {
+            return super.createSDLSurface(context);
+        }
+        return new SDLSurface(context) {
+            @Override
+            public boolean onTouch(View view, MotionEvent event) {
+                traceTouch("SDL surface", getDisplay(), event);
+                return super.onTouch(view, event);
+            }
+        };
     }
 
     private static void traceTouch(String receiver, Display display, MotionEvent event) {
@@ -167,6 +268,8 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
         DisplayManager manager = displays;
         displays = null;
         manager.unregisterDisplayListener(this);
+        if (mLayout != null) mLayout.getViewTreeObserver().removeOnGlobalLayoutListener(contentListener);
+        clearPanes();
         dismissCompanion();
     }
 
