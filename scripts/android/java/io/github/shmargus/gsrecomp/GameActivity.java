@@ -23,8 +23,8 @@ public class GameActivity extends CompanionActivity {
     private volatile CompanionView.Tab selectedTab = CompanionView.Tab.Map;
     private int volume = -1, maxVolume;
     private boolean mute;
-    private String[] partyNames = {};
-    private int[] partyStats = {};
+    private CompanionPartyView.Member[] party = {};
+    private int selectedMember = -1;
     private DjinnTrackerView.Snapshot djinn;
     private int selectedElement = -1;
     private CompanionJournalView.Page journalPage = CompanionJournalView.Page.Djinn;
@@ -81,12 +81,22 @@ public class GameActivity extends CompanionActivity {
         });
     }
 
-    public void setParty(String[] names, int[] stats) {
+    public void setParty(String[] names, int[] records, String[] equipment) {
         runOnUiThread(() -> {
-            partyNames = names;
-            partyStats = stats;
-            if (companionView != null) companionView.party(names, stats);
+            party = new CompanionPartyView.Member[names.length];
+            boolean stillJoined = false;
+            for (int i = 0; i < names.length; i++) {
+                party[i] = new CompanionPartyView.Member(names[i], records, 5 * i, equipment[i]);
+                if (party[i].id == selectedMember) stillJoined = true;
+            }
+            if (!stillJoined) selectedMember = -1;
+            if (companionView != null) companionView.party(party, selectedMember);
         });
+    }
+
+    private void selectMember(int id) {
+        selectedMember = selectedMember == id ? -1 : id;
+        if (companionView != null) companionView.party(party, selectedMember);
     }
 
     public void setCompanionAudio(int level, boolean muted, int maximum) {
@@ -128,7 +138,7 @@ public class GameActivity extends CompanionActivity {
     private void restore(CompanionView view) {
         view.skin(menuSkin);
         view.tab(selectedTab);
-        view.party(partyNames, partyStats);
+        view.party(party, selectedMember);
         view.audio(volume, mute, maxVolume);
         view.display(displayState);
         view.settingsPage(settingsPage);
@@ -144,7 +154,7 @@ public class GameActivity extends CompanionActivity {
             selectedTab = tab;
             if (companionView != null) companionView.tab(tab);
             Log.d(TAG, "Companion selected " + tab);
-        }, element -> {
+        }, this::selectMember, element -> {
             selectedElement = element;
             if (companionView != null) companionView.djinn(djinn, element);
             Log.d(TAG, "Companion selected element=" + element);

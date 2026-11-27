@@ -15,8 +15,9 @@ bool android_set_djinn_tracker(const std::string& title, const std::vector<std::
                               const std::vector<std::string>& names, const std::vector<std::string>& locations);
 bool android_set_treasure(const std::string& area, const std::string& progress, const std::vector<std::string>& rows);
 
-// Four values per name in party order: current/max HP, then current/max PP.
-bool android_set_party(const std::vector<std::string>& names, const std::vector<int>& stats);
+// Each name has a record (hero ID, current/max HP, current/max PP) and a newline-separated equipment list.
+bool android_set_party(const std::vector<std::string>& names, const std::vector<int>& records,
+                       const std::vector<std::string>& equipment);
 bool android_set_map(const char* area, int x, int y, int width, int height,
                      const std::uint8_t* tiles, const std::vector<std::uint16_t>& palette);
 bool android_set_companion_skin(const std::uint8_t* tiles, const std::uint8_t* widths,

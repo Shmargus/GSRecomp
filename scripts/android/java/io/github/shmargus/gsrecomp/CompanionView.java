@@ -20,6 +20,7 @@ final class CompanionView extends LinearLayout {
     enum Tab { Map, Party, Journal, Settings }
 
     private final Consumer<Tab> selectTab;
+    private final IntConsumer selectMember;
     private final IntConsumer selectElement;
     private final Consumer<CompanionJournalView.Page> selectJournal;
     private final Consumer<CompanionSettingsView.Page> selectPage;
@@ -35,11 +36,12 @@ final class CompanionView extends LinearLayout {
     private CompanionJournalView journal;
     private Chart chart;
 
-    CompanionView(Context context, Consumer<Tab> tab, IntConsumer element,
+    CompanionView(Context context, Consumer<Tab> tab, IntConsumer member, IntConsumer element,
                   Consumer<CompanionJournalView.Page> journalPage, Consumer<CompanionSettingsView.Page> page,
                   Runnable chooseScreen, Consumer<CompanionView> restore) {
         super(context);
         selectTab = tab;
+        selectMember = member;
         selectElement = element;
         selectJournal = journalPage;
         selectPage = page;
@@ -91,7 +93,7 @@ final class CompanionView extends LinearLayout {
         exploration.addView(names, -1, -2);
         chart = new Chart(c);
         exploration.addView(chart, new LayoutParams(-1, 0, 1));
-        party = new CompanionPartyView(c, skin);
+        party = new CompanionPartyView(c, skin, selectMember);
         addView(party, -1, -1);
         journal = new CompanionJournalView(c, skin, selectJournal, selectElement);
         addView(journal, -1, -1);
@@ -116,8 +118,8 @@ final class CompanionView extends LinearLayout {
         settings.setVisibility(selected == Tab.Settings ? VISIBLE : GONE);
     }
 
-    void party(String[] names, int[] stats) {
-        if (party != null) party.show(names, stats);
+    void party(CompanionPartyView.Member[] members, int selectedId) {
+        if (party != null) party.show(members, selectedId);
     }
 
     void display(CompanionSettingsView.DisplayState state) {

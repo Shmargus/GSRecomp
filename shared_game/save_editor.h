@@ -158,7 +158,7 @@ inline void frame() {
                 break;
             case Op::Remove:
                 if (r.value < random_weapons::kItemSlots &&
-                    !(b->read16(record(r.hero) + random_weapons::kItems + r.value * 2u) &
+                    !(random_weapons::item_slot(*b, record(r.hero), r.value) &
                       random_weapons::kEquipped))
                     gbarecomp::guest_call(g.remove_pc | 1u, r.hero, r.value, 0, 0, &result);
                 break;
@@ -218,7 +218,7 @@ inline void frame() {
         h.level = b->read8(rec + g.level_offset);
         h.exp = b->read32(rec + g.exp_offset);
         for (unsigned slot = 0; slot < random_weapons::kItemSlots; ++slot)
-            h.slots[slot] = b->read16(rec + random_weapons::kItems + slot * 2u);
+            h.slots[slot] = random_weapons::item_slot(*b, rec, slot);
         snap.heroes.push_back(std::move(h));
     }
     std::lock_guard<std::mutex> hold(s.lock);

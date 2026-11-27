@@ -56,6 +56,10 @@ constexpr std::uint32_t kItems = 0xD8u;
 constexpr unsigned kItemSlots = 15;
 constexpr std::uint16_t kEquipped = 0x200u, kItemMask = 0x1FFu;
 
+inline std::uint16_t item_slot(gba::GbaBus& bus, std::uint32_t record, unsigned slot) {
+    return bus.read16(record + kItems + slot * 2u);
+}
+
 inline Config current(const Game& g) {
     gba::GbaBus* b = gbarecomp::active_bus();
     if (!b) return {};
@@ -175,7 +179,7 @@ inline void rebuild_equipped_stats(const Game& g, std::uint32_t hp, std::uint32_
         const std::uint32_t r = g.records + static_cast<std::uint32_t>(id) * g.record_size;
         bool armed = false;
         for (unsigned slot = 0; slot < kItemSlots && !armed; ++slot) {
-            const std::uint16_t w = b->read16(r + kItems + slot * 2u);
+            const std::uint16_t w = item_slot(*b, r, slot);
             const std::uint8_t type = b->read8(table + (w & kItemMask) * kRecordSize + kType);
             armed = (w & kEquipped) && (type == kWeapon || armour_type(type));
         }
