@@ -21,6 +21,9 @@
 #include <mutex>
 #include <string>
 #include <vector>
+#ifdef __ANDROID__
+#include "android_display.h"
+#endif
 #include "auto_field_psynergy_labels.h"
 #include "flag_bank.h"
 #include "gba_bus.h"
@@ -61,6 +64,12 @@ inline std::uint32_t guest(std::uint32_t pc, std::uint32_t r0 = 0, std::uint32_t
 
 // A game's measured places (The Broken Seal: runner_main.cpp, The Lost Age:
 // tla_radial_psynergy.cpp).
+struct PartyCure {
+    std::uint32_t effect, adjust_pp, refresh; // same guest calls as the stock target menu
+    std::uint32_t menu_slot;
+    unsigned roster_offset, count_offset;
+};
+
 struct Game {
     std::uint32_t poll;            // field button poll entry; returns nonzero when it acted
     std::uint32_t field;           // the field state pointer the poll checks first (0: it returns)
@@ -94,6 +103,7 @@ struct Game {
     // (field + request), as the game's Psynergy menu does there. 0: no such
     // branch.
     unsigned world_state = 0, world_state_size = 0, request = 0;
+    PartyCure cure{};
 };
 
 // Measured in both games:
@@ -103,6 +113,7 @@ struct Game {
 //     field menu casts on a party member, not here), icon +4, PP cost +9.
 constexpr unsigned kRecordSize = 0x14C, kPp = 0x3A;
 constexpr unsigned kAbilities = 0x58, kAbilitySlots = 32;
+constexpr unsigned kCure = 90; // same learned ability ID in both games
 constexpr unsigned kTargetAlly = 2, kIconOffset = 4, kCostOffset = 9;
 constexpr std::uint32_t kIdMask = 0x3FFFu;
 // A shortcut / dispatcher word: id | caster << 10.
@@ -371,9 +382,79 @@ inline bool a_only_opens_menu(gba::GbaBus& b) {
            !a.a_acts();
 }
 
+#ifdef __ANDROID__
+// Field updates may skip VBlanks. Keep the chooser through short scheduling gaps.
+// Only a live field button poll can execute a request.
+inline unsigned cure_session = 0;
+inline std::uint32_t cure_field = 0, cure_room = 0;
+inline std::uint64_t cure_poll_frame = 0;
+inline int current_cure_session() {
+    return cure_field && runtime_current_frame() - cure_poll_frame <= 8 ? cure_session : 0;
+}
+
+inline bool cast_party_cure(gba::GbaBus& b, unsigned caster, unsigned target) {
+    const auto joined = b.read8(game->joined);
+    if (caster >= kCasters || target >= kCasters ||
+        !(joined & (1u << caster)) || !(joined & (1u << target)) || !knows(b, caster, kCure)) return false;
+    const auto members = party(b);
+    if (std::find(members.begin(), members.end(), caster) == members.end() ||
+        std::find(members.begin(), members.end(), target) == members.end()) return false;
+    const auto row = ability(kCure);
+    const auto cost = b.read8(row + kCostOffset);
+    // Only the stock one-ally healing effect. Read range, flags and cost from this cartridge.
+    if (b.read8(row) != kTargetAlly || b.read8(row + 8) != 1 ||
+        (b.read8(row + 1) & 0xCF) != 0xC1 ||
+        static_cast<std::int16_t>(b.read16(record(caster) + kPp)) < cost) return false;
+
+    const auto& c = game->cure;
+    // The executor expects the menu's roster and a halfword for its result message
+    // (Seal +0x25A, Age +0x25E). Give it a balanced guest stack frame for this call.
+    const auto sp = g_cpu.R[13];
+    const auto menu = sp - 0x260;
+    if (!retreat_travel::stack_address(menu) || b.read32(c.menu_slot)) return false;
+    g_cpu.R[13] = menu;
+    b.write8(menu + c.count_offset, static_cast<std::uint8_t>(members.size()));
+    for (unsigned i = 0; i < members.size(); ++i)
+        b.write16(menu + c.roster_offset + 2 * i, members[i]);
+    b.write32(c.menu_slot, menu);
+    std::uint32_t result;
+    const bool applied = gbarecomp::guest_call(c.effect | 1u, kCure, caster, target, 0, &result) && result == 0;
+    b.write32(c.menu_slot, 0);
+    g_cpu.R[13] = sp;
+    if (applied) guest(c.adjust_pp, caster, -cost);
+    guest(c.refresh, caster);
+    return applied;
+}
+
+inline void party_cure_poll(gba::GbaBus& b, std::uint32_t field, bool available) {
+    const auto request = android_take_cure_request();
+    if (!available || !game->cure.effect || b.read32(game->cure.menu_slot) ||
+        read_flag(b.ewram_ptr(), kCastRefusedFlag) || read_flag(b.ewram_ptr(), 0x150)) {
+        cure_field = 0;
+        return;
+    }
+    const auto at = retreat_travel::game->room;
+    const auto room = b.read16(at) | (std::uint32_t(b.read16(at + 2)) << 16);
+    if (field != cure_field || room != cure_room || !current_cure_session()) {
+        cure_session = cure_session % 0x7fffffffu + 1;
+        cure_field = field;
+        cure_room = room;
+    }
+    cure_poll_frame = runtime_current_frame();
+    if (request.field == static_cast<int>(cure_session)) {
+        const bool applied = cast_party_cure(b, request.caster, request.target);
+        guest(game->sound, applied ? 0xAD : 0x72); // stock Psynergy and refusal sounds
+    }
+}
+#endif
+
 // --- hooks ------------------------------------------------------------------
 inline void reset() {
     std::lock_guard<std::mutex> guard(lock);
+#ifdef __ANDROID__
+    cure_field = 0;
+    android_take_cure_request();
+#endif
     open = swallowing = false;
     entries.clear();
     cursor = 0; held = 0; requests = 0; spin_from = 0;
@@ -475,7 +556,13 @@ inline bool on_entry(std::uint32_t pc) {
     if (!b) return false;
     // Only where the poll itself would read the shortcut buttons.
     const std::uint32_t field = b->read32(game->field);
-    if (!field || (game->special && b->read8(field + game->special))) return false;
+    if (!field || (game->special && b->read8(field + game->special))) {
+#ifdef __ANDROID__
+        cure_field = 0;
+        android_take_cure_request();
+#endif
+        return false;
+    }
     std::vector<unsigned> play_now;
     unsigned cast = 0, set_l = 0, set_r = 0, asked = 0;
     bool was_open = false;
@@ -492,6 +579,9 @@ inline bool on_entry(std::uint32_t pc) {
     const auto sound = [&](unsigned id) {
         gbarecomp::guest_call(game->sound | 1u, id, 0, 0, 0, nullptr);
     };
+#ifdef __ANDROID__
+    party_cure_poll(*b, field, !was_open && !asked && !cast && !set_l && !set_r && retreat_travel::game);
+#endif
     for (const unsigned s : play_now) sound(s);
     // L and R: the game's own shortcut words, the caster chosen now.
     if (set_l) if (const auto w = word(*b, set_l)) b->write16(game->shortcut_l, static_cast<std::uint16_t>(w));

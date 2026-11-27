@@ -454,6 +454,7 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Your current game and unsaved progress have not changed.",
      "Tu partida actual y el progreso sin guardar se han conservado."},
     {"Close", "Cerrar"},
+    {"Use it on whom?", "¿En quién quieres usarla?"},
     {"Cancel", "Cancelar"},
     {"Select your Golden Sun save file", "Elige tu archivo de partida de Golden Sun"},
     {"Golden Sun save (*.sav)", "Partida de Golden Sun (*.sav)"},

@@ -62,6 +62,8 @@ inline void install(void (*font)()) {
         // the Psynergy menu writes its word to field + 0x17E there
         // (0x080A5C44).
         0u, 0x19Eu, 2u, 0x17Eu,
+        {GS_ROM(0x080A9F10u), GS_ROM(0x08077120u), GS_ROM(0x08077428u),
+         gs::ram(0x03001F2Cu), 0x208u, 0x219u},
     };
     radial_psynergy::install(profile);
 }

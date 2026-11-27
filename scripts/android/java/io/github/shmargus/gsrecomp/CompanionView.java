@@ -118,8 +118,8 @@ final class CompanionView extends LinearLayout {
         settings.setVisibility(selected == Tab.Settings ? VISIBLE : GONE);
     }
 
-    void party(CompanionPartyView.Member[] members, int selectedId) {
-        if (party != null) party.show(members, selectedId);
+    void party(CompanionPartyView.Member[] members, int selectedId, int field) {
+        if (party != null) party.show(members, selectedId, field);
     }
 
     void display(CompanionSettingsView.DisplayState state) {

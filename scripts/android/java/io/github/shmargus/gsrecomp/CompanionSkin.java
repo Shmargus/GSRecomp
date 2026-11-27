@@ -22,7 +22,7 @@ final class CompanionSkin {
     final int[] palette;
     final String map, journal, settings, volume, mute, party, hp, pp, noParty;
     final String video, display, back, companionScreen, showFps, sharpPixels, vsync, viewSize, aspectRatio;
-    final String djinn, treasure, equipment, none, psynergy;
+    final String djinn, treasure, equipment, none, psynergy, chooseTarget, cancel;
     private final Bitmap atlas, gold;
     private final byte[] advances;
     private final boolean[] printable = new boolean[256];
@@ -64,6 +64,8 @@ final class CompanionSkin {
         equipment = labels[20];
         none = labels[21];
         psynergy = labels[22];
+        chooseTarget = labels[23];
+        cancel = labels[24];
         palette = colors(raw);
         advances = widths;
         int[] normal = new int[128 * 128], selected = new int[normal.length];

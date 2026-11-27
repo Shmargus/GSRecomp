@@ -3701,6 +3701,10 @@ HostWindow::Events HostWindow::pump() {
             }
         };
 #ifdef __ANDROID__
+        if (android_read_cure_event(e)) {
+            finish_event();
+            continue;
+        }
         if (android_take_display_event(e, b->cfg)) {
             b->companion_display.reset(); // Also acknowledge a rejected or superseded edit.
             finish_event();
@@ -4027,6 +4031,9 @@ HostWindow::Events HostWindow::pump() {
     if (quit_owns_input || menu_was_visible || config_ui_visible() || extra_wants_keyboard) {
         b->menu_held_keys |= held;
         keys = 0x03FFu;
+#ifdef __ANDROID__
+        android_take_cure_request();
+#endif
     } else {
         keys |= b->menu_held_keys;
     }

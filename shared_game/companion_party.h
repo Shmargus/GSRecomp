@@ -23,6 +23,7 @@ struct Member {
 
 struct Party {
     std::array<Member, 8> members{};
+    int field = 0;
     unsigned count = 0;
     bool operator==(const Party&) const = default;
 };
@@ -69,6 +70,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     next = now + std::chrono::milliseconds(100);
 
     Party party;
+    party.field = radial_psynergy::current_cure_session();
     // The title screen can retain the previous game's character records.
     unsigned joined = bus.read16(map_number) == 1 ? 0 : bus.read8(game->joined);
     const unsigned count = std::popcount(joined);
@@ -103,6 +105,8 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         names.push_back(tracker_text::utf8(member.name.data()));
         records.push_back(member.id);
         records.insert(records.end(), member.stats.begin(), member.stats.end());
+        const auto cure = std::find(member.psynergy.begin(), member.psynergy.end(), radial_psynergy::kCure);
+        records.push_back(cure == member.psynergy.end() ? -1 : static_cast<int>(cure - member.psynergy.begin()));
         auto& list = equipment.emplace_back();
         for (auto item : member.equipped) {
             if (!item) break;
@@ -117,6 +121,6 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
             spells += psynergy_name(bus, id);
         }
     }
-    if (android_set_party(names, records, equipment, psynergy)) last = party;
+    if (android_set_party(party.field, names, records, equipment, psynergy)) last = party;
 }
 } // namespace gsr::companion_party

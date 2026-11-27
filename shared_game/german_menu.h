@@ -629,6 +629,7 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Load that slot to use the updated data.", "Lade diesen Spielstand, um die aktualisierten Daten zu verwenden."},
     {"Your current game and unsaved progress have not changed.", "Deine laufende Partie und ungespeicherten Fortschritte sind unverändert."},
     {"Close", "Schließen"},
+    {"Use it on whom?", "Auf wen anwenden?"},
     {"Cancel", "Abbrechen"},
     {"Select your Golden Sun save file", "Golden Sun-Spielstand auswählen"},
     {"Golden Sun save (*.sav)", "Golden Sun-Spielstand (*.sav)"},

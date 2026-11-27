@@ -141,9 +141,9 @@ bool android_set_treasure(const std::string& area, const std::string& progress, 
         });
 }
 
-bool android_set_party(const std::vector<std::string>& names, const std::vector<int>& records,
+bool android_set_party(int field, const std::vector<std::string>& names, const std::vector<int>& records,
                        const std::vector<std::string>& equipment, const std::vector<std::string>& psynergy) {
-    return companion_call("setParty", "([Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;)V",
+    return companion_call("setParty", "(I[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto type = env->FindClass("java/lang/String");
             auto members = type ? strings(env, type, names) : nullptr;
@@ -152,7 +152,7 @@ bool android_set_party(const std::vector<std::string>& names, const std::vector<
             auto values = spells ? env->NewIntArray(static_cast<jsize>(records.size())) : nullptr;
             if (!values) return;
             if (!records.empty()) env->SetIntArrayRegion(values, 0, static_cast<jsize>(records.size()), records.data());
-            if (!env->ExceptionCheck()) env->CallVoidMethod(activity, method, members, values, items, spells);
+            if (!env->ExceptionCheck()) env->CallVoidMethod(activity, method, field, members, values, items, spells);
         });
 }
 
@@ -187,7 +187,7 @@ namespace {
 // The launcher loads the game engine in the same process. Both use the
 // same SDL queue, even though Java calls into libmain and the game pumps
 // events in its own library. Other SDL_USEREVENT producers use code zero.
-enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect };
+enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, CastCure };
 
 void push_command(CompanionCommand command, jint value = 0) {
     SDL_Event event{};
@@ -196,6 +196,37 @@ void push_command(CompanionCommand command, jint value = 0) {
     event.user.data1 = reinterpret_cast<void*>(static_cast<std::intptr_t>(value));
     SDL_PushEvent(&event);
 }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestCure(JNIEnv*, jclass, jint field,
+                                                               jint caster, jint target) {
+    SDL_Event event{};
+    event.type = SDL_USEREVENT;
+    event.user.code = CastCure;
+    event.user.windowID = field;
+    event.user.data1 = reinterpret_cast<void*>(static_cast<std::intptr_t>(caster));
+    event.user.data2 = reinterpret_cast<void*>(static_cast<std::intptr_t>(target));
+    SDL_PushEvent(&event);
+}
+
+// The SDL pump and the guest field poll both run on the game thread. A field
+// update can span several pumps, so keep a tap until the poll checks it once.
+static CompanionCureRequest pending_cure;
+static Uint32 cure_timestamp;
+bool android_read_cure_event(const SDL_Event& event) {
+    if (event.type != SDL_USEREVENT || event.user.code != CastCure) return false;
+    pending_cure = {static_cast<int>(event.user.windowID),
+                    static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data1)),
+                    static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data2))};
+    cure_timestamp = event.user.timestamp;
+    return true;
+}
+
+CompanionCureRequest android_take_cure_request() {
+    const auto request = pending_cure;
+    pending_cure = {};
+    return request.field && SDL_GetTicks() - cure_timestamp < 250 ? request : CompanionCureRequest{};
 }
 
 extern "C" JNIEXPORT void JNICALL

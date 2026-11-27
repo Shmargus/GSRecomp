@@ -2,6 +2,9 @@ package io.github.shmargus.gsrecomp;
 
 import android.content.Context;
 import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -12,7 +15,7 @@ import java.util.function.IntConsumer;
 
 final class CompanionPartyView extends ScrollView {
     static final class Member {
-        final int id;
+        final int id, cureIndex;
         final String name, hp, pp, equipment, psynergy;
 
         Member(String name, int[] records, int at, String equipment, String psynergy) {
@@ -20,6 +23,7 @@ final class CompanionPartyView extends ScrollView {
             id = records[at];
             hp = records[at + 1] + "/" + records[at + 2];
             pp = records[at + 3] + "/" + records[at + 4];
+            cureIndex = records[at + 5];
             this.equipment = equipment;
             this.psynergy = psynergy;
         }
@@ -27,11 +31,19 @@ final class CompanionPartyView extends ScrollView {
 
     private final CompanionSkin skin;
     private final IntConsumer selectMember;
-    private final TextView empty;
+    private final TextView empty, prompt;
+    private final LinearLayout targetBar;
+    private final int touchSlop;
+    private float downX, downY;
+    private boolean dragged;
+    private Member[] members = {};
+    private int selectedId = -1, field, targeting = -1;
+    private static native void requestCure(int field, int caster, int target);
     private final TableLayout table;
 
     CompanionPartyView(Context context, CompanionSkin skin, IntConsumer selectMember) {
         super(context);
+        touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         this.skin = skin;
         this.selectMember = selectMember;
         LinearLayout panel = new LinearLayout(context);
@@ -42,6 +54,16 @@ final class CompanionPartyView extends ScrollView {
         empty = skin.label(context, 18, false);
         skin.text(empty, skin.noParty, false);
         panel.addView(empty);
+        targetBar = new LinearLayout(context);
+        targetBar.setGravity(Gravity.CENTER_VERTICAL);
+        prompt = skin.label(context, 18, false);
+        targetBar.addView(prompt, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView cancel = skin.label(context, 18, true);
+        skin.text(cancel, skin.cancel, false);
+        onTap(cancel, v -> endTargeting());
+        targetBar.addView(cancel);
+        targetBar.setVisibility(GONE);
+        panel.addView(targetBar);
         // Keep whole names and stat pairs readable when a hinge leaves a narrow pane.
         HorizontalScrollView columns = new HorizontalScrollView(context);
         columns.setFillViewport(true);
@@ -75,22 +97,124 @@ final class CompanionPartyView extends ScrollView {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(CompanionSkin.dp(c, 48));
         row.setBackground(skin.frame(c, true));
-        row.setOnClickListener(v -> selectMember.accept((Integer) v.getTag()));
+        onTap(row, v -> {
+            int id = (Integer) v.getTag();
+            if (targeting < 0) selectMember.accept(id);
+            else {
+                requestCure(field, targeting, id);
+                endTargeting();
+            }
+        });
         // Show both lists from the first line, including when a character has many equipped items.
         TableRow details = new TableRow(c);
         details.setGravity(Gravity.TOP);
         int inset = CompanionSkin.dp(c, 8);
-        for (int span = 1; span <= 2; span++) {
-            TextView list = skin.label(c, 18, false);
-            list.setPadding(inset, inset, inset, inset);
-            TableRow.LayoutParams cell = new TableRow.LayoutParams();
-            cell.span = span; // Equipment under the name, Psynergy across HP and PP.
-            details.addView(list, cell);
-        }
+        TextView equipment = skin.label(c, 18, false);
+        equipment.setPadding(inset, inset, inset, inset);
+        details.addView(equipment);
+        LinearLayout spells = new LinearLayout(c);
+        spells.setOrientation(LinearLayout.VERTICAL);
+        spells.setPadding(inset, inset, inset, inset);
+        TableRow.LayoutParams cell = new TableRow.LayoutParams();
+        cell.span = 2;
+        details.addView(spells, cell);
         table.addView(details);
     }
 
-    void show(Member[] members, int selectedId) {
+    // ScrollView only intercepts when its content can move. A drag on a short
+    // target list must cancel the child click even when the panel is already at its end.
+    @Override public boolean dispatchTouchEvent(MotionEvent e) {
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            downX = e.getX();
+            downY = e.getY();
+            dragged = false;
+        } else {
+            for (int i = 0; i < e.getHistorySize(); i++)
+                dragged |= moved(e.getHistoricalX(i), e.getHistoricalY(i));
+            dragged |= e.getPointerCount() > 1 || moved(e.getX(), e.getY());
+        }
+        return super.dispatchTouchEvent(e);
+    }
+
+    private void onTap(View view, OnClickListener listener) {
+        view.setOnClickListener(listener);
+        view.setOnTouchListener((v, e) -> {
+            if (e.getActionMasked() != MotionEvent.ACTION_UP || !dragged) return false;
+            // Cancel only a child that still owns the gesture. Scroll containers
+            // receive their regular release, including fling velocity.
+            MotionEvent cancelEvent = MotionEvent.obtain(e);
+            cancelEvent.setAction(MotionEvent.ACTION_CANCEL);
+            v.onTouchEvent(cancelEvent);
+            cancelEvent.recycle();
+            return true;
+        });
+    }
+
+    private boolean moved(float x, float y) {
+        return Math.abs(x - downX) > touchSlop || Math.abs(y - downY) > touchSlop;
+    }
+
+    private void endTargeting() {
+        targeting = -1;
+        show(members, selectedId, field);
+    }
+
+    @Override protected void onVisibilityChanged(View changed, int visibility) {
+        super.onVisibilityChanged(changed, visibility);
+        if (visibility != VISIBLE && targeting >= 0 && targetBar != null) endTargeting();
+    }
+
+    private void showSpells(LinearLayout list, Member member, boolean canChoose) {
+        // Reuse controls across HP/PP updates so an in-progress touch keeps its owner.
+        String key = member.id + "/" + (canChoose ? member.cureIndex : -1) + "/" + member.psynergy;
+        if (key.equals(list.getTag())) return;
+        list.setTag(key);
+        list.removeAllViews();
+        String[] spells = member.psynergy.split("\n");
+        StringBuilder text = new StringBuilder(skin.psynergy);
+        for (int i = 0; i < spells.length; i++) {
+            if (canChoose && i == member.cureIndex) {
+                addSpellText(list, text.toString());
+                text.setLength(0);
+                TextView button = skin.label(getContext(), 18, true);
+                String spell = spells[i];
+                skin.text(button, spell, true);
+                onTap(button, v -> {
+                    if (!isShown() || field == 0 || selectedId != member.id) return;
+                    targeting = member.id;
+                    skin.text(prompt, spell + "   " + skin.chooseTarget, true);
+                    show(members, selectedId, field);
+                    scrollTo(0, 0);
+                });
+                list.addView(button);
+            } else {
+                if (text.length() > 0) text.append('\n');
+                text.append(spells[i].isEmpty() ? skin.none : spells[i]);
+            }
+        }
+        if (text.length() > 0) addSpellText(list, text.toString());
+    }
+
+    private void addSpellText(LinearLayout list, String value) {
+        TextView label = skin.label(getContext(), 18, false);
+        skin.text(label, value, false);
+        list.addView(label);
+    }
+
+    void show(Member[] members, int selectedId, int field) {
+        if (this.field != field || this.selectedId != selectedId) {
+            dragged = true;
+            targeting = -1;
+        }
+        this.members = members;
+        this.selectedId = selectedId;
+        this.field = field;
+        boolean knowsCure = false;
+        for (Member m : members)
+            if (m.id == selectedId && m.cureIndex >= 0) knowsCure = true;
+        if (!knowsCure) targeting = -1;
+        targetBar.setVisibility(targeting >= 0 ? VISIBLE : GONE);
         empty.setVisibility(members.length == 0 ? VISIBLE : GONE);
         table.setVisibility(members.length == 0 ? GONE : VISIBLE);
         int childCount = 1 + 2 * members.length; // header, then a row and details for each member
@@ -102,17 +226,18 @@ final class CompanionPartyView extends ScrollView {
             TableRow row = (TableRow) table.getChildAt(1 + 2 * i);
             TableRow details = (TableRow) table.getChildAt(2 + 2 * i);
             boolean selected = member.id == selectedId;
+            if (!Integer.valueOf(member.id).equals(row.getTag())) dragged = true;
             row.setTag(member.id);
             row.setSelected(selected);
             setText((TextView) row.getChildAt(0), member.name, selected);
             setText((TextView) row.getChildAt(1), member.hp, false);
             setText((TextView) row.getChildAt(2), member.pp, false);
-            details.setVisibility(selected ? VISIBLE : GONE);
-            if (selected) {
+            boolean expanded = selected && targeting < 0;
+            details.setVisibility(expanded ? VISIBLE : GONE);
+            if (expanded) {
                 setText((TextView) details.getChildAt(0), skin.equipment + "\n" +
                         (member.equipment.isEmpty() ? skin.none : member.equipment), false);
-                setText((TextView) details.getChildAt(1), skin.psynergy + "\n" +
-                        (member.psynergy.isEmpty() ? skin.none : member.psynergy), false);
+                showSpells((LinearLayout) details.getChildAt(1), member, field != 0);
             }
         }
     }

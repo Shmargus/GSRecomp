@@ -24,7 +24,7 @@ public class GameActivity extends CompanionActivity {
     private int volume = -1, maxVolume;
     private boolean mute;
     private CompanionPartyView.Member[] party = {};
-    private int selectedMember = -1;
+    private int selectedMember = -1, fieldSession;
     private DjinnTrackerView.Snapshot djinn;
     private int selectedElement = -1;
     private CompanionJournalView.Page journalPage = CompanionJournalView.Page.Djinn;
@@ -81,22 +81,23 @@ public class GameActivity extends CompanionActivity {
         });
     }
 
-    public void setParty(String[] names, int[] records, String[] equipment, String[] psynergy) {
+    public void setParty(int field, String[] names, int[] records, String[] equipment, String[] psynergy) {
         runOnUiThread(() -> {
+            fieldSession = field;
             party = new CompanionPartyView.Member[names.length];
             boolean stillJoined = false;
             for (int i = 0; i < names.length; i++) {
-                party[i] = new CompanionPartyView.Member(names[i], records, 5 * i, equipment[i], psynergy[i]);
+                party[i] = new CompanionPartyView.Member(names[i], records, 6 * i, equipment[i], psynergy[i]);
                 if (party[i].id == selectedMember) stillJoined = true;
             }
             if (!stillJoined) selectedMember = -1;
-            if (companionView != null) companionView.party(party, selectedMember);
+            if (companionView != null) companionView.party(party, selectedMember, fieldSession);
         });
     }
 
     private void selectMember(int id) {
         selectedMember = selectedMember == id ? -1 : id;
-        if (companionView != null) companionView.party(party, selectedMember);
+        if (companionView != null) companionView.party(party, selectedMember, fieldSession);
     }
 
     public void setCompanionAudio(int level, boolean muted, int maximum) {
@@ -138,7 +139,7 @@ public class GameActivity extends CompanionActivity {
     private void restore(CompanionView view) {
         view.skin(menuSkin);
         view.tab(selectedTab);
-        view.party(party, selectedMember);
+        view.party(party, selectedMember, fieldSession);
         view.audio(volume, mute, maxVolume);
         view.display(displayState);
         view.settingsPage(settingsPage);
