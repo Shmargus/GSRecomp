@@ -17,23 +17,26 @@ import java.util.function.IntConsumer;
 final class CompanionPartyView extends ScrollView {
     static final class Member {
         static final int INVENTORY_SLOTS = 15;
+        private static final int HERBS_OFFSET = 7;
         final int id, cureIndex;
-        final boolean fullHp;
+        final boolean fullHp, canCastCure;
         final int[] herbs;
         final String herbName;
         final String name, hp, pp, equipment, psynergy;
 
         Member(String name, int[] records, int index, String equipment, String psynergy, String herbName) {
-            int at = index * (6 + INVENTORY_SLOTS);
-            this.herbs = Arrays.copyOfRange(records, at + 6, at + 6 + INVENTORY_SLOTS);
+            int at = index * (HERBS_OFFSET + INVENTORY_SLOTS);
+            this.herbs = Arrays.copyOfRange(records, at + HERBS_OFFSET, at + HERBS_OFFSET + INVENTORY_SLOTS);
             this.herbName = herbName;
             this.name = name;
             id = records[at];
             int currentHp = records[at + 1], maxHp = records[at + 2];
             hp = currentHp + "/" + maxHp;
             fullHp = currentHp == maxHp;
-            pp = records[at + 3] + "/" + records[at + 4];
+            int currentPp = records[at + 3], cureCost = records[at + 6];
+            pp = currentPp + "/" + records[at + 4];
             cureIndex = records[at + 5];
+            canCastCure = cureIndex >= 0 && cureCost >= 0 && currentPp >= cureCost;
             this.equipment = equipment;
             this.psynergy = psynergy;
         }
@@ -214,7 +217,8 @@ final class CompanionPartyView extends ScrollView {
 
     private void showSpells(LinearLayout list, Member member, boolean canChoose) {
         // Reuse controls across HP/PP updates so an in-progress touch keeps its owner.
-        String key = member.id + "/" + (canChoose ? member.cureIndex : -1) + "/" + member.psynergy;
+        String key = member.id + "/" + (canChoose ? member.cureIndex : -1) + "/" +
+                (canChoose && member.canCastCure) + "/" + member.psynergy;
         if (key.equals(list.getTag())) return;
         list.setTag(key);
         list.removeAllViews();
@@ -224,7 +228,9 @@ final class CompanionPartyView extends ScrollView {
             if (canChoose && i == member.cureIndex) {
                 addListText(list, text.toString());
                 text.setLength(0);
-                list.addView(actionButton(member, spells[i], CURE));
+                TextView cure = actionButton(member, spells[i], CURE);
+                setAvailable(cure, member.canCastCure);
+                list.addView(cure);
             } else {
                 if (text.length() > 0) text.append('\n');
                 text.append(spells[i].isEmpty() ? skin.none : spells[i]);
@@ -251,7 +257,7 @@ final class CompanionPartyView extends ScrollView {
             boolean available = false;
             for (Member m : members) {
                 if (m.id == targeting.id)
-                    available = herbSlot == CURE ? m.cureIndex >= 0 :
+                    available = herbSlot == CURE ? m.canCastCure :
                             m.herbs[herbSlot] == targeting.herbs[herbSlot];
             }
             if (!available) {
@@ -274,9 +280,7 @@ final class CompanionPartyView extends ScrollView {
             if (!Integer.valueOf(member.id).equals(row.getTag())) dragged = true;
             row.setTag(member.id);
             row.setSelected(selected);
-            boolean enabled = targeting == null || !member.fullHp;
-            row.setEnabled(enabled);
-            row.setAlpha(enabled ? 1f : .5f);
+            setAvailable(row, targeting == null || !member.fullHp);
             setText((TextView) row.getChildAt(0), member.name, selected);
             setText((TextView) row.getChildAt(1), member.hp, false);
             setText((TextView) row.getChildAt(2), member.pp, false);
@@ -287,6 +291,11 @@ final class CompanionPartyView extends ScrollView {
                 showSpells((LinearLayout) details.getChildAt(1), member, field != 0);
             }
         }
+    }
+
+    private static void setAvailable(View view, boolean available) {
+        view.setEnabled(available);
+        view.setAlpha(available ? 1f : .5f);
     }
 
     private void setText(TextView label, String value, boolean gold) {

@@ -26,6 +26,7 @@ struct Member {
 struct Party {
     std::array<Member, 8> members{};
     int field = 0;
+    int cure_cost = -1;
     unsigned count = 0;
     bool operator==(const Party&) const = default;
 };
@@ -73,6 +74,9 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
 
     Party party;
     party.field = field_session();
+    const auto cure_id = radial_psynergy::kCure;
+    if (radial_psynergy::game && cure_id < radial_psynergy::game->ability_count)
+        party.cure_cost = bus.read8(radial_psynergy::ability(cure_id) + radial_psynergy::kCostOffset);
     // The title screen can retain the previous game's character records.
     unsigned joined = bus.read16(map_number) == 1 ? 0 : bus.read8(game->joined);
     const unsigned count = std::popcount(joined);
@@ -89,7 +93,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
             if (!member.name[j]) break;
         }
         member.stats = {bus.read16(record + game->hp_offset), bus.read16(record + 0x34),
-                        bus.read16(record + 0x3A), bus.read16(record + 0x36)};
+                        static_cast<std::int16_t>(bus.read16(record + radial_psynergy::kPp)), bus.read16(record + 0x36)};
         unsigned worn = 0;
         for (unsigned slot = 0; slot < member.equipped.size(); ++slot) {
             const auto word = random_weapons::item_slot(bus, record, slot);
@@ -109,8 +113,9 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         names.push_back(tracker_text::utf8(member.name.data()));
         records.push_back(member.id);
         records.insert(records.end(), member.stats.begin(), member.stats.end());
-        const auto cure = std::find(member.psynergy.begin(), member.psynergy.end(), radial_psynergy::kCure);
+        const auto cure = std::find(member.psynergy.begin(), member.psynergy.end(), cure_id);
         records.push_back(cure == member.psynergy.end() ? -1 : static_cast<int>(cure - member.psynergy.begin()));
+        records.push_back(party.cure_cost);
         records.insert(records.end(), member.herbs.begin(), member.herbs.end());
         auto& list = equipment.emplace_back();
         for (auto item : member.equipped) {
@@ -124,10 +129,8 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
             if (!id) break;
             if (!spells.empty()) spells += '\n';
             spells += psynergy_name(bus, id);
-            if (id == radial_psynergy::kCure && radial_psynergy::game && id < radial_psynergy::game->ability_count) {
-                const int cost = bus.read8(radial_psynergy::ability(id) + radial_psynergy::kCostOffset);
-                spells += tracker_text::format(" (%d %s)", cost, gbarecomp::ui_text("PP"));
-            }
+            if (id == cure_id && party.cure_cost >= 0)
+                spells += tracker_text::format(" (%d %s)", party.cure_cost, gbarecomp::ui_text("PP"));
         }
     }
     const char* herb = tracker_text::decoded_reward_name(kHerb, false);
