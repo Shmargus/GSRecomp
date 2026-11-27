@@ -19,7 +19,7 @@ final class CompanionPartyView extends ScrollView {
         static final int INVENTORY_SLOTS = 15;
         private static final int HERBS_OFFSET = 7;
         final int id, cureIndex;
-        final boolean fullHp, downed, canCastCure;
+        final boolean canReceiveHeal, canCastCure;
         final int[] herbs;
         final String herbName;
         final String name, hp, pp, equipment, psynergy;
@@ -32,8 +32,7 @@ final class CompanionPartyView extends ScrollView {
             id = records[at];
             int currentHp = records[at + 1], maxHp = records[at + 2];
             hp = currentHp + "/" + maxHp;
-            fullHp = currentHp == maxHp;
-            downed = currentHp == 0;
+            canReceiveHeal = currentHp > 0 && currentHp < maxHp;
             int currentPp = records[at + 3], cureCost = records[at + 6];
             pp = currentPp + "/" + records[at + 4];
             cureIndex = records[at + 5];
@@ -199,11 +198,11 @@ final class CompanionPartyView extends ScrollView {
         return button;
     }
 
-    private void showItems(LinearLayout items, Member member) {
+    private void showItems(LinearLayout items, Member member, boolean hasHealTarget) {
         setText((TextView) items.getChildAt(0), skin.equipment + "\n" +
                 (member.equipment.isEmpty() ? skin.none : member.equipment), false);
         // A stat change between touch-down and release must preserve the button.
-        String key = member.id + "/" + field + "/" + member.herbName + Arrays.toString(member.herbs);
+        String key = member.id + "/" + field + "/" + hasHealTarget + "/" + member.herbName + Arrays.toString(member.herbs);
         if (key.equals(items.getTag())) return;
         items.setTag(key);
         items.removeViews(1, items.getChildCount() - 1);
@@ -211,15 +210,20 @@ final class CompanionPartyView extends ScrollView {
             int count = member.herbs[slot];
             if (count == 0) continue;
             String label = member.herbName + " x" + count;
-            if (field != 0) items.addView(actionButton(member, label, slot));
-            else addListText(items, label);
+            if (field != 0) {
+                TextView herb = actionButton(member, label, slot);
+                setAvailable(herb, hasHealTarget);
+                items.addView(herb);
+            } else addListText(items, label);
         }
     }
 
-    private void showSpells(LinearLayout list, Member member, boolean canChoose) {
+    private void showSpells(LinearLayout list, Member member, boolean hasHealTarget) {
+        boolean canChoose = field != 0;
+        boolean cureAvailable = member.canCastCure && hasHealTarget;
         // Reuse controls across HP/PP updates so an in-progress touch keeps its owner.
         String key = member.id + "/" + (canChoose ? member.cureIndex : -1) + "/" +
-                (canChoose && member.canCastCure) + "/" + member.psynergy;
+                (canChoose && cureAvailable) + "/" + member.psynergy;
         if (key.equals(list.getTag())) return;
         list.setTag(key);
         list.removeAllViews();
@@ -230,7 +234,7 @@ final class CompanionPartyView extends ScrollView {
                 addListText(list, text.toString());
                 text.setLength(0);
                 TextView cure = actionButton(member, spells[i], CURE);
-                setAvailable(cure, member.canCastCure);
+                setAvailable(cure, cureAvailable);
                 list.addView(cure);
             } else {
                 if (text.length() > 0) text.append('\n');
@@ -254,6 +258,8 @@ final class CompanionPartyView extends ScrollView {
         this.members = members;
         this.selectedId = selectedId;
         this.field = field;
+        boolean hasHealTarget = false;
+        for (Member member : members) hasHealTarget |= member.canReceiveHeal;
         if (targeting != null) {
             boolean available = false;
             for (Member m : members) {
@@ -261,7 +267,7 @@ final class CompanionPartyView extends ScrollView {
                     available = herbSlot == CURE ? m.canCastCure :
                             m.herbs[herbSlot] == targeting.herbs[herbSlot];
             }
-            if (!available) {
+            if (!available || !hasHealTarget) {
                 targeting = null;
                 dragged = true;
             }
@@ -281,15 +287,15 @@ final class CompanionPartyView extends ScrollView {
             if (!Integer.valueOf(member.id).equals(row.getTag())) dragged = true;
             row.setTag(member.id);
             row.setSelected(selected);
-            setAvailable(row, targeting == null || (!member.fullHp && !member.downed));
+            setAvailable(row, targeting == null || member.canReceiveHeal);
             setText((TextView) row.getChildAt(0), member.name, selected);
             setText((TextView) row.getChildAt(1), member.hp, false);
             setText((TextView) row.getChildAt(2), member.pp, false);
             boolean expanded = selected && targeting == null;
             details.setVisibility(expanded ? VISIBLE : GONE);
             if (expanded) {
-                showItems((LinearLayout) details.getChildAt(0), member);
-                showSpells((LinearLayout) details.getChildAt(1), member, field != 0);
+                showItems((LinearLayout) details.getChildAt(0), member, hasHealTarget);
+                showSpells((LinearLayout) details.getChildAt(1), member, hasHealTarget);
             }
         }
     }
