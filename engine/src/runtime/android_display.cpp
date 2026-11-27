@@ -142,16 +142,17 @@ bool android_set_treasure(const std::string& area, const std::string& progress, 
 }
 
 bool android_set_party(const std::vector<std::string>& names, const std::vector<int>& records,
-                       const std::vector<std::string>& equipment) {
-    return companion_call("setParty", "([Ljava/lang/String;[I[Ljava/lang/String;)V",
+                       const std::vector<std::string>& equipment, const std::vector<std::string>& psynergy) {
+    return companion_call("setParty", "([Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto type = env->FindClass("java/lang/String");
             auto members = type ? strings(env, type, names) : nullptr;
             auto items = members ? strings(env, type, equipment) : nullptr;
-            auto values = items ? env->NewIntArray(static_cast<jsize>(records.size())) : nullptr;
+            auto spells = items ? strings(env, type, psynergy) : nullptr;
+            auto values = spells ? env->NewIntArray(static_cast<jsize>(records.size())) : nullptr;
             if (!values) return;
             if (!records.empty()) env->SetIntArrayRegion(values, 0, static_cast<jsize>(records.size()), records.data());
-            if (!env->ExceptionCheck()) env->CallVoidMethod(activity, method, members, values, items);
+            if (!env->ExceptionCheck()) env->CallVoidMethod(activity, method, members, values, items, spells);
         });
 }
 

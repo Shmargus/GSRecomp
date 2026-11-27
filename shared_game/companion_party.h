@@ -2,11 +2,14 @@
 #pragma once
 #include "android_display.h"
 #include "party_window_fade.h"
+#include "radial_psynergy.h"
 #include "random_weapons.h"
 #include "tracker_text.h"
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <chrono>
+#include <unordered_map>
 
 namespace gsr::companion_party {
 struct Member {
@@ -14,6 +17,7 @@ struct Member {
     std::array<char, 13> name{}; // 12 cartridge bytes plus a terminator
     std::array<int, 4> stats{}; // current HP, maximum HP, current PP, maximum PP
     std::array<std::uint16_t, random_weapons::kItemSlots> equipped{};
+    std::array<std::uint16_t, radial_psynergy::kAbilitySlots> psynergy{};
     bool operator==(const Member&) const = default;
 };
 
@@ -22,6 +26,39 @@ struct Party {
     unsigned count = 0;
     bool operator==(const Party&) const = default;
 };
+
+inline void read_psynergy(gba::GbaBus& bus, std::uint32_t record, Member& member) {
+    // Stock Status puts field-usable spells (including heals) first, in learned-slot order
+    // within each group. Both games test the field effect byte and bit 6 of ability byte 1.
+    const auto* profile = radial_psynergy::game;
+    decltype(member.psynergy) battle{};
+    unsigned field_count = 0, battle_count = 0;
+    for (unsigned slot = 0; slot < member.psynergy.size(); ++slot) {
+        const auto id = radial_psynergy::learned_id(bus, record, slot);
+        if (!id) continue;
+        if (profile && id < profile->ability_count) {
+            const auto row = radial_psynergy::ability(id);
+            if (bus.read8(row + profile->kind_offset) || (bus.read8(row + 1) & 0x40)) {
+                member.psynergy[field_count++] = id;
+                continue;
+            }
+        }
+        battle[battle_count++] = id;
+    }
+    std::copy_n(battle.begin(), battle_count, member.psynergy.begin() + field_count);
+}
+
+inline const std::string& psynergy_name(gba::GbaBus& bus, unsigned id) {
+    // One cartridge per game process. HP/PP changes can reuse previously decoded names.
+    static std::unordered_map<unsigned, std::string> names;
+    auto [it, added] = names.try_emplace(id);
+    if (added) {
+        if (radial_psynergy::game && id < radial_psynergy::game->ability_count)
+            it->second = tracker_text::utf8(radial_psynergy::name_of(bus, id));
+        if (it->second.empty()) it->second = "#" + std::to_string(id);
+    }
+    return it->second;
+}
 
 inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     using Clock = std::chrono::steady_clock;
@@ -54,11 +91,12 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
             const auto item = word & random_weapons::kItemMask;
             if ((word & random_weapons::kEquipped) && item) member.equipped[worn++] = item;
         }
+        read_psynergy(bus, record, member);
     }
 
     static Party last;
     if (party == last) return;
-    std::vector<std::string> names, equipment;
+    std::vector<std::string> names, equipment, psynergy;
     std::vector<int> records;
     for (unsigned i = 0; i < party.count; ++i) {
         const auto& member = party.members[i];
@@ -72,7 +110,13 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
             const char* name = tracker_text::decoded_reward_name(item, false);
             list += name ? name : "#" + std::to_string(item);
         }
+        auto& spells = psynergy.emplace_back();
+        for (auto id : member.psynergy) {
+            if (!id) break;
+            if (!spells.empty()) spells += '\n';
+            spells += psynergy_name(bus, id);
+        }
     }
-    if (android_set_party(names, records, equipment)) last = party;
+    if (android_set_party(names, records, equipment, psynergy)) last = party;
 }
 } // namespace gsr::companion_party

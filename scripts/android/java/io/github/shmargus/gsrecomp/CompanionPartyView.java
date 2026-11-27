@@ -13,14 +13,15 @@ import java.util.function.IntConsumer;
 final class CompanionPartyView extends ScrollView {
     static final class Member {
         final int id;
-        final String name, hp, pp, equipment;
+        final String name, hp, pp, equipment, psynergy;
 
-        Member(String name, int[] records, int at, String equipment) {
+        Member(String name, int[] records, int at, String equipment, String psynergy) {
             this.name = name;
             id = records[at];
             hp = records[at + 1] + "/" + records[at + 2];
             pp = records[at + 3] + "/" + records[at + 4];
             this.equipment = equipment;
+            this.psynergy = psynergy;
         }
     }
 
@@ -75,11 +76,18 @@ final class CompanionPartyView extends ScrollView {
         row.setMinimumHeight(CompanionSkin.dp(c, 48));
         row.setBackground(skin.frame(c, true));
         row.setOnClickListener(v -> selectMember.accept((Integer) v.getTag()));
-        // A direct TableLayout child spans the name and both stat columns.
-        TextView detail = skin.label(c, 18, false);
+        // Show both lists from the first line, including when a character has many equipped items.
+        TableRow details = new TableRow(c);
+        details.setGravity(Gravity.TOP);
         int inset = CompanionSkin.dp(c, 8);
-        detail.setPadding(2 * inset, inset, inset, inset);
-        table.addView(detail);
+        for (int span = 1; span <= 2; span++) {
+            TextView list = skin.label(c, 18, false);
+            list.setPadding(inset, inset, inset, inset);
+            TableRow.LayoutParams cell = new TableRow.LayoutParams();
+            cell.span = span; // Equipment under the name, Psynergy across HP and PP.
+            details.addView(list, cell);
+        }
+        table.addView(details);
     }
 
     void show(Member[] members, int selectedId) {
@@ -92,16 +100,20 @@ final class CompanionPartyView extends ScrollView {
         for (int i = 0; i < members.length; i++) {
             Member member = members[i];
             TableRow row = (TableRow) table.getChildAt(1 + 2 * i);
-            TextView detail = (TextView) table.getChildAt(2 + 2 * i);
+            TableRow details = (TableRow) table.getChildAt(2 + 2 * i);
             boolean selected = member.id == selectedId;
             row.setTag(member.id);
             row.setSelected(selected);
             setText((TextView) row.getChildAt(0), member.name, selected);
             setText((TextView) row.getChildAt(1), member.hp, false);
             setText((TextView) row.getChildAt(2), member.pp, false);
-            detail.setVisibility(selected ? VISIBLE : GONE);
-            if (selected) setText(detail, skin.equipment + "\n" +
-                    (member.equipment.isEmpty() ? skin.none : member.equipment), false);
+            details.setVisibility(selected ? VISIBLE : GONE);
+            if (selected) {
+                setText((TextView) details.getChildAt(0), skin.equipment + "\n" +
+                        (member.equipment.isEmpty() ? skin.none : member.equipment), false);
+                setText((TextView) details.getChildAt(1), skin.psynergy + "\n" +
+                        (member.psynergy.isEmpty() ? skin.none : member.psynergy), false);
+            }
         }
     }
 

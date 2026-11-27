@@ -240,9 +240,13 @@ inline bool decode_icon(gba::GbaBus& b, std::uint32_t src, std::array<std::uint8
 inline std::uint32_t record(unsigned who) { return game->records + who * kRecordSize; }
 inline std::uint32_t ability(unsigned id) { return game->abilities + id * game->ability_size; }
 
+inline std::uint16_t learned_id(gba::GbaBus& b, std::uint32_t character, unsigned slot) {
+    return b.read16(character + kAbilities + slot * 4u) & kIdMask;
+}
+
 inline bool knows(gba::GbaBus& b, unsigned who, unsigned id) {
     for (unsigned i = 0; i < kAbilitySlots; ++i)
-        if ((b.read16(record(who) + kAbilities + i * 4u) & kIdMask) == id) return true;
+        if (learned_id(b, record(who), i) == id) return true;
     return false;
 }
 
@@ -294,7 +298,7 @@ inline std::vector<unsigned> castable(gba::GbaBus& b) {
     std::vector<unsigned> ids;
     for (const unsigned who : party(b))
         for (unsigned i = 0; i < kAbilitySlots; ++i) {
-            const unsigned id = b.read16(record(who) + kAbilities + i * 4u) & kIdMask;
+            const unsigned id = learned_id(b, record(who), i);
             if (field_psynergy(b, id) && caster(b, id) >= 0) ids.push_back(id);
         }
     std::sort(ids.begin(), ids.end());
