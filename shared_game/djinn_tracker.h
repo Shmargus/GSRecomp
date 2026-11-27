@@ -242,6 +242,19 @@ inline std::string title(const Game& g, const Found& f) {
     return tracker_text::format(gbarecomp::ui_text("Djinn  %d/%d"), f.total, kElements * g.per_element);
 }
 
+// Slots keep their original location even when Random Djinn changes the reward.
+inline std::string entry_name(const Game& g, const Found& f, int slot, bool show_all) {
+    const bool have = (f.have[slot / g.per_element] >> (slot % g.per_element)) & 1u;
+    if (!have && !show_all) return gbarecomp::ui_text("Unfound Djinni");
+    std::string name = tracker_text::name(g.djinn[f.shows[slot]].name);
+    if (!have) name += gbarecomp::ui_text(" (not found yet)");
+    return name;
+}
+
+inline std::string entry_location(const Game& g, int slot) {
+    return tracker_text::route(g.djinn[slot].location);
+}
+
 // One section per element: a header line, tapped or clicked to fold it, over
 // rows of `columns`; the Djinn shrink or grow to fill the space left. Unfound
 // Djinn are question marks unless showing all. Pointing at (or tapping) one
@@ -297,17 +310,11 @@ inline void draw_contents(const Game& g, const Found& f) {
         ImGui::Dummy(ImVec2(cell * g.columns, cell * element_rows));
     }
     if (hovered >= 0) {
-        const bool have_it = (f.have[hovered / g.per_element] >> (hovered % g.per_element)) & 1u;
         ImGui::BeginTooltip();
-        if (show_all || have_it)
-            ImGui::TextColored(kGold, "%s%s", tracker_text::name(g.djinn[f.shows[std::size_t(hovered)]].name).c_str(),
-                have_it ? "" : gbarecomp::ui_text(" (not found yet)"));
-        else
-            ImGui::TextColored(kGold, "%s", gbarecomp::ui_text("Unfound Djinni"));
+        ImGui::TextColored(kGold, "%s", entry_name(g, f, hovered, show_all).c_str());
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() +
             std::max(1.0f, ImGui::GetMainViewport()->WorkSize.x - style.WindowPadding.x * 2));
-        // The slot is the spot, so its location is the spot's own.
-        ImGui::TextUnformatted(tracker_text::route(g.djinn[hovered].location).c_str());
+        ImGui::TextUnformatted(entry_location(g, hovered).c_str());
         ImGui::PopTextWrapPos();
         ImGui::EndTooltip();
     }

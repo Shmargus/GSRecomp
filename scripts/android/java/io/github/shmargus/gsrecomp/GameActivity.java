@@ -9,14 +9,12 @@ import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
 import android.os.Bundle;
 import android.util.Log;
-import android.util.TypedValue;
 import android.view.Display;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.WindowManager;
-import android.widget.Button;
 import android.widget.RelativeLayout;
 
 import androidx.core.graphics.Insets;
@@ -47,10 +45,10 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
     private AlertDialog picker;
     private Set<Integer> pickerTargets;
     private Presentation companion;
-    private Button companionButton;
+    private DjinnTrackerView trackerView;
+    private DjinnTrackerView.Snapshot djinn;
+    private int selectedElement = -1;
     private ViewGroup.LayoutParams fullscreenParams;
-    private int taps;
-    private String djinnCounts = "Djinn";
 
     private WindowInfoTrackerCallbackAdapter windowTracker;
     private FoldingFeature hinge;
@@ -99,7 +97,7 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        if (mBrokenLibraries || (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0) return;
+        if (mBrokenLibraries) return;
         nativeSetenv("GSR_COMPANION_PICKER", "1");
         displays = getSystemService(DisplayManager.class);
         displays.registerDisplayListener(this, null);
@@ -266,12 +264,12 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
         if (fullscreenParams == null) {
             dismissCompanion();
             fullscreenParams = mSurface.getLayoutParams();
-            companionButton = createCounter(this);
-            mLayout.addView(companionButton);
-            Log.i(TAG, "Companion attached in other pane taps=" + taps);
+            trackerView = createTracker(this);
+            mLayout.addView(trackerView);
+            Log.i(TAG, "Companion attached in other pane");
         }
         place(mSurface, game);
-        place(companionButton, other);
+        place(trackerView, other);
         return true;
     }
 
@@ -289,10 +287,8 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
 
     private void clearPanes() {
         if (fullscreenParams == null) return;
-        companionButton.setOnTouchListener(null);
-        companionButton.setOnClickListener(null);
-        mLayout.removeView(companionButton);
-        companionButton = null;
+        mLayout.removeView(trackerView);
+        trackerView = null;
         mSurface.setLayoutParams(fullscreenParams);
         fullscreenParams = null;
     }
@@ -300,58 +296,38 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
     private void showCompanion(Display display) {
         Presentation window = new Presentation(this, display);
         window.getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
-        Button button = createCounter(window.getContext());
-        window.setContentView(button);
+        DjinnTrackerView tracker = createTracker(window.getContext());
+        window.setContentView(tracker);
         window.setOnDismissListener(dialog -> {
-            button.setOnTouchListener(null);
-            button.setOnClickListener(null);
             if (companion == window) {
                 companion = null;
-                companionButton = null;
+                trackerView = null;
             }
             Log.i(TAG, "Companion dismissed display=" + display.getDisplayId());
         });
         window.show();
         companion = window;
-        companionButton = button;
-        Log.i(TAG, "Companion attached display=" + display.getDisplayId() + " taps=" + taps);
+        trackerView = tracker;
+        Log.i(TAG, "Companion attached display=" + display.getDisplayId());
     }
 
-    // Called by the native game. Keep the latest text even while its view is
-    // detached, so moving the companion or resuming needs no guest frame.
-    public void setDjinnCounts(int perElement, int venus, int mercury, int mars, int jupiter) {
+    // A game owns its snapshot and selection while displays come and go.
+    // Native publishes copied, element-major rows using the same text as Menu > Trackers.
+    public void setDjinnTracker(String title, String[] elements, String[] names, String[] locations) {
         runOnUiThread(() -> {
-            String limit = "/" + perElement;
-            djinnCounts = "Djinn  " + (venus + mercury + mars + jupiter) + "/" + (4 * perElement)
-                    + "\n\nVenus  " + venus + limit + "\nMercury  " + mercury + limit
-                    + "\nMars  " + mars + limit + "\nJupiter  " + jupiter + limit;
-            if (companionButton != null) updateCounter(companionButton);
+            djinn = new DjinnTrackerView.Snapshot(title, elements, names, locations);
+            if (trackerView != null) trackerView.show(djinn, selectedElement);
         });
     }
 
-    private void updateCounter(Button button) {
-        button.setText(djinnCounts + "\n\nTaps " + taps);
-    }
-
-    private Button createCounter(Context context) {
-        Button button = new Button(context);
-        button.setFocusable(false); // D-pad and gamepad events stay with SDL.
-        button.setAllCaps(false);
-        button.setTextColor(0xfff2ead1);
-        button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xff263348));
-        button.setAutoSizeTextTypeUniformWithConfiguration(10, 28, 1, TypedValue.COMPLEX_UNIT_SP);
-        updateCounter(button);
-        button.setOnTouchListener((view, event) -> {
-            traceTouch("Companion", view.getDisplay(), event);
-            return false; // Let the Button recognize the click.
+    private DjinnTrackerView createTracker(Context context) {
+        DjinnTrackerView view = new DjinnTrackerView(context, element -> {
+            selectedElement = element;
+            if (trackerView != null) trackerView.show(djinn, element);
+            Log.d(TAG, "Companion selected element=" + element);
         });
-        button.setOnClickListener(view -> {
-            if (!view.isAttachedToWindow()) return;
-            ++taps;
-            updateCounter(button);
-            Log.i(TAG, "Companion click display=" + view.getDisplay().getDisplayId() + " taps=" + taps);
-        });
-        return button;
+        view.show(djinn, selectedElement);
+        return view;
     }
 
     @Override
@@ -381,11 +357,11 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
         if (companion != null) {
             companion.dismiss();
             companion = null;
-            companionButton = null;
+            trackerView = null;
         }
     }
 
-    private void stopProbe() {
+    private void stopCompanion() {
         if (!resumed) return;
         resumed = false;
         dismissPicker();
@@ -396,13 +372,13 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
 
     @Override
     protected void onPause() {
-        stopProbe();
+        stopCompanion();
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
-        stopProbe();
+        stopCompanion();
         if (displays != null) displays.unregisterDisplayListener(this);
         super.onDestroy();
     }

@@ -11,6 +11,7 @@
 #include "android_display.h"
 #include <chrono>
 #include <cstdlib>
+#include <utility>
 #endif
 
 namespace gsr::trackers {
@@ -28,13 +29,28 @@ inline void update_companion() {
     if (now < next_check) return;
     next_check = now + std::chrono::milliseconds(250);
     const auto& game = *djinn_tracker::game;
-    const auto counts = djinn_tracker::found_now(game).found;
-    static std::array<int, djinn_tracker::kElements> last_counts{};
-    static int last_limit = 0;
-    if (game.per_element == last_limit && counts == last_counts) return;
-    if (android_set_djinn_counts(game.per_element, counts[0], counts[1], counts[2], counts[3])) {
-        last_counts = counts;
-        last_limit = game.per_element;
+    auto found = djinn_tracker::found_now(game);
+    const bool show_all = gbarecomp::game_option_get(djinn_tracker::kShowAllKey, 0) != 0;
+    const bool localized = tracker_text::ready.load(std::memory_order_acquire);
+    static djinn_tracker::Found last;
+    static bool last_show_all = false, last_localized = false;
+    if (found.have == last.have && found.shows == last.shows &&
+        show_all == last_show_all && localized == last_localized) return;
+
+    std::vector<std::string> elements, names, locations;
+    for (int e = 0; e < djinn_tracker::kElements; ++e) {
+        elements.push_back(tracker_text::format("%s  %d/%d",
+            gbarecomp::ui_text(djinn_tracker::kElementNames[e]), found.found[e], game.per_element));
+        for (int i = 0; i < game.per_element; ++i) {
+            const int slot = e * game.per_element + i;
+            names.push_back(djinn_tracker::entry_name(game, found, slot, show_all));
+            locations.push_back(djinn_tracker::entry_location(game, slot));
+        }
+    }
+    if (android_set_djinn_tracker(djinn_tracker::title(game, found), elements, names, locations)) {
+        last = std::move(found);
+        last_show_all = show_all;
+        last_localized = localized;
     }
 }
 #endif

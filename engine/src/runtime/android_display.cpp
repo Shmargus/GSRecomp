@@ -56,17 +56,41 @@ void android_set_frame_rate(double hz) {
     std::fprintf(stderr, "[frame-rate] asked the system for %.3f Hz\n", hz);
 }
 
-bool android_set_djinn_counts(int per_element, int venus, int mercury, int mars, int jupiter) {
+namespace {
+jobjectArray strings(JNIEnv* env, jclass string_type, const std::vector<std::string>& values) {
+    auto array = env->NewObjectArray(static_cast<jsize>(values.size()), string_type, nullptr);
+    if (!array) return nullptr;
+    for (jsize i = 0; i < static_cast<jsize>(values.size()); ++i) {
+        jstring value = env->NewStringUTF(values[i].c_str());
+        if (!value) return nullptr;
+        env->SetObjectArrayElement(array, i, value);
+        env->DeleteLocalRef(value);
+        if (env->ExceptionCheck()) return nullptr;
+    }
+    return array;
+}
+}
+
+bool android_set_djinn_tracker(const std::string& title, const std::vector<std::string>& elements,
+                              const std::vector<std::string>& names, const std::vector<std::string>& locations) {
     auto* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
     if (!env) return false;
-    auto activity = static_cast<jobject>(SDL_AndroidGetActivity());
-    if (!activity) return false;
-    jclass type = env->GetObjectClass(activity);
-    jmethodID method = type ? env->GetMethodID(type, "setDjinnCounts", "(IIIII)V") : nullptr;
-    if (method) env->CallVoidMethod(activity, method, per_element, venus, mercury, mars, jupiter);
-    const bool delivered = method && !env->ExceptionCheck();
+    if (env->PushLocalFrame(12) < 0) {
+        env->ExceptionClear();
+        return false;
+    }
+    jobject activity = static_cast<jobject>(SDL_AndroidGetActivity());
+    jclass type = activity ? env->GetObjectClass(activity) : nullptr;
+    jmethodID method = type ? env->GetMethodID(type, "setDjinnTracker",
+        "(Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;)V") : nullptr;
+    jclass string_type = method ? env->FindClass("java/lang/String") : nullptr;
+    jstring heading = string_type ? env->NewStringUTF(title.c_str()) : nullptr;
+    jobjectArray buttons = heading ? strings(env, string_type, elements) : nullptr;
+    jobjectArray entries = buttons ? strings(env, string_type, names) : nullptr;
+    jobjectArray routes = entries ? strings(env, string_type, locations) : nullptr;
+    if (routes) env->CallVoidMethod(activity, method, heading, buttons, entries, routes);
+    const bool delivered = routes && !env->ExceptionCheck();
     if (env->ExceptionCheck()) env->ExceptionClear();
-    if (type) env->DeleteLocalRef(type);
-    env->DeleteLocalRef(activity);
+    env->PopLocalFrame(nullptr);
     return delivered;
 }

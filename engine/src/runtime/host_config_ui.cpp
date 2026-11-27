@@ -1236,7 +1236,7 @@ void draw_video_page(ConfigUiState* st) {
                 : "Size of the game window. Applied when you let go of the slider.");
             if (setting_checkbox("Fullscreen", &st->fullscreen)) st->video_changed = true;
 #else
-            // GameActivity enables the chooser when it owns the debug companion.
+            // GameActivity enables the chooser when it owns the companion.
             if (SDL_getenv("GSR_COMPANION_PICKER") && native_button("Companion screen")) {
                 constexpr Uint32 kChooseCompanion = 0x8000; // SDLActivity.COMMAND_USER
                 SDL_AndroidSendMessage(kChooseCompanion, 0);
