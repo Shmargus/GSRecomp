@@ -21,6 +21,7 @@ import android.widget.TextView;
 final class CompanionSkin {
     final int[] palette;
     final String map, journal, settings, volume, mute, party, hp, pp, noParty;
+    final String video, display, back, companionScreen, showFps, sharpPixels, vsync, viewSize, aspectRatio;
     private final Bitmap atlas, gold;
     private final byte[] advances;
     private final boolean[] printable = new boolean[256];
@@ -48,6 +49,15 @@ final class CompanionSkin {
         hp = labels[6];
         pp = labels[7];
         noParty = labels[8];
+        video = labels[9];
+        display = labels[10];
+        back = labels[11];
+        companionScreen = labels[12];
+        showFps = labels[13];
+        sharpPixels = labels[14];
+        vsync = labels[15];
+        viewSize = labels[16];
+        aspectRatio = labels[17];
         palette = colors(raw);
         advances = widths;
         int[] normal = new int[128 * 128], selected = new int[normal.length];

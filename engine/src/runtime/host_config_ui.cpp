@@ -281,7 +281,10 @@ void apply_pending_menu_art() {
     if (std::getenv("GSR_COMPANION_PICKER"))
         android_set_companion_skin(tiles.data(), widths.data(), palette.data(),
             {ui_text("Map"), ui_text("Journal"), ui_text("Settings"), ui_text("Volume"), ui_text("Mute"),
-             ui_text("Party"), ui_text("HP"), ui_text("PP"), ui_text("No party members")});
+             ui_text("Party"), ui_text("HP"), ui_text("PP"), ui_text("No party members"),
+             ui_text("Video"), ui_text("Display"), ui_text("< Back"), ui_text("Companion screen"),
+             ui_text("Show FPS"), ui_text("Sharp pixels"), ui_text("V-Sync"), ui_text("View size"),
+             ui_text("Aspect ratio")});
 #endif
     g_menu_art_ready = upload_menu_texture(tiles.data(), palette.data());
     auto palette_color = [&](int i) {
@@ -1258,8 +1261,7 @@ void draw_video_page(ConfigUiState* st) {
         if (groups) ImGui::TableNextColumn();
         {
             SettingsPanel panel("Picture");
-            const bool sharp_fill = st->aspect_view_available && st->widescreen &&
-                                    st->aspect == ViewAspectMinimalSharpPixels;
+            const bool sharp_fill = st->sharp_pixels_locked();
             if (sharp_fill) ImGui::BeginDisabled();
             if (setting_checkbox("Sharp pixels", &st->integer_scale))
                 st->video_changed = true;
@@ -1270,16 +1272,13 @@ void draw_video_page(ConfigUiState* st) {
             caption("Synchronizes frames with the display to prevent tearing.");
             // View size sits right above Aspect ratio, which only applies to
             // Wide and Extra Wide.
-            if (st->fixed_view_modes_available && st->fixed_view_mode_count > 1 &&
-                st->fixed_view_mode_labels) {
-                const int mode = std::clamp(st->fixed_view_mode, 0,
-                                            st->fixed_view_mode_count - 1);
+            const int mode_count = st->display_mode_count();
+            if (mode_count) {
+                const int mode = std::clamp(st->fixed_view_mode, 0, mode_count - 1);
                 if (setting_combo("View size", st->fixed_view_mode_labels[mode])) {
-                    for (int i = 0; i < st->fixed_view_mode_count; ++i) {
+                    for (int i = 0; i < mode_count; ++i) {
                         if (native_selectable(st->fixed_view_mode_labels[i], i == mode)) {
-                            st->fixed_view_mode = i;
-                            st->widescreen = i != 0;
-                            st->enhancements_changed = true;
+                            st->select_display_mode(i);
                         }
                         if (i == mode) ImGui::SetItemDefaultFocus();
                     }
@@ -1289,16 +1288,14 @@ void draw_video_page(ConfigUiState* st) {
                         "or Extra Wide.");
             }
             // Only changes the picture in Expanded View (a wider-than-3:2 view).
-            const bool aspect_active = st->widescreen_available && st->widescreen;
-            const int aspect_count = st->aspect_view_available ? kViewAspectCount : 2;
+            const bool aspect_active = st->can_change_aspect();
+            const int aspect_count = st->display_aspect_count();
             const int aspect_choice = std::clamp(st->aspect, 0, aspect_count - 1);
             if (!aspect_active) ImGui::BeginDisabled();
             if (setting_combo("Aspect ratio", kViewAspectLabels[aspect_choice])) {
                 for (int i = 0; i < aspect_count; ++i) {
                     if (native_selectable(kViewAspectLabels[i], i == aspect_choice)) {
-                        st->aspect = i;
-                        if (i == ViewAspectMinimalSharpPixels) st->integer_scale = true;
-                        st->video_changed = true;
+                        st->select_display_aspect(i);
                     }
                     if (i == aspect_choice) ImGui::SetItemDefaultFocus();
                 }

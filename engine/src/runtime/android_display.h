@@ -25,3 +25,17 @@ union SDL_Event;
 // Companion gestures travel on SDL's event queue to the owning game pump.
 bool android_take_audio_event(const SDL_Event& event, int& volume, bool& mute);
 bool android_set_companion_audio(int volume, bool mute, int max_volume);
+
+namespace gbarecomp { struct ConfigUiState; }
+bool android_take_display_event(const SDL_Event& event, gbarecomp::ConfigUiState& settings);
+bool android_companion_back();
+
+struct CompanionDisplayState {
+    bool show_fps, sharp_pixels, sharp_locked, vsync;
+    int mode, mode_count, aspect, aspect_count;
+    bool aspect_enabled;
+    bool operator==(const CompanionDisplayState&) const = default;
+};
+bool android_set_companion_display(const CompanionDisplayState& state,
+                                   const std::vector<std::string>& modes,
+                                   const std::vector<std::string>& aspects);

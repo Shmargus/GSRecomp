@@ -66,6 +66,7 @@
 #endif
 #if defined(__ANDROID__)
 #include "android_display.h"
+#include <optional>
 #endif
 #include "gl_platform.h"
 #include "touch_controls.h"
@@ -543,6 +544,7 @@ struct Backend {
 #ifdef __ANDROID__
     int          companion_volume = -1; // publish the loaded settings on the first pump
     bool         companion_mute = false;
+    std::optional<CompanionDisplayState> companion_display;
 #endif
     // Readouts: actual SDL_RenderPresent calls/sec and guest emulation speed.
     // The latter advances from every guest frame, including Turbo frames that
@@ -2733,6 +2735,9 @@ void HostWindow::set_fixed_view_modes(bool on, const FixedViewMode* modes,
                                       int count, int active_mode) {
     if (!open_ || !impl_) return;
     auto* b = static_cast<Backend*>(impl_);
+#ifdef __ANDROID__
+    b->companion_display.reset(); // New labels may have the same number of choices.
+#endif
     b->fixed_view_modes.clear();
     b->fixed_view_mode_labels.clear();
     if (modes && count > 0) {
@@ -3696,6 +3701,11 @@ HostWindow::Events HostWindow::pump() {
             }
         };
 #ifdef __ANDROID__
+        if (android_take_display_event(e, b->cfg)) {
+            b->companion_display.reset(); // Also acknowledge a rejected or superseded edit.
+            finish_event();
+            continue;
+        }
         if (android_take_audio_event(e, b->cfg.volume, b->cfg.mute)) {
             // A simultaneous host edit can leave the final value unchanged.
             // Acknowledge the gesture with that value on the next publish.
@@ -3853,6 +3863,13 @@ HostWindow::Events HostWindow::pump() {
             // the rebind menu.
             SDL_Keycode sym = e.key.keysym.sym;
             Uint16 mods = e.key.keysym.mod;
+#ifdef __ANDROID__
+            // The stock menu and its modals already had first refusal above.
+            if (sym == SDLK_AC_BACK && android_companion_back()) {
+                finish_event();
+                continue;
+            }
+#endif
             // Android's Back button is the phone's Escape.
             if (sym == SDLK_ESCAPE || sym == SDLK_AC_BACK) {
                 ev.quit = true;
@@ -4241,6 +4258,23 @@ HostWindow::Events HostWindow::pump() {
             b->widescreen_config_present = true;
             b->cfg.enhancements_changed = false;
         }
+#ifdef __ANDROID__
+        const CompanionDisplayState display{
+            b->fps_readout, b->integer_scale, b->cfg.sharp_pixels_locked(), b->vsync,
+            b->fixed_view_mode, b->cfg.display_mode_count(),
+            std::clamp(b->aspect, 0, b->cfg.display_aspect_count() - 1),
+            b->cfg.display_aspect_count(), b->cfg.can_change_aspect()
+        };
+        if (b->companion_display != display) {
+            std::vector<std::string> modes, aspects;
+            for (int i = 0; i < display.mode_count; ++i)
+                modes.emplace_back(ui_text(b->cfg.fixed_view_mode_labels[i]));
+            for (int i = 0; i < display.aspect_count; ++i)
+                aspects.emplace_back(ui_text(kViewAspectLabels[i]));
+            if (android_set_companion_display(display, modes, aspects))
+                b->companion_display = display;
+        }
+#endif
         runtime_publish_view_mode(b->fixed_view_mode);
         publish_view_aspect(b->aspect, aspect_choice_count(b));
         runtime_publish_no_slowdown(

@@ -21,6 +21,8 @@ final class CompanionView extends LinearLayout {
 
     private final Consumer<Tab> selectTab;
     private final IntConsumer selectElement;
+    private final Consumer<CompanionSettingsView.Page> selectPage;
+    private final Runnable chooseScreen;
     private final Consumer<CompanionView> restore;
     private CompanionSkin skin;
     private int densityDpi;
@@ -32,10 +34,13 @@ final class CompanionView extends LinearLayout {
     private DjinnTrackerView journal;
     private Chart chart;
 
-    CompanionView(Context context, Consumer<Tab> tab, IntConsumer element, Consumer<CompanionView> restore) {
+    CompanionView(Context context, Consumer<Tab> tab, IntConsumer element,
+                  Consumer<CompanionSettingsView.Page> page, Runnable chooseScreen, Consumer<CompanionView> restore) {
         super(context);
         selectTab = tab;
         selectElement = element;
+        selectPage = page;
+        this.chooseScreen = chooseScreen;
         this.restore = restore;
         setOrientation(VERTICAL);
         setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
@@ -87,7 +92,7 @@ final class CompanionView extends LinearLayout {
         addView(party, -1, -1);
         journal = new DjinnTrackerView(c, skin, selectElement);
         addView(journal, -1, -1);
-        settings = new CompanionSettingsView(c, skin);
+        settings = new CompanionSettingsView(c, skin, selectPage, chooseScreen);
         addView(settings, -1, -1);
     }
 
@@ -110,6 +115,14 @@ final class CompanionView extends LinearLayout {
 
     void party(String[] names, int[] stats) {
         if (party != null) party.show(names, stats);
+    }
+
+    void display(CompanionSettingsView.DisplayState state) {
+        if (settings != null) settings.showDisplay(state);
+    }
+
+    void settingsPage(CompanionSettingsView.Page page) {
+        if (settings != null) settings.page(page);
     }
 
     void audio(int volume, boolean mute, int maxVolume) {

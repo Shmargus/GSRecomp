@@ -46,12 +46,15 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
     private AlertDialog picker;
     private Set<Integer> pickerTargets;
     private Presentation companion;
-    private CompanionView companionView;
+    // The SDL thread also checks these three fields when the host passes Android Back.
+    private volatile CompanionView companionView;
     private CompanionSkin menuSkin;
     private Bitmap chart;
     private String area = "";
     private int markerX = -1, markerY = -1;
-    private CompanionView.Tab selectedTab = CompanionView.Tab.Map;
+    private volatile CompanionSettingsView.Page settingsPage = CompanionSettingsView.Page.Root;
+    private CompanionSettingsView.DisplayState displayState;
+    private volatile CompanionView.Tab selectedTab = CompanionView.Tab.Map;
     private int volume = -1, maxVolume;
     private boolean mute;
     private String[] partyNames = {};
@@ -160,9 +163,13 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
     @Override
     protected boolean onUnhandledMessage(int command, Object param) {
         if (command != COMMAND_USER) return super.onUnhandledMessage(command, param);
+        chooseCompanionScreen();
+        return true;
+    }
+
+    private void chooseCompanionScreen() {
         Display host = getWindow().getDecorView().getDisplay();
         if (resumed && host != null && picker == null) showPicker(host);
-        return true;
     }
 
     private void showPicker(Display host) {
@@ -365,11 +372,40 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
         });
     }
 
+    public void setCompanionDisplay(boolean fps, boolean sharp, boolean sharpLocked, boolean vsync,
+                                    int mode, int aspect, boolean aspectEnabled, String[] modes, String[] aspects) {
+        runOnUiThread(() -> {
+            displayState = new CompanionSettingsView.DisplayState(fps, sharp, sharpLocked, vsync,
+                    mode, aspect, aspectEnabled, modes, aspects);
+            if (companionView != null) companionView.display(displayState);
+        });
+    }
+
+    private void selectSettingsPage(CompanionSettingsView.Page page) {
+        settingsPage = page;
+        if (companionView != null) companionView.settingsPage(page);
+    }
+
+    private boolean companionHasBack() {
+        return companionView != null && selectedTab == CompanionView.Tab.Settings
+                && settingsPage != CompanionSettingsView.Page.Root;
+    }
+
+    public boolean backFromCompanionSettings() {
+        if (!companionHasBack()) return false;
+        runOnUiThread(() -> {
+            if (companionHasBack()) selectSettingsPage(settingsPage.parent());
+        });
+        return true;
+    }
+
     private void restore(CompanionView view) {
         view.skin(menuSkin);
         view.tab(selectedTab);
         view.party(partyNames, partyStats);
         view.audio(volume, mute, maxVolume);
+        view.display(displayState);
+        view.settingsPage(settingsPage);
         view.djinn(djinn, selectedElement);
         view.map(area, chart, markerX, markerY);
     }
@@ -383,7 +419,7 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
             selectedElement = element;
             if (companionView != null) companionView.djinn(djinn, element);
             Log.d(TAG, "Companion selected element=" + element);
-        }, this::restore);
+        }, this::selectSettingsPage, this::chooseCompanionScreen, this::restore);
         restore(view);
         return view;
     }
