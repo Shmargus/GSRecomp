@@ -454,6 +454,7 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Map", "Mappa"},
     {"Journal", "Diario"},
     {"Unknown area", "Luogo sconosciuto"},
+    {"No tracked treasure here", "Nessun tesoro registrato qui"},
     {"Unfound Djinni", "Djinn non trovato"},
     {"Chests", "Forzieri"},
     {"Treasure", "Tesoro"},

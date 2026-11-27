@@ -13,6 +13,7 @@ void android_set_frame_rate(double hz);
 // Copies one tracker update to the game activity. False if it could not be delivered.
 bool android_set_djinn_tracker(const std::string& title, const std::vector<std::string>& elements,
                               const std::vector<std::string>& names, const std::vector<std::string>& locations);
+bool android_set_treasure(const std::string& area, const std::string& progress, const std::vector<std::string>& rows);
 
 // Four values per name in party order: current/max HP, then current/max PP.
 bool android_set_party(const std::vector<std::string>& names, const std::vector<int>& stats);

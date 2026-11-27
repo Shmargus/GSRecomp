@@ -2,6 +2,7 @@
 // optional GPU field capture. Never run the guest map menu to obtain a chart.
 #pragma once
 #include "android_display.h"
+#include "companion_treasure.h"
 #include "gba_bus.h"
 #include "treasure_tracker.h"
 #include <chrono>
@@ -93,6 +94,7 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
         last_key = key;
         had_location = located;
     }
+    companion_treasure::publish(located && map != 1);
     static Chart art;
     static bool attempted = false, sent = false;
     if (marker.x >= 0 && !attempted) {

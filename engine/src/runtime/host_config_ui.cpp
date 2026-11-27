@@ -287,7 +287,7 @@ void apply_pending_menu_art() {
              ui_text("Party"), ui_text("HP"), ui_text("PP"), ui_text("No party members"),
              ui_text("Video"), ui_text("Display"), ui_text("< Back"), ui_text("Companion screen"),
              ui_text("Show FPS"), ui_text("Sharp pixels"), ui_text("V-Sync"), ui_text("View size"),
-             ui_text("Aspect ratio")});
+             ui_text("Aspect ratio"), ui_text("Djinn"), ui_text("Treasure")});
 #endif
     g_menu_art_ready = upload_menu_texture(tiles.data(), palette.data());
     auto palette_color = [&](int i) {

@@ -155,13 +155,13 @@ const gsr::tracker_text::Config kTrackerText = {gsr::tracker_text::tla_data::nam
 void tla_trackers_sample() {
     auto* bus = gbarecomp::active_bus();
     if (!bus) return;
+    gsr::trackers::sample(bus->ewram_ptr(), bus->rom_ptr(), bus->rom_size(), &tla_tracker_reward,
+                          &tla_tracker_gift);
 #ifdef __ANDROID__
     tla_publish_menu_art();
     gsr::companion_map::tla::update(*bus);
     gsr::companion_party::sample(*bus, kTlaMapIdAddr);
 #endif
-    gsr::trackers::sample(bus->ewram_ptr(), bus->rom_ptr(), bus->rom_size(), &tla_tracker_reward,
-                          &tla_tracker_gift);
 }
 
 void tla_install_trackers() { gsr::trackers::install(kDjinnGame, kTreasureGame, kTrackerText); }

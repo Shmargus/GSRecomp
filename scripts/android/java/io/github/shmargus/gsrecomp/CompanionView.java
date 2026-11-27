@@ -21,6 +21,7 @@ final class CompanionView extends LinearLayout {
 
     private final Consumer<Tab> selectTab;
     private final IntConsumer selectElement;
+    private final Consumer<CompanionJournalView.Page> selectJournal;
     private final Consumer<CompanionSettingsView.Page> selectPage;
     private final Runnable chooseScreen;
     private final Consumer<CompanionView> restore;
@@ -31,14 +32,16 @@ final class CompanionView extends LinearLayout {
     private CompanionPartyView party;
     private CompanionSettingsView settings;
     private LinearLayout exploration;
-    private DjinnTrackerView journal;
+    private CompanionJournalView journal;
     private Chart chart;
 
     CompanionView(Context context, Consumer<Tab> tab, IntConsumer element,
-                  Consumer<CompanionSettingsView.Page> page, Runnable chooseScreen, Consumer<CompanionView> restore) {
+                  Consumer<CompanionJournalView.Page> journalPage, Consumer<CompanionSettingsView.Page> page,
+                  Runnable chooseScreen, Consumer<CompanionView> restore) {
         super(context);
         selectTab = tab;
         selectElement = element;
+        selectJournal = journalPage;
         selectPage = page;
         this.chooseScreen = chooseScreen;
         this.restore = restore;
@@ -90,7 +93,7 @@ final class CompanionView extends LinearLayout {
         exploration.addView(chart, new LayoutParams(-1, 0, 1));
         party = new CompanionPartyView(c, skin);
         addView(party, -1, -1);
-        journal = new DjinnTrackerView(c, skin, selectElement);
+        journal = new CompanionJournalView(c, skin, selectJournal, selectElement);
         addView(journal, -1, -1);
         settings = new CompanionSettingsView(c, skin, selectPage, chooseScreen);
         addView(settings, -1, -1);
@@ -136,7 +139,15 @@ final class CompanionView extends LinearLayout {
     }
 
     void djinn(DjinnTrackerView.Snapshot data, int element) {
-        if (journal != null) journal.show(data, element);
+        if (journal != null) journal.djinn(data, element);
+    }
+
+    void journalPage(CompanionJournalView.Page page) {
+        if (journal != null) journal.page(page);
+    }
+
+    void treasure(String area, String progress, String[] rows) {
+        if (journal != null) journal.treasure(area, progress, rows);
     }
 
     static Bitmap chart(int width, int height, byte[] tiles, short[] raw) {

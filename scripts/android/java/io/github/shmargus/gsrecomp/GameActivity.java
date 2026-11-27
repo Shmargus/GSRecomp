@@ -27,6 +27,9 @@ public class GameActivity extends CompanionActivity {
     private int[] partyStats = {};
     private DjinnTrackerView.Snapshot djinn;
     private int selectedElement = -1;
+    private CompanionJournalView.Page journalPage = CompanionJournalView.Page.Djinn;
+    private String treasureArea = "", treasureProgress = "";
+    private String[] treasureRows = {};
 
     @Override
     protected String part() { return "game"; }
@@ -48,6 +51,15 @@ public class GameActivity extends CompanionActivity {
         runOnUiThread(() -> {
             djinn = new DjinnTrackerView.Snapshot(title, elements, names, locations);
             if (companionView != null) companionView.djinn(djinn, selectedElement);
+        });
+    }
+
+    public void setTreasure(String area, String progress, String[] rows) {
+        runOnUiThread(() -> {
+            treasureArea = area;
+            treasureProgress = progress;
+            treasureRows = rows;
+            if (companionView != null) companionView.treasure(area, progress, rows);
         });
     }
 
@@ -121,6 +133,8 @@ public class GameActivity extends CompanionActivity {
         view.display(displayState);
         view.settingsPage(settingsPage);
         view.djinn(djinn, selectedElement);
+        view.treasure(treasureArea, treasureProgress, treasureRows);
+        view.journalPage(journalPage);
         view.map(area, chart, markerX, markerY);
     }
 
@@ -134,6 +148,9 @@ public class GameActivity extends CompanionActivity {
             selectedElement = element;
             if (companionView != null) companionView.djinn(djinn, element);
             Log.d(TAG, "Companion selected element=" + element);
+        }, page -> {
+            journalPage = page;
+            if (companionView != null) companionView.journalPage(page);
         }, this::selectSettingsPage, this::chooseCompanionScreen, this::restore);
         restore(view);
         companionView = view;

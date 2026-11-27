@@ -130,6 +130,17 @@ jshortArray colors(JNIEnv* env, const std::uint16_t* src, int count) {
 }
 }
 
+bool android_set_treasure(const std::string& area, const std::string& progress, const std::vector<std::string>& rows) {
+    return companion_call("setTreasure", "(Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;)V",
+        [&](JNIEnv* env, jobject activity, jmethodID method) {
+            auto name = env->NewStringUTF(area.c_str());
+            auto count = name ? env->NewStringUTF(progress.c_str()) : nullptr;
+            auto type = count ? env->FindClass("java/lang/String") : nullptr;
+            auto entries = type ? strings(env, type, rows) : nullptr;
+            if (entries) env->CallVoidMethod(activity, method, name, count, entries);
+        });
+}
+
 bool android_set_party(const std::vector<std::string>& names, const std::vector<int>& stats) {
     return companion_call("setParty", "([Ljava/lang/String;[I)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
