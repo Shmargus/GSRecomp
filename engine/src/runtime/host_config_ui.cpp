@@ -88,6 +88,9 @@ void config_ui_open_cheats() {
 #ifdef GBARECOMP_HAVE_IMGUI
 
 #include <SDL.h>
+#ifdef __ANDROID__
+#include <SDL_system.h>
+#endif
 #include "gl_platform.h"
 #include "touch_ui.h"
 #include "touch_controls.h"
@@ -1232,6 +1235,12 @@ void draw_video_page(ConfigUiState* st) {
                 ? "Leave fullscreen to change the window size."
                 : "Size of the game window. Applied when you let go of the slider.");
             if (setting_checkbox("Fullscreen", &st->fullscreen)) st->video_changed = true;
+#else
+            // GameActivity enables the chooser when it owns the debug companion.
+            if (SDL_getenv("GSR_COMPANION_PICKER") && native_button("Companion screen")) {
+                constexpr Uint32 kChooseCompanion = 0x8000; // SDLActivity.COMMAND_USER
+                SDL_AndroidSendMessage(kChooseCompanion, 0);
+            }
 #endif
             if (setting_checkbox("Show FPS", &st->show_fps)) st->video_changed = true;
             caption("Shows frames drawn per second and game speed in the corner of "

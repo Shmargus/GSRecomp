@@ -1,11 +1,13 @@
 package io.github.shmargus.gsrecomp;
 
+import android.app.AlertDialog;
 import android.app.Presentation;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.res.Configuration;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
+import android.os.Bundle;
 import android.util.Log;
 import android.view.Display;
 import android.view.MotionEvent;
@@ -29,12 +31,20 @@ import androidx.window.layout.WindowLayoutInfo;
 import org.libsdl.app.SDLSurface;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.Set;
 
 // Game window. Runs in its own process (see GsrActivity).
 public class GameActivity extends GsrActivity implements DisplayManager.DisplayListener {
     private static final String TAG = "GSRecomp";
-    // Non-null only while the debug probe is resumed. All callbacks run on the UI thread.
+    // Listen for removal throughout the game, even while its windows are paused.
+    // Display IDs identify a current attachment, never a saved player preference.
     private DisplayManager displays;
+    private boolean resumed;
+    private boolean automatic = true;
+    private Integer selectedDisplay;
+    private AlertDialog picker;
+    private Set<Integer> pickerTargets;
     private Presentation companion;
     private Button paneButton;
     private ViewGroup.LayoutParams fullscreenParams;
@@ -42,12 +52,14 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
 
     private WindowInfoTrackerCallbackAdapter windowTracker;
     private FoldingFeature hinge;
+    private boolean layoutReported;
     private final Consumer<WindowLayoutInfo> layoutListener = this::onWindowLayout;
     private final ViewTreeObserver.OnGlobalLayoutListener contentListener = () -> {
-        if (hinge != null) reconcileDisplays();
+        if (automatic && hinge != null) reconcileDisplays();
     };
 
     private void onWindowLayout(WindowLayoutInfo layout) {
+        layoutReported = true;
         hinge = null;
         for (DisplayFeature feature : layout.getDisplayFeatures()) {
             if (feature instanceof FoldingFeature) {
@@ -74,6 +86,7 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
     @Override
     protected void onStop() {
         windowTracker.removeWindowLayoutInfoListener(layoutListener);
+        layoutReported = false;
         hinge = null;
         super.onStop();
     }
@@ -82,11 +95,19 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
     protected String part() { return "game"; }
 
     @Override
-    protected void onResume() {
-        super.onResume();
-        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0) return;
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        if (mBrokenLibraries || (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0) return;
+        nativeSetenv("GSR_COMPANION_PICKER", "1");
         displays = getSystemService(DisplayManager.class);
         displays.registerDisplayListener(this, null);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (displays == null) return;
+        resumed = true;
         if (mLayout != null) mLayout.getViewTreeObserver().addOnGlobalLayoutListener(contentListener);
         reconcileDisplays();
     }
@@ -103,28 +124,97 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
         reconcileDisplays();
     }
 
-    @Override public void onDisplayAdded(int id) { reconcileDisplays(); }
+    @Override public void onDisplayAdded(int id) { attachmentChanged(id); }
     @Override public void onDisplayChanged(int id) { reconcileDisplays(); }
-    @Override public void onDisplayRemoved(int id) { reconcileDisplays(); }
+    @Override public void onDisplayRemoved(int id) { attachmentChanged(id); }
 
-    private void reconcileDisplays() {
-        if (displays == null) return;
-        Display host = getWindow().getDecorView().getDisplay();
-        if (host == null) return; // Initial resume can precede decor attachment.
+    private void attachmentChanged(int id) {
+        if (selectedDisplay != null && selectedDisplay == id) selectedDisplay = null;
+        if (companion != null && companion.getDisplay().getDisplayId() == id) dismissCompanion();
+        dismissPicker(); // Its rows referred to the previous set of attachments.
+        reconcileDisplays();
+    }
 
-        if (hinge != null && showPanes()) return;
-        clearPanes();
-        ArrayList<Integer> candidates = new ArrayList<>();
-        Display target = null;
+    private LinkedHashMap<Integer, Display> candidates(Display host) {
+        LinkedHashMap<Integer, Display> candidates = new LinkedHashMap<>();
         for (Display display : displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)) {
             if (display.getDisplayId() != host.getDisplayId() && display.isValid()
                     && display.getState() == Display.STATE_ON) {
-                candidates.add(display.getDisplayId());
-                target = display;
+                candidates.put(display.getDisplayId(), display);
             }
         }
-        Log.d(TAG, "Game host=" + host.getDisplayId() + " eligible companions=" + candidates);
-        if (candidates.size() != 1) {
+        return candidates;
+    }
+
+    // Sent by the game's Video > Display page. SDL delivers it on the UI thread.
+    @Override
+    protected boolean onUnhandledMessage(int command, Object param) {
+        if (command != COMMAND_USER) return super.onUnhandledMessage(command, param);
+        Display host = getWindow().getDecorView().getDisplay();
+        if (resumed && host != null && picker == null) showPicker(host);
+        return true;
+    }
+
+    private void showPicker(Display host) {
+        LinkedHashMap<Integer, Display> choices = candidates(host);
+        ArrayList<Integer> ids = new ArrayList<>(choices.keySet());
+        pickerTargets = choices.keySet();
+        ArrayList<String> labels = new ArrayList<>();
+        labels.add("Automatic");
+        labels.add("Single screen");
+        int checked = automatic ? 0 : 1;
+        for (Display display : choices.values()) {
+            int id = display.getDisplayId();
+            if (selectedDisplay != null && selectedDisplay == id) checked = labels.size();
+            labels.add(display.getName() + " (" + id + ")");
+        }
+        picker = new AlertDialog.Builder(this)
+                .setTitle("Companion screen")
+                .setSingleChoiceItems(labels.toArray(new String[0]), checked, (dialog, row) -> {
+                    if (dialog != picker) return;
+                    automatic = row == 0;
+                    selectedDisplay = row < 2 ? null : ids.get(row - 2);
+                    dismissPicker();
+                    reconcileDisplays(); // Validate against the live host and eligible outputs.
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .create();
+        picker.setOnDismissListener(dialog -> {
+            if (picker == dialog) {
+                picker = null;
+                pickerTargets = null;
+            }
+        });
+        picker.show();
+    }
+
+    private void dismissPicker() {
+        if (picker == null) return;
+        picker.dismiss();
+        picker = null;
+        pickerTargets = null;
+    }
+
+    private void reconcileDisplays() {
+        if (!resumed) return;
+        Display host = getWindow().getDecorView().getDisplay();
+        if (host == null) return; // Initial resume can precede decor attachment.
+
+        LinkedHashMap<Integer, Display> candidates = candidates(host);
+        if (picker != null && !candidates.keySet().equals(pickerTargets)) dismissPicker();
+        if (automatic) {
+            // The first fold report can arrive after resume. Avoid flashing a
+            // presentation on another screen while the two panes are measured.
+            if (!layoutReported || (hinge != null && !mLayout.isLaidOut())) return;
+            if (hinge != null && showPanes()) return;
+        }
+        clearPanes();
+        Display target = candidates.get(selectedDisplay);
+        if (target == null) selectedDisplay = null;
+        if (automatic && candidates.size() == 1) target = candidates.values().iterator().next();
+        Log.d(TAG, "Game host=" + host.getDisplayId() + " eligible companions=" + candidates.keySet()
+                + " mode=" + (automatic ? "automatic" : target == null ? "single" : "selected " + selectedDisplay));
+        if (target == null) {
             dismissCompanion();
             return;
         }
@@ -176,6 +266,7 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
             fullscreenParams = mSurface.getLayoutParams();
             paneButton = createCounter(this);
             mLayout.addView(paneButton);
+            Log.i(TAG, "Companion attached in other pane taps=" + taps);
         }
         place(mSurface, game);
         place(paneButton, other);
@@ -196,6 +287,8 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
 
     private void clearPanes() {
         if (paneButton == null) return;
+        paneButton.setOnTouchListener(null);
+        paneButton.setOnClickListener(null);
         mLayout.removeView(paneButton);
         paneButton = null;
         mSurface.setLayoutParams(fullscreenParams);
@@ -205,8 +298,11 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
     private void showCompanion(Display display) {
         Presentation window = new Presentation(this, display);
         window.getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
-        window.setContentView(createCounter(window.getContext()));
+        Button button = createCounter(window.getContext());
+        window.setContentView(button);
         window.setOnDismissListener(dialog -> {
+            button.setOnTouchListener(null);
+            button.setOnClickListener(null);
             if (companion == window) companion = null;
             Log.i(TAG, "Companion dismissed display=" + display.getDisplayId());
         });
@@ -226,6 +322,7 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
             return false; // Let the Button recognize the click.
         });
         button.setOnClickListener(view -> {
+            if (!view.isAttachedToWindow()) return;
             ++taps;
             button.setText("Taps " + taps);
             Log.i(TAG, "Companion click display=" + view.getDisplay().getDisplayId() + " taps=" + taps);
@@ -264,10 +361,9 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
     }
 
     private void stopProbe() {
-        if (displays == null) return;
-        DisplayManager manager = displays;
-        displays = null;
-        manager.unregisterDisplayListener(this);
+        if (!resumed) return;
+        resumed = false;
+        dismissPicker();
         if (mLayout != null) mLayout.getViewTreeObserver().removeOnGlobalLayoutListener(contentListener);
         clearPanes();
         dismissCompanion();
@@ -282,6 +378,7 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
     @Override
     protected void onDestroy() {
         stopProbe();
+        if (displays != null) displays.unregisterDisplayListener(this);
         super.onDestroy();
     }
 }
