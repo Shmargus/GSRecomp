@@ -55,3 +55,18 @@ void android_set_frame_rate(double hz) {
     env->DeleteLocalRef(activity);
     std::fprintf(stderr, "[frame-rate] asked the system for %.3f Hz\n", hz);
 }
+
+bool android_set_djinn_counts(int per_element, int venus, int mercury, int mars, int jupiter) {
+    auto* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
+    if (!env) return false;
+    auto activity = static_cast<jobject>(SDL_AndroidGetActivity());
+    if (!activity) return false;
+    jclass type = env->GetObjectClass(activity);
+    jmethodID method = type ? env->GetMethodID(type, "setDjinnCounts", "(IIIII)V") : nullptr;
+    if (method) env->CallVoidMethod(activity, method, per_element, venus, mercury, mars, jupiter);
+    const bool delivered = method && !env->ExceptionCheck();
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (type) env->DeleteLocalRef(type);
+    env->DeleteLocalRef(activity);
+    return delivered;
+}

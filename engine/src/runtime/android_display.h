@@ -6,3 +6,6 @@
 // instead of refreshing at 120. Used by the game (host_window.cpp) and the
 // collection launcher (collection_main.cpp).
 void android_set_frame_rate(double hz);
+
+// Copies one tracker update to the game activity. False if it could not be delivered.
+bool android_set_djinn_counts(int per_element, int venus, int mercury, int mars, int jupiter);

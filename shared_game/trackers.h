@@ -7,8 +7,37 @@
 #include "tracker_text.h"
 #include <cstddef>
 #include <cstdint>
+#if defined(__ANDROID__) && defined(GBARECOMP_HAVE_IMGUI)
+#include "android_display.h"
+#include <chrono>
+#include <cstdlib>
+#endif
 
 namespace gsr::trackers {
+
+#if defined(__ANDROID__) && defined(GBARECOMP_HAVE_IMGUI)
+inline void (*previous_draw)() = nullptr;
+
+// The host draws during play and in the menu, after the guest has sampled
+// ownership. Use the same spot/ownership interpretation as the Trackers page.
+inline void update_companion() {
+    if (previous_draw) previous_draw();
+    using Clock = std::chrono::steady_clock;
+    static Clock::time_point next_check{};
+    const auto now = Clock::now();
+    if (now < next_check) return;
+    next_check = now + std::chrono::milliseconds(250);
+    const auto& game = *djinn_tracker::game;
+    const auto counts = djinn_tracker::found_now(game).found;
+    static std::array<int, djinn_tracker::kElements> last_counts{};
+    static int last_limit = 0;
+    if (game.per_element == last_limit && counts == last_counts) return;
+    if (android_set_djinn_counts(game.per_element, counts[0], counts[1], counts[2], counts[3])) {
+        last_counts = counts;
+        last_limit = game.per_element;
+    }
+}
+#endif
 
 #ifdef GBARECOMP_HAVE_IMGUI
 // The phone's Trackers page: both trackers at once, the Djinn beside the
@@ -44,6 +73,10 @@ inline void install(const djinn_tracker::Game& djinn, const treasure_tracker::Ga
 #ifdef GBARECOMP_HAVE_IMGUI
 #if defined(__ANDROID__)
     gbarecomp::config_ui_set_trackers_page(draw_page);
+    if (std::getenv("GSR_COMPANION_PICKER")) {
+        previous_draw = gbarecomp::g_config_ui_extra_draw;
+        gbarecomp::g_config_ui_extra_draw = update_companion;
+    }
 #else
     tracker_window::chain(djinn_tracker::window, djinn_tracker::draw);
     tracker_window::chain(treasure_tracker::window, treasure_tracker::draw);

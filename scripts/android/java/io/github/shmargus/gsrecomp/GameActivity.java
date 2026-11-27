@@ -9,6 +9,7 @@ import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
 import android.os.Bundle;
 import android.util.Log;
+import android.util.TypedValue;
 import android.view.Display;
 import android.view.MotionEvent;
 import android.view.View;
@@ -46,9 +47,10 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
     private AlertDialog picker;
     private Set<Integer> pickerTargets;
     private Presentation companion;
-    private Button paneButton;
+    private Button companionButton;
     private ViewGroup.LayoutParams fullscreenParams;
     private int taps;
+    private String djinnCounts = "Djinn";
 
     private WindowInfoTrackerCallbackAdapter windowTracker;
     private FoldingFeature hinge;
@@ -261,15 +263,15 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
             }
         }
         if (game.isEmpty() || other.isEmpty()) return false;
-        if (paneButton == null) {
+        if (fullscreenParams == null) {
             dismissCompanion();
             fullscreenParams = mSurface.getLayoutParams();
-            paneButton = createCounter(this);
-            mLayout.addView(paneButton);
+            companionButton = createCounter(this);
+            mLayout.addView(companionButton);
             Log.i(TAG, "Companion attached in other pane taps=" + taps);
         }
         place(mSurface, game);
-        place(paneButton, other);
+        place(companionButton, other);
         return true;
     }
 
@@ -286,11 +288,11 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
     }
 
     private void clearPanes() {
-        if (paneButton == null) return;
-        paneButton.setOnTouchListener(null);
-        paneButton.setOnClickListener(null);
-        mLayout.removeView(paneButton);
-        paneButton = null;
+        if (fullscreenParams == null) return;
+        companionButton.setOnTouchListener(null);
+        companionButton.setOnClickListener(null);
+        mLayout.removeView(companionButton);
+        companionButton = null;
         mSurface.setLayoutParams(fullscreenParams);
         fullscreenParams = null;
     }
@@ -303,20 +305,42 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
         window.setOnDismissListener(dialog -> {
             button.setOnTouchListener(null);
             button.setOnClickListener(null);
-            if (companion == window) companion = null;
+            if (companion == window) {
+                companion = null;
+                companionButton = null;
+            }
             Log.i(TAG, "Companion dismissed display=" + display.getDisplayId());
         });
         window.show();
         companion = window;
+        companionButton = button;
         Log.i(TAG, "Companion attached display=" + display.getDisplayId() + " taps=" + taps);
+    }
+
+    // Called by the native game. Keep the latest text even while its view is
+    // detached, so moving the companion or resuming needs no guest frame.
+    public void setDjinnCounts(int perElement, int venus, int mercury, int mars, int jupiter) {
+        runOnUiThread(() -> {
+            String limit = "/" + perElement;
+            djinnCounts = "Djinn  " + (venus + mercury + mars + jupiter) + "/" + (4 * perElement)
+                    + "\n\nVenus  " + venus + limit + "\nMercury  " + mercury + limit
+                    + "\nMars  " + mars + limit + "\nJupiter  " + jupiter + limit;
+            if (companionButton != null) updateCounter(companionButton);
+        });
+    }
+
+    private void updateCounter(Button button) {
+        button.setText(djinnCounts + "\n\nTaps " + taps);
     }
 
     private Button createCounter(Context context) {
         Button button = new Button(context);
         button.setFocusable(false); // D-pad and gamepad events stay with SDL.
         button.setAllCaps(false);
-        button.setTextSize(32);
-        button.setText("Taps " + taps);
+        button.setTextColor(0xfff2ead1);
+        button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xff263348));
+        button.setAutoSizeTextTypeUniformWithConfiguration(10, 28, 1, TypedValue.COMPLEX_UNIT_SP);
+        updateCounter(button);
         button.setOnTouchListener((view, event) -> {
             traceTouch("Companion", view.getDisplay(), event);
             return false; // Let the Button recognize the click.
@@ -324,7 +348,7 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
         button.setOnClickListener(view -> {
             if (!view.isAttachedToWindow()) return;
             ++taps;
-            button.setText("Taps " + taps);
+            updateCounter(button);
             Log.i(TAG, "Companion click display=" + view.getDisplay().getDisplayId() + " taps=" + taps);
         });
         return button;
@@ -357,6 +381,7 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
         if (companion != null) {
             companion.dismiss();
             companion = null;
+            companionButton = null;
         }
     }
 
