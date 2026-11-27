@@ -124,6 +124,10 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
             if (!id) break;
             if (!spells.empty()) spells += '\n';
             spells += psynergy_name(bus, id);
+            if (id == radial_psynergy::kCure && radial_psynergy::game && id < radial_psynergy::game->ability_count) {
+                const int cost = bus.read8(radial_psynergy::ability(id) + radial_psynergy::kCostOffset);
+                spells += tracker_text::format(" (%d %s)", cost, gbarecomp::ui_text("PP"));
+            }
         }
     }
     const char* herb = tracker_text::decoded_reward_name(kHerb, false);
