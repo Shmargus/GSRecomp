@@ -1,0 +1,39 @@
+plugins {
+    id 'com.android.application' version '8.13.2'
+}
+
+layout.buildDirectory.set(file("$stageDir/build"))
+
+android {
+    namespace appId
+    compileSdk compileApi.toInteger()
+    buildToolsVersion buildTools
+
+    defaultConfig {
+        applicationId appId
+        minSdk minApi.toInteger()
+        targetSdk targetApi.toInteger()
+        versionCode appVersionCode.toInteger()
+        versionName appVersionName
+        manifestPlaceholders = [gameExported: debuggableApk]
+    }
+    buildTypes.release {
+        debuggable debuggableApk.toBoolean()
+    }
+    packaging.jniLibs.useLegacyPackaging = true // The launcher executes the extracted tools.
+    sourceSets.main {
+        java.srcDirs = ['java', "$sdlSource/android-project/app/src/main/java"]
+        manifest.srcFile 'AndroidManifest.xml.in'
+        res.srcDirs = ["$stageDir/res"]
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.8.0' // Consumer in the Java listener signature.
+    implementation 'androidx.window:window:1.5.1'
+    implementation 'androidx.window:window-java:1.5.1'
+}
+
+configurations.matching { it.name in ['releaseCompileClasspath', 'releaseRuntimeClasspath'] }.configureEach {
+    resolutionStrategy.activateDependencyLocking()
+}

@@ -10,6 +10,13 @@ import android.view.MotionEvent;
 import android.view.WindowManager;
 import android.widget.Button;
 
+import androidx.core.util.Consumer;
+import androidx.window.java.layout.WindowInfoTrackerCallbackAdapter;
+import androidx.window.layout.DisplayFeature;
+import androidx.window.layout.FoldingFeature;
+import androidx.window.layout.WindowInfoTracker;
+import androidx.window.layout.WindowLayoutInfo;
+
 import java.util.ArrayList;
 
 // Game window. Runs in its own process (see GsrActivity).
@@ -19,6 +26,36 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
     private DisplayManager displays;
     private Presentation companion;
     private int taps;
+
+    private WindowInfoTrackerCallbackAdapter windowTracker;
+    private final Consumer<WindowLayoutInfo> layoutListener = GameActivity::logWindowLayout;
+
+    private static void logWindowLayout(WindowLayoutInfo layout) {
+        for (DisplayFeature feature : layout.getDisplayFeatures()) {
+            if (feature instanceof FoldingFeature) {
+                FoldingFeature fold = (FoldingFeature) feature;
+                if (fold.isSeparating()) {
+                    Log.i(TAG, "Game separating hinge bounds=" + fold.getBounds().toShortString()
+                            + " orientation=" + fold.getOrientation());
+                    return;
+                }
+            }
+        }
+        Log.i(TAG, "Game separating hinge absent");
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        windowTracker = new WindowInfoTrackerCallbackAdapter(WindowInfoTracker.getOrCreate(this));
+        windowTracker.addWindowLayoutInfoListener(this, getMainExecutor(), layoutListener);
+    }
+
+    @Override
+    protected void onStop() {
+        windowTracker.removeWindowLayoutInfoListener(layoutListener);
+        super.onStop();
+    }
 
     @Override
     protected String part() { return "game"; }

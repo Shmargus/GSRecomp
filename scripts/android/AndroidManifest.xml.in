@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Filled in by build_apk.py: @PACKAGE@, @LABEL@. -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="@PACKAGE@">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- The renderer needs OpenGL ES 3.1 (engine gl_platform.h). -->
     <uses-feature android:glEsVersion="0x00030001" android:required="true" />
@@ -32,9 +30,8 @@
          lib*.so in the app's library folder, the one place Android lets an
          app run programs from; they must be real files there. -->
     <application
-        android:label="@LABEL@"
+        android:label="Golden Sun Recompiled"
         android:icon="@mipmap/ic_launcher"
-        android:debuggable="@DEBUGGABLE@"
         android:allowBackup="false"
         android:hasCode="true"
         android:extractNativeLibs="true"
@@ -97,7 +94,7 @@
         <activity
             android:name="io.github.shmargus.gsrecomp.GameActivity"
             android:process=":game"
-            android:exported="@DEBUGGABLE@"
+            android:exported="${gameExported}"
             android:screenOrientation="sensorLandscape"
             android:preferMinimalPostProcessing="true"
             android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation" />
