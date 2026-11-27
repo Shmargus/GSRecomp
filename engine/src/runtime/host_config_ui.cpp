@@ -2073,10 +2073,18 @@ bool config_ui_handle_event(const SDL_Event* e, bool quit_modal) {
     // jump by the window scale. So give ImGui the same real position it reads
     // between drags.
     SDL_Event event = *e;
-    if (g_companion_navigation && (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) &&
-        event.key.keysym.sym == SDLK_AC_BACK) {
-        event.key.keysym.sym = SDLK_ESCAPE;
-        event.key.keysym.scancode = SDL_SCANCODE_ESCAPE;
+    // A stock fullscreen combo also owns Back. Pair its key-up with the
+    // same ImGui key even when the key-down has already closed the popup.
+    if ((event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) && event.key.keysym.sym == SDLK_AC_BACK) {
+        static bool back_is_escape = false;
+        if (event.type == SDL_KEYDOWN && !event.key.repeat)
+            back_is_escape = g_companion_navigation ||
+                (g_visible && ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId));
+        if (back_is_escape) {
+            event.key.keysym.sym = SDLK_ESCAPE;
+            event.key.keysym.scancode = SDL_SCANCODE_ESCAPE;
+        }
+        if (event.type == SDL_KEYUP) back_is_escape = false;
     }
     if (event.type == SDL_MOUSEMOTION && g_window &&
         event.motion.windowID == SDL_GetWindowID(g_window)) {
@@ -2347,7 +2355,7 @@ void draw_phone_menu(ConfigUiState* st, bool popup_was_open, bool editing_was_ac
         if (st->quit_confirmation != ConfigUiState::QuitConfirmation::Open &&
             !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId) &&
             !config_ui_text_input_active() &&
-            (!g_companion_navigation || (!popup_was_open && !editing_was_active && g_capture == Capture::None)) &&
+            !popup_was_open && (!g_companion_navigation || (!editing_was_active && g_capture == Capture::None)) &&
             (ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
                 (g_companion_navigation && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)))) {
             if (g_phone_page >= 0) g_phone_page = -1;

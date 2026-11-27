@@ -155,6 +155,13 @@ bool begin(bool requested, SDL_Renderer* software_renderer) {
 }
 
 void finish() {
+    // A repeating direction can otherwise move ImGui focus between a finger
+    // going down on a button and coming up on it, cancelling the click.
+    ImGuiContext& ui = *ImGui::GetCurrentContext();
+    if (ui.IO.MouseDown[0] && ui.ActiveId && ui.ActiveIdSource == ImGuiInputSource_Mouse) {
+        ui.ActiveIdUsingNavDirMask = (1 << ImGuiDir_COUNT) - 1;
+        ImGui::NavMoveRequestCancel();
+    }
     bool posted = false;
     if (renderer) {
         ANativeWindow_Buffer buffer;

@@ -30,6 +30,8 @@
 #include "../engine/src/runtime/soft_reset.h"
 #ifdef __ANDROID__
 #include "android_host.h"
+#include <SDL_system.h>
+#include "../engine/src/runtime/android_menu.h"
 #include "../engine/src/runtime/android_display.h"
 #endif
 #include "../engine/src/runtime/touch_ui.h"
@@ -835,6 +837,77 @@ bool capture_frame(SDL_Renderer* renderer, const fs::path& path) {
     return saved;
 }
 
+// ImGui uses one item ID for a checkbox and its caption. Keep that ID stable
+// when the companion gets narrower and the caption needs another line.
+std::string wrap_setting(const char* label, float width) {
+    ImFont* font = ImGui::GetFont();
+    const float scale = ImGui::GetFontSize() / font->FontSize;
+    const char* end = label + std::strlen(label);
+    std::string result;
+    for (const char* line = label; line < end;) {
+        const char* next = font->CalcWordWrapPositionA(scale, line, end, std::max(1.0f, width));
+        result.append(line, next);
+        while (next < end && *next == ' ') ++next;
+        if (next < end) result += '\n';
+        line = next;
+    }
+    return result + "###" + label;
+}
+
+bool adventure_checkbox(const char* label, bool* value, bool fit) {
+    if (!fit) return ImGui::Checkbox(label, value);
+    const float width = ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() -
+                        ImGui::GetStyle().ItemInnerSpacing.x;
+    return ImGui::Checkbox(wrap_setting(label, width).c_str(), value);
+}
+
+bool adventure_combo(const char* label, int* value, const char* const choices[], int count,
+                     bool fit, float target) {
+    if (!fit) return ImGui::Combo(label, value, choices, count);
+    ImGui::TextUnformatted(label);
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    const std::string id = std::string("##") + label;
+    // If a resize puts this open choice outside the child's clip rectangle,
+    // bring its anchor back into view so the same popup can keep drawing.
+    const ImGuiID popup = ImHashStr("##ComboPopup", 0, ImGui::GetID(id.c_str()));
+    bool open = ImGui::BeginCombo(id.c_str(), choices[*value]);
+    if (!open) {
+        if (ImGui::IsPopupOpen(popup, 0)) ImGui::SetScrollHereY();
+        return false;
+    }
+    bool changed = false;
+    for (int i = 0; i < count; ++i) {
+        const bool selected = *value == i;
+        if (ImGui::Selectable(choices[i], selected, 0, {0, target})) {
+            *value = i;
+            changed = true;
+        }
+        if (selected) ImGui::SetItemDefaultFocus();
+    }
+    ImGui::EndCombo();
+    return changed;
+}
+
+#ifdef __ANDROID__
+// The collection art is one host-sized draw list. The same live popup and
+// its child/choice windows render into the companion's SDL render target.
+void render_adventure(SDL_Renderer* renderer, ImDrawList* collection, ImVec2 host_size) {
+    ImDrawData menu, host;
+    menu.DisplaySize = ImGui::GetDrawData()->DisplaySize;
+    host.DisplaySize = host_size;
+    menu.FramebufferScale = host.FramebufferScale = {1, 1};
+    for (auto* list : ImGui::GetDrawData()->CmdLists)
+        (list == collection ? host : menu).AddDrawList(list);
+    SDL_SetRenderDrawColor(renderer, 10, 22, 32, 255);
+    SDL_RenderClear(renderer);
+    ImGui_ImplSDLRenderer2_RenderDrawData(&menu, renderer);
+    android_menu::finish();
+    SDL_SetRenderDrawColor(renderer, 10, 22, 32, 255);
+    SDL_RenderClear(renderer);
+    ImGui_ImplSDLRenderer2_RenderDrawData(&host, renderer);
+}
+#endif
+
 int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const fs::path& preview,
         int preview_choice = 0, float preview_insertion = -1, int preview_settings = -1) {
     if (preview.empty()) {
@@ -946,6 +1019,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     // Open (or about to open): the launcher behind it takes no input, so the
     // answering click or button never also starts or builds a game.
     bool music_prompt_open = request_music_prompt;
+    bool fit_adventure = false;
     bool settings_open = preview_settings >= 0;
     int settings_game = preview_settings >= 0 ? preview_settings : 0;
     bool request_settings = settings_open;
@@ -1030,6 +1104,9 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     // the cartridge screen (Pixel 9 Pro). The request is repeated whenever
     // the window comes back, since Android gives it a new surface.
     bool frame_rate_asked = false;
+    bool companion_requested = false;
+    const ImGuiStyle host_style = ImGui::GetStyle();
+    float last_density = 0, last_font_scale = 1;
     // When untouched, the screen draws 30 pictures a second instead of 60.
     // The glow is the only thing moving. Each picture costs mostly:
     //   - handing it to the screen (eglSwapBuffers, 43%), and
@@ -1135,6 +1212,9 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         while (SDL_PollEvent(&event)) {
 #ifdef __ANDROID__
             last_input = SDL_GetPerformanceCounter();
+            if (android_menu::handle_event(event)) continue;
+            if (android_menu::active() && (event.type == SDL_MOUSEMOTION || event.type == SDL_MOUSEWHEEL ||
+                event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP)) continue;
             // Android's Back button is the phone's Escape.
             if ((event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) &&
                 event.key.keysym.sym == SDLK_AC_BACK) {
@@ -1214,7 +1294,9 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             if (settings_open) {
                 if ((event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) ||
                     (event.type == SDL_CONTROLLERBUTTONDOWN && event.cbutton.button == SDL_CONTROLLER_BUTTON_B)) {
-                    settings_open = false;
+                    // The ImGui navigation backend closes the innermost combo.
+                    if (!gbarecomp::touch_ui::kEnabled || ImGui::GetCurrentContext()->OpenPopupStack.Size <= 1)
+                        settings_open = false;
                 }
                 continue;
             }
@@ -1405,12 +1487,37 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             window_opacity = opacity;
         }
         if (pending_choice >= 0) selected = pending_choice;
-        ImGui_ImplSDLRenderer2_NewFrame(); ImGui_ImplSDL2_NewFrame(); ImGui::NewFrame();
+        ImGui_ImplSDLRenderer2_NewFrame();
+        ImGui_ImplSDL2_NewFrame();
+        const ImVec2 host_size = io.DisplaySize;
+        bool companion = false;
+#ifdef __ANDROID__
+        if (companion_requested != settings_open) {
+            companion_requested = settings_open;
+            SDL_AndroidSendMessage(0x8002, companion_requested); // LauncherActivity requests placement.
+        }
+        companion = android_menu::begin(settings_open, renderer);
+        if (!settings_open) fit_adventure = false;
+        const float density = companion ? android_menu::density() : 0;
+        const float font_scale = companion ? android_menu::font_scale() : 1;
+        fit_adventure |= companion;
+        gbarecomp::touch_ui::destination_density = density;
+        if (density != last_density || font_scale != last_font_scale) {
+            last_density = density;
+            last_font_scale = font_scale;
+            ImGui::GetStyle() = companion ? ImGuiStyle() : host_style;
+            const float text = companion ? gbarecomp::touch_ui::kTextDp * density * font_scale : body->FontSize;
+            io.FontGlobalScale = text / body->FontSize;
+            if (companion) gbarecomp::touch_ui::apply_style(window, density, text);
+        }
+#endif
+        ImGui::NewFrame();
         gbarecomp::touch_ui::drag_scroll(window);
-        const float width = io.DisplaySize.x, height = io.DisplaySize.y;
+        const float width = host_size.x, height = host_size.y;
         const float scale = std::min(width / 820.0f, height / 600.0f);
         const float center = width / 2, footer = height - 104 * scale;
         auto* draw = ImGui::GetBackgroundDrawList();
+        if (companion) draw->PushClipRect({0, 0}, host_size);
         draw->AddImage(reinterpret_cast<ImTextureID>(background.texture), {0, 0}, {width, height});
         draw->AddRectFilledMultiColor({0, 0}, {width, 214 * scale}, IM_COL32(4, 9, 13, 150), IM_COL32(4, 9, 13, 150), 0, 0);
         const bool starting = preview_insertion >= 0 || insertion_choice >= 0;
@@ -1655,12 +1762,12 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
         ImGui::Begin("##settings_cog", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground |
                      ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
-        if (ImGui::InvisibleButton("Settings", {cog_size, cog_size}) && !starting && !checking && !build.running) {
+        if (!companion && ImGui::InvisibleButton("Settings", {cog_size, cog_size}) && !starting && !checking && !build.running) {
             settings_game = selected; settings_open = request_settings = true;
         }
         const bool cog_hovered = ImGui::IsItemHovered() || ImGui::IsItemFocused();
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Settings (F2 / Start)");
-        auto* cog = ImGui::GetWindowDrawList();
+        auto* cog = companion ? draw : ImGui::GetWindowDrawList();
         const ImVec2 cog_center{width - 33 * scale, 33 * scale};
         const ImU32 bronze = IM_COL32(117, 67, 17, 255);
         const ImU32 gold = cog_hovered ? IM_COL32(255, 215, 97, 255) : IM_COL32(228, 177, 53, 255);
@@ -1698,6 +1805,8 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         cog->AddLine({glint.x - 2 * scale, glint.y}, {glint.x + 2 * scale, glint.y}, IM_COL32(255, 247, 206, 240), 0.75f * scale);
         cog->AddLine({glint.x, glint.y - 1.5f * scale}, {glint.x, glint.y + 1.5f * scale}, IM_COL32(255, 247, 206, 240), 0.75f * scale);
         ImGui::End(); ImGui::PopStyleVar();
+        if (companion) draw->PopClipRect();
+        const bool opening_settings = request_settings;
         if (request_settings) {
             if (preview.empty()) for (int game = 0; game < 2; ++game) {
                 const auto directory = gsr_session::engine(gsr_session::game_root(root, game), game).parent_path();
@@ -1712,13 +1821,13 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             if (preview.empty()) refresh_music();
             ImGui::OpenPopup("Settings"); request_settings = false;
         }
-        ImGui::SetNextWindowPos({center, height / 2}, ImGuiCond_Always, {0.5f, 0.5f});
+        ImGui::SetNextWindowPos({io.DisplaySize.x / 2, io.DisplaySize.y / 2}, ImGuiCond_Always, {0.5f, 0.5f});
         // Phones: Settings fills the screen, in two columns (a centred box
         // sized for a PC window left most of a phone empty).
         constexpr bool phone_settings = gbarecomp::touch_ui::kEnabled;
         if (phone_settings) {
             const float margin = gbarecomp::touch_ui::min_target(window) * 0.25f;
-            ImGui::SetNextWindowSize({width - 2 * margin, height - 2 * margin}, ImGuiCond_Always);
+            ImGui::SetNextWindowSize({io.DisplaySize.x - 2 * margin, io.DisplaySize.y - 2 * margin}, ImGuiCond_Always);
         } else {
 #ifdef GSR_COLLECTION_DEV
             const float settings_height = 510 * scale;
@@ -1748,21 +1857,39 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 ImGui::Separator();
             }
             ImGui::TextColored({0.95f, 0.76f, 0.31f, 1}, "Adventure settings");
-            for (int game = 0; game < 2; ++game) {
-                if (game) ImGui::SameLine();
-                if (ImGui::Selectable(game ? "The Lost Age" : "The Broken Seal", settings_game == game, ImGuiSelectableFlags_DontClosePopups,
-                                      {ImGui::GetContentRegionAvail().x / (game ? 1 : 2) - (game ? 0 : 8),
-                                       std::max(28 * scale, gbarecomp::touch_ui::min_target(window))})) settings_game = selected = game;
-            }
-            ImGui::Separator();
-            // Room for the button row under the options (taller on phones).
+            const float target = gbarecomp::touch_ui::min_target(window);
             const float reserved = phone_settings
                 ? ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y * 3
                 : 48 * scale;
-            ImGui::BeginChild("Settings options", {0, -reserved});
-            const bool two_columns = phone_settings &&
-                ImGui::BeginTable("Settings columns", 2, ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchSame);
-            if (two_columns) ImGui::TableNextColumn();
+            // Keep Done reachable in shallow panes. The tabs and secondary
+            // actions scroll with the form when it is on the companion.
+            if (fit_adventure) {
+                if (opening_settings) ImGui::SetNextWindowScroll({0, 0});
+                ImGui::BeginChild("Settings options", {0, -reserved}, ImGuiChildFlags_NavFlattened);
+            }
+            const float tab_width = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
+            for (int game = 0; game < 2; ++game) {
+                if (game) ImGui::SameLine();
+                const char* title = game ? "The Lost Age" : "The Broken Seal";
+                const std::string label = fit_adventure ? wrap_setting(title, tab_width) : title;
+                if (ImGui::Selectable(label.c_str(), settings_game == game, ImGuiSelectableFlags_DontClosePopups,
+                                      {tab_width, std::max({28 * scale, target, ImGui::CalcTextSize(label.c_str(), nullptr, true).y})}))
+                    settings_game = selected = game;
+            }
+            ImGui::Separator();
+            if (!fit_adventure) {
+                if (phone_settings && opening_settings) ImGui::SetNextWindowScroll({0, 0});
+                ImGui::BeginChild("Settings options", {0, -reserved});
+            }
+            const int columns = fit_adventure && ImGui::GetContentRegionAvail().x <
+                2 * (ImGui::CalcTextSize("Choose Battle Mode opponents").x + target) ? 1 : 2;
+            const bool table = phone_settings && ImGui::BeginTable("Settings columns", columns,
+                ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchSame);
+            const bool two_columns = table && columns == 2;
+            if (table) ImGui::TableNextColumn();
+            auto checkbox = [&](const char* label, bool* value) {
+                return adventure_checkbox(label, value, fit_adventure);
+            };
             auto& game = settings[settings_game];
             if (settings_game == 0) {
                 // Seamless mode lives in The Broken Seal's own game_options.ini,
@@ -1772,7 +1899,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 const auto options_file = (gsr_session::engine(gsr_session::game_root(root, 0), 0).parent_path() /
                                            "game_options.ini").string();
                 bool seamless_on = gbarecomp::game_option_get(gbarecomp::seamless::kOptionKey, 0) != 0;
-                if (ImGui::Checkbox("Seamless mode", &seamless_on) && preview.empty()) {
+                if (checkbox("Seamless mode", &seamless_on) && preview.empty()) {
                     gbarecomp::game_options_load(options_file);
                     gbarecomp::game_option_set(gbarecomp::seamless::kOptionKey, seamless_on ? 1 : 0);
                     if (seamless_on) {
@@ -1795,7 +1922,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 bool custom_battle_on = settings_game == 0
                     ? gbarecomp::game_option_get(gsr::custom_battle::kOptionKey, gsr::custom_battle::kOptionDefault) != 0
                     : tla_custom_battle;
-                if (ImGui::Checkbox("Choose Battle Mode opponents", &custom_battle_on) && preview.empty()) {
+                if (checkbox("Choose Battle Mode opponents", &custom_battle_on) && preview.empty()) {
                     gbarecomp::game_options_load(game_options_file(settings_game));
                     gbarecomp::game_option_set(gsr::custom_battle::kOptionKey, custom_battle_on ? 1 : 0);
                     if (settings_game == 1) {
@@ -1814,13 +1941,13 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 ImGui::Separator();
             }
             if (settings_game == 1) {
-                if (ImGui::Checkbox("Import Golden Sun save files", &preferences[1].gs_save_import) &&
+                if (checkbox("Import Golden Sun save files", &preferences[1].gs_save_import) &&
                     preview.empty() && !gsr_session::save_launcher_audio_settings(
                         gsr_session::game_root(root, 1), preferences[1]))
                     error = "Could not save the import preference.";
                 ImGui::Separator();
             }
-            if (ImGui::Checkbox("Skip the ROM check", &preferences[settings_game].any_rom) &&
+            if (checkbox("Skip the ROM check", &preferences[settings_game].any_rom) &&
                 preview.empty() && !gsr_session::save_launcher_audio_settings(
                     gsr_session::game_root(root, settings_game), preferences[settings_game]))
                 error = "Could not save the ROM check preference.";
@@ -1829,7 +1956,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             ImGui::Separator();
             if (two_columns) ImGui::TableNextColumn();  // music and view on the right
             ImGui::BeginDisabled(!music_found[settings_game]);
-            if (ImGui::Checkbox("Enable Music Mod", &music_on[settings_game]) && preview.empty() &&
+            if (checkbox("Enable Music Mod", &music_on[settings_game]) && preview.empty() &&
                 !gsr_collection::set_music_mod(options_file(settings_game), music_on[settings_game]))
                 error = "Could not save the Music mod setting.";
             ImGui::EndDisabled();
@@ -1843,22 +1970,22 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 ImGui::TextWrapped(settings_game == 1
                     ? "No music found. Put recordings in Music/TLA (or Music/TBS) next to the launcher to use a music mod."
                     : "No music found. Put recordings in Music/TBS next to the launcher to use a music mod.");
-            if (ImGui::Checkbox("Enable area music choices", &area_music_on[settings_game]) && preview.empty() &&
+            if (checkbox("Enable area music choices", &area_music_on[settings_game]) && preview.empty() &&
                 !gsr_collection::set_music_mod(options_file(settings_game), area_music_on[settings_game],
                                                gbarecomp::kOptionAreaMusic))
                 error = "Could not save area music choices.";
             ImGui::TextWrapped("Use the track choices saved under F1 > Music for each area. Works with original music and the Music Mod. Off keeps your choices for later.");
             ImGui::Separator();
             auto& view = view_settings[settings_game];
-            bool view_changed = ImGui::Combo("View", &view.mode,
-                gbarecomp::kViewModeLabels, gbarecomp::kViewModeCount);
+            bool view_changed = adventure_combo("View", &view.mode,
+                gbarecomp::kViewModeLabels, gbarecomp::kViewModeCount, fit_adventure, target);
             ImGui::BeginDisabled(view.mode == 0);
-            view_changed |= ImGui::Combo("Aspect ratio", &view.aspect,
-                gbarecomp::kViewAspectLabels, gbarecomp::kViewAspectCount);
+            view_changed |= adventure_combo("Aspect ratio", &view.aspect,
+                gbarecomp::kViewAspectLabels, gbarecomp::kViewAspectCount, fit_adventure, target);
             ImGui::EndDisabled();
             if (view.mode != 0 && view.aspect == gbarecomp::ViewAspectMinimalSharpPixels) view.sharp_pixels = true;
             ImGui::BeginDisabled(view.mode != 0 && view.aspect == gbarecomp::ViewAspectMinimalSharpPixels);
-            view_changed |= ImGui::Checkbox("Sharp pixels", &view.sharp_pixels);
+            view_changed |= checkbox("Sharp pixels", &view.sharp_pixels);
             ImGui::EndDisabled();
             ImGui::TextWrapped("Aspect ratios fit inside the selected view. Window follows resizing; Pixel-perfect fit adds only enough scenery to fill the window.");
             if (view_changed && preview.empty() &&
@@ -1871,11 +1998,11 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 gsr_session::engine(gsr_session::game_root(root, settings_game), settings_game).parent_path(),
                 preview.empty(), error);
 #endif
-            if (two_columns) ImGui::EndTable();
+            if (table) ImGui::EndTable();
 #ifdef GSR_COLLECTION_DEV
             ImGui::Spacing(); ImGui::Separator(); ImGui::Spacing();
             ImGui::TextColored({0.95f, 0.76f, 0.31f, 1}, "Save testing");
-            if (ImGui::Checkbox("Use English saves (test copy)", &game.english_save_test) &&
+            if (checkbox("Use English saves (test copy)", &game.english_save_test) &&
                 preview.empty() && !gsr_collection::save_settings(root, settings))
                 error = "Could not save the English save testing setting.";
             ImGui::TextWrapped("Each launch starts from a fresh copy of this game's English in-game save. "
@@ -1897,7 +2024,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             ImGui::Spacing(); ImGui::Separator(); ImGui::Spacing();
 #endif
             ImGui::TextColored({0.95f, 0.76f, 0.31f, 1}, "Developer diagnostics");
-            ImGui::Checkbox("Test variables", &game.test_variables);
+            checkbox("Test variables", &game.test_variables);
             ImGui::TextWrapped("Cost probe, host profiler and present cadence are always on in developer launches. Other diagnostics reset when this launcher closes; self-heal RAM can stay enabled independently.");
             ImGui::Spacing();
             for (std::size_t i = 0; i < gsr_collection::test_options.size(); ++i) {
@@ -1906,9 +2033,9 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 const bool always_on = gsr::is_developer_performance_option(option.environment);
                 ImGui::BeginDisabled(!supported || always_on || (!game.test_variables && i != 0));
                 bool shown = supported && (always_on || game.tests[i]);
-                if (ImGui::Checkbox(option.label, &shown) && supported) game.tests[i] = shown;
+                if (checkbox(option.label, &shown) && supported) game.tests[i] = shown;
                 if (!supported) {
-                    ImGui::SameLine();
+                    if (!fit_adventure) ImGui::SameLine();
                     ImGui::TextDisabled(option.games == 1 ? "(The Broken Seal only)" : "(The Lost Age only)");
                 }
                 if (i == gsr_collection::test_index("TLA_GPU_FIELD_CHECK") &&
@@ -1917,7 +2044,10 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 ImGui::EndDisabled();
             }
 #endif
-            ImGui::EndChild();
+#ifdef __ANDROID__
+            if (ImGui::Button("Companion screen")) SDL_AndroidSendMessage(0x8000, 0);
+#endif
+            if (!fit_adventure) ImGui::EndChild();
             ImGui::Separator();
             ImGui::BeginDisabled(checking_builds[settings_game] || building_choice >= 0);
             if (ImGui::Button(built[settings_game] ? "Rebuild game" : "Build game")) {
@@ -1931,15 +2061,16 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
 #ifdef __ANDROID__
             // The visible folder in the phone's file manager; without file
             // access, the prompt that asks for it.
-            ImGui::SameLine();
+            if (!fit_adventure) ImGui::SameLine();
             if (ImGui::Button("Open files folder")) {
                 if (gsr_android::has_file_access()) gsr_android::open_shared_folder();
                 else request_files_prompt = true;
                 settings_open = false; ImGui::CloseCurrentPopup();
             }
 #endif
-            ImGui::SameLine();
-            if (ImGui::Button("Done", {90 * scale, 0})) { settings_open = false; ImGui::CloseCurrentPopup(); }
+            if (fit_adventure) ImGui::EndChild();
+            else ImGui::SameLine();
+            if (ImGui::Button("Done", {fit_adventure ? -FLT_MIN : 90 * scale, 0})) { settings_open = false; ImGui::CloseCurrentPopup(); }
             if (!phone_settings) { ImGui::SameLine(); ImGui::TextDisabled("Esc / B to return"); }
             ImGui::EndPopup();
         }
@@ -2122,8 +2253,14 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
 #endif
         ImGui::PopFont(); ImGui::PopStyleColor(10);
         ImGui::Render();
-        SDL_SetRenderDrawColor(renderer, 10, 22, 32, 255); SDL_RenderClear(renderer);
-        ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), renderer);
+#ifdef __ANDROID__
+        if (companion) render_adventure(renderer, draw, host_size);
+        else
+#endif
+        {
+            SDL_SetRenderDrawColor(renderer, 10, 22, 32, 255); SDL_RenderClear(renderer);
+            ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), renderer);
+        }
         // Compositors without window opacity still get a smooth fade to black.
         // Preview captures use this same fallback without touching desktop opacity.
         if (!native_fade && opacity < 1) {
@@ -2147,6 +2284,9 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         SDL_Delay(8);
 #endif
     }
+#ifdef __ANDROID__
+    android_menu::close();
+#endif
     for (auto* controller : controllers) SDL_GameControllerClose(controller);
     ImGui_ImplSDLRenderer2_Shutdown(); ImGui_ImplSDL2_Shutdown(); ImGui::DestroyContext();
     return result;
