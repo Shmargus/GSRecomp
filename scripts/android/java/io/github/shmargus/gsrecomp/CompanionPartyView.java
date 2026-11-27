@@ -281,7 +281,7 @@ final class CompanionPartyView extends ScrollView {
             if (!Integer.valueOf(member.id).equals(row.getTag())) dragged = true;
             row.setTag(member.id);
             row.setSelected(selected);
-            setAvailable(row, targeting == null || (!member.fullHp && (herbSlot != CURE || !member.downed)));
+            setAvailable(row, targeting == null || (!member.fullHp && !member.downed));
             setText((TextView) row.getChildAt(0), member.name, selected);
             setText((TextView) row.getChildAt(1), member.hp, false);
             setText((TextView) row.getChildAt(2), member.pp, false);
