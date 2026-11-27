@@ -757,6 +757,7 @@ if(GSR_BUILD_LOCAL_RUNNER)
         src/effect_sources.cpp
         "${GBARECOMP_ROOT}/src/field/effect_capture.cpp"
         "${CMAKE_SOURCE_DIR}/../shared_game/gs_text_encode.cpp"
+        "$<$<PLATFORM_ID:Android>:${CMAKE_SOURCE_DIR}/../shared_game/companion_party_actions.cpp>"
         "${CMAKE_SOURCE_DIR}/../shared_game/custom_battle.cpp"
         src/custom_battle_tbs.cpp
         "${CMAKE_SOURCE_DIR}/../shared_game/enemy_hp_bar.cpp"

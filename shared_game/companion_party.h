@@ -1,6 +1,7 @@
 // Read the same joined flags, display order and character records as the field menu.
 #pragma once
 #include "android_display.h"
+#include "companion_party_actions.h"
 #include "party_window_fade.h"
 #include "radial_psynergy.h"
 #include "random_weapons.h"
@@ -18,6 +19,7 @@ struct Member {
     std::array<int, 4> stats{}; // current HP, maximum HP, current PP, maximum PP
     std::array<std::uint16_t, random_weapons::kItemSlots> equipped{};
     std::array<std::uint16_t, radial_psynergy::kAbilitySlots> psynergy{};
+    std::array<int, random_weapons::kItemSlots> herbs{};
     bool operator==(const Member&) const = default;
 };
 
@@ -70,10 +72,11 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     next = now + std::chrono::milliseconds(100);
 
     Party party;
-    party.field = radial_psynergy::current_cure_session();
+    party.field = field_session();
     // The title screen can retain the previous game's character records.
     unsigned joined = bus.read16(map_number) == 1 ? 0 : bus.read8(game->joined);
     const unsigned count = std::popcount(joined);
+    const bool usable_herb = herb_ability(bus) != 0;
     for (unsigned i = 0; i < count; ++i) {
         const unsigned id = bus.read8(game->order + i);
         if (id >= party.members.size() || !(joined & (1u << id))) continue;
@@ -90,6 +93,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         unsigned worn = 0;
         for (unsigned slot = 0; slot < member.equipped.size(); ++slot) {
             const auto word = random_weapons::item_slot(bus, record, slot);
+            if (usable_herb) member.herbs[slot] = herb_count(word);
             const auto item = word & random_weapons::kItemMask;
             if ((word & random_weapons::kEquipped) && item) member.equipped[worn++] = item;
         }
@@ -107,6 +111,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         records.insert(records.end(), member.stats.begin(), member.stats.end());
         const auto cure = std::find(member.psynergy.begin(), member.psynergy.end(), radial_psynergy::kCure);
         records.push_back(cure == member.psynergy.end() ? -1 : static_cast<int>(cure - member.psynergy.begin()));
+        records.insert(records.end(), member.herbs.begin(), member.herbs.end());
         auto& list = equipment.emplace_back();
         for (auto item : member.equipped) {
             if (!item) break;
@@ -121,6 +126,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
             spells += psynergy_name(bus, id);
         }
     }
-    if (android_set_party(party.field, names, records, equipment, psynergy)) last = party;
+    const char* herb = tracker_text::decoded_reward_name(kHerb, false);
+    if (android_set_party(party.field, herb ? herb : "#180", names, records, equipment, psynergy)) last = party;
 }
 } // namespace gsr::companion_party

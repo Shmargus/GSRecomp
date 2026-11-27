@@ -11,14 +11,21 @@ import android.widget.ScrollView;
 import android.widget.TableLayout;
 import android.widget.TableRow;
 import android.widget.TextView;
+import java.util.Arrays;
 import java.util.function.IntConsumer;
 
 final class CompanionPartyView extends ScrollView {
     static final class Member {
+        static final int INVENTORY_SLOTS = 15;
         final int id, cureIndex;
+        final int[] herbs;
+        final String herbName;
         final String name, hp, pp, equipment, psynergy;
 
-        Member(String name, int[] records, int at, String equipment, String psynergy) {
+        Member(String name, int[] records, int index, String equipment, String psynergy, String herbName) {
+            int at = index * (6 + INVENTORY_SLOTS);
+            this.herbs = Arrays.copyOfRange(records, at + 6, at + 6 + INVENTORY_SLOTS);
+            this.herbName = herbName;
             this.name = name;
             id = records[at];
             hp = records[at + 1] + "/" + records[at + 2];
@@ -37,8 +44,11 @@ final class CompanionPartyView extends ScrollView {
     private float downX, downY;
     private boolean dragged;
     private Member[] members = {};
-    private int selectedId = -1, field, targeting = -1;
-    private static native void requestCure(int field, int caster, int target);
+    private int selectedId = -1, field;
+    private Member targeting;
+    private static final int CURE = -1;
+    private int herbSlot;
+    private static native void requestAction(int field, int member, int target, int herbSlot, int count);
     private final TableLayout table;
 
     CompanionPartyView(Context context, CompanionSkin skin, IntConsumer selectMember) {
@@ -99,9 +109,10 @@ final class CompanionPartyView extends ScrollView {
         row.setBackground(skin.frame(c, true));
         onTap(row, v -> {
             int id = (Integer) v.getTag();
-            if (targeting < 0) selectMember.accept(id);
+            if (targeting == null) selectMember.accept(id);
             else {
-                requestCure(field, targeting, id);
+                int count = herbSlot == CURE ? 0 : targeting.herbs[herbSlot];
+                requestAction(field, targeting.id, id, herbSlot, count);
                 endTargeting();
             }
         });
@@ -109,9 +120,11 @@ final class CompanionPartyView extends ScrollView {
         TableRow details = new TableRow(c);
         details.setGravity(Gravity.TOP);
         int inset = CompanionSkin.dp(c, 8);
-        TextView equipment = skin.label(c, 18, false);
-        equipment.setPadding(inset, inset, inset, inset);
-        details.addView(equipment);
+        LinearLayout items = new LinearLayout(c);
+        items.setOrientation(LinearLayout.VERTICAL);
+        items.setPadding(inset, inset, inset, inset);
+        items.addView(skin.label(c, 18, false));
+        details.addView(items);
         LinearLayout spells = new LinearLayout(c);
         spells.setOrientation(LinearLayout.VERTICAL);
         spells.setPadding(inset, inset, inset, inset);
@@ -156,13 +169,44 @@ final class CompanionPartyView extends ScrollView {
     }
 
     private void endTargeting() {
-        targeting = -1;
+        targeting = null;
         show(members, selectedId, field);
     }
 
     @Override protected void onVisibilityChanged(View changed, int visibility) {
         super.onVisibilityChanged(changed, visibility);
-        if (visibility != VISIBLE && targeting >= 0 && targetBar != null) endTargeting();
+        if (visibility != VISIBLE && targeting != null && targetBar != null) endTargeting();
+    }
+
+    private TextView actionButton(Member member, String label, int slot) {
+        TextView button = skin.label(getContext(), 18, true);
+        skin.text(button, label, true);
+        onTap(button, v -> {
+            if (!isShown() || field == 0 || selectedId != member.id) return;
+            targeting = member;
+            herbSlot = slot;
+            skin.text(prompt, (slot == CURE ? label : member.herbName) + "   " + skin.chooseTarget, true);
+            show(members, selectedId, field);
+            scrollTo(0, 0);
+        });
+        return button;
+    }
+
+    private void showItems(LinearLayout items, Member member) {
+        setText((TextView) items.getChildAt(0), skin.equipment + "\n" +
+                (member.equipment.isEmpty() ? skin.none : member.equipment), false);
+        // A stat change between touch-down and release must preserve the button.
+        String key = member.id + "/" + field + "/" + member.herbName + Arrays.toString(member.herbs);
+        if (key.equals(items.getTag())) return;
+        items.setTag(key);
+        items.removeViews(1, items.getChildCount() - 1);
+        for (int slot = 0; slot < member.herbs.length; slot++) {
+            int count = member.herbs[slot];
+            if (count == 0) continue;
+            String label = member.herbName + " x" + count;
+            if (field != 0) items.addView(actionButton(member, label, slot));
+            else addListText(items, label);
+        }
     }
 
     private void showSpells(LinearLayout list, Member member, boolean canChoose) {
@@ -175,28 +219,18 @@ final class CompanionPartyView extends ScrollView {
         StringBuilder text = new StringBuilder(skin.psynergy);
         for (int i = 0; i < spells.length; i++) {
             if (canChoose && i == member.cureIndex) {
-                addSpellText(list, text.toString());
+                addListText(list, text.toString());
                 text.setLength(0);
-                TextView button = skin.label(getContext(), 18, true);
-                String spell = spells[i];
-                skin.text(button, spell, true);
-                onTap(button, v -> {
-                    if (!isShown() || field == 0 || selectedId != member.id) return;
-                    targeting = member.id;
-                    skin.text(prompt, spell + "   " + skin.chooseTarget, true);
-                    show(members, selectedId, field);
-                    scrollTo(0, 0);
-                });
-                list.addView(button);
+                list.addView(actionButton(member, spells[i], CURE));
             } else {
                 if (text.length() > 0) text.append('\n');
                 text.append(spells[i].isEmpty() ? skin.none : spells[i]);
             }
         }
-        if (text.length() > 0) addSpellText(list, text.toString());
+        if (text.length() > 0) addListText(list, text.toString());
     }
 
-    private void addSpellText(LinearLayout list, String value) {
+    private void addListText(LinearLayout list, String value) {
         TextView label = skin.label(getContext(), 18, false);
         skin.text(label, value, false);
         list.addView(label);
@@ -205,16 +239,24 @@ final class CompanionPartyView extends ScrollView {
     void show(Member[] members, int selectedId, int field) {
         if (this.field != field || this.selectedId != selectedId) {
             dragged = true;
-            targeting = -1;
+            targeting = null;
         }
         this.members = members;
         this.selectedId = selectedId;
         this.field = field;
-        boolean knowsCure = false;
-        for (Member m : members)
-            if (m.id == selectedId && m.cureIndex >= 0) knowsCure = true;
-        if (!knowsCure) targeting = -1;
-        targetBar.setVisibility(targeting >= 0 ? VISIBLE : GONE);
+        if (targeting != null) {
+            boolean available = false;
+            for (Member m : members) {
+                if (m.id == targeting.id)
+                    available = herbSlot == CURE ? m.cureIndex >= 0 :
+                            m.herbs[herbSlot] == targeting.herbs[herbSlot];
+            }
+            if (!available) {
+                targeting = null;
+                dragged = true;
+            }
+        }
+        targetBar.setVisibility(targeting != null ? VISIBLE : GONE);
         empty.setVisibility(members.length == 0 ? VISIBLE : GONE);
         table.setVisibility(members.length == 0 ? GONE : VISIBLE);
         int childCount = 1 + 2 * members.length; // header, then a row and details for each member
@@ -232,11 +274,10 @@ final class CompanionPartyView extends ScrollView {
             setText((TextView) row.getChildAt(0), member.name, selected);
             setText((TextView) row.getChildAt(1), member.hp, false);
             setText((TextView) row.getChildAt(2), member.pp, false);
-            boolean expanded = selected && targeting < 0;
+            boolean expanded = selected && targeting == null;
             details.setVisibility(expanded ? VISIBLE : GONE);
             if (expanded) {
-                setText((TextView) details.getChildAt(0), skin.equipment + "\n" +
-                        (member.equipment.isEmpty() ? skin.none : member.equipment), false);
+                showItems((LinearLayout) details.getChildAt(0), member);
                 showSpells((LinearLayout) details.getChildAt(1), member, field != 0);
             }
         }

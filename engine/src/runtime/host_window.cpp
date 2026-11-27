@@ -3701,7 +3701,7 @@ HostWindow::Events HostWindow::pump() {
             }
         };
 #ifdef __ANDROID__
-        if (android_read_cure_event(e)) {
+        if (android_read_party_event(e)) {
             finish_event();
             continue;
         }
@@ -4032,7 +4032,7 @@ HostWindow::Events HostWindow::pump() {
         b->menu_held_keys |= held;
         keys = 0x03FFu;
 #ifdef __ANDROID__
-        android_take_cure_request();
+        android_take_party_request();
 #endif
     } else {
         keys |= b->menu_held_keys;

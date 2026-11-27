@@ -81,13 +81,13 @@ public class GameActivity extends CompanionActivity {
         });
     }
 
-    public void setParty(int field, String[] names, int[] records, String[] equipment, String[] psynergy) {
+    public void setParty(int field, String herb, String[] names, int[] records, String[] equipment, String[] psynergy) {
         runOnUiThread(() -> {
             fieldSession = field;
             party = new CompanionPartyView.Member[names.length];
             boolean stillJoined = false;
             for (int i = 0; i < names.length; i++) {
-                party[i] = new CompanionPartyView.Member(names[i], records, 6 * i, equipment[i], psynergy[i]);
+                party[i] = new CompanionPartyView.Member(names[i], records, i, equipment[i], psynergy[i], herb);
                 if (party[i].id == selectedMember) stillJoined = true;
             }
             if (!stillJoined) selectedMember = -1;
