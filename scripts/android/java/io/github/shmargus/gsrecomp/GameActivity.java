@@ -51,7 +51,9 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
     private Bitmap chart;
     private String area = "";
     private int markerX = -1, markerY = -1;
-    private boolean inJournal;
+    private CompanionView.Tab selectedTab = CompanionView.Tab.Map;
+    private int volume = -1, maxVolume;
+    private boolean mute;
     private DjinnTrackerView.Snapshot djinn;
     private int selectedElement = -1;
     private ViewGroup.LayoutParams fullscreenParams;
@@ -326,9 +328,9 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
         });
     }
 
-    public void setCompanionSkin(byte[] tiles, byte[] widths, short[] palette, String map, String journal) {
+    public void setCompanionSkin(byte[] tiles, byte[] widths, short[] palette, String[] labels) {
         runOnUiThread(() -> {
-            menuSkin = new CompanionSkin(tiles, widths, palette, map, journal);
+            menuSkin = new CompanionSkin(tiles, widths, palette, labels);
             if (companionView != null) restore(companionView);
         });
     }
@@ -344,18 +346,28 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
         });
     }
 
+    public void setCompanionAudio(int level, boolean muted, int maximum) {
+        runOnUiThread(() -> {
+            volume = level;
+            mute = muted;
+            maxVolume = maximum;
+            if (companionView != null) companionView.audio(volume, mute, maxVolume);
+        });
+    }
+
     private void restore(CompanionView view) {
         view.skin(menuSkin);
-        view.tab(inJournal);
+        view.tab(selectedTab);
+        view.audio(volume, mute, maxVolume);
         view.djinn(djinn, selectedElement);
         view.map(area, chart, markerX, markerY);
     }
 
     private CompanionView createCompanionView(Context context) {
-        CompanionView view = new CompanionView(context, journal -> {
-            inJournal = journal;
-            if (companionView != null) companionView.tab(journal);
-            Log.d(TAG, journal ? "Companion selected Journal" : "Companion selected Map");
+        CompanionView view = new CompanionView(context, tab -> {
+            selectedTab = tab;
+            if (companionView != null) companionView.tab(tab);
+            Log.d(TAG, "Companion selected " + tab);
         }, element -> {
             selectedElement = element;
             if (companionView != null) companionView.djinn(djinn, element);

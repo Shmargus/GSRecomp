@@ -279,7 +279,8 @@ void apply_pending_menu_art() {
     }
 #ifdef __ANDROID__
     if (std::getenv("GSR_COMPANION_PICKER"))
-        android_set_companion_skin(tiles.data(), widths.data(), palette.data(), ui_text("Map"), ui_text("Journal"));
+        android_set_companion_skin(tiles.data(), widths.data(), palette.data(),
+            {ui_text("Map"), ui_text("Journal"), ui_text("Settings"), ui_text("Volume"), ui_text("Mute")});
 #endif
     g_menu_art_ready = upload_menu_texture(tiles.data(), palette.data());
     auto palette_color = [&](int i) {
@@ -1446,7 +1447,7 @@ void draw_video_page(ConfigUiState* st) {
 
 void draw_audio_page(ConfigUiState* st) {
     section("Sound");
-    if (slider_int("Volume", &st->volume, 0, 100, "%d%%").changed)
+    if (slider_int("Volume", &st->volume, 0, ConfigUiState::max_volume, "%d%%").changed)
         st->audio_changed = true;
     if (setting_checkbox("Mute", &st->mute)) st->audio_changed = true;
     // Same game_options.ini key as the launcher's cog; the game reads it live.

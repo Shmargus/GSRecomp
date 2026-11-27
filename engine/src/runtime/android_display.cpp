@@ -143,14 +143,59 @@ bool android_set_map(const char* area, int x, int y, int width, int height,
 }
 
 bool android_set_companion_skin(const std::uint8_t* tiles, const std::uint8_t* widths,
-                                const std::uint16_t* palette, const char* map, const char* journal) {
-    return companion_call("setCompanionSkin", "([B[B[SLjava/lang/String;Ljava/lang/String;)V",
+                                const std::uint16_t* palette, const std::vector<std::string>& labels) {
+    return companion_call("setCompanionSkin", "([B[B[S[Ljava/lang/String;)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto art = bytes(env, tiles, 256 * 32);
             auto advance = art ? bytes(env, widths, 224) : nullptr;
             auto pal = advance ? colors(env, palette, 16) : nullptr;
-            auto first = pal ? env->NewStringUTF(map) : nullptr;
-            auto second = first ? env->NewStringUTF(journal) : nullptr;
-            if (second) env->CallVoidMethod(activity, method, art, advance, pal, first, second);
+            auto string_type = pal ? env->FindClass("java/lang/String") : nullptr;
+            auto text = string_type ? strings(env, string_type, labels) : nullptr;
+            if (text) env->CallVoidMethod(activity, method, art, advance, pal, text);
+        });
+}
+
+namespace {
+// The launcher loads the game engine in the same process. Both use the
+// same SDL queue, even though Java calls into libmain and the game pumps
+// events in its own library. Other SDL_USEREVENT producers use code zero.
+enum AudioCommand { SetVolume = 1, ToggleMute };
+
+void push_audio_command(AudioCommand command, jint value = 0) {
+    SDL_Event event{};
+    event.type = SDL_USEREVENT;
+    event.user.code = command;
+    event.user.data1 = reinterpret_cast<void*>(static_cast<std::intptr_t>(value));
+    SDL_PushEvent(&event);
+}
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_shmargus_gsrecomp_CompanionSettingsView_requestVolume(JNIEnv*, jclass, jint volume) {
+    push_audio_command(SetVolume, volume);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_shmargus_gsrecomp_CompanionSettingsView_toggleMute(JNIEnv*, jclass) {
+    push_audio_command(ToggleMute);
+}
+
+bool android_take_audio_event(const SDL_Event& event, int& volume, bool& mute) {
+    if (event.type != SDL_USEREVENT) return false;
+    switch (event.user.code) {
+        case SetVolume:
+            volume = static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data1));
+            return true;
+        case ToggleMute:
+            mute = !mute;
+            return true;
+        default: return false;
+    }
+}
+
+bool android_set_companion_audio(int volume, bool mute, int max_volume) {
+    return companion_call("setCompanionAudio", "(IZI)V",
+        [&](JNIEnv* env, jobject activity, jmethodID method) {
+            env->CallVoidMethod(activity, method, volume, static_cast<jboolean>(mute), max_volume);
         });
 }

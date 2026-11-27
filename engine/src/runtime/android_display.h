@@ -17,4 +17,9 @@ bool android_set_djinn_tracker(const std::string& title, const std::vector<std::
 bool android_set_map(const char* area, int x, int y, int width, int height,
                      const std::uint8_t* tiles, const std::vector<std::uint16_t>& palette);
 bool android_set_companion_skin(const std::uint8_t* tiles, const std::uint8_t* widths,
-                                const std::uint16_t* palette, const char* map, const char* journal);
+                                const std::uint16_t* palette, const std::vector<std::string>& labels);
+
+union SDL_Event;
+// Companion gestures travel on SDL's event queue to the owning game pump.
+bool android_take_audio_event(const SDL_Event& event, int& volume, bool& mute);
+bool android_set_companion_audio(int volume, bool mute, int max_volume);

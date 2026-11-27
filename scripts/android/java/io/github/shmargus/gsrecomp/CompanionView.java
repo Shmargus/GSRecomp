@@ -16,15 +16,19 @@ import java.util.function.IntConsumer;
 // Placement and selection belong to GameActivity. This view can be rebuilt
 // at the new display's density from its activity's last complete snapshot.
 final class CompanionView extends LinearLayout {
-    private final Consumer<Boolean> selectTab;
+    enum Tab { Map, Journal, Settings }
+
+    private final Consumer<Tab> selectTab;
     private final IntConsumer selectElement;
     private CompanionSkin skin;
-    private TextView mapTab, journalTab, area;
+    private final TextView[] tabs = new TextView[Tab.values().length];
+    private TextView area;
+    private CompanionSettingsView settings;
     private LinearLayout exploration;
     private DjinnTrackerView journal;
     private Chart chart;
 
-    CompanionView(Context context, Consumer<Boolean> tab, IntConsumer element) {
+    CompanionView(Context context, Consumer<Tab> tab, IntConsumer element) {
         super(context);
         selectTab = tab;
         selectElement = element;
@@ -43,15 +47,15 @@ final class CompanionView extends LinearLayout {
         setPadding(inset, inset, inset, inset);
         HorizontalScrollView strip = new HorizontalScrollView(c);
         strip.setHorizontalScrollBarEnabled(false);
-        LinearLayout tabs = new LinearLayout(c);
-        strip.addView(tabs);
+        LinearLayout row = new LinearLayout(c);
+        strip.addView(row);
         addView(strip, -1, -2);
-        mapTab = skin.label(c, 18, true);
-        journalTab = skin.label(c, 18, true);
-        for (TextView tab : new TextView[]{mapTab, journalTab}) {
-            tab.setMinWidth(CompanionSkin.dp(c, 80));
-            tabs.addView(tab);
-            tab.setOnClickListener(v -> selectTab.accept(tab == journalTab));
+        for (Tab tab : Tab.values()) {
+            TextView button = skin.label(c, 18, true);
+            tabs[tab.ordinal()] = button;
+            button.setMinWidth(CompanionSkin.dp(c, 80));
+            row.addView(button);
+            button.setOnClickListener(v -> selectTab.accept(tab));
         }
         exploration = new LinearLayout(c);
         exploration.setOrientation(VERTICAL);
@@ -66,16 +70,28 @@ final class CompanionView extends LinearLayout {
         exploration.addView(chart, new LayoutParams(-1, 0, 1));
         journal = new DjinnTrackerView(c, skin, selectElement);
         addView(journal, -1, -1);
+        settings = new CompanionSettingsView(c, skin);
+        addView(settings, -1, -1);
     }
 
-    void tab(boolean inJournal) {
+    void tab(Tab selected) {
         if (skin == null) return;
-        mapTab.setSelected(!inJournal);
-        journalTab.setSelected(inJournal);
-        skin.text(mapTab, skin.map, !inJournal);
-        skin.text(journalTab, skin.journal, inJournal);
-        exploration.setVisibility(inJournal ? GONE : VISIBLE);
-        journal.setVisibility(inJournal ? VISIBLE : GONE);
+        String[] labels = {skin.map, skin.journal, skin.settings};
+        for (Tab tab : Tab.values()) {
+            TextView button = tabs[tab.ordinal()];
+            button.setSelected(tab == selected);
+            skin.text(button, labels[tab.ordinal()], tab == selected);
+        }
+        TextView active = tabs[selected.ordinal()];
+        active.post(() -> active.requestRectangleOnScreen(
+                new Rect(0, 0, active.getWidth(), active.getHeight()), true));
+        exploration.setVisibility(selected == Tab.Map ? VISIBLE : GONE);
+        journal.setVisibility(selected == Tab.Journal ? VISIBLE : GONE);
+        settings.setVisibility(selected == Tab.Settings ? VISIBLE : GONE);
+    }
+
+    void audio(int volume, boolean mute, int maxVolume) {
+        if (settings != null) settings.show(volume, mute, maxVolume);
     }
 
     void map(String name, Bitmap art, int x, int y) {

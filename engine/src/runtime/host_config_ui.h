@@ -187,7 +187,8 @@ struct ConfigUiState {
     bool  controller_prompt = false;
 
     // --- audio --------------------------------------------------------------
-    int   volume = 100;             // 0..100
+    static constexpr int max_volume = 100;
+    int   volume = max_volume;
     bool  mute = false;
 
     // --- speed --------------------------------------------------------------

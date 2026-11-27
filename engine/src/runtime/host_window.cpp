@@ -540,6 +540,10 @@ struct Backend {
     // the Volume Up/Down hotkeys is written once, not every frame.
     int          persisted_volume = 100;
     bool         persisted_mute = false;
+#ifdef __ANDROID__
+    int          companion_volume = -1; // publish the loaded settings on the first pump
+    bool         companion_mute = false;
+#endif
     // Readouts: actual SDL_RenderPresent calls/sec and guest emulation speed.
     // The latter advances from every guest frame, including Turbo frames that
     // the presentation decimator skips.
@@ -2502,7 +2506,7 @@ void HostWindow::load_input_config(const char* dir) {
     ini_scan_section((base + "config.ini").c_str(), "Audio",
                      [b](const char* key, const char* val) {
         if (SDL_strcasecmp(key, "Volume") == 0)
-            b->cfg.volume = std::clamp(std::atoi(val), 0, 100);
+            b->cfg.volume = std::clamp(std::atoi(val), 0, ConfigUiState::max_volume);
         else if (SDL_strcasecmp(key, "Mute") == 0)
             b->cfg.mute = SDL_strcasecmp(val, "true") == 0 ||
                           std::strcmp(val, "1") == 0;
@@ -3691,6 +3695,16 @@ HostWindow::Events HostWindow::pump() {
                         : 0u;
             }
         };
+#ifdef __ANDROID__
+        if (android_take_audio_event(e, b->cfg.volume, b->cfg.mute)) {
+            // A simultaneous host edit can leave the final value unchanged.
+            // Acknowledge the gesture with that value on the next publish.
+            b->companion_volume = -1;
+            b->cfg.audio_changed = true;
+            finish_event();
+            continue;
+        }
+#endif
         // Going to the background (Android Home, recents): stop the sound at
         // once. SDL pauses the device itself only a pump later, and the game
         // stalls meanwhile (its surface is going away), so the bridge's stall
@@ -4140,10 +4154,18 @@ HostWindow::Events HostWindow::pump() {
             b->cfg.video_changed = false;
         }
         if (b->cfg.audio_changed) {
+            b->cfg.volume = std::clamp(b->cfg.volume, 0, ConfigUiState::max_volume);
             set_volume(b->cfg.mute ? 0 : b->cfg.volume);
             b->cfg.audio_changed = false;
             persist_audio(b);
         }
+#ifdef __ANDROID__
+        if ((b->companion_volume != b->cfg.volume || b->companion_mute != b->cfg.mute) &&
+            android_set_companion_audio(b->cfg.volume, b->cfg.mute, ConfigUiState::max_volume)) {
+            b->companion_volume = b->cfg.volume;
+            b->companion_mute = b->cfg.mute;
+        }
+#endif
         // Turbo shape is read every pump (no change flag): the run loop
         // wants the current value, not an edge.
         b->turbo_multiplier = b->cfg.turbo_multiplier;
