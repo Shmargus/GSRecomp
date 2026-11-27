@@ -19,7 +19,7 @@ final class CompanionPartyView extends ScrollView {
         static final int INVENTORY_SLOTS = 15;
         private static final int HERBS_OFFSET = 7;
         final int id, cureIndex;
-        final boolean fullHp, canCastCure;
+        final boolean fullHp, downed, canCastCure;
         final int[] herbs;
         final String herbName;
         final String name, hp, pp, equipment, psynergy;
@@ -33,6 +33,7 @@ final class CompanionPartyView extends ScrollView {
             int currentHp = records[at + 1], maxHp = records[at + 2];
             hp = currentHp + "/" + maxHp;
             fullHp = currentHp == maxHp;
+            downed = currentHp == 0;
             int currentPp = records[at + 3], cureCost = records[at + 6];
             pp = currentPp + "/" + records[at + 4];
             cureIndex = records[at + 5];
@@ -280,7 +281,7 @@ final class CompanionPartyView extends ScrollView {
             if (!Integer.valueOf(member.id).equals(row.getTag())) dragged = true;
             row.setTag(member.id);
             row.setSelected(selected);
-            setAvailable(row, targeting == null || !member.fullHp);
+            setAvailable(row, targeting == null || (!member.fullHp && (herbSlot != CURE || !member.downed)));
             setText((TextView) row.getChildAt(0), member.name, selected);
             setText((TextView) row.getChildAt(1), member.hp, false);
             setText((TextView) row.getChildAt(2), member.pp, false);
