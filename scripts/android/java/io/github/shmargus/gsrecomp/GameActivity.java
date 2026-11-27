@@ -383,7 +383,7 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
             selectedElement = element;
             if (companionView != null) companionView.djinn(djinn, element);
             Log.d(TAG, "Companion selected element=" + element);
-        });
+        }, this::restore);
         restore(view);
         return view;
     }

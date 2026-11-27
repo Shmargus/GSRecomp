@@ -1,6 +1,7 @@
 package io.github.shmargus.gsrecomp;
 
 import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -20,7 +21,9 @@ final class CompanionView extends LinearLayout {
 
     private final Consumer<Tab> selectTab;
     private final IntConsumer selectElement;
+    private final Consumer<CompanionView> restore;
     private CompanionSkin skin;
+    private int densityDpi;
     private final TextView[] tabs = new TextView[Tab.values().length];
     private TextView area;
     private CompanionPartyView party;
@@ -29,18 +32,29 @@ final class CompanionView extends LinearLayout {
     private DjinnTrackerView journal;
     private Chart chart;
 
-    CompanionView(Context context, Consumer<Tab> tab, IntConsumer element) {
+    CompanionView(Context context, Consumer<Tab> tab, IntConsumer element, Consumer<CompanionView> restore) {
         super(context);
         selectTab = tab;
         selectElement = element;
+        this.restore = restore;
         setOrientation(VERTICAL);
         setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
         setClickable(true); // consume touches even in the empty space around the chart
     }
 
+    @Override protected void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        if (skin != null && densityDpi != getResources().getConfiguration().densityDpi) {
+            // Frames, glyphs and touch targets were sized in pixels for this display.
+            skin = null;
+            restore.accept(this);
+        }
+    }
+
     void skin(CompanionSkin art) {
         if (art == null || art == skin) return;
         skin = art;
+        densityDpi = getResources().getConfiguration().densityDpi;
         removeAllViews();
         Context c = getContext();
         setBackground(skin.frame(c, false));
