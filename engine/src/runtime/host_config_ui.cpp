@@ -280,7 +280,8 @@ void apply_pending_menu_art() {
 #ifdef __ANDROID__
     if (std::getenv("GSR_COMPANION_PICKER"))
         android_set_companion_skin(tiles.data(), widths.data(), palette.data(),
-            {ui_text("Map"), ui_text("Journal"), ui_text("Settings"), ui_text("Volume"), ui_text("Mute")});
+            {ui_text("Map"), ui_text("Journal"), ui_text("Settings"), ui_text("Volume"), ui_text("Mute"),
+             ui_text("Party"), ui_text("HP"), ui_text("PP"), ui_text("No party members")});
 #endif
     g_menu_art_ready = upload_menu_texture(tiles.data(), palette.data());
     auto palette_color = [&](int i) {

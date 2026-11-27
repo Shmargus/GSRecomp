@@ -16,13 +16,14 @@ import java.util.function.IntConsumer;
 // Placement and selection belong to GameActivity. This view can be rebuilt
 // at the new display's density from its activity's last complete snapshot.
 final class CompanionView extends LinearLayout {
-    enum Tab { Map, Journal, Settings }
+    enum Tab { Map, Party, Journal, Settings }
 
     private final Consumer<Tab> selectTab;
     private final IntConsumer selectElement;
     private CompanionSkin skin;
     private final TextView[] tabs = new TextView[Tab.values().length];
     private TextView area;
+    private CompanionPartyView party;
     private CompanionSettingsView settings;
     private LinearLayout exploration;
     private DjinnTrackerView journal;
@@ -68,6 +69,8 @@ final class CompanionView extends LinearLayout {
         exploration.addView(names, -1, -2);
         chart = new Chart(c);
         exploration.addView(chart, new LayoutParams(-1, 0, 1));
+        party = new CompanionPartyView(c, skin);
+        addView(party, -1, -1);
         journal = new DjinnTrackerView(c, skin, selectElement);
         addView(journal, -1, -1);
         settings = new CompanionSettingsView(c, skin);
@@ -76,7 +79,7 @@ final class CompanionView extends LinearLayout {
 
     void tab(Tab selected) {
         if (skin == null) return;
-        String[] labels = {skin.map, skin.journal, skin.settings};
+        String[] labels = {skin.map, skin.party, skin.journal, skin.settings};
         for (Tab tab : Tab.values()) {
             TextView button = tabs[tab.ordinal()];
             button.setSelected(tab == selected);
@@ -86,8 +89,13 @@ final class CompanionView extends LinearLayout {
         active.post(() -> active.requestRectangleOnScreen(
                 new Rect(0, 0, active.getWidth(), active.getHeight()), true));
         exploration.setVisibility(selected == Tab.Map ? VISIBLE : GONE);
+        party.setVisibility(selected == Tab.Party ? VISIBLE : GONE);
         journal.setVisibility(selected == Tab.Journal ? VISIBLE : GONE);
         settings.setVisibility(selected == Tab.Settings ? VISIBLE : GONE);
+    }
+
+    void party(String[] names, int[] stats) {
+        if (party != null) party.show(names, stats);
     }
 
     void audio(int volume, boolean mute, int maxVolume) {

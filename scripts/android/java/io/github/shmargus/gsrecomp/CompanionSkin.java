@@ -20,7 +20,7 @@ import android.widget.TextView;
 // One atlas per game. TextViews retain plain text for wrapping and accessibility.
 final class CompanionSkin {
     final int[] palette;
-    final String map, journal, settings, volume, mute;
+    final String map, journal, settings, volume, mute, party, hp, pp, noParty;
     private final Bitmap atlas, gold;
     private final byte[] advances;
     private final boolean[] printable = new boolean[256];
@@ -44,6 +44,10 @@ final class CompanionSkin {
         settings = labels[2];
         volume = labels[3];
         mute = labels[4];
+        party = labels[5];
+        hp = labels[6];
+        pp = labels[7];
+        noParty = labels[8];
         palette = colors(raw);
         advances = widths;
         int[] normal = new int[128 * 128], selected = new int[normal.length];

@@ -41,6 +41,7 @@
 #include "tla.h"
 #ifdef __ANDROID__
 #include "tla_companion_map.h"
+#include "../../shared_game/companion_party.h"
 #endif
 #include "tla_rom_version.h"
 
@@ -157,6 +158,7 @@ void tla_trackers_sample() {
 #ifdef __ANDROID__
     tla_publish_menu_art();
     gsr::companion_map::tla::update(*bus);
+    gsr::companion_party::sample(*bus, kTlaMapIdAddr);
 #endif
     gsr::trackers::sample(bus->ewram_ptr(), bus->rom_ptr(), bus->rom_size(), &tla_tracker_reward,
                           &tla_tracker_gift);

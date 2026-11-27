@@ -48,6 +48,7 @@
 #include "trackers_tbs.h"
 #ifdef __ANDROID__
 #include "companion_map_tbs.h"
+#include "../../shared_game/companion_party.h"
 #endif
 #include "hard_mode.h"
 #include "../../shared_game/custom_battle.h"
@@ -7387,7 +7388,10 @@ void gpu_field_capture_hook() {
                                                          static_cast<std::uint16_t>(item));
         });
 #ifdef __ANDROID__
-    if (auto* bus = gbarecomp::active_bus()) gsr::companion_map::tbs::update(*bus);
+    if (auto* bus = gbarecomp::active_bus()) {
+        gsr::companion_map::tbs::update(*bus);
+        gsr::companion_party::sample(*bus, kGoldenSunMapNumber);
+    }
 #endif
     if (!gpu_field_enabled()) return;
     gba::GbaBus* bus = gbarecomp::active_bus();

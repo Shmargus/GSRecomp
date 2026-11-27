@@ -54,6 +54,8 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
     private CompanionView.Tab selectedTab = CompanionView.Tab.Map;
     private int volume = -1, maxVolume;
     private boolean mute;
+    private String[] partyNames = {};
+    private int[] partyStats = {};
     private DjinnTrackerView.Snapshot djinn;
     private int selectedElement = -1;
     private ViewGroup.LayoutParams fullscreenParams;
@@ -346,6 +348,14 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
         });
     }
 
+    public void setParty(String[] names, int[] stats) {
+        runOnUiThread(() -> {
+            partyNames = names;
+            partyStats = stats;
+            if (companionView != null) companionView.party(names, stats);
+        });
+    }
+
     public void setCompanionAudio(int level, boolean muted, int maximum) {
         runOnUiThread(() -> {
             volume = level;
@@ -358,6 +368,7 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
     private void restore(CompanionView view) {
         view.skin(menuSkin);
         view.tab(selectedTab);
+        view.party(partyNames, partyStats);
         view.audio(volume, mute, maxVolume);
         view.djinn(djinn, selectedElement);
         view.map(area, chart, markerX, markerY);

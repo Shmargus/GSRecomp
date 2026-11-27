@@ -878,6 +878,8 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"If a move's target has already fallen, hit another at random.", "Si el objetivo de un ataque ya ha caído, golpea a otro al azar."},
     {"Battle speed", "Velocidad de combate"},
     {"Run battles faster. Select in battle also changes it.", "Acelera los combates. Select en combate también la cambia."},
+    {"No party members", "No hay miembros en el grupo"},
+    {"HP", "PV"},
     {"Party", "Grupo"},
     {"Everyone", "Todos"},
     {"On-screen buttons", "Botones en pantalla"},
