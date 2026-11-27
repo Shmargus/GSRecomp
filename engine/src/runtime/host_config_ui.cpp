@@ -1,5 +1,8 @@
 
 #include "host_config_ui.h"
+#ifdef __ANDROID__
+#include "android_display.h"
+#endif
 #include "game_options.h"
 #include "host_window.h"
 #include "view_config.h"
@@ -274,6 +277,10 @@ void apply_pending_menu_art() {
         palette = g_menu_palette;
         g_menu_art_pending = false;
     }
+#ifdef __ANDROID__
+    if (std::getenv("GSR_COMPANION_PICKER"))
+        android_set_companion_skin(tiles.data(), widths.data(), palette.data(), ui_text("Map"), ui_text("Journal"));
+#endif
     g_menu_art_ready = upload_menu_texture(tiles.data(), palette.data());
     auto palette_color = [&](int i) {
         const unsigned c = palette[i];

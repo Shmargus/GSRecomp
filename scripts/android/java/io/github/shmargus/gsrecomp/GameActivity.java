@@ -5,6 +5,7 @@ import android.app.Presentation;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
 import android.os.Bundle;
@@ -45,7 +46,12 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
     private AlertDialog picker;
     private Set<Integer> pickerTargets;
     private Presentation companion;
-    private DjinnTrackerView trackerView;
+    private CompanionView companionView;
+    private CompanionSkin menuSkin;
+    private Bitmap chart;
+    private String area = "";
+    private int markerX = -1, markerY = -1;
+    private boolean inJournal;
     private DjinnTrackerView.Snapshot djinn;
     private int selectedElement = -1;
     private ViewGroup.LayoutParams fullscreenParams;
@@ -264,12 +270,12 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
         if (fullscreenParams == null) {
             dismissCompanion();
             fullscreenParams = mSurface.getLayoutParams();
-            trackerView = createTracker(this);
-            mLayout.addView(trackerView);
+            companionView = createCompanionView(this);
+            mLayout.addView(companionView);
             Log.i(TAG, "Companion attached in other pane");
         }
         place(mSurface, game);
-        place(trackerView, other);
+        place(companionView, other);
         return true;
     }
 
@@ -287,8 +293,8 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
 
     private void clearPanes() {
         if (fullscreenParams == null) return;
-        mLayout.removeView(trackerView);
-        trackerView = null;
+        mLayout.removeView(companionView);
+        companionView = null;
         mSurface.setLayoutParams(fullscreenParams);
         fullscreenParams = null;
     }
@@ -296,18 +302,18 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
     private void showCompanion(Display display) {
         Presentation window = new Presentation(this, display);
         window.getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
-        DjinnTrackerView tracker = createTracker(window.getContext());
+        CompanionView tracker = createCompanionView(window.getContext());
         window.setContentView(tracker);
         window.setOnDismissListener(dialog -> {
             if (companion == window) {
                 companion = null;
-                trackerView = null;
+                companionView = null;
             }
             Log.i(TAG, "Companion dismissed display=" + display.getDisplayId());
         });
         window.show();
         companion = window;
-        trackerView = tracker;
+        companionView = tracker;
         Log.i(TAG, "Companion attached display=" + display.getDisplayId());
     }
 
@@ -316,17 +322,46 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
     public void setDjinnTracker(String title, String[] elements, String[] names, String[] locations) {
         runOnUiThread(() -> {
             djinn = new DjinnTrackerView.Snapshot(title, elements, names, locations);
-            if (trackerView != null) trackerView.show(djinn, selectedElement);
+            if (companionView != null) companionView.djinn(djinn, selectedElement);
         });
     }
 
-    private DjinnTrackerView createTracker(Context context) {
-        DjinnTrackerView view = new DjinnTrackerView(context, element -> {
+    public void setCompanionSkin(byte[] tiles, byte[] widths, short[] palette, String map, String journal) {
+        runOnUiThread(() -> {
+            menuSkin = new CompanionSkin(tiles, widths, palette, map, journal);
+            if (companionView != null) restore(companionView);
+        });
+    }
+
+    public void setExplorationMap(String name, int x, int y, int width, int height,
+                                  byte[] tiles, short[] palette) {
+        runOnUiThread(() -> {
+            if (tiles != null) chart = CompanionView.chart(width, height, tiles, palette);
+            area = name;
+            markerX = x;
+            markerY = y;
+            if (companionView != null) companionView.map(area, chart, x, y);
+        });
+    }
+
+    private void restore(CompanionView view) {
+        view.skin(menuSkin);
+        view.tab(inJournal);
+        view.djinn(djinn, selectedElement);
+        view.map(area, chart, markerX, markerY);
+    }
+
+    private CompanionView createCompanionView(Context context) {
+        CompanionView view = new CompanionView(context, journal -> {
+            inJournal = journal;
+            if (companionView != null) companionView.tab(journal);
+            Log.d(TAG, journal ? "Companion selected Journal" : "Companion selected Map");
+        }, element -> {
             selectedElement = element;
-            if (trackerView != null) trackerView.show(djinn, element);
+            if (companionView != null) companionView.djinn(djinn, element);
             Log.d(TAG, "Companion selected element=" + element);
         });
-        view.show(djinn, selectedElement);
+        restore(view);
         return view;
     }
 
@@ -357,7 +392,7 @@ public class GameActivity extends GsrActivity implements DisplayManager.DisplayL
         if (companion != null) {
             companion.dismiss();
             companion = null;
-            trackerView = null;
+            companionView = null;
         }
     }
 

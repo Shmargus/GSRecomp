@@ -1,13 +1,7 @@
 package io.github.shmargus.gsrecomp;
 
 import android.content.Context;
-import android.content.res.ColorStateList;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
-import android.graphics.drawable.StateListDrawable;
 import android.view.View;
-import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -28,21 +22,19 @@ final class DjinnTrackerView extends LinearLayout {
         }
     }
 
-    private static final int PARCHMENT = 0xfff5ead1;
-    private static final int GOLD = 0xffffd787;
-    private static final int[] ELEMENT_COLORS = {0xffdfbd66, 0xff80c9e7, 0xfff3957b, 0xffc5aff1};
+    private final CompanionSkin skin;
     private final TextView heading;
-    private final Button[] elements = new Button[ELEMENT_COLORS.length];
+    private final TextView[] elements = new TextView[4];
     private final ScrollView list;
     private final LinearLayout entries;
     private int displayedElement = -1;
 
-    DjinnTrackerView(Context context, IntConsumer select) {
+    DjinnTrackerView(Context context, CompanionSkin skin, IntConsumer select) {
         super(context);
+        this.skin = skin;
         setOrientation(VERTICAL);
         setFocusable(false);
         setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
-        setBackgroundColor(0xff182131);
 
         // Keep the element choices reachable at the end of a long list. On a
         // shallow pane (or with large text), the controls can scroll as well.
@@ -62,8 +54,7 @@ final class DjinnTrackerView extends LinearLayout {
         int margin = dp(16);
         choices.setPadding(margin, margin, margin, dp(4));
         controls.addView(choices);
-        heading = label(22, GOLD, true);
-        heading.setText("Djinn");
+        heading = skin.label(context, 22, false);
         heading.setAccessibilityHeading(true);
         choices.addView(heading);
 
@@ -72,18 +63,7 @@ final class DjinnTrackerView extends LinearLayout {
             choices.addView(row);
             for (int col = 0; col < 2; ++col) {
                 final int element = first + col;
-                Button button = new Button(context);
-                button.setFocusable(false);
-                button.setAllCaps(false);
-                button.setTextSize(16);
-                button.setTextColor(PARCHMENT);
-                button.setMinWidth(0);
-                button.setMinHeight(dp(48));
-                button.setPadding(dp(6), dp(4), dp(6), dp(4));
-                StateListDrawable states = new StateListDrawable();
-                states.addState(new int[]{android.R.attr.state_selected}, surface(0xff38475d, ELEMENT_COLORS[element]));
-                states.addState(new int[0], surface(0xff263347, 0xff506079));
-                button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x55ffffff), states, null));
+                TextView button = skin.label(context, 16, true);
                 LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, -2, 1);
                 cell.topMargin = dp(6);
                 if (col > 0) cell.setMarginStart(dp(8));
@@ -94,7 +74,6 @@ final class DjinnTrackerView extends LinearLayout {
                     if (isAttachedToWindow()) select.accept(element);
                 });
             }
-
         }
         entries = new LinearLayout(context);
         entries.setOrientation(LinearLayout.VERTICAL);
@@ -107,27 +86,27 @@ final class DjinnTrackerView extends LinearLayout {
 
     void show(Snapshot data, int selected) {
         if (data == null) return;
-        heading.setText(data.title);
+        skin.text(heading, data.title, false);
         for (int i = 0; i < elements.length; ++i) {
-            Button button = elements[i];
+            TextView button = elements[i];
             button.setVisibility(VISIBLE);
-            button.setText(data.elements[i]);
+            skin.text(button, data.elements[i], i == selected);
             button.setSelected(i == selected);
         }
         entries.removeAllViews();
         if (selected < 0) return;
         int perElement = data.names.length / elements.length;
         for (int i = selected * perElement; i < (selected + 1) * perElement; ++i) {
-            TextView name = label(17, ELEMENT_COLORS[selected], true);
+            TextView name = skin.label(getContext(), 17, false);
             name.setPadding(0, dp(12), 0, 0);
-            name.setText(data.names[i]);
+            skin.text(name, data.names[i], true);
             entries.addView(name);
-            TextView location = label(15, PARCHMENT, false);
-            location.setText(data.locations[i]);
+            TextView location = skin.label(getContext(), 15, false);
+            skin.text(location, data.locations[i], false);
             location.setPadding(0, dp(2), 0, dp(10));
             entries.addView(location);
             View divider = new View(getContext());
-            divider.setBackgroundColor(0xff364357);
+            divider.setBackgroundColor(skin.palette[4]);
             entries.addView(divider, -1, dp(1));
         }
         if (displayedElement != selected) list.scrollTo(0, 0);
@@ -136,21 +115,5 @@ final class DjinnTrackerView extends LinearLayout {
 
     private int dp(int value) {
         return Math.round(getResources().getDisplayMetrics().density * value);
-    }
-
-    private TextView label(int sp, int color, boolean bold) {
-        TextView view = new TextView(getContext());
-        view.setTextSize(sp);
-        view.setTextColor(color);
-        if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        return view;
-    }
-
-    private GradientDrawable surface(int color, int outline) {
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(color);
-        shape.setCornerRadius(dp(6));
-        shape.setStroke(dp(2), outline);
-        return shape;
     }
 }

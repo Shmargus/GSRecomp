@@ -46,6 +46,9 @@
 #include "tile_ring_redraw.h"
 #include "cheat_menu.h"
 #include "trackers_tbs.h"
+#ifdef __ANDROID__
+#include "companion_map_tbs.h"
+#endif
 #include "hard_mode.h"
 #include "../../shared_game/custom_battle.h"
 #include "../../shared_game/custom_battle_panel.h"
@@ -7383,6 +7386,9 @@ void gpu_field_capture_hook() {
             return gsr::treasure::tbs::state.tracker_gift(static_cast<std::uint16_t>(pack),
                                                          static_cast<std::uint16_t>(item));
         });
+#ifdef __ANDROID__
+    if (auto* bus = gbarecomp::active_bus()) gsr::companion_map::tbs::update(*bus);
+#endif
     if (!gpu_field_enabled()) return;
     gba::GbaBus* bus = gbarecomp::active_bus();
     gba::GbaPpu* ppu = gbarecomp::active_ppu();

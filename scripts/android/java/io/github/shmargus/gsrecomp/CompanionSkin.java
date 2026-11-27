@@ -1,0 +1,200 @@
+package io.github.shmargus.gsrecomp;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.ColorFilter;
+import android.graphics.Paint;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ReplacementSpan;
+import android.text.style.ScaleXSpan;
+import android.view.Gravity;
+import android.widget.Button;
+import android.widget.TextView;
+
+// The same indexed tiles and proportional advances supplied to the host menu.
+// One atlas per game. TextViews retain plain text for wrapping and accessibility.
+final class CompanionSkin {
+    final int[] palette;
+    final String map, journal;
+    private final Bitmap atlas, gold;
+    private final byte[] advances;
+    private final boolean[] printable = new boolean[256];
+    private final Paint pixels = new Paint();
+
+    static int[] colors(short[] raw) {
+        int[] result = new int[raw.length];
+        for (int i = 0; i < raw.length; i++) {
+            int c = raw[i];
+            int r = ((c & 31) * 255 + 15) / 31;
+            int g = (((c >> 5) & 31) * 255 + 15) / 31;
+            int b = (((c >> 10) & 31) * 255 + 15) / 31;
+            result[i] = 0xff000000 | r << 16 | g << 8 | b;
+        }
+        return result;
+    }
+
+    CompanionSkin(byte[] tiles, byte[] widths, short[] raw, String map, String journal) {
+        this.map = map;
+        this.journal = journal;
+        palette = colors(raw);
+        advances = widths;
+        int[] normal = new int[128 * 128], selected = new int[normal.length];
+        for (int tile = 0; tile < 256; tile++) {
+            for (int p = 0; p < 64; p++) {
+                int ink = (tiles[tile * 32 + p / 2] >> ((p & 1) * 4)) & 15;
+                if (ink == 0 || (tile >= 32 && ink != 1 && ink != 3)) continue;
+                int at = ((tile / 16) * 8 + p / 8) * 128 + (tile % 16) * 8 + p % 8;
+                normal[at] = palette[ink];
+                selected[at] = ink == 1 ? 0xffedc24d : palette[ink];
+                printable[tile] = true;
+            }
+        }
+        printable[' '] = true;
+        atlas = Bitmap.createBitmap(normal, 128, 128, Bitmap.Config.ARGB_8888);
+        gold = Bitmap.createBitmap(selected, 128, 128, Bitmap.Config.ARGB_8888);
+        pixels.setFilterBitmap(false);
+    }
+
+    static int dp(Context c, int n) {
+        return Math.round(c.getResources().getDisplayMetrics().density * n);
+    }
+
+    private void tile(Canvas c, Bitmap source, int code, Rect from, Rect to) {
+        int x = (code % 16) * 8, y = (code / 16) * 8;
+        from.set(x, y, x + 8, y + 8);
+        c.drawBitmap(source, from, to, pixels);
+    }
+
+    Drawable frame(Context context, boolean selectable) {
+        int edge = Math.max(1, dp(context, 1)) * 8;
+        return new Drawable() {
+            final Rect src = new Rect(), dst = new Rect();
+            private void piece(Canvas c, int n, int l, int t, int r, int b) {
+                dst.set(l,t,r,b);
+                tile(c, atlas, n, src, dst);
+            }
+            @Override public void draw(Canvas c) {
+                Rect b = getBounds();
+                int face = palette[7];
+                boolean border = true;
+                if (selectable) {
+                    border = false;
+                    for (int state : getState()) {
+                        if (state == android.R.attr.state_selected || state == android.R.attr.state_focused) {
+                            face = palette[state == android.R.attr.state_selected ? 10 : 4];
+                            border = true;
+                        }
+                        if (state == android.R.attr.state_pressed) {
+                            face = palette[10];
+                            border = true;
+                            break;
+                        }
+                    }
+                }
+                pixels.setColor(face);
+                c.drawRect(b, pixels);
+                pixels.setColor(0xffffffff);
+                if (!border) return;
+                int e = Math.min(edge, Math.min(b.width(), b.height()) / 2);
+                int l = b.left, t = b.top, r = b.right, bottom = b.bottom;
+                piece(c,16,l,t,l+e,t+e);
+                piece(c,18,r-e,t,r,t+e);
+                piece(c,19,l,bottom-e,l+e,bottom);
+                piece(c,21,r-e,bottom-e,r,bottom);
+                piece(c,17,l+e,t,r-e,t+e);
+                piece(c,20,l+e,bottom-e,r-e,bottom);
+                piece(c,22,l,t+e,l+e,bottom-e);
+                piece(c,23,r-e,t+e,r,bottom-e);
+            }
+            @Override public boolean isStateful() { return selectable; }
+            @Override protected boolean onStateChange(int[] state) { invalidateSelf(); return true; }
+            @Override public void setAlpha(int alpha) {}
+            @Override public void setColorFilter(ColorFilter filter) {}
+            @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+        };
+    }
+
+    TextView label(Context context, int sp, boolean control) {
+        TextView v;
+        if (control) {
+            Button button = new Button(context);
+            button.setAllCaps(false);
+            button.setMinWidth(0);
+            button.setStateListAnimator(null);
+            button.setLetterSpacing(0);
+            v = button;
+        } else {
+            v = new TextView(context);
+        }
+        v.setTextColor(palette[1]);
+        v.setTextSize(sp);
+        v.setIncludeFontPadding(false);
+        v.setGravity(control ? Gravity.CENTER : Gravity.START | Gravity.CENTER_VERTICAL);
+        if (control) {
+            v.setFocusable(false);
+            v.setMinHeight(dp(context, 48));
+            v.setPadding(dp(context, 8), dp(context, 5), dp(context, 8), dp(context, 5));
+            v.setBackground(frame(context, true));
+        }
+        return v;
+    }
+
+    void text(TextView view, String value, boolean selected) {
+        int scale = Math.max(1, Math.round(view.getTextSize() / 8f));
+        SpannableString s = new SpannableString(value);
+        float spaceScale = (advances[0] & 255) * scale / view.getPaint().measureText(" ");
+        for (int i = 0; i < value.length();) {
+            char code = value.charAt(i);
+            if (code == ' ') {
+                // Keep a real space in Android's line breaker, with the game's advance.
+                s.setSpan(new ScaleXSpan(spaceScale), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                ++i;
+            } else if (hasGlyph(code)) {
+                int start = i++;
+                while (i < value.length() && hasGlyph(value.charAt(i))) ++i;
+                s.setSpan(new Word(scale, selected), start, i, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            } else {
+                ++i; // Let the TextView render an unsupported character or a line break.
+            }
+        }
+        view.setText(s);
+    }
+
+    private boolean hasGlyph(char code) {
+        return code > ' ' && code <= 255 && printable[code] && advances[code - 32] != 0;
+    }
+
+    private final class Word extends ReplacementSpan {
+        final int scale;
+        final Bitmap face;
+        final Rect src = new Rect(), dst = new Rect();
+        Word(int scale, boolean active) {
+            this.scale = scale;
+            face = active ? gold : atlas;
+        }
+        @Override public int getSize(Paint paint, CharSequence s, int a, int b, Paint.FontMetricsInt fm) {
+            if (fm != null) {
+                fm.top = fm.ascent = -8 * scale;
+                fm.descent = fm.bottom = scale;
+            }
+            int width = 0;
+            for (int i = a; i < b; ++i) width += advances[s.charAt(i) - 32] & 255;
+            return width * scale;
+        }
+        @Override public void draw(Canvas c, CharSequence s, int a, int b, float x,
+                                   int top, int baseline, int bottom, Paint paint) {
+            int left = Math.round(x);
+            for (int i = a; i < b; ++i) {
+                int code = s.charAt(i);
+                dst.set(left, baseline - 8 * scale, left + 8 * scale, baseline);
+                tile(c, face, code, src, dst);
+                left += (advances[code - 32] & 255) * scale;
+            }
+        }
+    }
+}

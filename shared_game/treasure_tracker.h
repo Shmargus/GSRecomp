@@ -87,6 +87,18 @@ inline std::uint32_t location(const Game& g, const std::uint8_t* rom, std::size_
     return 0;
 }
 
+// Some entrances have a more specific place name than the room record.
+inline std::uint32_t entrance_location(const Game& g, const std::uint8_t* rom, std::size_t size,
+                                       unsigned room, unsigned entrance, bool* found = nullptr) {
+    for (const auto& e : g.entrance_names) {
+        if (room == e.room && entrance == e.entrance) {
+            if (found) *found = true;
+            return e.offset;
+        }
+    }
+    return location(g, rom, size, room, entrance, found);
+}
+
 // Emulation thread, once per frame.
 // planned_reward(flag): a field treasure's Random Treasure contents;
 // planned_gift(pack, item): a gift's; 0 when nothing is planned.
@@ -103,9 +115,7 @@ inline void sample(const std::uint8_t* ewram, const std::uint8_t* rom, std::size
     if (!rom) return;
     const std::uint8_t* at = ewram + g.current_room;
     const unsigned room = at[0] | (at[1] << 8), entrance = at[2] | (at[3] << 8);
-    auto name = location(g, rom, rom_size, room, entrance);
-    for (const auto& e : g.entrance_names)
-        if (room == e.room && entrance == e.entrance) name = e.offset;
+    const auto name = entrance_location(g, rom, rom_size, room, entrance);
     int place = -1;
     for (const auto& p : g.place_names)
         if (p.offset == name) place = int(p.place);

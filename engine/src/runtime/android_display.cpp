@@ -94,3 +94,63 @@ bool android_set_djinn_tracker(const std::string& title, const std::vector<std::
     env->PopLocalFrame(nullptr);
     return delivered;
 }
+
+namespace {
+// SDL returns a local activity reference. Release it and the arrays together
+// after Java has taken ownership of a complete update.
+template<class Send>
+bool companion_call(const char* name, const char* signature, Send send) {
+    auto* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
+    if (!env) return false;
+    if (env->PushLocalFrame(12) < 0) {
+        env->ExceptionClear();
+        return false;
+    }
+    jobject activity = static_cast<jobject>(SDL_AndroidGetActivity());
+    jclass type = activity ? env->GetObjectClass(activity) : nullptr;
+    jmethodID method = type ? env->GetMethodID(type, name, signature) : nullptr;
+    if (method) send(env, activity, method);
+    const bool delivered = method && !env->ExceptionCheck();
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    env->PopLocalFrame(nullptr);
+    return delivered;
+}
+
+jbyteArray bytes(JNIEnv* env, const std::uint8_t* src, int size) {
+    auto out = env->NewByteArray(size);
+    if (out) env->SetByteArrayRegion(out, 0, size, reinterpret_cast<const jbyte*>(src));
+    return out;
+}
+jshortArray colors(JNIEnv* env, const std::uint16_t* src, int count) {
+    auto out = env->NewShortArray(count);
+    if (out) env->SetShortArrayRegion(out, 0, count, reinterpret_cast<const jshort*>(src));
+    return out;
+}
+}
+
+bool android_set_map(const char* area, int x, int y, int width, int height,
+                     const std::uint8_t* tiles, const std::vector<std::uint16_t>& palette) {
+    return companion_call("setExplorationMap", "(Ljava/lang/String;IIII[B[S)V",
+        [&](JNIEnv* env, jobject activity, jmethodID method) {
+            auto label = env->NewStringUTF(area);
+            if (!label) return;
+            auto art = tiles ? bytes(env, tiles, width * height) : nullptr;
+            if (tiles && !art) return;
+            auto pal = tiles ? colors(env, palette.data(), static_cast<int>(palette.size())) : nullptr;
+            if (!env->ExceptionCheck())
+                env->CallVoidMethod(activity, method, label, x, y, width, height, art, pal);
+        });
+}
+
+bool android_set_companion_skin(const std::uint8_t* tiles, const std::uint8_t* widths,
+                                const std::uint16_t* palette, const char* map, const char* journal) {
+    return companion_call("setCompanionSkin", "([B[B[SLjava/lang/String;Ljava/lang/String;)V",
+        [&](JNIEnv* env, jobject activity, jmethodID method) {
+            auto art = bytes(env, tiles, 256 * 32);
+            auto advance = art ? bytes(env, widths, 224) : nullptr;
+            auto pal = advance ? colors(env, palette, 16) : nullptr;
+            auto first = pal ? env->NewStringUTF(map) : nullptr;
+            auto second = first ? env->NewStringUTF(journal) : nullptr;
+            if (second) env->CallVoidMethod(activity, method, art, advance, pal, first, second);
+        });
+}
