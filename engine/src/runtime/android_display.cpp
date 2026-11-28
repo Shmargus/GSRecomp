@@ -243,7 +243,7 @@ extern "C" JNIEXPORT void JNICALL
 Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestFieldItem(
         JNIEnv*, jclass, jint field, jint member, jint target, jint item_slot, jint item_word) {
     // Copy both hero IDs and the selected stack into the event. No cross-thread pointers.
-    if (field <= 0 || member < 0 || member > 7 || target < 0 || target > 7 ||
+    if (field <= 0 || member < 0 || member > 7 || target < 0 || target > CompanionPartyRequest::Field ||
         item_slot < 0 || item_slot >= 15 || item_word <= 0 || item_word > 0xFFFF) return;
     push_party_command(PartyAction, field, member, target, item_slot | (item_word << 8));
 }

@@ -68,6 +68,8 @@ struct PartyCure {
     std::uint32_t effect, adjust_pp, refresh; // same guest calls as the stock target menu
     std::uint32_t menu_slot;
     unsigned roster_offset, count_offset;
+    std::uint32_t item_event; // stock Item menu check for a scripted use at the player's position
+    unsigned item_request, item_slot; // field halfwords written when Item returns to exploration
 };
 
 struct Game {

@@ -39,13 +39,11 @@ final class CompanionPartyView extends CompanionScrollView {
         }
 
         int itemTarget(int slot) {
-            // The low nine bits of the cartridge stack word identify the item.
-            switch (fieldItems[slot] & 0x1FF) {
-                case 180: return HEAL_TARGET;   // Herb
-                case 187: return POISON_TARGET; // Antidote
-                case 189: return REVIVE_TARGET; // Water of Life
-                default: return 0;
-            }
+            return fieldItems[slot] >>> 16;
+        }
+
+        int itemWord(int slot) {
+            return fieldItems[slot] & 0xFFFF;
         }
 
         boolean accepts(int target) {
@@ -71,7 +69,10 @@ final class CompanionPartyView extends CompanionScrollView {
     // Learned ability IDs in both games.
     private static final int SPELL_CURE = 90, SPELL_PURE_PLY = 95, SPELL_CURE_POISON = 99, SPELL_REVIVE = 101;
     // Bit values from companion_party::FieldTarget.
-    private static final int HEAL_TARGET = 1, POISON_TARGET = 2, REVIVE_TARGET = 4;
+    private static final int HEAL_TARGET = 1, POISON_TARGET = 2, REVIVE_TARGET = 4,
+            HEAL_PARTY = 32, USE_IN_FIELD = 64;
+    // Item destinations after the eight character IDs, shared with CompanionPartyRequest.
+    private static final int WHOLE_PARTY = 8, FIELD = 9;
 
     private static int spellTarget(int spell) {
         if (spell >= SPELL_CURE && spell <= SPELL_PURE_PLY) return HEAL_TARGET;
@@ -156,7 +157,7 @@ final class CompanionPartyView extends CompanionScrollView {
             } else if (targeting == null) selectMember.accept(id);
             else {
                 if (targetedSpell != 0) requestFieldSpell(field, targeting.id, targetedSpell, id);
-                else requestFieldItem(field, targeting.id, id, actionSlot, targeting.fieldItems[actionSlot]);
+                else requestFieldItem(field, targeting.id, id, actionSlot, targeting.itemWord(actionSlot));
                 endTargeting();
             }
         });
@@ -191,8 +192,15 @@ final class CompanionPartyView extends CompanionScrollView {
     private TextView actionButton(Member member, String label, int slot, int spell) {
         TextView button = skin.label(getContext(), 18, true);
         skin.text(button, label, true);
+        int session = field;
         onTap(button, v -> {
-            if (!v.isShown() || field == 0 || selectedId != member.id) return;
+            if (!v.isShown() || field != session || selectedId != member.id) return;
+            int mode = spell == 0 ? member.itemTarget(slot) : 0;
+            if (mode == HEAL_PARTY || mode == USE_IN_FIELD) {
+                int target = mode == HEAL_PARTY ? WHOLE_PARTY : FIELD;
+                requestFieldItem(field, member.id, target, slot, member.itemWord(slot));
+                return;
+            }
             targeting = member;
             actionSlot = slot;
             targetedSpell = spell;

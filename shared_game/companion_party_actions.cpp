@@ -2,6 +2,7 @@
 #include "android_display.h"
 #include "radial_psynergy.h"
 #include "save_editor.h"
+#include <bitset>
 
 namespace gsr::companion_party {
 namespace radial = radial_psynergy;
@@ -10,6 +11,83 @@ namespace {
 unsigned session = 0;
 std::uint32_t last_field = 0, last_room = 0;
 std::uint64_t poll_frame = 0;
+
+constexpr unsigned kHermesWater = 184, kEmptyBottle = 185;
+std::bitset<random_weapons::kItemMask + 1> item_events;
+
+std::uint32_t bag_item_record(gba::GbaBus& bus, unsigned word) {
+    const auto* inventory = save_editor::state.game;
+    const unsigned item = word & 0x7FF; // reject equipped or broken slots
+    if (!inventory || !inventory->items || !item || item > inventory->items->last_item) return 0;
+    const auto row = inventory->items->item_table + item * random_weapons::kRecordSize;
+    // Stock also takes quest objects and materials through room scripts.
+    const auto type = bus.read8(row + random_weapons::kType);
+    return type == 0 || type == 11 ? row : 0;
+}
+
+void sample_item_events(gba::GbaBus& bus, std::uint32_t field) {
+    item_events.reset();
+    // Both field loops read twelve-byte room events from field + 0x10. Most
+    // rooms have no item interaction, so walking there needs no guest calls.
+    auto event = bus.read32(field + 0x10);
+    if (!event) return;
+    for (;; event += 12) {
+        const auto word = bus.read32(event);
+        if (word == 0xFFFFFFFFu) return;
+        if ((word & 0xF) == 4) break;
+    }
+    const auto check = radial::game->cure.item_event;
+    // Zero asks whether *any* item event is in reach. Only then query the
+    // actual held items, so overlapping events and Age's wildcard use stock rules.
+    if (!radial::guest(check, 0)) return;
+    std::bitset<random_weapons::kItemMask + 1> checked;
+    for (const auto who : radial::party(bus)) {
+        for (unsigned slot = 0; slot < random_weapons::kItemSlots; ++slot) {
+            const auto word = random_weapons::item_slot(bus, radial::record(who), slot);
+            const auto id = word & random_weapons::kItemMask;
+            if (checked[id] || !bag_item_record(bus, word)) continue;
+            checked.set(id);
+            item_events[id] = radial::guest(check, id) != 0;
+        }
+    }
+}
+
+int ability_target(gba::GbaBus& bus, unsigned ability) {
+    if (!radial::game || !ability || ability >= radial::game->ability_count) return 0;
+    const auto row = radial::ability(ability);
+    const auto flags = bus.read8(row + 1);
+    // Stock Use checks bit 6 for menu effects, then bit 7 for battle-only abilities.
+    if (!(flags & 0x40))
+        return !(flags & 0x80) && bus.read8(row + radial::game->kind_offset) ? UseInField : 0;
+    if (bus.read8(row) != radial::kTargetAlly) return 0;
+    switch (flags & 0xF) {
+    case 1: return bus.read8(row + 8) == 0xFF ? HealParty : HealTarget;
+    case 11: return PpTarget;
+    case 2:
+        if (bus.read8(row + 3) == 3) return PoisonTarget;
+        if (bus.read8(row + 3) == 5) return ReviveTarget;
+        break;
+    case 9: return AnyAlly; // permanent stat boosts work even on a downed ally
+    }
+    return 0;
+}
+
+struct FieldItem {
+    int target = 0;
+    unsigned ability = 0;
+    unsigned container = 0;
+};
+
+FieldItem read_item(gba::GbaBus& bus, unsigned word, bool event) {
+    const auto row = bag_item_record(bus, word);
+    if (!row) return {};
+    if (event) return {UseInField};
+    const auto use = bus.read8(row + random_weapons::kUse);
+    const bool bottle = use == 4 && (word & random_weapons::kItemMask) == kHermesWater;
+    if (use != 1 && !bottle) return {};
+    const unsigned ability = bus.read16(row + 0x28) & radial::kIdMask;
+    return {ability_target(bus, ability), ability, bottle ? kEmptyBottle : 0};
+}
 
 bool single_ally_ability(gba::GbaBus& bus, unsigned id, unsigned kind) {
     if (!radial::game || !id || id >= radial::game->ability_count) return false;
@@ -24,7 +102,8 @@ bool status_recovery(gba::GbaBus& bus, unsigned id, unsigned effect) {
 }
 
 bool apply_action(gba::GbaBus& bus, const CompanionPartyRequest& request) {
-    const unsigned member = request.member, target = request.target;
+    const unsigned member = request.member;
+    const unsigned target = request.target >= CompanionPartyRequest::WholeParty ? member : request.target;
     const auto joined = bus.read8(radial::game->joined);
     if (member >= radial::kCasters || target >= radial::kCasters ||
         !(joined & (1u << member)) || !(joined & (1u << target))) return false;
@@ -34,14 +113,27 @@ bool apply_action(gba::GbaBus& bus, const CompanionPartyRequest& request) {
 
     const bool item = request.item_slot >= 0;
     const auto record = radial::record(member);
+    FieldItem field_item;
     unsigned id = request.spell;
     int cost = 0;
     if (item) {
         const unsigned slot = request.item_slot;
         if (slot >= random_weapons::kItemSlots ||
             random_weapons::item_slot(bus, record, slot) != request.item_word) return false;
-        id = field_item_ability(bus, request.item_word & kStackItemMask);
-        if (!id) return false;
+        const unsigned item_id = request.item_word & random_weapons::kItemMask;
+        const auto& c = radial::game->cure;
+        field_item = read_item(bus, request.item_word, radial::guest(c.item_event, item_id) != 0);
+        if (!field_item.target ||
+            (field_item.target == HealParty) != (request.target == CompanionPartyRequest::WholeParty) ||
+            (field_item.target == UseInField) != (request.target == CompanionPartyRequest::Field)) return false;
+        id = field_item.ability;
+        if (field_item.target == UseInField) {
+            // The field loop owns the dialogue, script, encounter effect and stack.
+            if (bus.read16(last_field + c.item_request)) return false;
+            bus.write16(last_field + c.item_slot, slot);
+            bus.write16(last_field + c.item_request, item_id | (member << 10));
+            return true;
+        }
     } else {
         cost = field_recovery_cost(bus, id);
         if (cost < 0 || !radial::knows(bus, member, id) ||
@@ -65,9 +157,12 @@ bool apply_action(gba::GbaBus& bus, const CompanionPartyRequest& request) {
     g_cpu.R[13] = sp;
     if (item) {
         if (!applied) return false;
-        // Stock Item handlers (Seal 080A9E48, Age 08100738) spend one from the
-        // selected slot, pack the bag and refresh the carrier and target.
-        radial::guest(save_editor::state.game->remove_pc, member, request.item_slot);
+        // Stock Use (Seal 080A9E48, Age 08100738) replaces Hermes' Water in
+        // place. Ordinary consumables spend one and pack the remaining slots.
+        if (field_item.container)
+            bus.write16(record + random_weapons::kItems + 2 * request.item_slot, field_item.container);
+        else
+            radial::guest(save_editor::state.game->remove_pc, member, request.item_slot);
         radial::guest(c.refresh, member);
         radial::guest(c.refresh, target);
     } else {
@@ -78,16 +173,8 @@ bool apply_action(gba::GbaBus& bus, const CompanionPartyRequest& request) {
 }
 } // namespace
 
-unsigned field_item_ability(gba::GbaBus& bus, unsigned item_id) {
-    if (!supports_field_item(item_id)) return 0;
-    // The installed inventory profile maps both the item table and stack removal.
-    const auto* inventory = save_editor::state.game;
-    if (!inventory || !inventory->items || !inventory->remove_pc) return 0;
-    const auto item = inventory->items->item_table + item_id * random_weapons::kRecordSize;
-    if (bus.read8(item + random_weapons::kUse) != 1) return 0;
-    const unsigned id = bus.read16(item + 0x28) & radial::kIdMask;
-    if (item_id == kHerb) return single_ally_ability(bus, id, 0xC1) ? id : 0;
-    return status_recovery(bus, id, item_id == kWaterOfLife ? 5 : 3) ? id : 0;
+int field_item_target(gba::GbaBus& bus, unsigned word) {
+    return read_item(bus, word, item_events[word & random_weapons::kItemMask]).target;
 }
 
 int field_recovery_cost(gba::GbaBus& bus, unsigned id) {
@@ -125,7 +212,14 @@ std::uint32_t poll_field(gba::GbaBus& bus, std::uint32_t field, bool available) 
     }
     const auto at = retreat_travel::game->room;
     const auto room = bus.read16(at) | (std::uint32_t(bus.read16(at + 2)) << 16);
-    if (field != last_field || room != last_room || !field_session()) {
+    const auto frame = runtime_current_frame();
+    static std::uint64_t event_frame = 0;
+    const bool changed = field != last_field || room != last_room || !field_session();
+    if (changed || frame - event_frame >= 6) {
+        sample_item_events(bus, field);
+        event_frame = frame;
+    }
+    if (changed) {
         session = session % 0x7fffffffu + 1;
         last_field = field;
         last_room = room;
@@ -145,7 +239,8 @@ std::uint32_t poll_field(gba::GbaBus& bus, std::uint32_t field, bool available) 
     }
     const bool applied = apply_action(bus, request);
     const unsigned success_sound = request.item_slot >= 0 ? 0x7E : 0xAD;
-    radial::guest(radial::game->sound, applied ? success_sound : 0x72);
+    if (!applied || request.target != CompanionPartyRequest::Field)
+        radial::guest(radial::game->sound, applied ? success_sound : 0x72);
     return 0;
 }
 } // namespace gsr::companion_party

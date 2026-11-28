@@ -16,11 +16,9 @@ int field_spell_cost(gba::GbaBus& bus, unsigned id); // -1 for inspection-only a
 constexpr unsigned kPurePly = 95, kCurePoison = 99, kRevive = 101;
 int field_recovery_cost(gba::GbaBus& bus, unsigned id);
 
-constexpr unsigned kHerb = 180, kAntidote = 187, kWaterOfLife = 189;
-constexpr bool supports_field_item(unsigned item) {
-    return item == kHerb || item == kAntidote || item == kWaterOfLife;
-}
-// Keep the equipped and broken flags when matching a usable stack.
-constexpr unsigned kStackItemMask = 0x7FF;
-unsigned field_item_ability(gba::GbaBus& bus, unsigned item);
+// Single-ally eligibility bits shared with CompanionPartyView. The last two
+// modes apply immediately, as the stock Item menu does for range FF and field use.
+enum FieldTarget { HealTarget = 1, PoisonTarget = 2, ReviveTarget = 4, PpTarget = 8,
+                   AnyAlly = 16, HealParty = 32, UseInField = 64 };
+int field_item_target(gba::GbaBus& bus, unsigned word);
 } // namespace gsr::companion_party

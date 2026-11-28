@@ -16,9 +16,6 @@
 #include <unordered_map>
 
 namespace gsr::companion_party {
-// Bit values shared with CompanionPartyView.
-enum FieldTarget { HealTarget = 1, PoisonTarget = 2, ReviveTarget = 4 };
-
 struct Member {
     unsigned id{};
     std::array<char, 13> name{}; // 12 cartridge bytes plus a terminator
@@ -26,7 +23,7 @@ struct Member {
     int field_targets = 0;
     std::array<std::uint16_t, random_weapons::kItemSlots> bag{};
     std::array<std::uint16_t, radial_psynergy::kAbilitySlots> psynergy{};
-    std::array<std::uint16_t, random_weapons::kItemSlots> field_items{};
+    std::array<int, random_weapons::kItemSlots> field_items{};
     bool operator==(const Member&) const = default;
 };
 
@@ -73,14 +70,13 @@ inline const std::string& ability_name(gba::GbaBus& bus, unsigned id) {
     return it->second;
 }
 
-inline std::string item_label(std::uint16_t word) {
+inline std::string item_label(std::uint16_t word, bool show_count) {
     const auto item = word & random_weapons::kItemMask;
     if (!item) return {};
     const char* name = tracker_text::decoded_reward_name(item, false);
     std::string label = name ? name : "#" + std::to_string(item);
     const auto count = random_weapons::item_count(word);
-    const auto stack_item = word & kStackItemMask;
-    if (count > 1 || supports_field_item(stack_item)) label += " x" + std::to_string(count);
+    if (count > 1 || show_count) label += " x" + std::to_string(count);
     if (word & random_weapons::kEquipped) label += " [E]";
     return label;
 }
@@ -125,7 +121,7 @@ inline void publish_battle_list(gba::GbaBus& bus) {
             continue;
         }
         if (picker.list.kind == companion_battle_list::Kind::Item) {
-            names.push_back(item_label(id));
+            names.push_back(item_label(id, field_item_target(bus, id) != 0));
             continue;
         }
         if (picker.list.kind == companion_battle_list::Kind::Summon) {
@@ -175,13 +171,15 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         }
         member.stats = {bus.read16(record + game->hp_offset), bus.read16(record + 0x34),
                         static_cast<std::int16_t>(bus.read16(record + radial_psynergy::kPp)), bus.read16(record + 0x36)};
-        if (member.stats[0] > 0 && member.stats[0] < member.stats[1]) member.field_targets |= HealTarget;
+        member.field_targets = AnyAlly | UseInField;
+        if (member.stats[2] < member.stats[3]) member.field_targets |= PpTarget;
+        if (member.stats[0] > 0 && member.stats[0] < member.stats[1]) member.field_targets |= HealTarget | HealParty;
         if (bus.read8(record + kPoisonOffset)) member.field_targets |= PoisonTarget;
         if (member.stats[0] == 0 && !challenge::excluded(id)) member.field_targets |= ReviveTarget;
         for (unsigned slot = 0; slot < member.bag.size(); ++slot) {
             const auto word = random_weapons::item_slot(bus, record, slot);
-            const auto item = word & kStackItemMask;
-            if (field_item_ability(bus, item)) member.field_items[slot] = word;
+            const int target = field_item_target(bus, word);
+            if (target) member.field_items[slot] = (target << 16) | word;
             member.bag[slot] = word;
         }
         read_psynergy(bus, record, member);
@@ -199,8 +197,8 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         records.push_back(member.field_targets);
         records.insert(records.end(), member.field_items.begin(), member.field_items.end());
         // One label per physical slot keeps a usable stack in its stock bag position.
-        for (const auto word : member.bag) {
-            bags.push_back(item_label(word));
+        for (unsigned slot = 0; slot < member.bag.size(); ++slot) {
+            bags.push_back(item_label(member.bag[slot], member.field_items[slot] != 0));
         }
         auto& spells = psynergy.emplace_back();
         std::array<int, radial_psynergy::kAbilitySlots> shortcuts{};
