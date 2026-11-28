@@ -74,6 +74,12 @@ final class CompanionPartyView extends CompanionScrollView {
     private final IntConsumer selectMember;
     private final TextView empty, prompt, cancel, changeOrder;
     private final LinearLayout targetBar, giveChoices;
+    private final LinearLayout shortcutPanel;
+    private final TextView[] shoulderButtons = new TextView[2];
+    private int[] shortcutWords = {};
+    private String[] shortcutNames = {};
+    private int shoulder = -1;
+    private boolean inBattle;
     private Gift gift;
     private DjinnTransfer transfer;
     private Member[] orderMembers; // Roster shown in the position picker, null when closed.
@@ -161,6 +167,8 @@ final class CompanionPartyView extends CompanionScrollView {
     // Item destinations after the eight character IDs, shared with CompanionPartyRequest.
     private static final int WHOLE_PARTY = 8, FIELD = 9;
 
+    private static final int SHORTCUT_L = 11, SHORTCUT_R = 12;
+
     private static int spellTarget(int spell) {
         if (spell >= SPELL_CURE && spell <= SPELL_PURE_PLY) return HEAL_TARGET;
         if (spell == SPELL_CURE_POISON) return POISON_TARGET;
@@ -185,6 +193,23 @@ final class CompanionPartyView extends CompanionScrollView {
         empty = skin.label(context, 18, false);
         skin.text(empty, skin.noParty, false);
         panel.addView(empty);
+        shortcutPanel = new LinearLayout(context);
+        shortcutPanel.setOrientation(LinearLayout.VERTICAL);
+        addListText(shortcutPanel, skin.psynergyShortcuts);
+        LinearLayout shoulders = new LinearLayout(context);
+        shortcutPanel.addView(shoulders);
+        for (int i = 0; i < shoulderButtons.length; i++) {
+            final int side = i;
+            shoulderButtons[i] = choiceButton(shoulderName(i), () -> {
+                shoulder = side;
+                showShortcutChoices();
+                show(members, selectedId, field);
+                scrollTo(0, 0);
+            });
+            shoulders.addView(shoulderButtons[i], new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        shortcutPanel.setVisibility(GONE);
+        panel.addView(shortcutPanel);
         targetBar = new LinearLayout(context);
         targetBar.setGravity(Gravity.CENTER_VERTICAL);
         prompt = skin.label(context, 18, false);
@@ -316,6 +341,7 @@ final class CompanionPartyView extends CompanionScrollView {
     }
 
     private void endTargeting() {
+        shoulder = -1;
         orderMembers = null;
         transfer = null;
         gift = null;
@@ -326,7 +352,7 @@ final class CompanionPartyView extends CompanionScrollView {
     @Override protected void onVisibilityChanged(View changed, int visibility) {
         super.onVisibilityChanged(changed, visibility);
         if (visibility != VISIBLE && targetBar != null &&
-                (targeting != null || gift != null || transfer != null || orderMembers != null)) endTargeting();
+                (targeting != null || gift != null || transfer != null || orderMembers != null || shoulder >= 0)) endTargeting();
         if (visibility == VISIBLE) revealBattleTarget();
     }
 
@@ -357,6 +383,44 @@ final class CompanionPartyView extends CompanionScrollView {
         skin.text(button, label, true);
         onTap(button, v -> { if (v.isShown()) action.run(); });
         return button;
+    }
+
+    private static String shoulderName(int side) {
+        return side == 0 ? "L" : "R";
+    }
+
+    void setShortcuts(int[] words, String[] names) {
+        if (Arrays.equals(shortcutWords, words) && Arrays.equals(shortcutNames, names)) return;
+        shortcutWords = words;
+        shortcutNames = names;
+        if (shoulder >= 0) {
+            cancelTap();
+            showShortcutChoices();
+        }
+    }
+
+    private void showShortcutChoices() {
+        setText(prompt, skin.psynergy + " → " + shoulderName(shoulder), true);
+        giveChoices.removeAllViews();
+        int session = field, side = shoulder;
+        boolean twoColumns = getWidth() >= CompanionSkin.dp(getContext(), 420);
+        LinearLayout row = giveChoices;
+        for (int i = 2; i < shortcutWords.length; i++) {
+            if (twoColumns && i % 2 == 0) {
+                row = new LinearLayout(getContext());
+                giveChoices.addView(row);
+            }
+            int word = shortcutWords[i];
+            TextView choice = choiceButton(shortcutNames[i], () -> {
+                if (field != session || shoulder != side) return;
+                requestFieldSpell(session, word >>> 10, word & 0x3ff, side == 0 ? SHORTCUT_L : SHORTCUT_R);
+                endTargeting();
+                scrollTo(0, 0);
+            });
+            choice.setSelected(word == shortcutWords[shoulder]);
+            if (twoColumns) row.addView(choice, new LinearLayout.LayoutParams(0, -2, 1));
+            else row.addView(choice);
+        }
     }
 
     private static boolean sameOrder(Member[] before, Member[] after) {
@@ -756,9 +820,10 @@ final class CompanionPartyView extends CompanionScrollView {
         if (cursor >= 0) revealBattleTarget();
     }
 
-    void battleTargets(int cursor, int[] targets, int healTargets, int recovery) {
+    void battleTargets(boolean active, int cursor, int[] targets, int healTargets, int recovery) {
         boolean changedPicker = this.recovery != recovery || this.healTargets != healTargets || !Arrays.equals(allyTargets, targets);
-        if (cursor == allyCursor && !changedPicker) return;
+        if (cursor == allyCursor && !changedPicker && active == inBattle) return;
+        inBattle = active;
         if (changedPicker) cancelTap();
         allyCursor = cursor;
         allyTargets = targets;
@@ -772,12 +837,14 @@ final class CompanionPartyView extends CompanionScrollView {
     void show(Member[] members, int selectedId, int field) {
         boolean battleChoice = listCursor >= 0 || allyCursor >= 0 || healTargets != 0;
         if (this.field != field || this.selectedId != selectedId ||
+                (shoulder >= 0 && (inBattle || battleChoice)) ||
                 (orderMembers != null && (battleChoice || members.length < 2)) ||
                 (transfer != null && (battleChoice || !transfer.current(members))) ||
                 (gift != null && (battleChoice || !gift.current(members)))) {
             gift = null;
             transfer = null;
             orderMembers = null;
+            shoulder = -1;
             cancelTap();
             targeting = null;
         }
@@ -817,11 +884,20 @@ final class CompanionPartyView extends CompanionScrollView {
         setText(cancel, orderMembers == null ? skin.cancel : skin.done, false);
         cancel.setVisibility(aiming || switching || previewHeal ? GONE : VISIBLE);
         boolean fieldChoice = targeting != null || gift != null || transfer != null || orderMembers != null;
+        shortcutPanel.setVisibility(members.length != 0 && !inBattle && !battleChoice && !fieldChoice ? VISIBLE : GONE);
+        boolean canAssign = field != 0 && shortcutWords.length > 2;
+        for (int i = 0; i < shoulderButtons.length && i < shortcutNames.length; i++) {
+            String name = shortcutNames[i].isEmpty() ? skin.none : shortcutNames[i];
+            setText(shoulderButtons[i], shoulderName(i) + "   " + name, canAssign);
+            shoulderButtons[i].setSelected(i == shoulder);
+            shoulderButtons[i].setEnabled(canAssign);
+        }
+        fieldChoice |= shoulder >= 0;
         targetBar.setVisibility(aiming || switching || previewHeal || fieldChoice ? VISIBLE : GONE);
         changeOrder.setVisibility(field != 0 && members.length >= 2 && !battleChoice && !fieldChoice ? VISIBLE : GONE);
         empty.setVisibility(members.length == 0 ? VISIBLE : GONE);
         boolean givingToMember = (gift != null && gift.recipient != null) || (transfer != null && transfer.recipient != null);
-        boolean choosingDetails = givingToMember || orderMembers != null;
+        boolean choosingDetails = givingToMember || orderMembers != null || shoulder >= 0;
         giveChoices.setVisibility(choosingDetails ? VISIBLE : GONE);
         table.setVisibility(members.length == 0 || choosingDetails ? GONE : VISIBLE);
         int childCount = 1 + 2 * members.length; // header, then a row and details for each member

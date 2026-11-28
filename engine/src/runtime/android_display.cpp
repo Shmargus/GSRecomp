@@ -175,8 +175,9 @@ bool android_set_battle_list(int kind, int actor, int cursor, int first_key, con
 
 bool android_set_party(int field, const std::vector<std::string>& names, const std::vector<int>& records,
                        const std::vector<std::string>& bags, const std::vector<std::string>& psynergy,
-                       const std::vector<std::string>& status, const std::vector<std::string>& djinn_names) {
-    return companion_call("setParty", "(I[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;)V",
+                       const std::vector<std::string>& status, const std::vector<std::string>& djinn_names,
+                       const std::vector<int>& shortcut_words, const std::vector<std::string>& shortcut_names) {
+    return companion_call("setParty", "(I[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[I[Ljava/lang/String;)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto type = env->FindClass("java/lang/String");
             auto members = type ? strings(env, type, names) : nullptr;
@@ -184,10 +185,10 @@ bool android_set_party(int field, const std::vector<std::string>& names, const s
             auto spells = items ? strings(env, type, psynergy) : nullptr;
             auto summaries = spells ? strings(env, type, status) : nullptr;
             auto djinn = summaries ? strings(env, type, djinn_names) : nullptr;
-            auto values = djinn ? env->NewIntArray(static_cast<jsize>(records.size())) : nullptr;
-            if (!values) return;
-            if (!records.empty()) env->SetIntArrayRegion(values, 0, static_cast<jsize>(records.size()), records.data());
-            if (!env->ExceptionCheck()) env->CallVoidMethod(activity, method, field, members, values, items, spells, summaries, djinn);
+            auto values = djinn ? integers(env, records) : nullptr;
+            auto words = values ? integers(env, shortcut_words) : nullptr;
+            auto labels = words ? strings(env, type, shortcut_names) : nullptr;
+            if (labels) env->CallVoidMethod(activity, method, field, members, values, items, spells, summaries, djinn, words, labels);
         });
 }
 
@@ -309,7 +310,7 @@ extern "C" JNIEXPORT void JNICALL
 Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestFieldSpell(
         JNIEnv*, jclass, jint field, jint member, jint spell, jint target) {
     if (field <= 0 || member < 0 || member > 7 || spell <= 0 || spell > 0x3ff ||
-        target < -1 || target > 7) return;
+        target < -1 || (target > 7 && !CompanionPartyRequest::shortcut_target(target))) return;
     push_party_command(PartySpell, field, member, target, spell);
 }
 

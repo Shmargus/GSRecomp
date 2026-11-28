@@ -12,6 +12,7 @@ constexpr unsigned kPoisonOffset = 0x131;
 std::uint32_t poll_field(gba::GbaBus& bus, std::uint32_t field, bool available);
 void reset_field();
 int field_session();
+bool can_assign_shortcut(gba::GbaBus& bus, unsigned id);
 int field_spell_cost(gba::GbaBus& bus, unsigned id); // -1 for inspection-only abilities
 constexpr unsigned kPurePly = 95, kCurePoison = 99, kRevive = 101;
 int field_recovery_cost(gba::GbaBus& bus, unsigned id);

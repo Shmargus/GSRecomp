@@ -154,6 +154,14 @@ bool apply_action(gba::GbaBus& bus, const CompanionPartyRequest& request) {
     if (std::find(members.begin(), members.end(), member) == members.end() ||
         std::find(members.begin(), members.end(), target) == members.end()) return false;
 
+    if (CompanionPartyRequest::shortcut_target(request.target)) {
+        const unsigned id = request.spell;
+        if (!can_assign_shortcut(bus, id) || !radial::knows(bus, member, id)) return false;
+        const auto address = request.target == CompanionPartyRequest::ShortcutL
+            ? radial::game->shortcut_l : radial::game->shortcut_r;
+        bus.write16(address, id | (member << 10));
+        return true;
+    }
     if (request.offered >= 0) return djinn::transfer(bus, request);
     if (request.djinni >= 0) return djinn::change(bus, member, request.djinni, request.set_djinni);
     if (request.target == CompanionPartyRequest::OwnGear) return change_gear(bus, request);
@@ -236,6 +244,13 @@ int field_recovery_cost(gba::GbaBus& bus, unsigned id) {
     return -1;
 }
 
+bool can_assign_shortcut(gba::GbaBus& bus, unsigned id) {
+    // The stock shortcut list tests the field effect, including the Ply spells.
+    // PP is checked when the player presses the shoulder in the field.
+    return radial::game && id && id <= radial::kWordId && id < radial::game->ability_count &&
+           bus.read8(radial::ability(id) + radial::game->kind_offset) != 0;
+}
+
 int field_spell_cost(gba::GbaBus& bus, unsigned id) {
     if (!radial::game || id > radial::kWordId || !radial::field_psynergy(bus, id)) return -1;
     return bus.read8(radial::ability(id) + radial::kCostOffset);
@@ -293,7 +308,8 @@ std::uint32_t poll_field(gba::GbaBus& bus, std::uint32_t field, bool available) 
     }
     unsigned success_sound = (request.item_slot >= 0 || request.offered >= 0) ? 0x7E : 0xAD;
     if (request.djinni >= 0) success_sound = request.set_djinni ? 0x8B : 0xAF;
-    if (request.order_slot >= 0) success_sound = retreat_travel::kSelect;
+    if (request.order_slot >= 0 || CompanionPartyRequest::shortcut_target(request.target))
+        success_sound = retreat_travel::kSelect;
     if (!applied || request.target != CompanionPartyRequest::Field)
         radial::guest(radial::game->sound, applied ? success_sound : 0x72);
     return 0;

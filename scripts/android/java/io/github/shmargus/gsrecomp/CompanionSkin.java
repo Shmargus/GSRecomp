@@ -25,7 +25,7 @@ final class CompanionSkin {
     final String djinn, treasure, items, none, psynergy, chooseTarget, cancel, monsters, summon, chooseHero, hpRecovery, revive, curePoison, poisoned;
     final String give, howMany, swapFor, equipItem, yes, no, equip, remove, replaces, locked, locksWhenEquipped;
     final String set, standby, recovering, trade;
-    final String changeOrder, choosePair, swapWith, frontLine, reserves, done;
+    final String changeOrder, choosePair, swapWith, frontLine, reserves, done, psynergyShortcuts;
     final String[] elements;
     private final Bitmap atlas, gold;
     private final byte[] advances;
@@ -99,6 +99,7 @@ final class CompanionSkin {
         frontLine = labels[54];
         reserves = labels[55];
         done = labels[56];
+        psynergyShortcuts = labels[57];
         palette = colors(raw);
         advances = widths;
         int[] normal = new int[128 * 128], selected = new int[normal.length];

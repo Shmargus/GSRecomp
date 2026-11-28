@@ -34,10 +34,13 @@ bool android_set_battle_list(int kind, int actor, int cursor, int first_key, con
 // Each record ends with the owned Djinn count and that many (element * 20 + index) << 2 | state
 // entries. States are standby (0), set (1), recovering (2). djinn_names follows the same order.
 // A negative spell ID means the member lacks PP, zero means no field shortcut.
+// shortcut_words and shortcut_names start with the saved L and R assignments, followed
+// by eligible caster/spell pairs in party order. A shortcut word is spell | caster << 10.
 // field is the current field-control session, or zero while Party is inspection-only.
 bool android_set_party(int field, const std::vector<std::string>& names, const std::vector<int>& records,
                        const std::vector<std::string>& bags, const std::vector<std::string>& psynergy,
-                       const std::vector<std::string>& status, const std::vector<std::string>& djinn_names);
+                       const std::vector<std::string>& status, const std::vector<std::string>& djinn_names,
+                       const std::vector<int>& shortcut_words, const std::vector<std::string>& shortcut_names);
 void android_set_djinn_preview(int field, int ticket, const std::vector<std::string>& changes);
 bool android_set_map(const char* area, int location, int x, int y, int width, int height,
                      const std::uint16_t* pixels);
@@ -47,7 +50,8 @@ bool android_set_companion_skin(const std::uint8_t* tiles, const std::uint8_t* w
 union SDL_Event;
 // Companion gestures travel on SDL's event queue to the owning game pump.
 struct CompanionPartyRequest {
-    enum { WholeParty = 8, Field = 9, OwnGear = 10 }; // item destinations after character IDs 0..7
+    enum { WholeParty = 8, Field = 9, OwnGear = 10, ShortcutL = 11, ShortcutR = 12 };
+    static bool shortcut_target(int target) { return target == ShortcutL || target == ShortcutR; }
     int field = 0, member = -1, target = -1;
     int order_slot = -1, target_order_slot = -1;
     int item_slot = -1, item_word = 0;

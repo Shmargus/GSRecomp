@@ -781,6 +781,7 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Agility", "Agilité"},
     {"Set", "Lié"},
     {"Standby", "En attente"},
+    {"Psynergy shortcuts", "Raccourcis de Psynergie"},
     {"Change order", "Changer l'ordre"},
     {"Choose two members to swap.", "Choisissez deux personnages à permuter."},
     {"Swap %s with whom?", "Avec qui échanger la place de %s ?"},

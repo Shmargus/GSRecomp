@@ -39,6 +39,8 @@ public class GameActivity extends CompanionActivity {
     private int volume = -1, maxVolume;
     private boolean mute;
     private CompanionPartyView.Member[] party = {};
+    private int[] shortcutWords = {};
+    private String[] shortcutNames = {};
     private int selectedMember = -1, fieldSession;
     private DjinnTrackerView.Snapshot djinn;
     private int selectedElement = -1;
@@ -133,9 +135,11 @@ public class GameActivity extends CompanionActivity {
     }
 
     public void setParty(int field, String[] names, int[] records, String[] bags, String[] psynergy, String[] status,
-                         String[] djinnNames) {
+                         String[] djinnNames, int[] shortcutWords, String[] shortcutNames) {
         runOnUiThread(() -> {
             fieldSession = field;
+            this.shortcutWords = shortcutWords;
+            this.shortcutNames = shortcutNames;
             party = new CompanionPartyView.Member[names.length];
             boolean stillJoined = false;
             int at = 0, firstDjinn = 0;
@@ -147,7 +151,7 @@ public class GameActivity extends CompanionActivity {
                 if (party[i].id == selectedMember) stillJoined = true;
             }
             if (!stillJoined) selectedMember = -1;
-            if (companionView != null) companionView.party(party, selectedMember, fieldSession);
+            if (companionView != null) companionView.party(party, selectedMember, fieldSession, shortcutWords, shortcutNames);
         });
     }
 
@@ -159,7 +163,7 @@ public class GameActivity extends CompanionActivity {
 
     private void selectMember(int id) {
         selectedMember = selectedMember == id ? -1 : id;
-        if (companionView != null) companionView.party(party, selectedMember, fieldSession);
+        if (companionView != null) companionView.party(party, selectedMember, fieldSession, shortcutWords, shortcutNames);
     }
 
     public void setCompanionAudio(int level, boolean muted, int maximum) {
@@ -202,7 +206,7 @@ public class GameActivity extends CompanionActivity {
         view.skin(menuSkin);
         view.battle(inBattle, enemyCursor, affectedRows, enemies, enemyTargets, enemyHp, allyCursor, allyTargets, healTargets, recovery, selectedTab);
         // Restore roster rows before scrolling to the battle cursor.
-        view.party(party, selectedMember, fieldSession);
+        view.party(party, selectedMember, fieldSession, shortcutWords, shortcutNames);
         view.setBattleList(battleListKind, listActor, listCursor, firstListKey, battleRowNames, listMembers);
         view.tab(selectedTab);
         view.audio(volume, mute, maxVolume);

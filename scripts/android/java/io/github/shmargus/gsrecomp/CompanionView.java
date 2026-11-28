@@ -119,7 +119,7 @@ final class CompanionView extends LinearLayout {
             tab(selected);
         }
         if (battle != null) battle.show(names, cursor, affected, targets, hp);
-        if (party != null) party.battleTargets(allyCursor, allyTargets, healTargets, recovery);
+        if (party != null) party.battleTargets(active, allyCursor, allyTargets, healTargets, recovery);
     }
 
     void setDjinnPreview(int field, int ticket, String[] changes) {
@@ -130,8 +130,11 @@ final class CompanionView extends LinearLayout {
         if (party != null) party.setBattleList(kind, actor, cursor, firstKey, names, listMembers);
     }
 
-    void party(CompanionPartyView.Member[] members, int selectedId, int field) {
-        if (party != null) party.show(members, selectedId, field);
+    void party(CompanionPartyView.Member[] members, int selectedId, int field, int[] shortcutWords, String[] shortcutNames) {
+        if (party != null) {
+            party.setShortcuts(shortcutWords, shortcutNames);
+            party.show(members, selectedId, field);
+        }
     }
 
     void display(CompanionSettingsView.DisplayState state) {
