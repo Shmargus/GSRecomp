@@ -157,15 +157,15 @@ bool android_set_party(int field, const char* herb_name, const std::vector<std::
         });
 }
 
-bool android_set_map(const char* area, int x, int y, int width, int height,
+bool android_set_map(const char* area, int location, int x, int y, int width, int height,
                      const std::uint16_t* pixels) {
-    return companion_call("setExplorationMap", "(Ljava/lang/String;IIII[S)V",
+    return companion_call("setExplorationMap", "(Ljava/lang/String;IIIII[S)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto label = env->NewStringUTF(area);
             if (!label) return;
             auto art = pixels ? colors(env, pixels, width * height) : nullptr;
             if (!env->ExceptionCheck())
-                env->CallVoidMethod(activity, method, label, x, y, width, height, art);
+                env->CallVoidMethod(activity, method, label, location, x, y, width, height, art);
         });
 }
 

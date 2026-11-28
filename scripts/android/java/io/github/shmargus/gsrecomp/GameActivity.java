@@ -16,6 +16,8 @@ public class GameActivity extends CompanionActivity {
     private volatile CompanionView companionView;
     private CompanionSkin menuSkin;
     private Bitmap chart;
+    private int chartLocation;
+    private final CompanionMapView.Viewport mapViewport = new CompanionMapView.Viewport();
     private String area = "";
     private int markerX = -1, markerY = -1;
     private volatile CompanionSettingsView.Page settingsPage = CompanionSettingsView.Page.Root;
@@ -70,9 +72,12 @@ public class GameActivity extends CompanionActivity {
         });
     }
 
-    public void setExplorationMap(String name, int x, int y, int width, int height,
+    public void setExplorationMap(String name, int location, int x, int y, int width, int height,
                                   short[] pixels) {
         runOnUiThread(() -> {
+            // The terrain can be cropped or repainted as the camera moves within a room.
+            if (location != chartLocation || width == 0) mapViewport.reset();
+            chartLocation = location;
             if (width == 0) {
                 chart = null;
             } else if (pixels != null) {
@@ -155,7 +160,7 @@ public class GameActivity extends CompanionActivity {
 
     @Override
     protected View createCompanionContent(Context context) {
-        CompanionView view = new CompanionView(context, tab -> {
+        CompanionView view = new CompanionView(context, mapViewport, tab -> {
             selectedTab = tab;
             if (companionView != null) companionView.tab(tab);
             Log.d(TAG, "Companion selected " + tab);

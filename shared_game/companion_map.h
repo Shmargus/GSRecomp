@@ -150,14 +150,17 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
             if (!chart.pixels.empty()) art = &chart;
         }
     }
+    static unsigned sent_key = 0;
     static Point last;
     static std::string last_area;
     const char* label = area.empty() ? gbarecomp::ui_text("Unknown area") : area.c_str();
-    if (!changed && sent == art && last.x == marker.x && last.y == marker.y && last_area == label) return;
-    if (android_set_map(label, marker.x, marker.y, art ? art->width : 0, art ? art->height : 0,
+    if (!changed && sent == art && sent_key == key && last.x == marker.x &&
+        last.y == marker.y && last_area == label) return;
+    if (android_set_map(label, key, marker.x, marker.y, art ? art->width : 0, art ? art->height : 0,
                         art && (changed || art != sent) ? art->pixels.data() : nullptr)) {
         changed = false;
         sent = art;
+        sent_key = key;
         last_area = label;
         last = marker;
     }

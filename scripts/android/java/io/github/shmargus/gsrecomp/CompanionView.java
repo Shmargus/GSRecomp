@@ -3,13 +3,9 @@ package io.github.shmargus.gsrecomp;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
-import android.graphics.Canvas;
-import android.graphics.Paint;
 import android.graphics.Rect;
-import android.view.View;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
@@ -29,17 +25,17 @@ final class CompanionView extends LinearLayout {
     private CompanionSkin skin;
     private int densityDpi;
     private final TextView[] tabs = new TextView[Tab.values().length];
-    private TextView area;
+    private final CompanionMapView.Viewport viewport;
     private CompanionPartyView party;
     private CompanionSettingsView settings;
-    private LinearLayout exploration;
+    private CompanionMapView exploration;
     private CompanionJournalView journal;
-    private Chart chart;
 
-    CompanionView(Context context, Consumer<Tab> tab, IntConsumer member, IntConsumer element,
+    CompanionView(Context context, CompanionMapView.Viewport viewport, Consumer<Tab> tab, IntConsumer member, IntConsumer element,
                   Consumer<CompanionJournalView.Page> journalPage, Consumer<CompanionSettingsView.Page> page,
                   Runnable chooseScreen, Consumer<CompanionView> restore) {
         super(context);
+        this.viewport = viewport;
         selectTab = tab;
         selectMember = member;
         selectElement = element;
@@ -82,17 +78,8 @@ final class CompanionView extends LinearLayout {
             row.addView(button);
             button.setOnClickListener(v -> selectTab.accept(tab));
         }
-        exploration = new LinearLayout(c);
-        exploration.setOrientation(VERTICAL);
+        exploration = new CompanionMapView(c, skin, viewport);
         addView(exploration, -1, -1);
-        area = skin.label(c, 22, false);
-        area.setPadding(inset, inset, inset, inset);
-        area.setAccessibilityHeading(true);
-        ScrollView names = new ScrollView(c);
-        names.addView(area);
-        exploration.addView(names, -1, -2);
-        chart = new Chart(c);
-        exploration.addView(chart, new LayoutParams(-1, 0, 1));
         party = new CompanionPartyView(c, skin, selectMember);
         addView(party, -1, -1);
         journal = new CompanionJournalView(c, skin, selectJournal, selectElement);
@@ -135,9 +122,7 @@ final class CompanionView extends LinearLayout {
     }
 
     void map(String name, Bitmap art, int x, int y) {
-        if (skin == null) return;
-        if (!name.contentEquals(area.getText())) skin.text(area, name, false);
-        chart.show(art, x, y);
+        if (exploration != null) exploration.show(name, art, x, y);
     }
 
     void djinn(DjinnTrackerView.Snapshot data, int element) {
@@ -150,39 +135,5 @@ final class CompanionView extends LinearLayout {
 
     void treasure(String area, String progress, String[] rows) {
         if (journal != null) journal.treasure(area, progress, rows);
-    }
-
-    private static final class Chart extends View {
-        private final Rect bounds = new Rect();
-        private final Paint paint = new Paint();
-        private Bitmap image;
-        private int x, y;
-        Chart(Context c) { super(c); paint.setFilterBitmap(false); }
-        void show(Bitmap art, int mx, int my) {
-            if (image == art && mx == x && my == y) return;
-            image = art;
-            x = mx;
-            y = my;
-            invalidate();
-        }
-        @Override protected void onDraw(Canvas c) {
-            if (image == null) return;
-            int w = image.getWidth(), h = image.getHeight();
-            float fit = Math.min((float)getWidth() / w, (float)getHeight() / h);
-            int dw = Math.round(fit * w), dh = Math.round(fit * h);
-            int left = (getWidth() - dw) / 2, top = (getHeight() - dh) / 2;
-            bounds.set(left, top, left + dw, top + dh);
-            paint.setColor(0xffffffff);
-            c.drawBitmap(image, null, bounds, paint);
-            if (x < 0 || y < 0) return;
-            float mx = left + (x + .5f) * fit, my = top + (y + .5f) * fit;
-            float unit = Math.max(1, fit);
-            paint.setColor(0xff000000);
-            c.drawCircle(mx, my, 3 * unit, paint);
-            paint.setColor(0xffffdf80);
-            c.drawCircle(mx, my, 2 * unit, paint);
-            paint.setColor(0xffffffff);
-            c.drawCircle(mx, my, unit, paint);
-        }
     }
 }
