@@ -18,6 +18,11 @@ bool single_ally_ability(gba::GbaBus& bus, unsigned id, unsigned kind) {
            (bus.read8(row + 1) & 0xCF) == kind;
 }
 
+bool cures_poison(gba::GbaBus& bus, unsigned id) {
+    // The field executor dispatches status recovery by ability byte 3 (3 clears poison).
+    return single_ally_ability(bus, id, 0xC2) && bus.read8(radial::ability(id) + 3) == 3;
+}
+
 bool apply_action(gba::GbaBus& bus, const CompanionPartyRequest& request) {
     const unsigned member = request.member, target = request.target;
     const auto joined = bus.read8(radial::game->joined);
@@ -29,7 +34,7 @@ bool apply_action(gba::GbaBus& bus, const CompanionPartyRequest& request) {
 
     const bool item = request.item_slot >= 0;
     const auto record = radial::record(member);
-    unsigned id = radial::kCure;
+    unsigned id = request.spell;
     int cost = 0;
     if (item) {
         const unsigned slot = request.item_slot;
@@ -38,9 +43,9 @@ bool apply_action(gba::GbaBus& bus, const CompanionPartyRequest& request) {
         id = field_item_ability(bus, request.item_word & kStackItemMask);
         if (!id) return false;
     } else {
-        if (!single_ally_ability(bus, id, 0xC1) || !radial::knows(bus, member, id)) return false;
-        cost = bus.read8(radial::ability(id) + radial::kCostOffset);
-        if (static_cast<std::int16_t>(bus.read16(record + radial::kPp)) < cost) return false;
+        cost = field_recovery_cost(bus, id);
+        if (cost < 0 || !radial::knows(bus, member, id) ||
+            static_cast<std::int16_t>(bus.read16(record + radial::kPp)) < cost) return false;
     }
 
     // Both stock menus supply the roster and a halfword for the result message
@@ -82,8 +87,15 @@ unsigned field_item_ability(gba::GbaBus& bus, unsigned item_id) {
     if (bus.read8(item + random_weapons::kUse) != 1) return 0;
     const unsigned id = bus.read16(item + 0x28) & radial::kIdMask;
     if (item_id == kHerb) return single_ally_ability(bus, id, 0xC1) ? id : 0;
-    // The field executor dispatches status recovery by ability byte 3 (3 clears poison).
-    return single_ally_ability(bus, id, 0xC2) && bus.read8(radial::ability(id) + 3) == 3 ? id : 0;
+    return cures_poison(bus, id) ? id : 0;
+}
+
+int field_recovery_cost(gba::GbaBus& bus, unsigned id) {
+    if (id == radial::kCure && single_ally_ability(bus, id, 0xC1))
+        return bus.read8(radial::ability(id) + radial::kCostOffset);
+    if (id == kCurePoison && cures_poison(bus, id))
+        return bus.read8(radial::ability(id) + radial::kCostOffset);
+    return -1;
 }
 
 int field_spell_cost(gba::GbaBus& bus, unsigned id) {
@@ -118,7 +130,7 @@ std::uint32_t poll_field(gba::GbaBus& bus, std::uint32_t field, bool available) 
     }
     poll_frame = runtime_current_frame();
     if (request.field != static_cast<int>(session)) return 0;
-    if (request.spell) {
+    if (request.target < 0) {
         const unsigned who = request.member, id = request.spell;
         const int cost = field_spell_cost(bus, id);
         const auto members = radial::party(bus);

@@ -227,31 +227,33 @@ void push_command(CompanionCommand command, jint value = 0) {
     SDL_PushEvent(&event);
 }
 
-void push_party_command(CompanionCommand command, jint field, jint member_data, jint action_data) {
+void push_party_command(CompanionCommand command, jint field, jint member, jint target, jint action_data) {
     SDL_Event event{};
     event.type = SDL_USEREVENT;
     event.user.code = command;
     event.user.windowID = field;
-    event.user.data1 = reinterpret_cast<void*>(static_cast<std::intptr_t>(member_data));
+    const int heroes = member | ((target + 1) << 8);
+    event.user.data1 = reinterpret_cast<void*>(static_cast<std::intptr_t>(heroes));
     event.user.data2 = reinterpret_cast<void*>(static_cast<std::intptr_t>(action_data));
     SDL_PushEvent(&event);
 }
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestAction(
+Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestFieldItem(
         JNIEnv*, jclass, jint field, jint member, jint target, jint item_slot, jint item_word) {
     // Copy both hero IDs and the selected stack into the event. No cross-thread pointers.
     if (field <= 0 || member < 0 || member > 7 || target < 0 || target > 7 ||
-        item_slot < -1 || item_slot >= 15 || item_word < 0 || item_word > 0xFFFF) return;
-    push_party_command(PartyAction, field, member | (target << 8), (item_slot + 1) | (item_word << 8));
+        item_slot < 0 || item_slot >= 15 || item_word <= 0 || item_word > 0xFFFF) return;
+    push_party_command(PartyAction, field, member, target, item_slot | (item_word << 8));
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestFieldSpell(
-        JNIEnv*, jclass, jint field, jint member, jint spell) {
-    if (field <= 0 || member < 0 || member > 7 || spell <= 0 || spell > 0x3ff) return;
-    push_party_command(PartySpell, field, member, spell);
+        JNIEnv*, jclass, jint field, jint member, jint spell, jint target) {
+    if (field <= 0 || member < 0 || member > 7 || spell <= 0 || spell > 0x3ff ||
+        target < -1 || target > 7) return;
+    push_party_command(PartySpell, field, member, target, spell);
 }
 
 // The SDL pump and the guest field poll both run on the game thread. A field
@@ -263,10 +265,12 @@ bool android_read_party_event(const SDL_Event& event) {
     const int field = static_cast<int>(event.user.windowID);
     const int heroes = static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data1));
     const int action = static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data2));
-    if (event.user.code == PartySpell)
-        pending_party = {.field = field, .member = heroes, .spell = action};
-    else
-        pending_party = {field, heroes & 255, heroes >> 8, (action & 255) - 1, action >> 8};
+    pending_party = {.field = field, .member = heroes & 255, .target = (heroes >> 8) - 1};
+    if (event.user.code == PartySpell) pending_party.spell = action;
+    else {
+        pending_party.item_slot = action & 255;
+        pending_party.item_word = action >> 8;
+    }
     party_timestamp = event.user.timestamp;
     return true;
 }

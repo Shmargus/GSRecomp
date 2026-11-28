@@ -30,6 +30,7 @@ struct Party {
     std::array<Member, 8> members{};
     int field = 0;
     int cure_cost = -1;
+    int cure_poison_cost = -1;
     unsigned count = 0;
     bool operator==(const Party&) const = default;
 };
@@ -149,9 +150,8 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     publish_battle_list(bus);
     Party party;
     party.field = field_session();
-    const auto cure_id = radial_psynergy::kCure;
-    if (radial_psynergy::game && cure_id < radial_psynergy::game->ability_count)
-        party.cure_cost = bus.read8(radial_psynergy::ability(cure_id) + radial_psynergy::kCostOffset);
+    party.cure_cost = field_recovery_cost(bus, radial_psynergy::kCure);
+    party.cure_poison_cost = field_recovery_cost(bus, kCurePoison);
     // The title screen can retain the previous game's character records.
     unsigned joined = bus.read16(map_number) == 1 ? 0 : bus.read8(game->joined);
     const unsigned count = std::popcount(joined);
@@ -190,9 +190,6 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         names.push_back(tracker_text::utf8(member.name.data()));
         records.push_back(member.id);
         records.insert(records.end(), member.stats.begin(), member.stats.end());
-        const auto cure = std::find(member.psynergy.begin(), member.psynergy.end(), cure_id);
-        records.push_back(cure == member.psynergy.end() ? -1 : static_cast<int>(cure - member.psynergy.begin()));
-        records.push_back(party.cure_cost);
         records.push_back(member.poisoned);
         records.insert(records.end(), member.field_items.begin(), member.field_items.end());
         // One label per physical slot keeps a usable stack in its stock bag position.
@@ -206,10 +203,15 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
             if (!id) break;
             if (!spells.empty()) spells += '\n';
             spells += ability_name(bus, id);
-            const int cost = id == cure_id ? party.cure_cost : field_spell_cost(bus, id);
+            int cost;
+            switch (id) {
+                case radial_psynergy::kCure: cost = party.cure_cost; break;
+                case kCurePoison: cost = party.cure_poison_cost; break;
+                default: cost = field_spell_cost(bus, id); break;
+            }
             if (cost >= 0) {
                 spells += tracker_text::format(" (%d %s)", cost, gbarecomp::ui_text("PP"));
-                if (id != cure_id) shortcuts[index] = member.stats[2] >= cost ? id : -id;
+                shortcuts[index] = member.stats[2] >= cost ? id : -id;
             }
             ++index;
         }

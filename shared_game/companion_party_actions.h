@@ -13,6 +13,8 @@ std::uint32_t poll_field(gba::GbaBus& bus, std::uint32_t field, bool available);
 void reset_field();
 int field_session();
 int field_spell_cost(gba::GbaBus& bus, unsigned id); // -1 for inspection-only abilities
+constexpr unsigned kCurePoison = 99;
+int field_recovery_cost(gba::GbaBus& bus, unsigned id);
 
 constexpr unsigned kHerb = 180, kAntidote = 187;
 // Keep the equipped and broken flags when matching a usable stack.
