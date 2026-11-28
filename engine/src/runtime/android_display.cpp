@@ -235,7 +235,7 @@ namespace {
 // The launcher loads the game engine in the same process. Both use the
 // same SDL queue, even though Java calls into libmain and the game pumps
 // events in its own library. Other SDL_USEREVENT producers use code zero.
-enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleTarget, PartyGive, PartyDjinni, PartyTransfer, PartyReorder };
+enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleTarget, PartyGive, PartyDjinni, PartyTransfer, PartyReorder, BrowseMap };
 
 void push_command(CompanionCommand command, jint value = 0) {
     SDL_Event event{};
@@ -364,6 +364,29 @@ CompanionPartyRequest android_take_party_request() {
     const auto request = pending_party;
     pending_party = {};
     return request.field && SDL_GetTicks() - party_timestamp < 250 ? request : CompanionPartyRequest{};
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_shmargus_gsrecomp_CompanionMapView_requestDoorway(JNIEnv*, jclass, jint location, jint route) {
+    SDL_Event event{};
+    event.type = SDL_USEREVENT;
+    event.user.code = BrowseMap;
+    event.user.windowID = location;
+    event.user.data1 = reinterpret_cast<void*>(static_cast<std::intptr_t>(route));
+    SDL_PushEvent(&event);
+}
+
+static CompanionMapRequest pending_map;
+bool android_read_map_event(const SDL_Event& event) {
+    if (event.type != SDL_USEREVENT || event.user.code != BrowseMap) return false;
+    pending_map = {static_cast<int>(event.user.windowID), static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data1))};
+    return true;
+}
+
+CompanionMapRequest android_take_map_request() {
+    auto request = pending_map;
+    pending_map = {};
+    return request;
 }
 
 extern "C" JNIEXPORT void JNICALL

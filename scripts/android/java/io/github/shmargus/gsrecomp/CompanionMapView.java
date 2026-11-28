@@ -4,9 +4,11 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.view.GestureDetector;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
@@ -39,7 +41,12 @@ final class CompanionMapView extends LinearLayout {
     private int[] pins = {};
     private String[] pinLabels = {};
     private static final int CHEST = 0, ENTRANCE = 2;
-    private int doorCount;
+    private int doorCount, location;
+    private boolean padBrowsing;
+    private int selectedDoor = -1;
+    private int axisDirection;
+    private final TextView browse;
+    static native void requestDoorway(int location, int route);
     private Bitmap image;
     private int markerX, markerY;
 
@@ -62,6 +69,7 @@ final class CompanionMapView extends LinearLayout {
 
         chart = new Chart(context);
         locateParty = mapButton(header, "◎", "Center on party", v -> {
+            if (isPreview()) { returnToParty(); return; }
             centerViewportOnParty();
             chart.updateBounds();
         });
@@ -72,7 +80,10 @@ final class CompanionMapView extends LinearLayout {
         pinChoices = new LinearLayout(context);
         pinScroll.addView(pinChoices);
         pinScroll.setVisibility(GONE);
-        addView(pinScroll, -1, -2);
+        LinearLayout routes = new LinearLayout(context);
+        browse = mapButton(routes, "R3", skin.browseDoorways, v -> toggleSelection());
+        routes.addView(pinScroll, new LayoutParams(0, -2, 1));
+        addView(routes, -1, -2);
     }
 
     private TextView mapButton(LinearLayout header, String label, String description, OnClickListener action) {
@@ -84,15 +95,20 @@ final class CompanionMapView extends LinearLayout {
         return button;
     }
 
-    void show(String name, Bitmap art, int x, int y, int[] markers, String[] labels) {
+    void show(String name, int key, Bitmap art, int x, int y, int[] markers, String[] labels) {
         if (!name.contentEquals(area.getText())) skin.text(area, name, false);
+        boolean changedRoom = key != location;
+        boolean wasSelecting = padBrowsing;
+        if (changedRoom || art == null) clearSelection();
+        location = key;
         image = art;
         markerX = x;
         markerY = y;
         pins = markers;
         int doors = 0;
         while (doors < labels.length && kind(doors) != CHEST) ++doors;
-        if (doorCount != doors || !Arrays.equals(labels, pinLabels)) {
+        boolean newChoices = changedRoom || doorCount != doors || !Arrays.equals(labels, pinLabels);
+        if (newChoices) {
             doorCount = doors;
             pinLabels = labels;
             pinChoices.removeAllViews();
@@ -101,17 +117,107 @@ final class CompanionMapView extends LinearLayout {
                 TextView choice = skin.label(getContext(), 16, true);
                 String tag = pinTag(index);
                 skin.text(choice, tag.isEmpty() ? labels[index] : tag + ". " + labels[index], false);
-                choice.setOnClickListener(v -> focusPin(index));
+                choice.setOnClickListener(v -> { clearSelection(); activatePin(index); });
                 pinChoices.addView(choice);
             }
             pinScroll.scrollTo(0, 0);
             pinScroll.setVisibility(labels.length == 0 ? GONE : VISIBLE);
         }
+        browse.setVisibility(doorCount > 0 ? VISIBLE : GONE);
+        if (selectedDoor >= doorCount) clearSelection();
+        if (changedRoom && isPreview() && wasSelecting) {
+            padBrowsing = true;
+            if (doorCount > 0) selectDoor(0);
+        }
+        if (newChoices) updateSelection();
+        String locateLabel = isPreview() ? skin.liveMap : "◎";
+        if (!locateLabel.contentEquals(locateParty.getText())) {
+            skin.text(locateParty, locateLabel, false);
+            locateParty.setContentDescription(isPreview() ? skin.liveMap : "Center on party");
+            locateParty.setLayoutParams(new LayoutParams(isPreview() ? -2 : CompanionSkin.dp(getContext(), 48), -2));
+        }
         updateButtons();
         chart.updateBounds();
     }
 
-    private int kind(int index) { return pins[3 * index + 2]; }
+    private boolean isPreview() { return location < 0 && image != null; }
+
+    private void returnToParty() {
+        clearSelection();
+        if (isPreview()) requestDoorway(location, 0);
+    }
+
+    private void toggleSelection() {
+        if (padBrowsing) returnToParty();
+        else if (doorCount > 0) selectDoor(0);
+    }
+
+    private void selectDoor(int index) {
+        padBrowsing = true;
+        selectedDoor = index;
+        updateSelection();
+        View row = pinChoices.getChildAt(index);
+        row.post(() -> row.requestRectangleOnScreen(new Rect(0, 0, row.getWidth(), row.getHeight()), true));
+    }
+
+    void clearSelection() {
+        axisDirection = 0;
+        if (!padBrowsing) return;
+        padBrowsing = false;
+        selectedDoor = -1;
+        updateSelection();
+    }
+
+    private void updateSelection() {
+        browse.setSelected(padBrowsing);
+        for (int i = 0; i < pinChoices.getChildCount(); ++i)
+            pinChoices.getChildAt(i).setSelected(i == selectedDoor);
+        chart.invalidate();
+    }
+
+    boolean controllerKey(int key) {
+        if (key == KeyEvent.KEYCODE_BUTTON_THUMBR && (doorCount > 0 || isPreview())) {
+            if (doorCount == 0) returnToParty();
+            else toggleSelection();
+            return true;
+        }
+        if (!padBrowsing) return false;
+        switch (key) {
+        case KeyEvent.KEYCODE_DPAD_LEFT: case KeyEvent.KEYCODE_DPAD_UP:
+            if (doorCount > 0) selectDoor((selectedDoor + doorCount - 1) % doorCount);
+            return true;
+        case KeyEvent.KEYCODE_DPAD_RIGHT: case KeyEvent.KEYCODE_DPAD_DOWN:
+            if (doorCount > 0) selectDoor((selectedDoor + 1) % doorCount);
+            return true;
+        case KeyEvent.KEYCODE_BUTTON_A: case KeyEvent.KEYCODE_DPAD_CENTER:
+            if (selectedDoor >= 0) activatePin(selectedDoor);
+            else returnToParty();
+            return true;
+        case KeyEvent.KEYCODE_BUTTON_B:
+            returnToParty();
+            return true;
+        default: return false;
+        }
+    }
+
+    boolean controllerMotion(MotionEvent event) {
+        if (!padBrowsing) return false;
+        float x = event.getAxisValue(MotionEvent.AXIS_HAT_X), y = event.getAxisValue(MotionEvent.AXIS_HAT_Y);
+        if (x == 0 && y == 0) {
+            x = event.getAxisValue(MotionEvent.AXIS_X);
+            y = event.getAxisValue(MotionEvent.AXIS_Y);
+        }
+        float axis = Math.abs(x) >= Math.abs(y) ? x : y;
+        int direction = axis > .55f ? 1 : axis < -.55f ? -1 : 0;
+        if (doorCount > 0 && direction != axisDirection && direction != 0)
+            selectDoor((selectedDoor + direction + doorCount) % doorCount);
+        axisDirection = direction;
+        // SDL may have received a held axis before the player pressed R3.
+        // Let its release reach the game while the doorway list has focus.
+        return x != 0 || y != 0;
+    }
+
+    private int kind(int index) { return pins[4 * index + 2]; }
 
     private String pinTag(int index) {
         if (index >= doorCount) {
@@ -121,11 +227,15 @@ final class CompanionMapView extends LinearLayout {
         return index < 26 ? Character.toString((char) ('A' + index)) : Integer.toString(index + 1);
     }
 
-    private void focusPin(int index) {
+    private void activatePin(int index) {
         if (image == null || index >= pinLabels.length) return;
+        if (index < doorCount) {
+            requestDoorway(location, pins[4 * index + 3]);
+            return;
+        }
         viewport.zoom = Math.max(2, viewport.zoom);
-        viewport.offsetX = pins[3 * index] + .5f - image.getWidth() / 2f;
-        viewport.offsetY = pins[3 * index + 1] + .5f - image.getHeight() / 2f;
+        viewport.offsetX = pins[4 * index] + .5f - image.getWidth() / 2f;
+        viewport.offsetY = pins[4 * index + 1] + .5f - image.getHeight() / 2f;
         chart.updateBounds();
         updateButtons();
     }
@@ -141,7 +251,7 @@ final class CompanionMapView extends LinearLayout {
     }
 
     private void updateButtons() {
-        enable(locateParty, hasPartyMarker() && viewport.zoom > 1);
+        enable(locateParty, isPreview() || (hasPartyMarker() && viewport.zoom > 1));
         enable(zoomOut, image != null && viewport.zoom > 1);
         enable(zoomIn, image != null && viewport.zoom < MAX_ZOOM);
     }
@@ -174,7 +284,7 @@ final class CompanionMapView extends LinearLayout {
                             hit = i;
                         }
                     }
-                    if (hit >= 0) focusPin(hit);
+                    if (hit >= 0) { clearSelection(); activatePin(hit); }
                     return hit >= 0;
                 }
 
@@ -249,8 +359,21 @@ final class CompanionMapView extends LinearLayout {
             invalidate();
         }
 
-        private float pinX(int i) { return bounds.left + (pins[3 * i] + .5f) * scale; }
-        private float pinY(int i) { return bounds.top + (pins[3 * i + 1] + .5f) * scale; }
+        // Keep a visible edge doorway's letter and selection ring inside the
+        // touch surface. Hit testing uses the same center as the drawing.
+        private float pinX(int i) {
+            float x = bounds.left + (pins[4 * i] + .5f) * scale;
+            if (i >= doorCount || x < 0 || x >= getWidth()) return x;
+            float margin = 6 * CompanionSkin.dp(getContext(), 2);
+            return Math.max(margin, Math.min(x, getWidth() - margin));
+        }
+
+        private float pinY(int i) {
+            float y = bounds.top + (pins[4 * i + 1] + .5f) * scale;
+            if (i >= doorCount || y < 0 || y >= getHeight()) return y;
+            float unit = CompanionSkin.dp(getContext(), 2);
+            return Math.max(9 * unit, Math.min(y, getHeight() - 3 * unit));
+        }
 
         private void drawChests(Canvas canvas) {
             float u = CompanionSkin.dp(getContext(), 2);
@@ -279,6 +402,10 @@ final class CompanionMapView extends LinearLayout {
             float u = CompanionSkin.dp(getContext(), 2);
             for (int i = 0; i < doorCount; ++i) {
                 float x = pinX(i), y = pinY(i);
+                if (i == selectedDoor) {
+                    paint.setColor(0xffffdd74);
+                    canvas.drawRect(x - 6 * u, y - 9 * u, x + 6 * u, y + 3 * u, paint);
+                }
                 boolean entry = kind(i) == ENTRANCE;
                 // A lintel and two jambs, with the threshold on the event tile.
                 paint.setColor(0xff10202a);

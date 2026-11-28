@@ -67,6 +67,9 @@ struct CompanionPartyRequest {
     int offered = -1, returned = -1, ticket = 0;
     bool confirm = false;
 };
+struct CompanionMapRequest { int location = 0, route = -1; }; // route zero returns to the party
+bool android_read_map_event(const SDL_Event& event);
+CompanionMapRequest android_take_map_request();
 bool android_read_party_event(const SDL_Event& event);
 CompanionPartyRequest android_take_party_request();
 bool android_read_battle_event(const SDL_Event& event);

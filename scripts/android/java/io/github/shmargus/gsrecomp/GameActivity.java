@@ -5,7 +5,10 @@ import android.content.pm.ApplicationInfo;
 import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.util.Log;
+import android.util.SparseBooleanArray;
 import android.view.Display;
+import android.view.InputDevice;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 
@@ -19,6 +22,7 @@ public class GameActivity extends CompanionActivity {
     private int chartLocation;
     private int[] mapPins = {};
     private String[] pinLabels = {};
+    private final SparseBooleanArray heldMapKeys = new SparseBooleanArray();
     private final CompanionMapView.Viewport mapViewport = new CompanionMapView.Viewport();
     private String area = "";
     private int markerX = -1, markerY = -1;
@@ -105,7 +109,7 @@ public class GameActivity extends CompanionActivity {
             markerY = y;
             mapPins = pins;
             pinLabels = labels;
-            if (companionView != null) companionView.map(area, chart, x, y, pins, labels);
+            if (companionView != null) companionView.map(area, chartLocation, chart, x, y, pins, labels);
         });
     }
 
@@ -219,7 +223,7 @@ public class GameActivity extends CompanionActivity {
         view.djinn(djinn, selectedElement);
         view.treasure(treasureArea, treasureProgress, treasureRows);
         view.journalPage(journalPage);
-        view.map(area, chart, markerX, markerY, mapPins, pinLabels);
+        view.map(area, chartLocation, chart, markerX, markerY, mapPins, pinLabels);
     }
 
     @Override
@@ -239,6 +243,37 @@ public class GameActivity extends CompanionActivity {
         restore(view);
         companionView = view;
         return view;
+    }
+
+    @Override
+    protected void onPause() {
+        heldMapKeys.clear();
+        super.onPause();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.isFromSource(InputDevice.SOURCE_GAMEPAD) || event.isFromSource(InputDevice.SOURCE_DPAD)
+                || event.isFromSource(InputDevice.SOURCE_JOYSTICK)) {
+            int key = event.getKeyCode();
+            if (heldMapKeys.get(key)) {
+                if (event.getAction() == KeyEvent.ACTION_UP) heldMapKeys.delete(key);
+                return true;
+            }
+            if (companionView != null && event.getAction() == KeyEvent.ACTION_DOWN
+                    && event.getRepeatCount() == 0 && companionView.mapKey(key)) {
+                heldMapKeys.put(key, true);
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (event.isFromSource(InputDevice.SOURCE_JOYSTICK) && companionView != null
+                && companionView.mapMotion(event)) return true;
+        return super.dispatchGenericMotionEvent(event);
     }
 
     @Override

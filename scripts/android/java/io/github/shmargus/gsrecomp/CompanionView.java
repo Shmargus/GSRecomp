@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Rect;
+import android.view.MotionEvent;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -103,6 +104,7 @@ final class CompanionView extends LinearLayout {
         TextView active = tabs[selected.ordinal()];
         active.post(() -> active.requestRectangleOnScreen(
                 new Rect(0, 0, active.getWidth(), active.getHeight()), true));
+        if (selected != Tab.Map || inBattle) exploration.clearSelection();
         exploration.setVisibility(selected == Tab.Map && !inBattle ? VISIBLE : GONE);
         battle.setVisibility(selected == Tab.Map && inBattle ? VISIBLE : GONE);
         party.setVisibility(selected == Tab.Party ? VISIBLE : GONE);
@@ -149,8 +151,16 @@ final class CompanionView extends LinearLayout {
         if (settings != null) settings.show(volume, mute, maxVolume);
     }
 
-    void map(String name, Bitmap art, int x, int y, int[] pins, String[] labels) {
-        if (exploration != null) exploration.show(name, art, x, y, pins, labels);
+    boolean mapKey(int key) {
+        return exploration != null && exploration.isShown() && exploration.controllerKey(key);
+    }
+
+    boolean mapMotion(MotionEvent event) {
+        return exploration != null && exploration.isShown() && exploration.controllerMotion(event);
+    }
+
+    void map(String name, int location, Bitmap art, int x, int y, int[] pins, String[] labels) {
+        if (exploration != null) exploration.show(name, location, art, x, y, pins, labels);
     }
 
     void djinn(DjinnTrackerView.Snapshot data, int element) {

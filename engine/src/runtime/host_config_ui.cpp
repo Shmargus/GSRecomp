@@ -299,7 +299,8 @@ void apply_pending_menu_art() {
              ui_text("Change order"), ui_text("Choose two members to swap."), ui_text("Swap %s with whom?"),
              ui_text("Front line"), ui_text("Reserves"), ui_text("Done"), ui_text("Psynergy shortcuts"), ui_text("Cast"),
              ui_text("Recover"), ui_text("Wounded"), ui_text("Downed"), ui_text("PP recovery"),
-             ui_text("One ally"), ui_text("Use"), ui_text("No recovery available")});
+             ui_text("One ally"), ui_text("Use"), ui_text("No recovery available"),
+             ui_text("Live map"), ui_text("Browse doorways")});
 #endif
     g_menu_art_ready = upload_menu_texture(tiles.data(), palette.data());
     auto palette_color = [&](int i) {

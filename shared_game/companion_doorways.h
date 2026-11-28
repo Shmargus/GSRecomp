@@ -8,7 +8,7 @@
 
 namespace gsr::companion_map {
 enum class DoorGrid { PackedHeight, SeparateHeight };
-struct Doorway { Point pin; bool entrance; };
+struct Doorway { Point pin; bool entrance; unsigned route; };
 
 // Evaluate the ground at the tile center, where the stock slope/step shapes
 // reduce to these heights (Seal 08011F54, Age 0802D45C). For the diagonal
@@ -39,21 +39,17 @@ inline Point doorway_pin(const Chamber& chamber, const MapImage& image, Point wo
 }
 
 inline std::vector<Doorway> doorways(const Chamber& chamber, const MapImage& image, DoorGrid layout,
-                                     unsigned field, unsigned actor_slot, unsigned entrance) {
-    auto record = [&](unsigned address, unsigned size) -> const std::uint8_t* {
-        return ram_record(address, size) ? chamber.record(address) : nullptr;
-    };
-    const auto* state = chamber.record(field);
+                                     unsigned events, const std::uint8_t* grid, const std::uint8_t* heights,
+                                     Point arrival, unsigned entrance) {
     std::array<unsigned, 256> transitions{};
-    unsigned at = Chamber::word(state + 0x10);
     bool any = false;
-    for (;; at += 12) {
-        const auto* event = record(at, 4);
-        if (!event) return {};
+    for (unsigned at = events; ; at += 12) {
+        if (!ram_record(at, 4)) return {};
+        const auto* event = chamber.record(at);
         const unsigned type = Chamber::word(event);
         if (type == 0xffffffffu) break;
         if (!ram_record(at, 12)) return {};
-        if ((type & 15) == 1) {
+        if ((type & 15) == 1 && !transitions[event[4]]) {
             const int flag = Chamber::half(event + 6);
             if (flag == 0xffff || read_flag(chamber.ram, flag) == bool(flag & 0x1000)) {
                 transitions[event[4]] = Chamber::half(event + 8);
@@ -64,19 +60,7 @@ inline std::vector<Doorway> doorways(const Chamber& chamber, const MapImage& ima
     if (!any) return {};
 
     constexpr int cells = 128 * 128;
-    const auto* layer = chamber.record(chamber.profile.layer_record_addr);
-    const bool separate = layout == DoorGrid::SeparateHeight;
-    const auto* grid = record(Chamber::word(layer + (separate ? 0x30 : 0x2c)), cells * 4);
-    const auto* heights = separate ? record(Chamber::word(layer + 0x34), cells) : nullptr;
-    if (!grid || (separate && !heights)) return {};
     const auto* terrain = chamber.record(0x0202c000u);
-    // The field's first object list holds the party's entry placement. Only
-    // identify an entrance when its transition ID and nearby threshold agree.
-    Point arrival;
-    const auto* spawn = record(Chamber::word(state), 24);
-    if (spawn && Chamber::half(spawn) == actor_slot)
-        arrival = {Chamber::integer(spawn + 8), Chamber::integer(spawn + 16) - Chamber::integer(spawn + 12)};
-
     std::vector<Doorway> pins;
     std::bitset<cells> seen;
     std::vector<int> connected;
@@ -103,7 +87,7 @@ inline std::vector<Doorway> doorways(const Chamber& chamber, const MapImage& ima
             if (cell % 128 != 127) visit(cell + 1);
             visit(cell - 128);
             visit(cell + 128);
-            const unsigned surface = separate ? heights[cell] : grid[cell * 4 + 3];
+            const unsigned surface = heights ? heights[cell] : grid[cell * 4 + 3];
             const Point world = doorway_position(cell, terrain + surface * 4, layout);
             const Point pin = doorway_pin(chamber, image, world);
             if (pin.x < 0) continue;
@@ -121,8 +105,26 @@ inline std::vector<Doorway> doorways(const Chamber& chamber, const MapImage& ima
         };
         const auto middle = std::min_element(visible.begin(), visible.end(),
                                              [&](Point a, Point b) { return distance(a) < distance(b); });
-        pins.push_back({*middle, entered});
+        pins.push_back({*middle, entered, transitions[id]});
     }
     return pins;
+}
+inline std::vector<Doorway> doorways(const Chamber& chamber, const MapImage& image, DoorGrid layout,
+                                     unsigned field, unsigned actor_slot, unsigned entrance) {
+    const auto* state = chamber.record(field);
+    const auto* layer = chamber.record(chamber.profile.layer_record_addr);
+    const bool separate = layout == DoorGrid::SeparateHeight;
+    const unsigned grid = Chamber::word(layer + (separate ? 0x30 : 0x2c));
+    const unsigned heights = separate ? Chamber::word(layer + 0x34) : 0;
+    if (!ram_record(grid, 128 * 128 * 4) || (separate && !ram_record(heights, 128 * 128))) return {};
+    Point arrival;
+    const unsigned spawn = Chamber::word(state);
+    if (ram_record(spawn, 24)) {
+        const auto* rec = chamber.record(spawn);
+        if (Chamber::half(rec) == actor_slot)
+            arrival = {Chamber::integer(rec + 8), Chamber::integer(rec + 16) - Chamber::integer(rec + 12)};
+    }
+    return doorways(chamber, image, layout, Chamber::word(state + 0x10), chamber.record(grid),
+                    separate ? chamber.record(heights) : nullptr, arrival, entrance);
 }
 } // namespace gsr::companion_map

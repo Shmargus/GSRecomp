@@ -62,6 +62,7 @@ struct Chamber {
     }
 
     Point camera;
+    bool use_stream = true;
     // Menus and effects can reuse BG1-3. Keep layers whose terrain agrees
     // with the map already streamed into the console's viewport.
     bool matches(const Layer& layer, Rect rect) const {
@@ -88,7 +89,7 @@ struct Chamber {
             // Like the field renderer, use a streamed entry only inside
             // the current viewport. Outside it, the ring holds unrelated art.
             const int sx = x - layer.dx - camera.x, sy = y - layer.dy - camera.y;
-            if (sx < 0 || sx >= 240 || sy < 0 || sy >= 160) return 0;
+            if (!use_stream || sx < 0 || sx >= 240 || sy < 0 || sy >= 160) return 0;
             tile = streamed(layer, x, y);
         }
         const int tx = (x & 7) ^ ((tile & 0x400) ? 7 : 0);
@@ -231,6 +232,10 @@ struct Chamber {
             }
         }
 
+        return render(actor, layers.data(), count, scenery, image, marker);
+    }
+
+    bool render(Point actor, const Layer* layers, unsigned count, bool scenery, MapImage& image, Point& marker) {
         const int w = rect.right - rect.left, h = rect.bottom - rect.top;
         origin = {rect.left, rect.top};
         scale = 2;
@@ -242,7 +247,7 @@ struct Chamber {
             const int py = std::min(rect.top + y * scale + scale / 2, rect.bottom - 1);
             for (int x = 0; x < image.width; ++x) {
                 const int px = std::min(rect.left + x * scale + scale / 2, rect.right - 1);
-                image.pixels[y * image.width + x] = excluded(px, py) ? 0 : color_at(px, py, layers.data(), count);
+                image.pixels[y * image.width + x] = excluded(px, py) ? 0 : color_at(px, py, layers, count);
             }
         }
         // Floating structures against a moving backdrop can legitimately

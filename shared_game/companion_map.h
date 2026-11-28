@@ -3,7 +3,7 @@
 #pragma once
 #include "android_display.h"
 #include "companion_treasure.h"
-#include "companion_doorways.h"
+#include "companion_chamber_preview.h"
 #include "gba_bus.h"
 #include "gba_ppu.h"
 #include "runtime_bus_bridge.h"
@@ -31,6 +31,7 @@ struct Game {
     Point (*project)(int x, int z);
     bool (*load)(const gba::GbaBus&, Chart&);
     void (*chest_actors)(gba::GbaBus&, unsigned field, unsigned room, std::vector<ChestActor>&);
+    unsigned file_table;
     DoorGrid door_grid;
     unsigned ship_flag = 0;
     unsigned alternate_chart = 0; // only meaningful while the stock chart is open
@@ -67,10 +68,23 @@ inline Point party_position(gba::GbaBus& bus, const Game& game, unsigned field, 
 }
 
 struct MapPins {
-    // x, y, kind for each label (chest, doorway, entrance).
+    // x, y, kind, route for each label (chest, doorway, entrance).
     std::vector<int> markers;
     std::vector<std::string> labels;
     bool operator==(const MapPins&) const = default;
+
+    void add_doors(const std::vector<Doorway>& doors) {
+        for (const auto& d : doors) {
+            markers.insert(markers.end(), {d.pin.x, d.pin.y, d.entrance ? 2 : 1, int(d.route)});
+            labels.emplace_back(gbarecomp::ui_text(d.entrance ? "Entrance" : "Doorway"));
+        }
+    }
+
+    bool has_route(int route) const {
+        for (std::size_t i = 3; i < markers.size(); i += 4)
+            if (markers[i] == route) return true;
+        return false;
+    }
 
     void sample_chests(gba::GbaBus& bus, const Game& game, unsigned field, unsigned room,
                        const Chamber& chamber, const MapImage& image) {
@@ -88,7 +102,7 @@ struct MapPins {
                 if (t.flag != chest.flag || t.place != unsigned(place) || t.sub != tt::kChest) continue;
                 const auto row = tt::entry(i, contents);
                 if (!row.taken) {
-                    markers.insert(markers.end(), {pin.x, pin.y, 0});
+                    markers.insert(markers.end(), {pin.x, pin.y, 0, 0});
                     labels.push_back(tt::entry_description(*tt::game, row, contents));
                 }
                 break;
@@ -149,6 +163,13 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     static bool had_location = false;
     static std::string area;
     const unsigned key = (room << 16) | door;
+    static int browsing = -1; // packed room and entrance on the far side
+    static ChamberPreview preview;
+    static std::string preview_area;
+    static unsigned long long epoch = 0;
+    const bool moved = located != had_location || key != last_key || epoch != g_runtime_state_epoch;
+    epoch = g_runtime_state_epoch;
+    if (moved || room != map) browsing = -1;
     if (located != had_location || (located && key != last_key)) {
         area = located ? area_name(bus, room, door, game.area_text) : "";
         last_key = key;
@@ -161,7 +182,38 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     const MapImage* art = nullptr;
     static const MapImage* sent = nullptr;
     static bool changed = false;
-    if (located && room > 2 && room == map && bus.read8(field + game.scene_offset) == 2) {
+    static int sent_key = 0;
+    static std::string notice;
+    const auto request = android_take_map_request();
+    const bool dungeon = located && room > 2 && room == map && bus.read8(field + game.scene_offset) == 2;
+    if (!dungeon) browsing = -1;
+    if (moved || !dungeon) notice.clear();
+    // A negative published key identifies a preview, including a route that
+    // circles back to the live chamber. Reject input from a replaced chart.
+    const int source = browsing >= 0 ? ~browsing : int(key);
+    if (dungeon && !moved && request.route >= 0 && request.location == source && sent_key == source) {
+        notice.clear();
+        if (request.route == 0) browsing = -1;
+        else if (last_pins.has_route(request.route)) {
+            ChamberReader reader(bus, game.file_table, treasure_tracker::game->room_records,
+                                 treasure_tracker::game->current_room, game.door_grid);
+            const int from = browsing >= 0 ? browsing : int(key);
+            const int to = reader.destination(from >> 16, from & 0xffff, request.route);
+            ChamberPreview next_chamber;
+            if (to >= 0 && (to >> 16) == 2) next_chamber.image = world_image(bus, game);
+            else if (to >= 0 && !reader.draw(to >> 16, to & 0xffff, next_chamber)) next_chamber = {};
+            if (!next_chamber.image.pixels.empty()) {
+                browsing = to;
+                preview = std::move(next_chamber);
+                preview_area = area_name(bus, to >> 16, to & 0xffff, game.area_text);
+                changed = true;
+            } else notice = gbarecomp::ui_text("Map unavailable");
+        }
+    }
+    if (browsing >= 0) {
+        art = &preview.image;
+        pins.add_doors(preview.doors);
+    } else if (dungeon) {
         // Weather can change the BG registers between VBlank and the visible field.
         const auto* io = bus.io().raw();
         const auto* ppu = gbarecomp::active_ppu();
@@ -177,10 +229,7 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
             }
             art = &floor;
             const auto slot = bus.read32(game.actor_slot);
-            for (const auto& entry : doorways(chamber, floor, game.door_grid, field, slot, door)) {
-                pins.markers.insert(pins.markers.end(), {entry.pin.x, entry.pin.y, entry.entrance ? 2 : 1});
-                pins.labels.emplace_back(gbarecomp::ui_text(entry.entrance ? "Entrance" : "Doorway"));
-            }
+            pins.add_doors(doorways(chamber, floor, game.door_grid, field, slot, door));
             pins.sample_chests(bus, game, field, room, chamber, floor);
         }
     } else if (world) {
@@ -190,18 +239,19 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
             if (!chart.pixels.empty()) art = &chart;
         }
     }
-    static unsigned sent_key = 0;
+    const int shown_key = browsing >= 0 ? ~browsing : int(key);
     static Point last;
     static std::string last_area;
-    const char* label = area.empty() ? gbarecomp::ui_text("Unknown area") : area.c_str();
-    if (!changed && sent == art && sent_key == key && last.x == marker.x &&
+    const auto& name = browsing >= 0 ? preview_area : area;
+    const char* label = !notice.empty() ? notice.c_str() : name.empty() ? gbarecomp::ui_text("Unknown area") : name.c_str();
+    if (!changed && sent == art && sent_key == shown_key && last.x == marker.x &&
         last.y == marker.y && last_area == label && last_pins == pins) return;
-    if (android_set_map(label, key, marker.x, marker.y, art ? art->width : 0, art ? art->height : 0,
+    if (android_set_map(label, shown_key, marker.x, marker.y, art ? art->width : 0, art ? art->height : 0,
                         art && (changed || art != sent) ? art->pixels.data() : nullptr, pins.markers, pins.labels)) {
         last_pins = std::move(pins);
         changed = false;
         sent = art;
-        sent_key = key;
+        sent_key = shown_key;
         last_area = label;
         last = marker;
     }
