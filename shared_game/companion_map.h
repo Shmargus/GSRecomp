@@ -3,7 +3,10 @@
 #pragma once
 #include "android_display.h"
 #include "companion_treasure.h"
+#include "companion_field_map.h"
 #include "gba_bus.h"
+#include "gba_ppu.h"
+#include "runtime_bus_bridge.h"
 #include "treasure_tracker.h"
 #include <chrono>
 
@@ -20,7 +23,6 @@ struct Chart {
         return true;
     }
 };
-struct Point { int x = -1, y = -1; };
 struct Game {
     int width, height;
     unsigned field_slot, scene_offset, actor_slot, area_text;
@@ -48,6 +50,21 @@ inline bool ram_record(unsigned p, unsigned bytes) {
     return !(p & 3u) && p >= 0x02000000u && p <= 0x02040000u - bytes;
 }
 
+inline Point actor_position(gba::GbaBus& bus, const Game& game, unsigned field, bool local) {
+    const bool sailing = game.ship_flag && bus.read16(game.ship_flag);
+    const unsigned slot = sailing ? 8 : bus.read32(game.actor_slot);
+    if (slot >= 192) return {};
+    const unsigned actor = bus.read32(field + 0x14 + 4 * slot);
+    if (!ram_record(actor, 0x14)) return {};
+    const auto x = static_cast<std::int32_t>(bus.read32(actor + 8));
+    const auto z = static_cast<std::int32_t>(bus.read32(actor + 16));
+    if (!local) return {x >> 16, z >> 16};
+    const auto height = static_cast<std::int32_t>(bus.read32(actor + 12));
+    // Scripted arrivals can leave an allocated, unplaced actor at the origin.
+    if (x == 0 && height == 0 && z == 0 && bus.read8(actor + 4) == 0) return {};
+    return {x >> 16, static_cast<int>((std::int64_t(z) - height) >> 16)};
+}
+
 inline Point party_marker(gba::GbaBus& bus, const Game& game, unsigned field) {
     const auto* io = bus.io().raw();
     const unsigned display = io[0] | (io[1] << 8);
@@ -58,14 +75,26 @@ inline Point party_marker(gba::GbaBus& bus, const Game& game, unsigned field) {
     // hidden. Its alternate zoom chart in Age has a different coordinate space.
     if (read_flag(bus.ewram_ptr(), 0x11C) ||
         (stock && game.alternate_chart && bus.read16(game.alternate_chart))) return {};
-    const bool sailing = game.ship_flag && bus.read16(game.ship_flag);
-    const unsigned slot = sailing ? 8 : bus.read32(game.actor_slot);
-    if (slot >= 192) return {};
-    const unsigned actor = bus.read32(field + 0x14 + 4 * slot);
-    if (!ram_record(actor, 0x14)) return {};
-    const Point p = game.project(static_cast<std::int16_t>(bus.read16(actor + 10)),
-                                 static_cast<std::int16_t>(bus.read16(actor + 18)));
+    const Point at = actor_position(bus, game, field, false);
+    if (at.x < 0) return {};
+    const Point p = game.project(at.x, at.y);
     return p.x >= 0 && p.x < game.width && p.y >= 0 && p.y < game.height ? p : Point{};
+}
+
+inline MapImage world_image(const gba::GbaBus& bus, const Game& game) {
+    Chart chart;
+    if (!game.load(bus, chart) || chart.tiles.size() != std::size_t(game.width * game.height)) return {};
+    MapImage image{game.width, game.height};
+    image.pixels.reserve(chart.tiles.size());
+    for (int y = 0; y < image.height; ++y) {
+        for (int x = 0; x < image.width; ++x) {
+            const int tile = (y / 8) * (image.width / 8) + x / 8;
+            const auto ink = chart.tiles[tile * 64 + (y & 7) * 8 + (x & 7)];
+            if (ink >= chart.palette.size()) return {};
+            image.pixels.push_back(chart.palette[ink]);
+        }
+    }
+    return image;
 }
 
 inline void sample(gba::GbaBus& bus, const Game& game) {
@@ -81,7 +110,6 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     const unsigned map = bus.read16(room_at + 8);
     const bool world = room == 2 && map == 2 && field_ready &&
         bus.read8(field + game.scene_offset) == 3;
-    Point marker = world ? party_marker(bus, game, field) : Point{};
     // A zeroed save on the title/naming screens still has a room-table entry.
     const bool located = field_ready && (room || door || map) && room != 0xFFFF &&
                          (room != 2 || world);
@@ -95,22 +123,41 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
         had_location = located;
     }
     companion_treasure::publish(located && map != 1);
-    static Chart art;
-    static bool attempted = false, sent = false;
-    if (marker.x >= 0 && !attempted) {
-        attempted = true;
-        if (!game.load(bus, art) || art.tiles.size() != std::size_t(game.width * game.height))
-            art = {};
+    Point marker;
+    const MapImage* art = nullptr;
+    static const MapImage* sent = nullptr;
+    static bool changed = false;
+    if (located && room > 2 && room == map && bus.read8(field + game.scene_offset) == 2) {
+        // Weather can change the BG registers between VBlank and the visible field.
+        const auto* io = bus.io().raw();
+        const auto* ppu = gbarecomp::active_ppu();
+        constexpr auto middle = gba::GbaPpu::kScreenHeight / 2;
+        if (ppu && ppu->latched_native_line_io_valid()[middle])
+            io = ppu->latched_native_line_io() + middle * gba::GbaPpu::kLineIoBytes;
+        Chamber chamber{field_game_profile(), bus.ewram_ptr(), io, bus.vram_ptr(), bus.pal_ptr()};
+        static MapImage floor, scratch;
+        if (chamber.draw(actor_position(bus, game, field, true), scratch, marker)) {
+            if (floor != scratch) {
+                std::swap(floor, scratch);
+                changed = true;
+            }
+            art = &floor;
+        }
+    } else if (world) {
+        marker = party_marker(bus, game, field);
+        if (marker.x >= 0) {
+            static const MapImage chart = world_image(bus, game);
+            if (!chart.pixels.empty()) art = &chart;
+        }
     }
-    if (art.tiles.empty()) marker = {};
     static Point last;
     static std::string last_area;
     const char* label = area.empty() ? gbarecomp::ui_text("Unknown area") : area.c_str();
-    if (last.x == marker.x && last.y == marker.y && last_area == label) return;
-    const bool send_art = !sent && marker.x >= 0;
-    if (android_set_map(label, marker.x, marker.y, game.width, game.height,
-                        send_art ? art.tiles.data() : nullptr, art.palette)) {
-        if (send_art) sent = true;
+    if (!changed && sent == art && last.x == marker.x && last.y == marker.y && last_area == label) return;
+    if (android_set_map(label, marker.x, marker.y, art ? art->width : 0, art ? art->height : 0,
+                        art && (changed || art != sent) ? art->pixels.data() : nullptr)) {
+        changed = false;
+        sent = art;
         last_area = label;
         last = marker;
     }

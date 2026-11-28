@@ -152,20 +152,6 @@ final class CompanionView extends LinearLayout {
         if (journal != null) journal.treasure(area, progress, rows);
     }
 
-    static Bitmap chart(int width, int height, byte[] tiles, short[] raw) {
-        int[] palette = CompanionSkin.colors(raw);
-        int[] argb = new int[width * height];
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                int tile = (y / 8) * (width / 8) + x / 8;
-                int ink = tiles[tile * 64 + (y & 7) * 8 + (x & 7)] & 255;
-                if (ink >= palette.length) return null;
-                argb[y * width + x] = palette[ink];
-            }
-        }
-        return Bitmap.createBitmap(argb, width, height, Bitmap.Config.ARGB_8888);
-    }
-
     private static final class Chart extends View {
         private final Rect bounds = new Rect();
         private final Paint paint = new Paint();
@@ -180,7 +166,7 @@ final class CompanionView extends LinearLayout {
             invalidate();
         }
         @Override protected void onDraw(Canvas c) {
-            if (image == null || x < 0 || y < 0) return;
+            if (image == null) return;
             int w = image.getWidth(), h = image.getHeight();
             float fit = Math.min((float)getWidth() / w, (float)getHeight() / h);
             int dw = Math.round(fit * w), dh = Math.round(fit * h);
@@ -188,6 +174,7 @@ final class CompanionView extends LinearLayout {
             bounds.set(left, top, left + dw, top + dh);
             paint.setColor(0xffffffff);
             c.drawBitmap(image, null, bounds, paint);
+            if (x < 0 || y < 0) return;
             float mx = left + (x + .5f) * fit, my = top + (y + .5f) * fit;
             float unit = Math.max(1, fit);
             paint.setColor(0xff000000);

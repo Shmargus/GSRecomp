@@ -71,9 +71,13 @@ public class GameActivity extends CompanionActivity {
     }
 
     public void setExplorationMap(String name, int x, int y, int width, int height,
-                                  byte[] tiles, short[] palette) {
+                                  short[] pixels) {
         runOnUiThread(() -> {
-            if (tiles != null) chart = CompanionView.chart(width, height, tiles, palette);
+            if (width == 0) {
+                chart = null;
+            } else if (pixels != null) {
+                chart = Bitmap.createBitmap(CompanionSkin.colors(pixels), width, height, Bitmap.Config.ARGB_8888);
+            }
             area = name;
             markerX = x;
             markerY = y;
