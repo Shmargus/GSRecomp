@@ -11,11 +11,11 @@ unsigned session = 0;
 std::uint32_t last_field = 0, last_room = 0;
 std::uint64_t poll_frame = 0;
 
-bool single_target_heal(gba::GbaBus& bus, unsigned id) {
+bool single_ally_ability(gba::GbaBus& bus, unsigned id, unsigned kind) {
     if (!radial::game || !id || id >= radial::game->ability_count) return false;
     const auto row = radial::ability(id);
     return bus.read8(row) == radial::kTargetAlly && bus.read8(row + 8) == 1 &&
-           (bus.read8(row + 1) & 0xCF) == 0xC1;
+           (bus.read8(row + 1) & 0xCF) == kind;
 }
 
 bool apply_action(gba::GbaBus& bus, const CompanionPartyRequest& request) {
@@ -27,17 +27,18 @@ bool apply_action(gba::GbaBus& bus, const CompanionPartyRequest& request) {
     if (std::find(members.begin(), members.end(), member) == members.end() ||
         std::find(members.begin(), members.end(), target) == members.end()) return false;
 
-    const bool item = request.herb_slot >= 0;
+    const bool item = request.item_slot >= 0;
     const auto record = radial::record(member);
     unsigned id = radial::kCure;
     int cost = 0;
     if (item) {
-        id = herb_ability(bus);
-        const unsigned slot = request.herb_slot;
-        if (!id || slot >= random_weapons::kItemSlots || request.count <= 0 ||
-            herb_count(random_weapons::item_slot(bus, record, slot)) != request.count) return false;
+        const unsigned slot = request.item_slot;
+        if (slot >= random_weapons::kItemSlots ||
+            random_weapons::item_slot(bus, record, slot) != request.item_word) return false;
+        id = field_item_ability(bus, request.item_word & kStackItemMask);
+        if (!id) return false;
     } else {
-        if (!single_target_heal(bus, id) || !radial::knows(bus, member, id)) return false;
+        if (!single_ally_ability(bus, id, 0xC1) || !radial::knows(bus, member, id)) return false;
         cost = bus.read8(radial::ability(id) + radial::kCostOffset);
         if (static_cast<std::int16_t>(bus.read16(record + radial::kPp)) < cost) return false;
     }
@@ -61,7 +62,7 @@ bool apply_action(gba::GbaBus& bus, const CompanionPartyRequest& request) {
         if (!applied) return false;
         // Stock Item handlers (Seal 080A9E48, Age 08100738) spend one from the
         // selected slot, pack the bag and refresh the carrier and target.
-        radial::guest(save_editor::state.game->remove_pc, member, request.herb_slot);
+        radial::guest(save_editor::state.game->remove_pc, member, request.item_slot);
         radial::guest(c.refresh, member);
         radial::guest(c.refresh, target);
     } else {
@@ -72,14 +73,17 @@ bool apply_action(gba::GbaBus& bus, const CompanionPartyRequest& request) {
 }
 } // namespace
 
-unsigned herb_ability(gba::GbaBus& bus) {
+unsigned field_item_ability(gba::GbaBus& bus, unsigned item_id) {
+    if (item_id != kHerb && item_id != kAntidote) return 0;
     // The installed inventory profile maps both the item table and stack removal.
     const auto* inventory = save_editor::state.game;
     if (!inventory || !inventory->items || !inventory->remove_pc) return 0;
-    const auto item = inventory->items->item_table + kHerb * random_weapons::kRecordSize;
+    const auto item = inventory->items->item_table + item_id * random_weapons::kRecordSize;
     if (bus.read8(item + random_weapons::kUse) != 1) return 0;
     const unsigned id = bus.read16(item + 0x28) & radial::kIdMask;
-    return single_target_heal(bus, id) ? id : 0;
+    if (item_id == kHerb) return single_ally_ability(bus, id, 0xC1) ? id : 0;
+    // The field executor dispatches status recovery by ability byte 3 (3 clears poison).
+    return single_ally_ability(bus, id, 0xC2) && bus.read8(radial::ability(id) + 3) == 3 ? id : 0;
 }
 
 int field_spell_cost(gba::GbaBus& bus, unsigned id) {
@@ -126,7 +130,7 @@ std::uint32_t poll_field(gba::GbaBus& bus, std::uint32_t field, bool available) 
         return 0;
     }
     const bool applied = apply_action(bus, request);
-    const unsigned success_sound = request.herb_slot >= 0 ? 0x7E : 0xAD;
+    const unsigned success_sound = request.item_slot >= 0 ? 0x7E : 0xAD;
     radial::guest(radial::game->sound, applied ? success_sound : 0x72);
     return 0;
 }

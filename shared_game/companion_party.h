@@ -22,7 +22,7 @@ struct Member {
     bool poisoned = false;
     std::array<std::uint16_t, random_weapons::kItemSlots> bag{};
     std::array<std::uint16_t, radial_psynergy::kAbilitySlots> psynergy{};
-    std::array<int, random_weapons::kItemSlots> herbs{};
+    std::array<std::uint16_t, random_weapons::kItemSlots> field_items{};
     bool operator==(const Member&) const = default;
 };
 
@@ -73,7 +73,8 @@ inline std::string item_label(std::uint16_t word) {
     const char* name = tracker_text::decoded_reward_name(item, false);
     std::string label = name ? name : "#" + std::to_string(item);
     const auto count = random_weapons::item_count(word);
-    if (count > 1 || herb_count(word)) label += " x" + std::to_string(count);
+    const auto stack_item = word & kStackItemMask;
+    if (count > 1 || stack_item == kHerb || stack_item == kAntidote) label += " x" + std::to_string(count);
     if (word & random_weapons::kEquipped) label += " [E]";
     return label;
 }
@@ -154,7 +155,8 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     // The title screen can retain the previous game's character records.
     unsigned joined = bus.read16(map_number) == 1 ? 0 : bus.read8(game->joined);
     const unsigned count = std::popcount(joined);
-    const bool usable_herb = herb_ability(bus) != 0;
+    const bool usable_herb = field_item_ability(bus, kHerb) != 0;
+    const bool usable_antidote = field_item_ability(bus, kAntidote) != 0;
     for (unsigned i = 0; i < count; ++i) {
         const unsigned id = bus.read8(game->order + i);
         if (id >= party.members.size() || !(joined & (1u << id))) continue;
@@ -171,7 +173,9 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         member.poisoned = bus.read8(record + kPoisonOffset) != 0;
         for (unsigned slot = 0; slot < member.bag.size(); ++slot) {
             const auto word = random_weapons::item_slot(bus, record, slot);
-            if (usable_herb) member.herbs[slot] = herb_count(word);
+            const auto item = word & kStackItemMask;
+            if ((usable_herb && item == kHerb) || (usable_antidote && item == kAntidote))
+                member.field_items[slot] = word;
             member.bag[slot] = word;
         }
         read_psynergy(bus, record, member);
@@ -190,7 +194,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         records.push_back(cure == member.psynergy.end() ? -1 : static_cast<int>(cure - member.psynergy.begin()));
         records.push_back(party.cure_cost);
         records.push_back(member.poisoned);
-        records.insert(records.end(), member.herbs.begin(), member.herbs.end());
+        records.insert(records.end(), member.field_items.begin(), member.field_items.end());
         // One label per physical slot keeps a usable stack in its stock bag position.
         for (const auto word : member.bag) {
             bags.push_back(item_label(word));
@@ -211,7 +215,6 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         }
         records.insert(records.end(), shortcuts.begin(), shortcuts.end());
     }
-    const char* herb = tracker_text::decoded_reward_name(kHerb, false);
-    if (android_set_party(party.field, herb ? herb : "#180", names, records, bags, psynergy)) last = party;
+    if (android_set_party(party.field, names, records, bags, psynergy)) last = party;
 }
 } // namespace gsr::companion_party

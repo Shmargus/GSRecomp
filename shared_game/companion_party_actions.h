@@ -14,10 +14,8 @@ void reset_field();
 int field_session();
 int field_spell_cost(gba::GbaBus& bus, unsigned id); // -1 for inspection-only abilities
 
-constexpr unsigned kHerb = 180;
-unsigned herb_ability(gba::GbaBus& bus); // zero if this cartridge's Herb cannot heal one ally
-inline int herb_count(std::uint16_t word) {
-    // Bits 9 and 10 mark equipped and broken items.
-    return (word & 0x7FF) == kHerb ? (word >> 11) + 1 : 0;
-}
+constexpr unsigned kHerb = 180, kAntidote = 187;
+// Keep the equipped and broken flags when matching a usable stack.
+constexpr unsigned kStackItemMask = 0x7FF;
+unsigned field_item_ability(gba::GbaBus& bus, unsigned item);
 } // namespace gsr::companion_party

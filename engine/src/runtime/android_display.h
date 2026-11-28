@@ -28,10 +28,10 @@ bool android_set_battle_list(int kind, int actor, int cursor, int first_key, con
                              const std::vector<int>& list_members);
 
 // Records contain hero ID, current/max HP, current/max PP and Cure's list index (-1 if absent),
-// Cure cost, a poison flag, 15 Herb stack counts and 32 shortcut spell IDs in displayed order.
+// Cure cost, a poison flag, 15 field item stack words (zero for other slots), and 32 shortcut spell IDs in displayed order.
 // A negative spell ID means the member lacks PP, zero means no field shortcut.
 // field is the current field-control session, or zero while Party is inspection-only.
-bool android_set_party(int field, const char* herb_name, const std::vector<std::string>& names, const std::vector<int>& records,
+bool android_set_party(int field, const std::vector<std::string>& names, const std::vector<int>& records,
                        const std::vector<std::string>& bags, const std::vector<std::string>& psynergy);
 bool android_set_map(const char* area, int location, int x, int y, int width, int height,
                      const std::uint16_t* pixels);
@@ -42,7 +42,7 @@ union SDL_Event;
 // Companion gestures travel on SDL's event queue to the owning game pump.
 struct CompanionPartyRequest {
     int field = 0, member = -1, target = -1;
-    int herb_slot = -1, count = 0; // -1 selects learned Cure when spell is zero
+    int item_slot = -1, item_word = 0; // -1 selects learned Cure when spell is zero
     int spell = 0;
 };
 bool android_read_party_event(const SDL_Event& event);

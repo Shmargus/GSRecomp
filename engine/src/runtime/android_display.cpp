@@ -173,19 +173,18 @@ bool android_set_battle_list(int kind, int actor, int cursor, int first_key, con
         });
 }
 
-bool android_set_party(int field, const char* herb_name, const std::vector<std::string>& names, const std::vector<int>& records,
+bool android_set_party(int field, const std::vector<std::string>& names, const std::vector<int>& records,
                        const std::vector<std::string>& bags, const std::vector<std::string>& psynergy) {
-    return companion_call("setParty", "(ILjava/lang/String;[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;)V",
+    return companion_call("setParty", "(I[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto type = env->FindClass("java/lang/String");
-            auto herb = type ? env->NewStringUTF(herb_name) : nullptr;
-            auto members = herb ? strings(env, type, names) : nullptr;
+            auto members = type ? strings(env, type, names) : nullptr;
             auto items = members ? strings(env, type, bags) : nullptr;
             auto spells = items ? strings(env, type, psynergy) : nullptr;
             auto values = spells ? env->NewIntArray(static_cast<jsize>(records.size())) : nullptr;
             if (!values) return;
             if (!records.empty()) env->SetIntArrayRegion(values, 0, static_cast<jsize>(records.size()), records.data());
-            if (!env->ExceptionCheck()) env->CallVoidMethod(activity, method, field, herb, members, values, items, spells);
+            if (!env->ExceptionCheck()) env->CallVoidMethod(activity, method, field, members, values, items, spells);
         });
 }
 
@@ -241,11 +240,11 @@ void push_party_command(CompanionCommand command, jint field, jint member_data, 
 
 extern "C" JNIEXPORT void JNICALL
 Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestAction(
-        JNIEnv*, jclass, jint field, jint member, jint target, jint herb_slot, jint count) {
+        JNIEnv*, jclass, jint field, jint member, jint target, jint item_slot, jint item_word) {
     // Copy both hero IDs and the selected stack into the event. No cross-thread pointers.
     if (field <= 0 || member < 0 || member > 7 || target < 0 || target > 7 ||
-        herb_slot < -1 || herb_slot >= 15 || count < 0 || count > 32) return;
-    push_party_command(PartyAction, field, member | (target << 8), (herb_slot + 1) | (count << 8));
+        item_slot < -1 || item_slot >= 15 || item_word < 0 || item_word > 0xFFFF) return;
+    push_party_command(PartyAction, field, member | (target << 8), (item_slot + 1) | (item_word << 8));
 }
 
 extern "C" JNIEXPORT void JNICALL
