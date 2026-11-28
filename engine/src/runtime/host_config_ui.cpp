@@ -293,7 +293,9 @@ void apply_pending_menu_art() {
              ui_text("Monsters"), ui_text("Summon"), ui_text("Choose your hero."), ui_text("HP recovery"), ui_text("Revive"),
              ui_text("Cure poison"), ui_text("Poisoned"), ui_text("Give"), ui_text("How many?"),
              ui_text("Swap it for what?"), ui_text("Equip this item?"), ui_text("Yes"), ui_text("No"),
-             ui_text("Equip"), ui_text("Remove"), ui_text("Replaces %s"), ui_text("Locked"), ui_text("Locks when equipped")});
+             ui_text("Equip"), ui_text("Remove"), ui_text("Replaces %s"), ui_text("Locked"), ui_text("Locks when equipped"),
+             ui_text("Set"), ui_text("Standby"), ui_text("Recovering"),
+             ui_text("Venus"), ui_text("Mercury"), ui_text("Mars"), ui_text("Jupiter")});
 #endif
     g_menu_art_ready = upload_menu_texture(tiles.data(), palette.data());
     auto palette_color = [&](int i) {

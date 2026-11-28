@@ -1,0 +1,68 @@
+// The field Djinn menu updates the hero's set bits and the shared summon/recovery list.
+#pragma once
+#include "radial_psynergy.h"
+#include "save_editor.h"
+#include <array>
+
+namespace gsr::companion_party::djinn {
+namespace radial = radial_psynergy;
+constexpr unsigned kElements = 4, kNameStride = 20;
+constexpr std::uint32_t kStandbyList = 0x02000254u;
+using Masks = std::array<std::uint32_t, kElements>;
+
+inline Masks recovering(gba::GbaBus& bus) {
+    Masks masks{};
+    const auto end = radial::game->djinn.list_count;
+    const auto count = std::min(bus.read32(end), (end - kStandbyList) / 4);
+    for (unsigned n = 0; n < count; ++n) {
+        const auto entry = kStandbyList + 4 * n;
+        const unsigned element = bus.read8(entry), index = bus.read8(entry + 1);
+        const auto timer = static_cast<std::int8_t>(bus.read8(entry + 3));
+        // Both stock Set routines refuse positive recovery times and the -2 lock.
+        if (element < kElements && index < kNameStride && (timer > 0 || timer == -2))
+            masks[element] |= 1u << index;
+    }
+    return masks;
+}
+
+struct Element {
+    std::uint32_t owned{}, set{}, recovering{};
+    bool operator==(const Element&) const = default;
+};
+
+inline Element read(gba::GbaBus& bus, std::uint32_t record, unsigned element, const Masks& recovery) {
+    const auto& g = *save_editor::state.game;
+    const auto at = record + g.djinn_owned + element * 4;
+    const auto owned = bus.read32(at) & ((1u << g.djinn_per_element) - 1);
+    return {owned, owned & bus.read32(at + 16), owned & recovery[element]};
+}
+
+inline bool change(gba::GbaBus& bus, unsigned who, unsigned id, bool set) {
+    const auto* g = save_editor::state.game;
+    const unsigned element = id / kNameStride, index = id % kNameStride;
+    if (!g || element >= kElements || index >= g->djinn_per_element) return false;
+    const auto record = radial::record(who);
+    const auto& profile = radial::game->djinn;
+    const auto count = bus.read32(profile.list_count);
+    const auto capacity = (profile.list_count - kStandbyList) / 4;
+    if (count > capacity || (!set && count == capacity)) return false;
+    const auto live = read(bus, record, element, recovering(bus));
+    const auto bit = 1u << index;
+    if (!(live.owned & bit) || (live.recovering & bit) || bool(live.set & bit) == set) return false;
+
+    auto* hero = bus.ewram_ptr() + (record - 0x02000000u);
+    auto* list = bus.ewram_ptr() + (kStandbyList - 0x02000000u);
+    std::array<std::uint8_t, radial::kRecordSize> before;
+    std::copy_n(hero, before.size(), before.begin());
+    // The list routines compact or append in place. Include the count in the rollback.
+    const std::vector<std::uint8_t> old_list(list, list + 4 * (capacity + 1));
+    std::uint32_t changed = 0;
+    if (gbarecomp::guest_call((set ? profile.set : g->djinni_unset_pc) | 1u, who, element, index, 0, &changed) &&
+        changed && gbarecomp::guest_call((set ? g->djinni_leave_pc : g->djinni_join_pc) | 1u,
+                                         who, element, index, 0, nullptr) &&
+        gbarecomp::guest_call(g->items->stats_pc | 1u, who, 0, 0, 0, nullptr)) return true;
+    std::copy(before.begin(), before.end(), hero);
+    std::copy(old_list.begin(), old_list.end(), list);
+    return false;
+}
+} // namespace gsr::companion_party::djinn

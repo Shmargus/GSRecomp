@@ -65,6 +65,7 @@ inline void install(void (*font)()) {
         {GS_ROM(0x080A9F10u), GS_ROM(0x08077120u), GS_ROM(0x08077428u),
          gs::ram(0x03001F2Cu), 0x208u, 0x219u, GS_ROM(0x0808A490u), 0x180u, 0x19Au},
         {GS_ROM(0x08078708u), GS_ROM(0x08078BF0u), false},
+        {GS_ROM(0x080771B0u), 0x02000354u},
     };
     radial_psynergy::install(profile);
 }

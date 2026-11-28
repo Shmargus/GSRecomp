@@ -31,11 +31,13 @@ bool android_set_battle_list(int kind, int actor, int cursor, int first_key, con
 // 15 bag slots (use target mode << 16 | word), 32 field spell IDs, Give choices
 // for each bag slot and recipient ID (quantity | equip << 5 | exchange slot mask << 6),
 // then 15 own-bag GearChoice values (action | (replacement + 1) << 4 | locks_on_equip << 8).
+// Each record ends with the owned Djinn count and that many (element * 20 + index) << 2 | state
+// entries. States are standby (0), set (1), recovering (2). djinn_names follows the same order.
 // A negative spell ID means the member lacks PP, zero means no field shortcut.
 // field is the current field-control session, or zero while Party is inspection-only.
 bool android_set_party(int field, const std::vector<std::string>& names, const std::vector<int>& records,
                        const std::vector<std::string>& bags, const std::vector<std::string>& psynergy,
-                       const std::vector<std::string>& status);
+                       const std::vector<std::string>& status, const std::vector<std::string>& djinn_names);
 bool android_set_map(const char* area, int location, int x, int y, int width, int height,
                      const std::uint16_t* pixels);
 bool android_set_companion_skin(const std::uint8_t* tiles, const std::uint8_t* widths,
@@ -50,6 +52,8 @@ struct CompanionPartyRequest {
     int spell = 0;
     int quantity = 0, swap_slot = -1, swap_word = 0; // positive quantity requests Give
     bool equip = false;
+    int djinni = -1;
+    bool set_djinni = false;
 };
 bool android_read_party_event(const SDL_Event& event);
 CompanionPartyRequest android_take_party_request();

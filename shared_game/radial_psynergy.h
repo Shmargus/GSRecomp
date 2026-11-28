@@ -110,6 +110,9 @@ struct Game {
         std::uint32_t equip, rebuild_abilities;
         bool class_items; // Age rebuilds class before stats and supports additional equipment types.
     } give{};
+    struct {
+        std::uint32_t set, list_count; // field Djinn menu's Set routine and standby list length word
+    } djinn{};
 };
 
 // Measured in both games:

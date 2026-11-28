@@ -20,19 +20,22 @@ final class CompanionPartyView extends CompanionScrollView {
         private static final int GIVE_OFFSET = SPELLS_OFFSET + 32;
         private static final int RECIPIENTS = 8;
         private static final int GEAR_OFFSET = GIVE_OFFSET + INVENTORY_SLOTS * RECIPIENTS;
-        private static final int RECORD_SIZE = GEAR_OFFSET + INVENTORY_SLOTS;
+        static final int FIXED_WORDS = GEAR_OFFSET + INVENTORY_SLOTS + 1; // includes the Djinn count
         final int id;
         final int fieldTargets;
-        final int[] fieldItems, shortcuts, giveOptions, gear;
-        final String[] bag;
+        final int[] fieldItems, shortcuts, giveOptions, gear, djinn;
+        final String[] bag, djinnNames;
         final String name, hp, pp, psynergy, status;
 
-        Member(String name, int[] records, int index, String[] bags, String psynergy, String status) {
-            int at = index * RECORD_SIZE;
+        Member(String name, int[] records, int at, int index, String[] bags, String psynergy, String status,
+               String[] names, int firstDjinn) {
             this.fieldItems = Arrays.copyOfRange(records, at + ITEMS_OFFSET, at + SPELLS_OFFSET);
             this.shortcuts = Arrays.copyOfRange(records, at + SPELLS_OFFSET, at + GIVE_OFFSET);
             giveOptions = Arrays.copyOfRange(records, at + GIVE_OFFSET, at + GEAR_OFFSET);
-            gear = Arrays.copyOfRange(records, at + GEAR_OFFSET, at + RECORD_SIZE);
+            gear = Arrays.copyOfRange(records, at + GEAR_OFFSET, at + GEAR_OFFSET + INVENTORY_SLOTS);
+            int count = records[at + FIXED_WORDS - 1];
+            djinn = Arrays.copyOfRange(records, at + FIXED_WORDS, at + FIXED_WORDS + count);
+            djinnNames = Arrays.copyOfRange(names, firstDjinn, firstDjinn + count);
             this.name = name;
             id = records[at];
             int currentHp = records[at + 1], maxHp = records[at + 2];
@@ -97,6 +100,7 @@ final class CompanionPartyView extends CompanionScrollView {
             return foundSender && foundRecipient;
         }
     }
+    private static native void requestDjinni(int field, int member, int djinni, boolean set);
     private static native void requestGear(int field, int member, int slot, int word, int oldSlot, int oldWord);
     private static native void requestGive(int field, int member, int target, int slot, int word,
                                            int quantity, int swapSlot, int swapWord, boolean equip);
@@ -206,8 +210,17 @@ final class CompanionPartyView extends CompanionScrollView {
             } else if (gift != null) {
                 for (Member member : members)
                     if (member.id == id) chooseRecipient(member);
-            } else if (targeting == null) selectMember.accept(id);
-            else {
+            } else if (targeting == null) {
+                selectMember.accept(id);
+                // Collapsing the previous bag can move the new owner's HP and PP above the viewport.
+                if (field != 0 && selectedId == id) row.post(() -> {
+                    if (selectedId != id || !row.isShown()) return;
+                    Rect bounds = new Rect();
+                    row.getDrawingRect(bounds);
+                    offsetDescendantRectToMyCoords(row, bounds);
+                    scrollTo(getScrollX(), bounds.top);
+                });
+            } else {
                 if (targetedSpell != 0) requestFieldSpell(field, targeting.id, targetedSpell, id);
                 else requestFieldItem(field, targeting.id, id, actionSlot, targeting.itemWord(actionSlot));
                 endTargeting();
@@ -219,7 +232,7 @@ final class CompanionPartyView extends CompanionScrollView {
     // Span the roster so long gear names wrap without moving HP, PP or the spells off screen.
     private final class MemberDetails extends TableRow {
         final TextView status;
-        final LinearLayout items, spells;
+        final LinearLayout djinn, items, spells;
 
         MemberDetails(Context c) {
             super(c);
@@ -234,10 +247,17 @@ final class CompanionPartyView extends CompanionScrollView {
             panel.addView(status);
             LinearLayout lists = new LinearLayout(c);
             panel.addView(lists);
+            LinearLayout inventory = new LinearLayout(c);
+            inventory.setOrientation(LinearLayout.VERTICAL);
+            inventory.setPadding(0, inset, inset, 0);
+            lists.addView(inventory, new LinearLayout.LayoutParams(0, -2, 3));
+            djinn = new LinearLayout(c);
+            djinn.setOrientation(LinearLayout.VERTICAL);
+            inventory.addView(djinn);
             items = new LinearLayout(c);
             items.setOrientation(LinearLayout.VERTICAL);
-            items.setPadding(0, inset, inset, 0);
-            lists.addView(items, new LinearLayout.LayoutParams(0, -2, 3));
+            items.setPadding(0, inset, 0, 0);
+            inventory.addView(items);
             spells = new LinearLayout(c);
             spells.setOrientation(LinearLayout.VERTICAL);
             spells.setPadding(0, inset, 0, 0);
@@ -369,6 +389,41 @@ final class CompanionPartyView extends CompanionScrollView {
         });
         setAvailable(button, action != GEAR_LOCKED);
         return button;
+    }
+
+    private void showDjinn(LinearLayout list, Member member) {
+        int session = field;
+        String key = member.id + "/" + session + "/" + Arrays.toString(member.djinn);
+        if (key.equals(list.getTag())) return;
+        list.setTag(key);
+        list.removeAllViews();
+        if (member.djinn.length == 0) {
+            addListText(list, skin.djinn + "\n" + skin.none);
+            return;
+        }
+        int lastElement = -1;
+        for (int i = 0; i < member.djinn.length; i++) {
+            int id = member.djinn[i] >>> 2, state = member.djinn[i] & 3;
+            int element = id / 20;
+            if (element != lastElement) {
+                addListText(list, skin.djinn + " · " + skin.elements[element]);
+                lastElement = element;
+            }
+            String name = member.djinnNames[i];
+            String status = state == 2 ? skin.recovering : (state == 1 ? skin.set : skin.standby);
+            LinearLayout row = new LinearLayout(getContext());
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            list.addView(row);
+            addListText(row, name + " · " + status);
+            row.getChildAt(0).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+            if (state == 2 || session == 0) continue;
+            String action = state == 0 ? skin.set : skin.standby;
+            TextView button = choiceButton(action, () -> {
+                if (field == session && selectedId == member.id) requestDjinni(session, member.id, id, state == 0);
+            });
+            button.setContentDescription(action + " " + name);
+            row.addView(button);
+        }
     }
 
     private void showItems(LinearLayout items, Member member, int availableTargets) {
@@ -604,6 +659,7 @@ final class CompanionPartyView extends CompanionScrollView {
             details.setVisibility(expanded ? VISIBLE : GONE);
             if (expanded) {
                 setText(details.status, member.status, false);
+                showDjinn(details.djinn, member);
                 showItems(details.items, member, availableTargets);
                 showSpells(details.spells, member, availableTargets);
             }

@@ -175,18 +175,19 @@ bool android_set_battle_list(int kind, int actor, int cursor, int first_key, con
 
 bool android_set_party(int field, const std::vector<std::string>& names, const std::vector<int>& records,
                        const std::vector<std::string>& bags, const std::vector<std::string>& psynergy,
-                       const std::vector<std::string>& status) {
-    return companion_call("setParty", "(I[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;)V",
+                       const std::vector<std::string>& status, const std::vector<std::string>& djinn_names) {
+    return companion_call("setParty", "(I[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto type = env->FindClass("java/lang/String");
             auto members = type ? strings(env, type, names) : nullptr;
             auto items = members ? strings(env, type, bags) : nullptr;
             auto spells = items ? strings(env, type, psynergy) : nullptr;
             auto summaries = spells ? strings(env, type, status) : nullptr;
-            auto values = summaries ? env->NewIntArray(static_cast<jsize>(records.size())) : nullptr;
+            auto djinn = summaries ? strings(env, type, djinn_names) : nullptr;
+            auto values = djinn ? env->NewIntArray(static_cast<jsize>(records.size())) : nullptr;
             if (!values) return;
             if (!records.empty()) env->SetIntArrayRegion(values, 0, static_cast<jsize>(records.size()), records.data());
-            if (!env->ExceptionCheck()) env->CallVoidMethod(activity, method, field, members, values, items, spells, summaries);
+            if (!env->ExceptionCheck()) env->CallVoidMethod(activity, method, field, members, values, items, spells, summaries, djinn);
         });
 }
 
@@ -219,7 +220,7 @@ namespace {
 // The launcher loads the game engine in the same process. Both use the
 // same SDL queue, even though Java calls into libmain and the game pumps
 // events in its own library. Other SDL_USEREVENT producers use code zero.
-enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleTarget, PartyGive };
+enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleTarget, PartyGive, PartyDjinni };
 
 void push_command(CompanionCommand command, jint value = 0) {
     SDL_Event event{};
@@ -249,6 +250,13 @@ Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestFieldItem(
     if (field <= 0 || member < 0 || member > 7 || target < 0 || target > CompanionPartyRequest::Field ||
         item_slot < 0 || item_slot >= 15 || item_word <= 0 || item_word > 0xFFFF) return;
     push_party_command(PartyAction, field, member, target, item_slot | (item_word << 8));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestDjinni(
+        JNIEnv*, jclass, jint field, jint member, jint djinni, jboolean set) {
+    if (field <= 0 || member < 0 || member > 7 || djinni < 0 || djinni >= 80) return;
+    push_party_command(PartyDjinni, field, member, member, (djinni << 1) | (set ? 1 : 0));
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -286,13 +294,17 @@ static CompanionPartyRequest pending_party;
 static Uint32 party_timestamp;
 bool android_read_party_event(const SDL_Event& event) {
     if (event.type != SDL_USEREVENT) return false;
-    if (event.user.code != PartyAction && event.user.code != PartySpell && event.user.code != PartyGive) return false;
+    if (event.user.code != PartyAction && event.user.code != PartySpell && event.user.code != PartyGive &&
+        event.user.code != PartyDjinni) return false;
     const int field = static_cast<int>(event.user.windowID);
     const auto heroes = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(event.user.data1));
     const int action = static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data2));
     pending_party = {.field = field, .member = int(heroes & 255), .target = int((heroes >> 8) & 15) - 1};
     if (event.user.code == PartySpell) pending_party.spell = action;
-    else {
+    else if (event.user.code == PartyDjinni) {
+        pending_party.djinni = action >> 1;
+        pending_party.set_djinni = action & 1;
+    } else {
         pending_party.item_slot = action & 255;
         pending_party.item_word = (action >> 8) & 0xFFFF;
         if (event.user.code == PartyGive) {

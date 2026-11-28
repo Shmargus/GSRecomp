@@ -5,6 +5,7 @@
 #include "companion_battle_list.h"
 #include "companion_party_actions.h"
 #include "companion_party_give.h"
+#include "companion_party_djinn.h"
 #include "djinn_tracker.h"
 #include "party_window_fade.h"
 #include "radial_psynergy.h"
@@ -22,7 +23,8 @@ struct Member {
     unsigned id{};
     std::array<char, 13> name{}; // 12 cartridge bytes plus a terminator
     std::array<int, 4> stats{}; // current HP, maximum HP, current PP, maximum PP
-    std::array<int, 3> combat_stats{}; // attack, defense, agility
+    std::array<int, 4> combat_stats{}; // attack, defense, agility, luck
+    std::array<djinn::Element, djinn::kElements> djinn{};
     unsigned character_class = 0;
     int field_targets = 0;
     give::Bag bag{};
@@ -163,6 +165,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     // The title screen can retain the previous game's character records.
     unsigned joined = bus.read16(map_number) == 1 ? 0 : bus.read8(game->joined);
     const unsigned count = std::popcount(joined);
+    const auto recovery = djinn::recovering(bus);
     for (unsigned i = 0; i < count; ++i) {
         const unsigned id = bus.read8(game->order + i);
         if (id >= party.members.size() || !(joined & (1u << id))) continue;
@@ -176,7 +179,10 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         }
         member.stats = {bus.read16(record + game->hp_offset), bus.read16(record + 0x34),
                         static_cast<std::int16_t>(bus.read16(record + radial_psynergy::kPp)), bus.read16(record + 0x36)};
-        member.combat_stats = {bus.read16(record + 0x3C), bus.read16(record + 0x3E), bus.read16(record + 0x40)};
+        member.combat_stats = {bus.read16(record + 0x3C), bus.read16(record + 0x3E), bus.read16(record + 0x40), bus.read8(record + 0x42)};
+        if (save_editor::state.game)
+            for (unsigned e = 0; e < member.djinn.size(); ++e)
+                member.djinn[e] = djinn::read(bus, record, e, recovery);
         member.character_class = bus.read8(record + random_psynergy::kClass);
         member.field_targets = AnyAlly | UseInField;
         if (member.stats[2] < member.stats[3]) member.field_targets |= PpTarget;
@@ -194,7 +200,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
 
     static Party last;
     if (party == last) return;
-    std::vector<std::string> names, bags, psynergy, status;
+    std::vector<std::string> names, bags, psynergy, status, djinn_names;
     std::vector<int> records;
     for (unsigned i = 0; i < party.count; ++i) {
         const auto& member = party.members[i];
@@ -203,8 +209,9 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         if (const auto* sheet = run_sheet::state.game)
             summary = command_name(bus, sheet->class_name_text + member.character_class) + "   ";
         const auto& stats = member.combat_stats;
-        summary += tracker_text::format("%s %d   %s %d   %s %d", gbarecomp::ui_text("Attack"), stats[0],
-                                        gbarecomp::ui_text("Defense"), stats[1], gbarecomp::ui_text("Agility"), stats[2]);
+        summary += tracker_text::format("%s %d   %s %d   %s %d   %s %d", gbarecomp::ui_text("Attack"), stats[0],
+                                        gbarecomp::ui_text("Defense"), stats[1], gbarecomp::ui_text("Agility"), stats[2],
+                                        gbarecomp::ui_text("Luck"), stats[3]);
         records.push_back(member.id);
         records.insert(records.end(), member.stats.begin(), member.stats.end());
         records.push_back(member.field_targets);
@@ -248,7 +255,20 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         }
         for (unsigned slot = 0; slot < member.bag.slots.size(); ++slot)
             records.push_back(party.field ? give::gear_choice(member.bag, slot).packed() : 0);
+        const auto count_at = records.size();
+        records.push_back(0);
+        for (unsigned e = 0; e < member.djinn.size(); ++e) {
+            const auto& group = member.djinn[e];
+            for (auto bits = group.owned; bits; bits &= bits - 1) {
+                const unsigned index = std::countr_zero(bits);
+                const unsigned id = e * djinn::kNameStride + index, bit = 1u << index;
+                const int state = group.recovering & bit ? 2 : (group.set & bit ? 1 : 0);
+                records.push_back((id << 2) | state);
+                djinn_names.push_back(ability_name(bus, 300 + id));
+                ++records[count_at];
+            }
+        }
     }
-    if (android_set_party(party.field, names, records, bags, psynergy, status)) last = party;
+    if (android_set_party(party.field, names, records, bags, psynergy, status, djinn_names)) last = party;
 }
 } // namespace gsr::companion_party
