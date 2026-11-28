@@ -16,7 +16,7 @@ namespace gsr::companion_battle_list {
 namespace radial = radial_psynergy;
 
 // Values also identify the list heading in CompanionPartyView.
-enum class Kind { Closed, Psynergy, Item, Djinn, Summon };
+enum class Kind { Closed, Psynergy, Item, Djinn, Summon, Command };
 inline constexpr unsigned kPageSize = 5;
 inline constexpr unsigned kSummonPageSize = 4;
 inline constexpr unsigned kSummonEnd = 0x20; // terminates the stock list of summon indices
@@ -58,9 +58,19 @@ inline Kind open_list(std::uint32_t lr, std::uint32_t sp, std::uint32_t spell_dr
                       std::uint32_t command_check) {
     // Item immediately precedes Psynergy. The mapped spell lookup and battle
     // command check locate these menus across cartridge revisions.
-    if (lr < spell_draw - 0x1800 || lr >= spell_draw + 0x800) return Kind::Closed;
+    if (lr < spell_draw - 0x5000 || lr >= spell_draw + 0x800) return Kind::Closed;
     const auto loop = loop_start(lr);
     if (!loop) return Kind::Closed;
+    if (lr < spell_draw - 0x1800) {
+        // The icon menu saves its count and cursor pointers just before the
+        // redraw loop. Its actor-command caller passes 1 (Fight/Flee passes 0).
+        const auto caller = bus_read_u32(sp + 0x58) & ~1u;
+        if (bus_read_u16(loop - 4) == 0x9704 && bus_read_u16(loop - 2) == 0x9106 &&
+            caller > command_check - 0x500 && caller < command_check &&
+            bus_read_u16(caller - 6) == 0x2001 && bus_read_u32(sp + 0x34) == 1)
+            return Kind::Command;
+        return Kind::Closed;
+    }
     if (lr < spell_draw - 0x800) {
         // Summon's redraw compares the live page (r11) with the last page
         // drawn (r9). Only the battle command's call supplies an acting hero.
@@ -114,6 +124,51 @@ inline int select_row(const List& list, unsigned page, unsigned row) {
     if (index == page + row) return -1;
     current.cursor = static_cast<int>(index);
     return current.cursor;
+}
+
+// Both caption painters load a cartridge-specific text base, add it to the
+// command ID and draw the result in the icon menu's window.
+inline unsigned command_text_base(std::uint32_t lr) {
+    for (auto pc = loop_start(lr); pc + 8 < lr; pc += 2) {
+        const auto literal = bus_read_u16(pc + 2); // ldr r3, [pc, #imm]
+        if (bus_read_u16(pc) == 0x58c8 && (literal & 0xff00) == 0x4b00 &&
+            bus_read_u16(pc + 4) == 0x6829 && bus_read_u16(pc + 6) == 0x18c0)
+            return bus_read_u32(((pc + 6) & ~3u) + 4 * (literal & 0xff));
+    }
+    return 0;
+}
+
+inline void command_frame(std::uint32_t sp, std::uint32_t lr) {
+    const auto menu = g_cpu.R[9];
+    const auto actor = bus_read_u32(sp + 0x5c + 0x40);
+    // r8 points to the flag that gives scripted battles control of the icons.
+    if (menu < 0x02000000u || menu > 0x02040000u - 0x1e0 || (menu & 3u) ||
+        bus_read_u32(sp + 0x10) != menu + 0x1b0 || bus_read_u32(sp + 0x18) != menu + 0x1c0 ||
+        actor >= radial::kCasters || bus_read_u32(g_cpu.R[8])) {
+        current = {};
+        return;
+    }
+    const auto count = bus_read_u32(menu + 0x1b0);
+    const auto cursor = bus_read_u32(menu + 0x1c0);
+    static const auto text_base = command_text_base(lr);
+    if (count > 6 || cursor >= count || !text_base || text_base > 0xff00) {
+        current = {};
+        return;
+    }
+    List list;
+    list.kind = Kind::Command;
+    list.actor = static_cast<int>(actor);
+    list.count = count;
+    for (unsigned i = 0; i < count; ++i) {
+        const auto command = bus_read_u32(menu + 0x1c8 + 4 * i);
+        if (command > 0xff) {
+            current = {};
+            return;
+        }
+        list.ids[i] = text_base + command;
+    }
+    const int index = select_row(list, 0, cursor);
+    if (index >= 0) bus_write_u32(menu + 0x1c0, index);
 }
 
 inline void djinn_frame(std::uint32_t sp) {
@@ -195,13 +250,18 @@ inline void summon_frame(std::uint32_t sp) {
 
 inline void frame(Layout layout, std::uint32_t spell_draw, std::uint32_t command_check) {
     const auto sp = g_cpu.R[13];
-    const auto kind = open_list(g_cpu.R[14] & ~1u, sp, spell_draw, command_check);
+    const auto lr = g_cpu.R[14] & ~1u;
+    const auto kind = open_list(lr, sp, spell_draw, command_check);
     if (kind == Kind::Closed || !radial::game) {
         current = {};
         return;
     }
     if (kind == Kind::Djinn) {
         djinn_frame(sp);
+        return;
+    }
+    if (kind == Kind::Command) {
+        command_frame(sp, lr);
         return;
     }
     if (kind == Kind::Summon) {

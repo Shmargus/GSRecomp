@@ -90,6 +90,15 @@ inline std::string summon_label(gba::GbaBus& bus, std::uint32_t record) {
     return label;
 }
 
+inline std::string command_name(gba::GbaBus& bus, unsigned line) {
+    const auto& game = *radial_psynergy::game;
+    // The cartridge stays loaded for the lifetime of the game process.
+    static mods::TextEncoder text({bus.rom_ptr(), bus.rom_size()}, game.text_table, game.tree_table);
+    std::string name;
+    if (text.decode(line, &name, 40)) return tracker_text::utf8(name);
+    return "#" + std::to_string(line);
+}
+
 inline void publish_battle_list(gba::GbaBus& bus) {
     const auto& picker = companion_battle_list::current;
     static companion_battle_list::Picker last;
@@ -97,6 +106,10 @@ inline void publish_battle_list(gba::GbaBus& bus) {
     std::vector<std::string> names;
     for (unsigned i = 0; i < picker.list.count; ++i) {
         const auto id = picker.list.ids[i];
+        if (picker.list.kind == companion_battle_list::Kind::Command) {
+            names.push_back(command_name(bus, id));
+            continue;
+        }
         if (picker.list.kind == companion_battle_list::Kind::Item) {
             names.push_back(item_label(id));
             continue;
