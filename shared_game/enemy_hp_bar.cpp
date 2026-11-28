@@ -17,22 +17,21 @@ Game g_game{};
 bool g_installed = false;
 
 // Both taken in the target-selection loop (emulation thread): the hovered
-// enemy at its call to the frame routine, the name's place when it draws the
+// unit at its call to the frame routine, the name's place when it draws the
 // name. Read at present time.
 std::atomic<unsigned long long> g_seen_frame{0};
 std::atomic<std::uint32_t> g_unit{0};
 std::atomic<std::uint32_t> g_name_unit{0};
 std::atomic<std::int32_t> g_name_centre{0};
 
-// The enemy under the cursor, read from the loop's own stack; 0 if the
-// cursor is on a party member. sp must be the loop's.
+// Read the cursor from the target-selection loop's own stack.
 std::uint16_t hovered(std::uint32_t sp) {
     const auto count = static_cast<std::int32_t>(bus_read_u32(sp + kCandidateCountSp));
     const auto index = static_cast<std::int32_t>(bus_read_u32(sp + kCursorIndexSp));
-    if (index < 0 || index >= count) return 0;
+    if (index < 0 || index >= count) return kNoUnit;
     const std::uint16_t unit = bus_read_u16(
         bus_read_u32(sp + g_game.candidate_list_sp) + static_cast<std::uint32_t>(index) * 2u);
-    return unit >= kFirstEnemy && unit <= kLastEnemy ? unit : 0;
+    return unit < kPartyUnits || (unit >= kFirstEnemy && unit <= kLastEnemy) ? unit : kNoUnit;
 }
 
 }  // namespace
@@ -56,7 +55,7 @@ void on_entry(std::uint32_t pc, int (*name_width)(std::uint32_t name)) {
         // The name's centre on screen, measured in the menu font it is
         // drawn with.
         const std::uint16_t unit = hovered(g_cpu.R[13]);
-        if (unit == 0) return;
+        if (unit < kFirstEnemy || unit > kLastEnemy) return;
         g_name_centre.store(kNameInsideX + static_cast<std::int32_t>(g_cpu.R[2]) +
                             name_width(g_cpu.R[0]) / 2);
         g_name_unit.store(unit);
@@ -66,12 +65,13 @@ void on_entry(std::uint32_t pc, int (*name_width)(std::uint32_t name)) {
 std::uint16_t cursor_unit() {
     const unsigned long long now = runtime_current_frame();
     const unsigned long long seen = g_seen_frame.load();
-    return seen != 0 && now >= seen && now - seen <= 1u ? g_unit.load() : 0;
+    return seen != 0 && now >= seen && now - seen <= 1u ? g_unit.load() : kNoUnit;
 }
 
 bool bar(Bar* out) {
     const auto unit = cursor_unit();
-    if (!g_installed || !unit || g_name_unit.load() != unit || gbarecomp::game_option_get(kOptionKey, 0) == 0)
+    if (!g_installed || unit < kFirstEnemy || unit > kLastEnemy || g_name_unit.load() != unit ||
+        gbarecomp::game_option_get(kOptionKey, 0) == 0)
         return false;
     const std::uint32_t record = bus_read_u32(g_game.enemy_base_slot) +
         (unit - kFirstEnemy) * kUnitStride;

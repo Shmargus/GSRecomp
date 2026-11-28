@@ -1,6 +1,7 @@
 package io.github.shmargus.gsrecomp;
 
 import android.content.Context;
+import android.graphics.Rect;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.HorizontalScrollView;
@@ -45,11 +46,13 @@ final class CompanionPartyView extends CompanionScrollView {
 
     private final CompanionSkin skin;
     private final IntConsumer selectMember;
-    private final TextView empty, prompt;
+    private final TextView empty, prompt, cancel;
     private final LinearLayout targetBar;
     private Member[] members = {};
     private int selectedId = -1, field;
     private Member targeting;
+    private int allyCursor = -1;
+    private int[] allyTargets = {};
     private static final int CURE = -1;
     private int herbSlot;
     private static native void requestAction(int field, int member, int target, int herbSlot, int count);
@@ -72,7 +75,7 @@ final class CompanionPartyView extends CompanionScrollView {
         targetBar.setGravity(Gravity.CENTER_VERTICAL);
         prompt = skin.label(context, 18, false);
         targetBar.addView(prompt, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView cancel = skin.label(context, 18, true);
+        cancel = skin.label(context, 18, true);
         skin.text(cancel, skin.cancel, false);
         onTap(cancel, v -> endTargeting());
         targetBar.addView(cancel);
@@ -113,7 +116,9 @@ final class CompanionPartyView extends CompanionScrollView {
         row.setBackground(skin.frame(c, true));
         onTap(row, v -> {
             int id = (Integer) v.getTag();
-            if (targeting == null) selectMember.accept(id);
+            if (allyCursor >= 0) {
+                if (allyTargets[id] != 0) CompanionView.requestBattleTarget(allyTargets[id]);
+            } else if (targeting == null) selectMember.accept(id);
             else {
                 int count = herbSlot == CURE ? 0 : targeting.herbs[herbSlot];
                 requestAction(field, targeting.id, id, herbSlot, count);
@@ -145,6 +150,7 @@ final class CompanionPartyView extends CompanionScrollView {
     @Override protected void onVisibilityChanged(View changed, int visibility) {
         super.onVisibilityChanged(changed, visibility);
         if (visibility != VISIBLE && targeting != null && targetBar != null) endTargeting();
+        if (visibility == VISIBLE) revealBattleTarget();
     }
 
     private TextView actionButton(Member member, String label, int slot) {
@@ -227,6 +233,19 @@ final class CompanionPartyView extends CompanionScrollView {
         list.addView(label);
     }
 
+    void battleTargets(int cursor, int[] targets) {
+        boolean changedPicker = !Arrays.equals(allyTargets, targets);
+        if (cursor == allyCursor && !changedPicker) return;
+        if (changedPicker) cancelTap();
+        allyCursor = cursor;
+        allyTargets = targets;
+        if (cursor >= 0) {
+            targeting = null;
+            skin.text(prompt, skin.chooseTarget, true);
+        }
+        show(members, selectedId, field);
+    }
+
     void show(Member[] members, int selectedId, int field) {
         if (this.field != field || this.selectedId != selectedId) {
             cancelTap();
@@ -249,7 +268,9 @@ final class CompanionPartyView extends CompanionScrollView {
                 cancelTap();
             }
         }
-        targetBar.setVisibility(targeting != null ? VISIBLE : GONE);
+        boolean aiming = allyCursor >= 0;
+        cancel.setVisibility(aiming ? GONE : VISIBLE);
+        targetBar.setVisibility(aiming || targeting != null ? VISIBLE : GONE);
         empty.setVisibility(members.length == 0 ? VISIBLE : GONE);
         table.setVisibility(members.length == 0 ? GONE : VISIBLE);
         int childCount = 1 + 2 * members.length; // header, then a row and details for each member
@@ -260,21 +281,31 @@ final class CompanionPartyView extends CompanionScrollView {
             Member member = members[i];
             TableRow row = (TableRow) table.getChildAt(1 + 2 * i);
             TableRow details = (TableRow) table.getChildAt(2 + 2 * i);
-            boolean selected = member.id == selectedId;
+            boolean selected = member.id == (aiming ? allyCursor : selectedId);
             if (!Integer.valueOf(member.id).equals(row.getTag())) cancelTap();
             row.setTag(member.id);
             row.setSelected(selected);
-            setAvailable(row, targeting == null || member.canReceiveHeal);
+            setAvailable(row, aiming ? allyTargets[member.id] != 0 : targeting == null || member.canReceiveHeal);
             setText((TextView) row.getChildAt(0), member.name, selected);
             setText((TextView) row.getChildAt(1), member.hp, false);
             setText((TextView) row.getChildAt(2), member.pp, false);
-            boolean expanded = selected && targeting == null;
+            boolean expanded = selected && !aiming && targeting == null;
             details.setVisibility(expanded ? VISIBLE : GONE);
             if (expanded) {
                 showItems((LinearLayout) details.getChildAt(0), member, hasHealTarget);
                 showSpells((LinearLayout) details.getChildAt(1), member, hasHealTarget);
             }
         }
+        revealBattleTarget();
+    }
+
+    private void revealBattleTarget() {
+        if (allyCursor < 0 || table == null || !isShown()) return;
+        View row = table.findViewWithTag(allyCursor);
+        if (row != null) row.post(() -> {
+            if (allyCursor >= 0 && row.isSelected() && row.isShown())
+                row.requestRectangleOnScreen(new Rect(0, 0, row.getWidth(), row.getHeight()), true);
+        });
     }
 
     private static void setAvailable(View view, boolean available) {

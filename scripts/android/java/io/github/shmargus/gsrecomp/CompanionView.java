@@ -110,12 +110,16 @@ final class CompanionView extends LinearLayout {
         settings.setVisibility(selected == Tab.Settings ? VISIBLE : GONE);
     }
 
-    void battle(boolean active, int cursor, int affected, String[] names, int[] targets, int[] hp, Tab selected) {
+    static native void requestBattleTarget(int target);
+
+    void battle(boolean active, int cursor, int affected, String[] names, int[] targets, int[] hp,
+                int allyCursor, int[] allyTargets, Tab selected) {
         if (active != inBattle) {
             inBattle = active;
             tab(selected);
         }
         if (battle != null) battle.show(names, cursor, affected, targets, hp);
+        if (party != null) party.battleTargets(allyCursor, allyTargets);
     }
 
     void party(CompanionPartyView.Member[] members, int selectedId, int field) {

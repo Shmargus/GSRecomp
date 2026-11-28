@@ -16,8 +16,10 @@ bool android_set_djinn_tracker(const std::string& title, const std::vector<std::
 bool android_set_treasure(const std::string& area, const std::string& progress, const std::vector<std::string>& rows);
 // Rows in formation order. A nonzero target identifies a row in the open picker.
 // For a ranged move, bit i of affected_rows marks row i. HP is empty when hidden.
+// Ally keys are indexed by character ID and empty outside a movable ally picker.
 bool android_set_battle(bool active, int selected, int affected_rows, const std::vector<std::string>& names,
-                        const std::vector<int>& targets, const std::vector<int>& hp);
+                        const std::vector<int>& targets, const std::vector<int>& hp,
+                        int ally_cursor, const std::vector<int>& ally_targets);
 
 // Records contain hero ID, current/max HP, current/max PP and Cure's list index (-1 if absent),
 // Cure cost, 15 Herb stack counts and 32 shortcut spell IDs in displayed order.

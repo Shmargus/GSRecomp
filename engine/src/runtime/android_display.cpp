@@ -148,14 +148,17 @@ bool android_set_treasure(const std::string& area, const std::string& progress, 
 }
 
 bool android_set_battle(bool active, int selected, int affected_rows, const std::vector<std::string>& names,
-                        const std::vector<int>& targets, const std::vector<int>& hp) {
-    return companion_call("setBattle", "(ZII[Ljava/lang/String;[I[I)V",
+                        const std::vector<int>& targets, const std::vector<int>& hp,
+                        int ally_cursor, const std::vector<int>& ally_targets) {
+    return companion_call("setBattle", "(ZII[Ljava/lang/String;[I[II[I)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto type = env->FindClass("java/lang/String");
             auto rows = type ? strings(env, type, names) : nullptr;
             auto keys = rows ? integers(env, targets) : nullptr;
             auto values = keys ? integers(env, hp) : nullptr;
-            if (values) env->CallVoidMethod(activity, method, active, selected, affected_rows, rows, keys, values);
+            auto allies = values ? integers(env, ally_targets) : nullptr;
+            if (allies) env->CallVoidMethod(activity, method, active, selected, affected_rows, rows, keys, values,
+                                            ally_cursor, allies);
         });
 }
 
@@ -265,7 +268,7 @@ CompanionPartyRequest android_take_party_request() {
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionBattleView_requestTarget(JNIEnv*, jclass, jint target) {
+Java_io_github_shmargus_gsrecomp_CompanionView_requestBattleTarget(JNIEnv*, jclass, jint target) {
     push_command(BattleTarget, target);
 }
 

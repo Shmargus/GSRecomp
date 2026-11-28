@@ -12,7 +12,6 @@ import android.widget.TextView;
 final class CompanionBattleView extends CompanionScrollView {
     private final CompanionSkin skin;
     private final LinearLayout rows;
-    private static native void requestTarget(int target);
 
     CompanionBattleView(Context context, CompanionSkin skin) {
         super(context);
@@ -43,7 +42,7 @@ final class CompanionBattleView extends CompanionScrollView {
             row.setBackground(skin.frame(c, true));
             row.setSelected(selected);
             int target = targets[i];
-            if (target != 0) onTap(row, v -> requestTarget(target));
+            if (target != 0) onTap(row, v -> CompanionView.requestBattleTarget(target));
             rows.addView(row);
 
             LinearLayout line = new LinearLayout(c);

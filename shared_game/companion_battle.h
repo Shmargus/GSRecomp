@@ -20,11 +20,15 @@ struct Enemy {
     bool operator==(const Enemy&) const = default;
 };
 
+using AllyTargets = std::array<int, hp::kPartyUnits>;
+
 struct Battle {
     std::array<Enemy, kSlots> enemies{};
     unsigned count = 0;
     int selected = -1;
     int affected_rows = 0;
+    int ally_cursor = -1;
+    AllyTargets ally_targets{};
     bool active = false;
     bool operator==(const Battle&) const = default;
 };
@@ -35,7 +39,8 @@ inline bool battle_block(std::uint32_t address, unsigned bytes) {
 
 // A row keeps its key only while its unit is a candidate in this picker.
 // The frame hook and VBlank sampler both run on the emulation thread.
-inline std::array<int, kSlots> targets{};
+// Only one side owns the picker at a time. Index by unit ID on that side.
+inline std::array<int, std::max<unsigned>(hp::kPartyUnits, kSlots)> targets{};
 
 // Both games draw their range markers from the same picker locals. The list
 // starts with the center, followed by the other units in reach. Input can
@@ -69,16 +74,20 @@ inline std::uint16_t poll_cursor(const hp::Game& game, std::uint32_t sp, std::ui
     // Range 0xff (all targets) bypasses the game's directional-input handler.
     constexpr unsigned kRangeSp = 0x54, kFlagsSp = 0x38;
     const auto range = bus_read_u32(sp + kRangeSp);
-    preview = unit ? read_preview(sp, range) : Preview{};
-    if (!unit || range == 0xff) return unit;
+    const bool ally = unit < hp::kPartyUnits;
+    preview = !ally && unit != hp::kNoUnit ? read_preview(sp, range) : Preview{};
+    if (unit == hp::kNoUnit || range == 0xff) return unit;
     const auto count = bus_read_u32(sp + hp::kCandidateCountSp);
-    if (count > kSlots) return unit;
+    if (count > (ally ? hp::kPartyUnits : kSlots)) return unit;
     const auto list = bus_read_u32(sp + game.candidate_list_sp);
-    const bool continuing = hp::cursor_unit() != 0;
+    const auto last_unit = hp::cursor_unit();
+    const bool continuing = last_unit != hp::kNoUnit && (last_unit < hp::kPartyUnits) == ally;
+    const unsigned first = ally ? 0 : hp::kFirstEnemy;
+    const unsigned last = ally ? hp::kPartyUnits - 1 : hp::kLastEnemy;
     for (unsigned i = 0; i < count; ++i) {
         const auto id = bus_read_u16(list + 2 * i);
-        if (id < hp::kFirstEnemy || id > hp::kLastEnemy) continue;
-        const auto slot = id - hp::kFirstEnemy;
+        if (id < first || id > last) continue;
+        const auto slot = id - first;
         if (continuing && previous[slot]) {
             targets[slot] = previous[slot];
         } else {
@@ -86,9 +95,11 @@ inline std::uint16_t poll_cursor(const hp::Game& game, std::uint32_t sp, std::ui
             targets[slot] = static_cast<int>(next_key);
         }
         if (targets[slot] != request || id == unit) continue;
-        const auto base = bus_read_u32(game.enemy_base_slot);
-        if (!battle_block(base, kSlots * hp::kUnitStride) ||
-            !bus_read_u16(base + slot * hp::kUnitStride + hp::kCurrentHpOffset)) continue;
+        if (!ally) {
+            const auto base = bus_read_u32(game.enemy_base_slot);
+            if (!battle_block(base, kSlots * hp::kUnitStride) ||
+                !bus_read_u16(base + slot * hp::kUnitStride + hp::kCurrentHpOffset)) continue;
+        }
         bus_write_u32(sp + hp::kCursorIndexSp, i);
         // Directional input sets bit 0 to redraw the name on the next iteration.
         bus_write_u32(sp + kFlagsSp, bus_read_u32(sp + kFlagsSp) | 1u);
@@ -111,7 +122,12 @@ inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t e
     if (battle_block(base, kSlots * hp::kUnitStride)) {
         const bool show_hp = gbarecomp::game_option_get(hp::kOptionKey, 0) != 0;
         const auto cursor = hp::cursor_unit();
-        const auto center = cursor && preview.units ? preview.center : cursor;
+        const bool enemy_picker = cursor >= hp::kFirstEnemy && cursor <= hp::kLastEnemy;
+        const auto center = enemy_picker && preview.units ? preview.center : cursor;
+        if (cursor < hp::kPartyUnits && targets[cursor]) {
+            battle.ally_cursor = cursor;
+            std::copy_n(targets.begin(), hp::kPartyUnits, battle.ally_targets.begin());
+        }
         for (int i = 0; i < battle_retarget::kListMax && battle.count < kSlots; ++i) {
             const auto unit = bus.read16(context + battle_retarget::kEnemyList + 2 * i);
             if (unit == 0xFF) break;
@@ -120,7 +136,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t e
             const auto current = bus.read16(record + hp::kCurrentHpOffset);
             if (!current) continue;
             auto& enemy = battle.enemies[battle.count];
-            if (cursor) enemy.target = targets[unit - hp::kFirstEnemy];
+            if (enemy_picker) enemy.target = targets[unit - hp::kFirstEnemy];
             for (unsigned j = 0; j + 1 < enemy.name.size(); ++j) {
                 enemy.name[j] = static_cast<char>(bus.read8(record + j));
                 if (!enemy.name[j]) break;
@@ -130,7 +146,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t e
                 enemy.current = std::min<int>(current, enemy.maximum);
             }
             if (unit == center) battle.selected = static_cast<int>(battle.count);
-            if (cursor && (preview.units & (1u << (unit - hp::kFirstEnemy))))
+            if (enemy_picker && (preview.units & (1u << (unit - hp::kFirstEnemy))))
                 battle.affected_rows |= 1 << battle.count;
             ++battle.count;
         }
@@ -150,6 +166,9 @@ inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t e
             health.push_back(enemy.maximum);
         }
     }
-    if (android_set_battle(battle.active, battle.selected, battle.affected_rows, names, keys, health)) last = battle;
+    std::vector<int> allies;
+    if (battle.ally_cursor >= 0) allies.assign(battle.ally_targets.begin(), battle.ally_targets.end());
+    if (android_set_battle(battle.active, battle.selected, battle.affected_rows, names, keys, health,
+                           battle.ally_cursor, allies)) last = battle;
 }
 } // namespace gsr::companion_battle
