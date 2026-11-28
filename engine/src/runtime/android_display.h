@@ -16,10 +16,10 @@ bool android_set_djinn_tracker(const std::string& title, const std::vector<std::
 bool android_set_treasure(const std::string& area, const std::string& progress, const std::vector<std::string>& rows);
 // Rows in formation order. A nonzero target identifies a row in the open picker.
 // For a ranged move, bit i of affected_rows marks row i. HP is empty when hidden.
-// Ally keys are indexed by character ID and empty outside a movable ally picker.
+// Ally keys and the group heal mask are indexed by character ID. Only movable targets have keys.
 bool android_set_battle(bool active, int selected, int affected_rows, const std::vector<std::string>& names,
                         const std::vector<int>& targets, const std::vector<int>& hp,
-                        int ally_cursor, const std::vector<int>& ally_targets);
+                        int ally_cursor, const std::vector<int>& ally_targets, int heal_targets);
 
 // A tap sends first_key minus the row index through the battle target queue.
 // Status and Switch identify roster rows by member ID. For Switch, actor is the outgoing member.
