@@ -23,6 +23,7 @@ public class GameActivity extends CompanionActivity {
     private boolean inBattle;
     private int enemyCursor = -1;
     private String[] enemies = {};
+    private int[] enemyTargets = {};
     private int[] enemyHp = {};
     private volatile CompanionSettingsView.Page settingsPage = CompanionSettingsView.Page.Root;
     private CompanionSettingsView.DisplayState displayState;
@@ -94,13 +95,14 @@ public class GameActivity extends CompanionActivity {
         });
     }
 
-    public void setBattle(boolean active, int cursor, String[] names, int[] hp) {
+    public void setBattle(boolean active, int cursor, String[] names, int[] targets, int[] hp) {
         runOnUiThread(() -> {
             inBattle = active;
             enemyCursor = cursor;
             enemies = names;
+            enemyTargets = targets;
             enemyHp = hp;
-            if (companionView != null) companionView.battle(inBattle, enemyCursor, enemies, enemyHp, selectedTab);
+            if (companionView != null) companionView.battle(inBattle, enemyCursor, enemies, enemyTargets, enemyHp, selectedTab);
         });
     }
 
@@ -161,7 +163,7 @@ public class GameActivity extends CompanionActivity {
 
     private void restore(CompanionView view) {
         view.skin(menuSkin);
-        view.battle(inBattle, enemyCursor, enemies, enemyHp, selectedTab);
+        view.battle(inBattle, enemyCursor, enemies, enemyTargets, enemyHp, selectedTab);
         view.tab(selectedTab);
         view.party(party, selectedMember, fieldSession);
         view.audio(volume, mute, maxVolume);

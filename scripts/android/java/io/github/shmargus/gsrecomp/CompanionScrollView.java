@@ -1,0 +1,56 @@
+package io.github.shmargus.gsrecomp;
+
+import android.content.Context;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.widget.ScrollView;
+
+abstract class CompanionScrollView extends ScrollView {
+    private final int touchSlop;
+    private float downX, downY;
+    private boolean dragged;
+
+    CompanionScrollView(Context context) {
+        super(context);
+        touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+    }
+
+    // ScrollView only intercepts when its content can move. A drag on a short
+    // target list must cancel the child click even when the panel is already at its end.
+    @Override public boolean dispatchTouchEvent(MotionEvent e) {
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            downX = e.getX();
+            downY = e.getY();
+            dragged = false;
+        } else {
+            for (int i = 0; i < e.getHistorySize(); i++)
+                dragged |= moved(e.getHistoricalX(i), e.getHistoricalY(i));
+            dragged |= e.getPointerCount() > 1 || moved(e.getX(), e.getY());
+        }
+        return super.dispatchTouchEvent(e);
+    }
+
+    final void cancelTap() {
+        dragged = true;
+    }
+
+    final void onTap(View view, OnClickListener listener) {
+        view.setOnClickListener(listener);
+        view.setOnTouchListener((v, e) -> {
+            if (e.getActionMasked() != MotionEvent.ACTION_UP || !dragged) return false;
+            // Cancel only a child that still owns the gesture. Scroll containers
+            // receive their regular release, including fling velocity.
+            MotionEvent cancelEvent = MotionEvent.obtain(e);
+            cancelEvent.setAction(MotionEvent.ACTION_CANCEL);
+            v.onTouchEvent(cancelEvent);
+            cancelEvent.recycle();
+            return true;
+        });
+    }
+
+    private boolean moved(float x, float y) {
+        return Math.abs(x - downX) > touchSlop || Math.abs(y - downY) > touchSlop;
+    }
+}

@@ -6,13 +6,13 @@ import android.graphics.Rect;
 import android.view.Gravity;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 // The game owns targeting. These rows follow its cursor without taking input focus.
-final class CompanionBattleView extends ScrollView {
+final class CompanionBattleView extends CompanionScrollView {
     private final CompanionSkin skin;
     private final LinearLayout rows;
+    private static native void requestTarget(int target);
 
     CompanionBattleView(Context context, CompanionSkin skin) {
         super(context);
@@ -24,7 +24,7 @@ final class CompanionBattleView extends ScrollView {
         addView(rows);
     }
 
-    void show(String[] names, int cursor, int[] hp) {
+    void show(String[] names, int cursor, int[] targets, int[] hp) {
         Context c = getContext();
         int pad = CompanionSkin.dp(c, 8);
         rows.removeAllViews();
@@ -42,6 +42,8 @@ final class CompanionBattleView extends ScrollView {
             row.setPadding(2 * pad, pad, 2 * pad, pad);
             row.setBackground(skin.frame(c, true));
             row.setSelected(selected);
+            int target = targets[i];
+            if (target != 0) onTap(row, v -> requestTarget(target));
             rows.addView(row);
 
             LinearLayout line = new LinearLayout(c);

@@ -2,9 +2,9 @@
 // the rows stay in battle order even between commands or when a monster flees.
 #pragma once
 #include "android_display.h"
+#include "gba_bus.h"
 #include "battle_retarget.h"
 #include "enemy_hp_bar.h"
-#include "gba_bus.h"
 #include "tracker_text.h"
 #include <array>
 #include <chrono>
@@ -15,6 +15,7 @@ constexpr unsigned kSlots = hp::kLastEnemy - hp::kFirstEnemy + 1;
 
 struct Enemy {
     std::array<char, 16> name{}; // the level byte follows the 15-byte name field
+    int target = 0;
     int current = 0, maximum = -1;
     bool operator==(const Enemy&) const = default;
 };
@@ -29,6 +30,44 @@ struct Battle {
 
 inline bool battle_block(std::uint32_t address, unsigned bytes) {
     return (address & 3u) == 0 && address >= 0x02000000u && address <= 0x02040000u - bytes;
+}
+
+// A row keeps its key only while its unit is a candidate in this picker.
+// The frame hook and VBlank sampler both run on the emulation thread.
+inline std::array<int, kSlots> targets{};
+
+inline std::uint16_t poll_cursor(const hp::Game& game, std::uint32_t sp, std::uint16_t unit) {
+    static unsigned next_key = 0;
+    const int request = android_take_battle_target();
+    const auto previous = targets;
+    targets.fill(0);
+    // Range 0xff (all targets) bypasses the game's directional-input handler.
+    constexpr unsigned kRangeSp = 0x54, kFlagsSp = 0x38;
+    if (!unit || bus_read_u32(sp + kRangeSp) == 0xff) return unit;
+    const auto count = bus_read_u32(sp + hp::kCandidateCountSp);
+    if (count > kSlots) return unit;
+    const auto list = bus_read_u32(sp + game.candidate_list_sp);
+    const bool continuing = hp::cursor_unit() != 0;
+    for (unsigned i = 0; i < count; ++i) {
+        const auto id = bus_read_u16(list + 2 * i);
+        if (id < hp::kFirstEnemy || id > hp::kLastEnemy) continue;
+        const auto slot = id - hp::kFirstEnemy;
+        if (continuing && previous[slot]) {
+            targets[slot] = previous[slot];
+        } else {
+            next_key = next_key % 0x7fffffffu + 1;
+            targets[slot] = static_cast<int>(next_key);
+        }
+        if (targets[slot] != request || id == unit) continue;
+        const auto base = bus_read_u32(game.enemy_base_slot);
+        if (!battle_block(base, kSlots * hp::kUnitStride) ||
+            !bus_read_u16(base + slot * hp::kUnitStride + hp::kCurrentHpOffset)) continue;
+        bus_write_u32(sp + hp::kCursorIndexSp, i);
+        // Directional input sets bit 0 to redraw the name on the next iteration.
+        bus_write_u32(sp + kFlagsSp, bus_read_u32(sp + kFlagsSp) | 1u);
+        unit = id;
+    }
+    return unit;
 }
 
 inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t enemy_slot) {
@@ -53,6 +92,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t e
             const auto current = bus.read16(record + hp::kCurrentHpOffset);
             if (!current) continue;
             auto& enemy = battle.enemies[battle.count];
+            if (cursor) enemy.target = targets[unit - hp::kFirstEnemy];
             for (unsigned j = 0; j + 1 < enemy.name.size(); ++j) {
                 enemy.name[j] = static_cast<char>(bus.read8(record + j));
                 if (!enemy.name[j]) break;
@@ -69,15 +109,17 @@ inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t e
     static Battle last;
     if (battle == last) return;
     std::vector<std::string> names;
+    std::vector<int> keys;
     std::vector<int> health;
     for (unsigned i = 0; i < battle.count; ++i) {
         const auto& enemy = battle.enemies[i];
         names.push_back(tracker_text::utf8(enemy.name.data()));
+        keys.push_back(enemy.target);
         if (enemy.maximum >= 0) {
             health.push_back(enemy.current);
             health.push_back(enemy.maximum);
         }
     }
-    if (android_set_battle(battle.active, battle.selected, names, health)) last = battle;
+    if (android_set_battle(battle.active, battle.selected, names, keys, health)) last = battle;
 }
 } // namespace gsr::companion_battle

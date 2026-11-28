@@ -128,6 +128,12 @@ jshortArray colors(JNIEnv* env, const std::uint16_t* src, int count) {
     if (out) env->SetShortArrayRegion(out, 0, count, reinterpret_cast<const jshort*>(src));
     return out;
 }
+jintArray integers(JNIEnv* env, const std::vector<int>& values) {
+    const auto count = static_cast<jsize>(values.size());
+    auto out = env->NewIntArray(count);
+    if (out && count) env->SetIntArrayRegion(out, 0, count, values.data());
+    return out;
+}
 }
 
 bool android_set_treasure(const std::string& area, const std::string& progress, const std::vector<std::string>& rows) {
@@ -142,15 +148,14 @@ bool android_set_treasure(const std::string& area, const std::string& progress, 
 }
 
 bool android_set_battle(bool active, int selected, const std::vector<std::string>& names,
-                        const std::vector<int>& hp) {
-    return companion_call("setBattle", "(ZI[Ljava/lang/String;[I)V",
+                        const std::vector<int>& targets, const std::vector<int>& hp) {
+    return companion_call("setBattle", "(ZI[Ljava/lang/String;[I[I)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto type = env->FindClass("java/lang/String");
             auto rows = type ? strings(env, type, names) : nullptr;
-            auto values = rows ? env->NewIntArray(static_cast<jsize>(hp.size())) : nullptr;
-            if (!values) return;
-            if (!hp.empty()) env->SetIntArrayRegion(values, 0, static_cast<jsize>(hp.size()), hp.data());
-            if (!env->ExceptionCheck()) env->CallVoidMethod(activity, method, active, selected, rows, values);
+            auto keys = rows ? integers(env, targets) : nullptr;
+            auto values = keys ? integers(env, hp) : nullptr;
+            if (values) env->CallVoidMethod(activity, method, active, selected, rows, keys, values);
         });
 }
 
@@ -199,7 +204,7 @@ namespace {
 // The launcher loads the game engine in the same process. Both use the
 // same SDL queue, even though Java calls into libmain and the game pumps
 // events in its own library. Other SDL_USEREVENT producers use code zero.
-enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell };
+enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleTarget };
 
 void push_command(CompanionCommand command, jint value = 0) {
     SDL_Event event{};
@@ -257,6 +262,26 @@ CompanionPartyRequest android_take_party_request() {
     const auto request = pending_party;
     pending_party = {};
     return request.field && SDL_GetTicks() - party_timestamp < 250 ? request : CompanionPartyRequest{};
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_shmargus_gsrecomp_CompanionBattleView_requestTarget(JNIEnv*, jclass, jint target) {
+    push_command(BattleTarget, target);
+}
+
+static int pending_target;
+static Uint32 target_timestamp;
+bool android_read_battle_event(const SDL_Event& event) {
+    if (event.type != SDL_USEREVENT || event.user.code != BattleTarget) return false;
+    pending_target = static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data1));
+    target_timestamp = event.user.timestamp;
+    return true;
+}
+
+int android_take_battle_target() {
+    const int target = pending_target;
+    pending_target = 0;
+    return target && SDL_GetTicks() - target_timestamp < 250 ? target : 0;
 }
 
 extern "C" JNIEXPORT void JNICALL

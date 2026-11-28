@@ -14,9 +14,10 @@ void android_set_frame_rate(double hz);
 bool android_set_djinn_tracker(const std::string& title, const std::vector<std::string>& elements,
                               const std::vector<std::string>& names, const std::vector<std::string>& locations);
 bool android_set_treasure(const std::string& area, const std::string& progress, const std::vector<std::string>& rows);
-// Rows in formation order. HP is empty when hidden, otherwise current/max pairs.
+// Rows in formation order. A nonzero target identifies a row in the open picker.
+// HP is empty when hidden, otherwise current/max pairs.
 bool android_set_battle(bool active, int selected, const std::vector<std::string>& names,
-                        const std::vector<int>& hp);
+                        const std::vector<int>& targets, const std::vector<int>& hp);
 
 // Records contain hero ID, current/max HP, current/max PP and Cure's list index (-1 if absent),
 // Cure cost, 15 Herb stack counts and 32 shortcut spell IDs in displayed order.
@@ -38,6 +39,8 @@ struct CompanionPartyRequest {
 };
 bool android_read_party_event(const SDL_Event& event);
 CompanionPartyRequest android_take_party_request();
+bool android_read_battle_event(const SDL_Event& event);
+int android_take_battle_target();
 
 bool android_take_audio_event(const SDL_Event& event, int& volume, bool& mute);
 bool android_set_companion_audio(int volume, bool mute, int max_volume);

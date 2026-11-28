@@ -2,19 +2,16 @@ package io.github.shmargus.gsrecomp;
 
 import android.content.Context;
 import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewConfiguration;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TableLayout;
 import android.widget.TableRow;
 import android.widget.TextView;
 import java.util.Arrays;
 import java.util.function.IntConsumer;
 
-final class CompanionPartyView extends ScrollView {
+final class CompanionPartyView extends CompanionScrollView {
     static final class Member {
         static final int INVENTORY_SLOTS = 15;
         private static final int HERBS_OFFSET = 7;
@@ -50,9 +47,6 @@ final class CompanionPartyView extends ScrollView {
     private final IntConsumer selectMember;
     private final TextView empty, prompt;
     private final LinearLayout targetBar;
-    private final int touchSlop;
-    private float downX, downY;
-    private boolean dragged;
     private Member[] members = {};
     private int selectedId = -1, field;
     private Member targeting;
@@ -64,7 +58,6 @@ final class CompanionPartyView extends ScrollView {
 
     CompanionPartyView(Context context, CompanionSkin skin, IntConsumer selectMember) {
         super(context);
-        touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         this.skin = skin;
         this.selectMember = selectMember;
         LinearLayout panel = new LinearLayout(context);
@@ -142,40 +135,6 @@ final class CompanionPartyView extends ScrollView {
         cell.span = 2;
         details.addView(spells, cell);
         table.addView(details);
-    }
-
-    // ScrollView only intercepts when its content can move. A drag on a short
-    // target list must cancel the child click even when the panel is already at its end.
-    @Override public boolean dispatchTouchEvent(MotionEvent e) {
-        int action = e.getActionMasked();
-        if (action == MotionEvent.ACTION_DOWN) {
-            downX = e.getX();
-            downY = e.getY();
-            dragged = false;
-        } else {
-            for (int i = 0; i < e.getHistorySize(); i++)
-                dragged |= moved(e.getHistoricalX(i), e.getHistoricalY(i));
-            dragged |= e.getPointerCount() > 1 || moved(e.getX(), e.getY());
-        }
-        return super.dispatchTouchEvent(e);
-    }
-
-    private void onTap(View view, OnClickListener listener) {
-        view.setOnClickListener(listener);
-        view.setOnTouchListener((v, e) -> {
-            if (e.getActionMasked() != MotionEvent.ACTION_UP || !dragged) return false;
-            // Cancel only a child that still owns the gesture. Scroll containers
-            // receive their regular release, including fling velocity.
-            MotionEvent cancelEvent = MotionEvent.obtain(e);
-            cancelEvent.setAction(MotionEvent.ACTION_CANCEL);
-            v.onTouchEvent(cancelEvent);
-            cancelEvent.recycle();
-            return true;
-        });
-    }
-
-    private boolean moved(float x, float y) {
-        return Math.abs(x - downX) > touchSlop || Math.abs(y - downY) > touchSlop;
     }
 
     private void endTargeting() {
@@ -270,7 +229,7 @@ final class CompanionPartyView extends ScrollView {
 
     void show(Member[] members, int selectedId, int field) {
         if (this.field != field || this.selectedId != selectedId) {
-            dragged = true;
+            cancelTap();
             targeting = null;
         }
         this.members = members;
@@ -287,7 +246,7 @@ final class CompanionPartyView extends ScrollView {
             }
             if (!available || !hasHealTarget) {
                 targeting = null;
-                dragged = true;
+                cancelTap();
             }
         }
         targetBar.setVisibility(targeting != null ? VISIBLE : GONE);
@@ -302,7 +261,7 @@ final class CompanionPartyView extends ScrollView {
             TableRow row = (TableRow) table.getChildAt(1 + 2 * i);
             TableRow details = (TableRow) table.getChildAt(2 + 2 * i);
             boolean selected = member.id == selectedId;
-            if (!Integer.valueOf(member.id).equals(row.getTag())) dragged = true;
+            if (!Integer.valueOf(member.id).equals(row.getTag())) cancelTap();
             row.setTag(member.id);
             row.setSelected(selected);
             setAvailable(row, targeting == null || member.canReceiveHeal);

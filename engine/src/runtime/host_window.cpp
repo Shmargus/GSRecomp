@@ -3701,7 +3701,7 @@ HostWindow::Events HostWindow::pump() {
             }
         };
 #ifdef __ANDROID__
-        if (android_read_party_event(e)) {
+        if (android_read_party_event(e) || android_read_battle_event(e)) {
             finish_event();
             continue;
         }
@@ -4033,6 +4033,7 @@ HostWindow::Events HostWindow::pump() {
         keys = 0x03FFu;
 #ifdef __ANDROID__
         android_take_party_request();
+        android_take_battle_target();
 #endif
     } else {
         keys |= b->menu_held_keys;

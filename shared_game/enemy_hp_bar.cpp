@@ -1,4 +1,7 @@
 #include "enemy_hp_bar.h"
+#ifdef __ANDROID__
+#include "companion_battle.h"
+#endif
 
 #include <atomic>
 
@@ -43,7 +46,10 @@ void on_entry(std::uint32_t pc, int (*name_width)(std::uint32_t name)) {
     if (!g_installed) return;
     const std::uint32_t lr = g_cpu.R[14] & ~1u;
     if (pc == g_game.frame_routine_pc && lr == g_game.target_loop_return) {
-        const std::uint16_t unit = hovered(g_cpu.R[13]);
+        auto unit = hovered(g_cpu.R[13]);
+#ifdef __ANDROID__
+        unit = companion_battle::poll_cursor(g_game, g_cpu.R[13], unit);
+#endif
         g_unit.store(unit);
         g_seen_frame.store(runtime_current_frame());
     } else if (pc == g_game.name_draw_pc && lr == g_game.name_draw_return) {
