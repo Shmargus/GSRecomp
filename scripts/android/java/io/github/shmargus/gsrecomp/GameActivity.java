@@ -26,7 +26,7 @@ public class GameActivity extends CompanionActivity {
     private String[] enemies = {};
     private int[] enemyTargets = {};
     private int[] enemyHp = {};
-    private boolean battleItems;
+    private int battleListKind;
     private int listActor = -1, listCursor = -1, firstListKey;
     private String[] battleRowNames = {};
     private int allyCursor = -1;
@@ -116,14 +116,14 @@ public class GameActivity extends CompanionActivity {
         });
     }
 
-    public void setBattleList(boolean items, int actor, int cursor, int firstKey, String[] names) {
+    public void setBattleList(int kind, int actor, int cursor, int firstKey, String[] names) {
         runOnUiThread(() -> {
-            battleItems = items;
+            battleListKind = kind;
             listActor = actor;
             listCursor = cursor;
             firstListKey = firstKey;
             battleRowNames = names;
-            if (companionView != null) companionView.setBattleList(items, actor, cursor, firstKey, names);
+            if (companionView != null) companionView.setBattleList(kind, actor, cursor, firstKey, names);
         });
     }
 
@@ -185,7 +185,7 @@ public class GameActivity extends CompanionActivity {
     private void restore(CompanionView view) {
         view.skin(menuSkin);
         view.battle(inBattle, enemyCursor, affectedRows, enemies, enemyTargets, enemyHp, allyCursor, allyTargets, selectedTab);
-        view.setBattleList(battleItems, listActor, listCursor, firstListKey, battleRowNames);
+        view.setBattleList(battleListKind, listActor, listCursor, firstListKey, battleRowNames);
         view.tab(selectedTab);
         view.party(party, selectedMember, fieldSession);
         view.audio(volume, mute, maxVolume);

@@ -53,7 +53,7 @@ inline void read_psynergy(gba::GbaBus& bus, std::uint32_t record, Member& member
     std::copy_n(battle.begin(), battle_count, member.psynergy.begin() + field_count);
 }
 
-inline const std::string& psynergy_name(gba::GbaBus& bus, unsigned id) {
+inline const std::string& ability_name(gba::GbaBus& bus, unsigned id) {
     // One cartridge per game process. HP/PP changes can reuse previously decoded names.
     static std::unordered_map<unsigned, std::string> names;
     auto [it, added] = names.try_emplace(id);
@@ -83,18 +83,20 @@ inline void publish_battle_list(gba::GbaBus& bus) {
     std::vector<std::string> names;
     for (unsigned i = 0; i < picker.list.count; ++i) {
         const auto id = picker.list.ids[i];
-        if (picker.list.items) {
+        if (picker.list.kind == companion_battle_list::Kind::Item) {
             names.push_back(item_label(id));
             continue;
         }
-        auto label = psynergy_name(bus, id);
-        if (radial_psynergy::game && id < radial_psynergy::game->ability_count) {
+        auto label = ability_name(bus, id);
+        if (picker.list.kind == companion_battle_list::Kind::Psynergy &&
+            radial_psynergy::game && id < radial_psynergy::game->ability_count) {
             const int cost = bus.read8(radial_psynergy::ability(id) + radial_psynergy::kCostOffset);
             label += tracker_text::format(" (%d %s)", cost, gbarecomp::ui_text("PP"));
         }
         names.push_back(std::move(label));
     }
-    if (android_set_battle_list(picker.list.items, picker.list.actor, picker.cursor, picker.first_key, names)) last = picker;
+    if (android_set_battle_list(static_cast<int>(picker.list.kind), picker.list.actor,
+                                picker.cursor, picker.first_key, names)) last = picker;
 }
 
 inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
@@ -159,7 +161,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         for (auto id : member.psynergy) {
             if (!id) break;
             if (!spells.empty()) spells += '\n';
-            spells += psynergy_name(bus, id);
+            spells += ability_name(bus, id);
             const int cost = id == cure_id ? party.cure_cost : field_spell_cost(bus, id);
             if (cost >= 0) {
                 spells += tracker_text::format(" (%d %s)", cost, gbarecomp::ui_text("PP"));

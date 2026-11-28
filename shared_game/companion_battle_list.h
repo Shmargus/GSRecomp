@@ -1,4 +1,4 @@
-// Android Party controls for the stock battle Psynergy and Item selectors.
+// Android Party controls for the stock battle action lists.
 #pragma once
 
 #include "android_display.h"
@@ -14,11 +14,17 @@ namespace gsr::companion_battle_list {
 
 namespace radial = radial_psynergy;
 
+// Values also identify the list heading in CompanionPartyView.
+enum class Kind { Closed, Psynergy, Item, Djinn };
+inline constexpr unsigned kPageSize = 5;
+inline constexpr unsigned kDjinnPerElement = 20; // bits scanned by the stock picker
+inline constexpr unsigned kDjinnSlots = 4 * kDjinnPerElement;
+
 struct List {
-    bool items = false;
+    Kind kind = Kind::Closed;
     int actor = -1;
     unsigned count = 0;
-    std::array<std::uint16_t, radial::kAbilitySlots> ids{};
+    std::array<std::uint16_t, kDjinnSlots> ids{};
     bool operator==(const List&) const = default;
 };
 
@@ -35,20 +41,30 @@ enum class Layout { Seal, Age };
 // The teardown waits in the same routines fall through instead.
 inline std::uint32_t loop_start(std::uint32_t lr) {
     const auto branch = bus_read_u16(lr);
+    if (branch == 0xf7ffu) { // Djinn needs a long backward branch (Thumb BL within 4 KiB)
+        const auto low = bus_read_u16(lr + 2);
+        if ((low & 0xf800u) == 0xf800u) return lr + 4 - 2 * (0x800u - (low & 0x7ffu));
+    }
     if ((branch & 0xfc00u) != 0xe400u) return 0; // unconditional backward Thumb B
     return lr + 4 - 2 * (0x800u - (branch & 0x7ffu));
 }
-
-enum class Kind { Closed, Psynergy, Item };
 
 inline Kind open_list(std::uint32_t lr, std::uint32_t sp, std::uint32_t spell_draw,
                       std::uint32_t command_check) {
     // Item immediately precedes Psynergy. The mapped spell lookup and battle
     // command check locate these menus across cartridge revisions.
-    if (lr < spell_draw - 0x800 || lr >= spell_draw + 0x800) return Kind::Closed;
+    if (lr < spell_draw - 0x1800 || lr >= spell_draw + 0x800) return Kind::Closed;
     const auto loop = loop_start(lr);
     if (!loop) return Kind::Closed;
-    if (lr > spell_draw) {
+    if (lr < spell_draw - 0x800) {
+        // The Djinn arm passes (actor, 1). The redraw compares its previous
+        // row at sp+0x40 with the live row in r10.
+        const auto caller = bus_read_u32(sp + 0xfc) & ~1u;
+        if (caller > command_check && caller - command_check < 0x900 &&
+            bus_read_u16(caller - 8) == 0x2101 && bus_read_u16(caller - 6) == 0x9810 &&
+            bus_read_u16(loop + 6) == 0x9910 && bus_read_u16(loop + 8) == 0x458a)
+            return Kind::Djinn;
+    } else if (lr > spell_draw) {
         const auto caller = bus_read_u32(sp + 0x148) & ~1u;
         if (loop < spell_draw && caller < command_check && command_check - caller <= 0x40)
             return Kind::Psynergy;
@@ -63,11 +79,74 @@ inline Kind open_list(std::uint32_t lr, std::uint32_t sp, std::uint32_t spell_dr
     return Kind::Closed;
 }
 
+inline bool valid_cursor(unsigned count, unsigned page, unsigned row) {
+    return page < count && page % kPageSize == 0 && row < kPageSize && page + row < count;
+}
+
+// Publish the game cursor and return a different row only for a tap on this opening.
+inline int select_row(const List& list, unsigned page, unsigned row) {
+    const unsigned count = list.count;
+    // Unit target keys are positive. Give every list opening its
+    // own negative keys, including when B reopens it from target selection.
+    static int next_key = -1;
+    if (list != current.list) {
+        if (next_key < std::numeric_limits<int>::min() + static_cast<int>(count)) next_key = -1;
+        current.first_key = next_key;
+        next_key -= static_cast<int>(count);
+        current.list = list;
+    }
+    current.cursor = static_cast<int>(page + row);
+    const int request = android_take_battle_target();
+    if (request > current.first_key || request <= current.first_key - static_cast<int>(count)) return -1;
+    const auto index = static_cast<unsigned>(current.first_key - request);
+    if (index == page + row) return -1;
+    current.cursor = static_cast<int>(index);
+    return current.cursor;
+}
+
+inline void djinn_frame(std::uint32_t sp) {
+    const auto actor = bus_read_u32(sp + 0x4c);
+    const auto count = bus_read_u32(sp + 0x34);
+    const auto entries = bus_read_u32(sp + 0x38);
+    auto& row = g_cpu.R[10];
+    auto& page = g_cpu.R[11];
+    if (actor >= radial::kCasters || count > kDjinnSlots || !valid_cursor(count, page, row) ||
+        entries < 0x02000000u || entries > 0x02040000u - 4 * count || (entries & 3u)) {
+        current = {};
+        return;
+    }
+
+    List list;
+    list.kind = Kind::Djinn;
+    list.actor = static_cast<int>(actor);
+    list.count = count;
+    for (unsigned i = 0; i < count; ++i) {
+        // The game packs element and index below its standby and recovery flags.
+        const auto id = bus_read_u16(entries + 4 * i);
+        const unsigned element = id >> 8, number = id & 0xff;
+        if (element >= 4 || number >= kDjinnPerElement) {
+            current = {};
+            return;
+        }
+        // Both games draw Djinni names from ability-name line 300 onward.
+        list.ids[i] = 300 + element * kDjinnPerElement + number;
+    }
+    const int index = select_row(list, page, row);
+    if (index < 0) return;
+    row = index % kPageSize;
+    page = index - row;
+    bus_write_u32(sp + 0x24, row); // preferred row when paging with left/right
+}
+
 inline void frame(Layout layout, std::uint32_t spell_draw, std::uint32_t command_check) {
     const auto sp = g_cpu.R[13];
     const auto kind = open_list(g_cpu.R[14] & ~1u, sp, spell_draw, command_check);
     if (kind == Kind::Closed || !radial::game) {
         current = {};
+        return;
+    }
+    if (kind == Kind::Djinn) {
+        djinn_frame(sp);
         return;
     }
     const bool items = kind == Kind::Item;
@@ -80,17 +159,16 @@ inline void frame(Layout layout, std::uint32_t spell_draw, std::uint32_t command
     const bool page_in_register = items || age;
     auto& page_register = g_cpu.R[items ? 9 : 11];
     const auto page = page_in_register ? page_register : bus_read_u32(sp + 0x3c);
-    constexpr unsigned kPageSize = 5;
     if (count > (items ? random_weapons::kItemSlots : radial::kAbilitySlots) ||
         ids < 0x02000000u || ids > 0x02040000u - 2 * count || (ids & 1u) ||
         record_offset >= radial::kCasters * radial::kRecordSize || record_offset % radial::kRecordSize ||
-        page >= count || page % kPageSize || row >= kPageSize || page + row >= count) {
+        !valid_cursor(count, page, row)) {
         current = {};
         return;
     }
     List list;
     list.actor = static_cast<int>(record_offset / radial::kRecordSize);
-    list.items = items;
+    list.kind = kind;
     // Item receives the acting character ID and a reordered copy of the bag.
     // Its caller keeps the same character record for resolving A to a slot.
     if (items && bus_read_u32(sp + 0x50) != static_cast<unsigned>(list.actor)) {
@@ -100,20 +178,8 @@ inline void frame(Layout layout, std::uint32_t spell_draw, std::uint32_t command
     list.count = count;
     for (unsigned i = 0; i < count; ++i) list.ids[i] = bus_read_u16(ids + 2 * i);
 
-    // Unit target keys are positive. Give every opening of either list its
-    // own negative keys, including when B reopens it from target selection.
-    static int next_key = -1;
-    if (list != current.list) {
-        if (next_key < std::numeric_limits<int>::min() + static_cast<int>(count)) next_key = -1;
-        current.first_key = next_key;
-        next_key -= static_cast<int>(count);
-        current.list = list;
-    }
-    current.cursor = static_cast<int>(page + row);
-    const int request = android_take_battle_target();
-    if (request > current.first_key || request <= current.first_key - static_cast<int>(count)) return;
-    const auto index = static_cast<unsigned>(current.first_key - request);
-    if (index == page + row) return;
+    const int index = select_row(list, page, row);
+    if (index < 0) return;
     const auto new_page = index - index % kPageSize;
     row = index % kPageSize;
     if (page_in_register) page_register = new_page;
@@ -121,7 +187,6 @@ inline void frame(Layout layout, std::uint32_t spell_draw, std::uint32_t command
     bus_write_u32(sp + (items ? 0x2c : 0x24), row); // preferred row on the next horizontal page change
     const unsigned tile_row_offset = !age ? 0x14 : items ? 0x10 : 0x08;
     bus_write_u32(sp + tile_row_offset, 2 * row);
-    current.cursor = static_cast<int>(index);
 }
 
 } // namespace gsr::companion_battle_list

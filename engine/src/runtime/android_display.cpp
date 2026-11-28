@@ -162,12 +162,12 @@ bool android_set_battle(bool active, int selected, int affected_rows, const std:
         });
 }
 
-bool android_set_battle_list(bool items, int actor, int cursor, int first_key, const std::vector<std::string>& names) {
-    return companion_call("setBattleList", "(ZIII[Ljava/lang/String;)V",
+bool android_set_battle_list(int kind, int actor, int cursor, int first_key, const std::vector<std::string>& names) {
+    return companion_call("setBattleList", "(IIII[Ljava/lang/String;)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto type = env->FindClass("java/lang/String");
             auto rows = type ? strings(env, type, names) : nullptr;
-            if (rows) env->CallVoidMethod(activity, method, items, actor, cursor, first_key, rows);
+            if (rows) env->CallVoidMethod(activity, method, kind, actor, cursor, first_key, rows);
         });
 }
 
