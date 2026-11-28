@@ -1,6 +1,7 @@
 // Read the same joined flags, display order and character records as the field menu.
 #pragma once
 #include "android_display.h"
+#include "companion_battle_spells.h"
 #include "companion_party_actions.h"
 #include "party_window_fade.h"
 #include "radial_psynergy.h"
@@ -64,6 +65,23 @@ inline const std::string& psynergy_name(gba::GbaBus& bus, unsigned id) {
     return it->second;
 }
 
+inline void publish_battle_spells(gba::GbaBus& bus) {
+    const auto& picker = companion_battle_spells::current;
+    static companion_battle_spells::Picker last;
+    if (picker == last) return;
+    std::vector<std::string> names;
+    for (unsigned i = 0; i < picker.list.count; ++i) {
+        const auto id = picker.list.ids[i];
+        auto label = psynergy_name(bus, id);
+        if (radial_psynergy::game && id < radial_psynergy::game->ability_count) {
+            const int cost = bus.read8(radial_psynergy::ability(id) + radial_psynergy::kCostOffset);
+            label += tracker_text::format(" (%d %s)", cost, gbarecomp::ui_text("PP"));
+        }
+        names.push_back(std::move(label));
+    }
+    if (android_set_battle_spells(picker.list.actor, picker.cursor, picker.first_key, names)) last = picker;
+}
+
 inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     using Clock = std::chrono::steady_clock;
     static Clock::time_point next{};
@@ -72,6 +90,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     if (!game || now < next) return;
     next = now + std::chrono::milliseconds(100);
 
+    publish_battle_spells(bus);
     Party party;
     party.field = field_session();
     const auto cure_id = radial_psynergy::kCure;

@@ -162,6 +162,15 @@ bool android_set_battle(bool active, int selected, int affected_rows, const std:
         });
 }
 
+bool android_set_battle_spells(int actor, int cursor, int first_key, const std::vector<std::string>& names) {
+    return companion_call("setBattleSpells", "(III[Ljava/lang/String;)V",
+        [&](JNIEnv* env, jobject activity, jmethodID method) {
+            auto type = env->FindClass("java/lang/String");
+            auto spells = type ? strings(env, type, names) : nullptr;
+            if (spells) env->CallVoidMethod(activity, method, actor, cursor, first_key, spells);
+        });
+}
+
 bool android_set_party(int field, const char* herb_name, const std::vector<std::string>& names, const std::vector<int>& records,
                        const std::vector<std::string>& bags, const std::vector<std::string>& psynergy) {
     return companion_call("setParty", "(ILjava/lang/String;[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;)V",

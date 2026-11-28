@@ -90,6 +90,9 @@
 #include "runtime.h"
 #include "runtime_arm.h"
 #include "runtime_bus_bridge.h"
+#ifdef __ANDROID__
+#include "../../shared_game/companion_battle_spells.h"
+#endif
 #include "tla.h"
 #include "../../shared_game/autosave.h"
 #include "../../shared_game/challenge_mode.h"
@@ -976,6 +979,10 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
         if (gsr::treasure::tla::on_entry(pc, lr, g_cpu.R[9], &r0)) g_cpu.R[0] = r0;
     }
     if (pc == TLA_ROM(0x08013560u)) {
+#ifdef __ANDROID__
+        gsr::companion_battle_spells::frame(gsr::companion_battle_spells::Layout::Age,
+            TLA_ROM(0x0804A32Eu), TLA_ROM(0x0804C354u));
+#endif
         hold_frame_entry();
         gsr::random_djinn::frame(rd_game());
         gsr::name_scroll::frame(scroll_game());
