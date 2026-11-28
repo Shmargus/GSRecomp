@@ -191,6 +191,14 @@ bool android_set_party(int field, const std::vector<std::string>& names, const s
         });
 }
 
+void android_set_djinn_preview(int field, int ticket, const std::vector<std::string>& changes) {
+    companion_call("setDjinnPreview", "(II[Ljava/lang/String;)V", [&](JNIEnv* env, jobject activity, jmethodID method) {
+        auto type = env->FindClass("java/lang/String");
+        auto rows = type ? strings(env, type, changes) : nullptr;
+        if (rows) env->CallVoidMethod(activity, method, field, ticket, rows);
+    });
+}
+
 bool android_set_map(const char* area, int location, int x, int y, int width, int height,
                      const std::uint16_t* pixels) {
     return companion_call("setExplorationMap", "(Ljava/lang/String;IIIII[S)V",
@@ -220,7 +228,7 @@ namespace {
 // The launcher loads the game engine in the same process. Both use the
 // same SDL queue, even though Java calls into libmain and the game pumps
 // events in its own library. Other SDL_USEREVENT producers use code zero.
-enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleTarget, PartyGive, PartyDjinni };
+enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleTarget, PartyGive, PartyDjinni, PartyTransfer };
 
 void push_command(CompanionCommand command, jint value = 0) {
     SDL_Event event{};
@@ -260,6 +268,15 @@ Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestDjinni(
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestDjinnTransfer(
+        JNIEnv*, jclass, jint field, jint member, jint target, jint offered, jint returned, jint ticket, jboolean confirm) {
+    if (field <= 0 || member < 0 || member >= 8 || target < 0 || target >= 8 || member == target ||
+        offered < 0 || offered >= 320 || returned < -1 || returned >= 320 || ticket <= 0 || ticket > 0xfffff) return;
+    push_party_command(PartyTransfer, field, member, target,
+                       offered | ((returned + 1) << 9) | (unsigned(confirm) << 18), ticket);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestGear(
         JNIEnv*, jclass, jint field, jint member, jint slot, jint word, jint old_slot, jint old_word) {
     if (field <= 0 || member < 0 || member > 7 || slot < 0 || slot >= 15 || word <= 0 || word > 0xFFFF ||
@@ -295,13 +312,18 @@ static Uint32 party_timestamp;
 bool android_read_party_event(const SDL_Event& event) {
     if (event.type != SDL_USEREVENT) return false;
     if (event.user.code != PartyAction && event.user.code != PartySpell && event.user.code != PartyGive &&
-        event.user.code != PartyDjinni) return false;
+        event.user.code != PartyDjinni && event.user.code != PartyTransfer) return false;
     const int field = static_cast<int>(event.user.windowID);
     const auto heroes = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(event.user.data1));
     const int action = static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data2));
     pending_party = {.field = field, .member = int(heroes & 255), .target = int((heroes >> 8) & 15) - 1};
     if (event.user.code == PartySpell) pending_party.spell = action;
-    else if (event.user.code == PartyDjinni) {
+    else if (event.user.code == PartyTransfer) {
+        pending_party.offered = action & 511;
+        pending_party.returned = ((action >> 9) & 511) - 1;
+        pending_party.confirm = (action >> 18) & 1;
+        pending_party.ticket = heroes >> 12;
+    } else if (event.user.code == PartyDjinni) {
         pending_party.djinni = action >> 1;
         pending_party.set_djinni = action & 1;
     } else {

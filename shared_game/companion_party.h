@@ -4,6 +4,7 @@
 #include "challenge_mode.h"
 #include "companion_battle_list.h"
 #include "companion_party_actions.h"
+#include "companion_party_status.h"
 #include "companion_party_give.h"
 #include "companion_party_djinn.h"
 #include "djinn_tracker.h"
@@ -16,19 +17,14 @@
 #include <array>
 #include <bit>
 #include <chrono>
-#include <unordered_map>
 
 namespace gsr::companion_party {
-struct Member {
+struct Member : Status {
     unsigned id{};
     std::array<char, 13> name{}; // 12 cartridge bytes plus a terminator
-    std::array<int, 4> stats{}; // current HP, maximum HP, current PP, maximum PP
-    std::array<int, 4> combat_stats{}; // attack, defense, agility, luck
     std::array<djinn::Element, djinn::kElements> djinn{};
-    unsigned character_class = 0;
     int field_targets = 0;
     give::Bag bag{};
-    std::array<std::uint16_t, radial_psynergy::kAbilitySlots> psynergy{};
     std::array<int, random_weapons::kItemSlots> field_items{};
     bool operator==(const Member&) const = default;
 };
@@ -42,39 +38,6 @@ struct Party {
     unsigned count = 0;
     bool operator==(const Party&) const = default;
 };
-
-inline void read_psynergy(gba::GbaBus& bus, std::uint32_t record, Member& member) {
-    // Stock Status puts field-usable spells (including heals) first, in learned-slot order
-    // within each group. Both games test the field effect byte and bit 6 of ability byte 1.
-    const auto* profile = radial_psynergy::game;
-    decltype(member.psynergy) battle{};
-    unsigned field_count = 0, battle_count = 0;
-    for (unsigned slot = 0; slot < member.psynergy.size(); ++slot) {
-        const auto id = radial_psynergy::learned_id(bus, record, slot);
-        if (!id) continue;
-        if (profile && id < profile->ability_count) {
-            const auto row = radial_psynergy::ability(id);
-            if (bus.read8(row + profile->kind_offset) || (bus.read8(row + 1) & 0x40)) {
-                member.psynergy[field_count++] = id;
-                continue;
-            }
-        }
-        battle[battle_count++] = id;
-    }
-    std::copy_n(battle.begin(), battle_count, member.psynergy.begin() + field_count);
-}
-
-inline const std::string& ability_name(gba::GbaBus& bus, unsigned id) {
-    // One cartridge per game process. HP/PP changes can reuse previously decoded names.
-    static std::unordered_map<unsigned, std::string> names;
-    auto [it, added] = names.try_emplace(id);
-    if (added) {
-        if (radial_psynergy::game && id < radial_psynergy::game->ability_count)
-            it->second = tracker_text::utf8(radial_psynergy::name_of(bus, id));
-        if (it->second.empty()) it->second = "#" + std::to_string(id);
-    }
-    return it->second;
-}
 
 inline std::string item_label(std::uint16_t word, bool show_count) {
     const auto item = word & random_weapons::kItemMask;
@@ -99,15 +62,6 @@ inline std::string summon_label(gba::GbaBus& bus, std::uint32_t record) {
     }
     if (!costs.empty()) label += " (" + costs + ")";
     return label;
-}
-
-inline std::string command_name(gba::GbaBus& bus, unsigned line) {
-    const auto& game = *radial_psynergy::game;
-    // The cartridge stays loaded for the lifetime of the game process.
-    static mods::TextEncoder text({bus.rom_ptr(), bus.rom_size()}, game.text_table, game.tree_table);
-    std::string name;
-    if (text.decode(line, &name, 40)) return tracker_text::utf8(name);
-    return "#" + std::to_string(line);
 }
 
 inline void publish_battle_list(gba::GbaBus& bus) {
@@ -152,7 +106,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     static Clock::time_point next{};
     const auto now = Clock::now();
     const auto* game = party_window_fade::game;
-    if (!game || now < next) return;
+    if (!game || djinn::moving || now < next) return;
     next = now + std::chrono::milliseconds(100);
 
     publish_battle_list(bus);
@@ -177,13 +131,10 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
             member.name[j] = static_cast<char>(bus.read8(record + j));
             if (!member.name[j]) break;
         }
-        member.stats = {bus.read16(record + game->hp_offset), bus.read16(record + 0x34),
-                        static_cast<std::int16_t>(bus.read16(record + radial_psynergy::kPp)), bus.read16(record + 0x36)};
-        member.combat_stats = {bus.read16(record + 0x3C), bus.read16(record + 0x3E), bus.read16(record + 0x40), bus.read8(record + 0x42)};
+        read_status(bus, record, member);
         if (save_editor::state.game)
             for (unsigned e = 0; e < member.djinn.size(); ++e)
                 member.djinn[e] = djinn::read(bus, record, e, recovery);
-        member.character_class = bus.read8(record + random_psynergy::kClass);
         member.field_targets = AnyAlly | UseInField;
         if (member.stats[2] < member.stats[3]) member.field_targets |= PpTarget;
         if (member.stats[0] > 0 && member.stats[0] < member.stats[1]) member.field_targets |= HealTarget | HealParty;
@@ -195,7 +146,6 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
             const int target = field_item_target(bus, word);
             member.field_items[slot] = (target << 16) | word;
         }
-        read_psynergy(bus, record, member);
     }
 
     static Party last;

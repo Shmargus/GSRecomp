@@ -24,7 +24,7 @@ final class CompanionSkin {
     final String video, display, back, companionScreen, showFps, sharpPixels, vsync, viewSize, aspectRatio;
     final String djinn, treasure, items, none, psynergy, chooseTarget, cancel, monsters, summon, chooseHero, hpRecovery, revive, curePoison, poisoned;
     final String give, howMany, swapFor, equipItem, yes, no, equip, remove, replaces, locked, locksWhenEquipped;
-    final String set, standby, recovering;
+    final String set, standby, recovering, trade;
     final String[] elements;
     private final Bitmap atlas, gold;
     private final byte[] advances;
@@ -91,6 +91,7 @@ final class CompanionSkin {
         standby = labels[44];
         recovering = labels[45];
         elements = new String[]{labels[46], labels[47], labels[48], labels[49]};
+        trade = labels[50];
         palette = colors(raw);
         advances = widths;
         int[] normal = new int[128 * 128], selected = new int[normal.length];

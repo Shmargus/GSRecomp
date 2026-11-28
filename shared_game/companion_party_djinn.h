@@ -8,6 +8,8 @@ namespace gsr::companion_party::djinn {
 namespace radial = radial_psynergy;
 constexpr unsigned kElements = 4, kNameStride = 20;
 constexpr std::uint32_t kStandbyList = 0x02000254u;
+inline bool moving = false; // A VBlank inside a guest rebuild must not publish a partial Party.
+
 using Masks = std::array<std::uint32_t, kElements>;
 
 inline Masks recovering(gba::GbaBus& bus) {

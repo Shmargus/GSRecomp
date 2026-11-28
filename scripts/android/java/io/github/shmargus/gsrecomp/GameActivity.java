@@ -151,6 +151,12 @@ public class GameActivity extends CompanionActivity {
         });
     }
 
+    public void setDjinnPreview(int field, int ticket, String[] changes) {
+        runOnUiThread(() -> {
+            if (companionView != null) companionView.setDjinnPreview(field, ticket, changes);
+        });
+    }
+
     private void selectMember(int id) {
         selectedMember = selectedMember == id ? -1 : id;
         if (companionView != null) companionView.party(party, selectedMember, fieldSession);

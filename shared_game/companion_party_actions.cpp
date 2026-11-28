@@ -1,6 +1,6 @@
 #include "companion_party_actions.h"
 #include "companion_party_give.h"
-#include "companion_party_djinn.h"
+#include "companion_party_transfer.h"
 #include "android_display.h"
 #include "radial_psynergy.h"
 #include "save_editor.h"
@@ -142,6 +142,7 @@ bool apply_action(gba::GbaBus& bus, const CompanionPartyRequest& request) {
     if (std::find(members.begin(), members.end(), member) == members.end() ||
         std::find(members.begin(), members.end(), target) == members.end()) return false;
 
+    if (request.offered >= 0) return djinn::transfer(bus, request);
     if (request.djinni >= 0) return djinn::change(bus, member, request.djinni, request.set_djinni);
     if (request.target == CompanionPartyRequest::OwnGear) return change_gear(bus, request);
     if (request.quantity)
@@ -274,7 +275,11 @@ std::uint32_t poll_field(gba::GbaBus& bus, std::uint32_t field, bool available) 
         return 0;
     }
     const bool applied = apply_action(bus, request);
-    unsigned success_sound = request.item_slot >= 0 ? 0x7E : 0xAD;
+    if (request.offered >= 0 && !request.confirm) {
+        if (!applied) android_set_djinn_preview(request.field, request.ticket, {});
+        return 0;
+    }
+    unsigned success_sound = (request.item_slot >= 0 || request.offered >= 0) ? 0x7E : 0xAD;
     if (request.djinni >= 0) success_sound = request.set_djinni ? 0x8B : 0xAF;
     if (!applied || request.target != CompanionPartyRequest::Field)
         radial::guest(radial::game->sound, applied ? success_sound : 0x72);

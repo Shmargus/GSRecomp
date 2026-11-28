@@ -75,6 +75,39 @@ final class CompanionPartyView extends CompanionScrollView {
     private final TextView empty, prompt, cancel;
     private final LinearLayout targetBar, giveChoices;
     private Gift gift;
+    private DjinnTransfer transfer;
+    private static int nextTicket;
+
+    private static final class DjinnTransfer {
+        final Member sender;
+        final int slot;
+        Member recipient;
+        int returnedSlot, ticket;
+
+        DjinnTransfer(Member sender, int slot) {
+            this.sender = sender;
+            this.slot = slot;
+        }
+
+        private boolean current(Member expected, Member[] party) {
+            if (expected == null) return true;
+            for (Member m : party)
+                if (m.id == expected.id)
+                    return Arrays.equals(m.djinn, expected.djinn) && m.status.equals(expected.status) &&
+                            m.hp.equals(expected.hp) && m.pp.equals(expected.pp) && m.psynergy.equals(expected.psynergy);
+            return false;
+        }
+
+        boolean current(Member[] party) {
+            return current(sender, party) && current(recipient, party);
+        }
+
+        void request(int field, boolean confirm) {
+            int back = returnedSlot < 0 ? -1 : recipient.djinn[returnedSlot];
+            requestDjinnTransfer(field, sender.id, recipient.id, sender.djinn[slot], back, ticket, confirm);
+        }
+    }
+
 
     private static final class Gift {
         final Member sender;
@@ -100,6 +133,8 @@ final class CompanionPartyView extends CompanionScrollView {
             return foundSender && foundRecipient;
         }
     }
+    private static native void requestDjinnTransfer(int field, int member, int target, int offered, int returned,
+                                                    int ticket, boolean confirm);
     private static native void requestDjinni(int field, int member, int djinni, boolean set);
     private static native void requestGear(int field, int member, int slot, int word, int oldSlot, int oldWord);
     private static native void requestGive(int field, int member, int target, int slot, int word,
@@ -207,6 +242,9 @@ final class CompanionPartyView extends CompanionScrollView {
                 if (index >= 0) CompanionView.requestBattleTarget(firstListKey - index);
             } else if (allyCursor >= 0) {
                 if (allyTargets[id] != 0) CompanionView.requestBattleTarget(allyTargets[id]);
+            } else if (transfer != null) {
+                for (Member member : members)
+                    if (member.id == id) chooseDjinnRecipient(member);
             } else if (gift != null) {
                 for (Member member : members)
                     if (member.id == id) chooseRecipient(member);
@@ -266,6 +304,7 @@ final class CompanionPartyView extends CompanionScrollView {
     }
 
     private void endTargeting() {
+        transfer = null;
         gift = null;
         targeting = null;
         show(members, selectedId, field);
@@ -273,7 +312,7 @@ final class CompanionPartyView extends CompanionScrollView {
 
     @Override protected void onVisibilityChanged(View changed, int visibility) {
         super.onVisibilityChanged(changed, visibility);
-        if (visibility != VISIBLE && (targeting != null || gift != null) && targetBar != null) endTargeting();
+        if (visibility != VISIBLE && (targeting != null || gift != null || transfer != null) && targetBar != null) endTargeting();
         if (visibility == VISIBLE) revealBattleTarget();
     }
 
@@ -393,7 +432,7 @@ final class CompanionPartyView extends CompanionScrollView {
 
     private void showDjinn(LinearLayout list, Member member) {
         int session = field;
-        String key = member.id + "/" + session + "/" + Arrays.toString(member.djinn);
+        String key = member.id + "/" + session + "/" + members.length + "/" + Arrays.toString(member.djinn);
         if (key.equals(list.getTag())) return;
         list.setTag(key);
         list.removeAllViews();
@@ -411,19 +450,106 @@ final class CompanionPartyView extends CompanionScrollView {
             }
             String name = member.djinnNames[i];
             String status = state == 2 ? skin.recovering : (state == 1 ? skin.set : skin.standby);
-            LinearLayout row = new LinearLayout(getContext());
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            list.addView(row);
-            addListText(row, name + " · " + status);
-            row.getChildAt(0).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+            addListText(list, name + " · " + status);
             if (state == 2 || session == 0) continue;
+            LinearLayout row = new LinearLayout(getContext());
+            list.addView(row);
             String action = state == 0 ? skin.set : skin.standby;
             TextView button = choiceButton(action, () -> {
                 if (field == session && selectedId == member.id) requestDjinni(session, member.id, id, state == 0);
             });
             button.setContentDescription(action + " " + name);
-            row.addView(button);
+            row.addView(button, new LinearLayout.LayoutParams(0, -2, 1));
+            if (members.length > 1) {
+                int slot = i;
+                String move = skin.give + " / " + skin.trade;
+                TextView transferButton = choiceButton(move, () -> {
+                    if (field != session || selectedId != member.id) return;
+                    // The cached Djinn buttons can outlive an HP or class update.
+                    for (Member live : members)
+                        if (live.id == member.id) transfer = new DjinnTransfer(live, slot);
+                    skin.text(prompt, name + "   " + skin.chooseHero, true);
+                    show(members, selectedId, field);
+                    scrollTo(0, 0);
+                });
+                transferButton.setContentDescription(move + " " + name);
+                row.addView(transferButton, new LinearLayout.LayoutParams(0, -2, 1));
+            }
         }
+    }
+
+    private void chooseDjinnRecipient(Member member) {
+        DjinnTransfer move = transfer;
+        move.recipient = member;
+        String name = move.sender.djinnNames[move.slot];
+        skin.text(prompt, name + " → " + member.name, true);
+        giveChoices.removeAllViews();
+        boolean giftAllowed = move.sender.djinn.length > member.djinn.length;
+        if (giftAllowed)
+            giveChoices.addView(choiceButton(skin.give + " " + name, () -> previewTransfer(-1)));
+        for (int i = 0; i < member.djinn.length; i++) {
+            int slot = i, state = member.djinn[i] & 3;
+            String status = state == 2 ? skin.recovering : state == 1 ? skin.set : skin.standby;
+            TextView choice = choiceButton(skin.trade + " · " + member.djinnNames[i] + " · " + status,
+                                           () -> previewTransfer(slot));
+            setAvailable(choice, state != 2);
+            giveChoices.addView(choice);
+        }
+        show(members, selectedId, field);
+        scrollTo(0, 0);
+        if (member.djinn.length == 0) previewTransfer(-1);
+        else if (!giftAllowed && member.djinn.length == 1 && (member.djinn[0] & 3) != 2) previewTransfer(0);
+    }
+
+    private void previewTransfer(int slot) {
+        transfer.returnedSlot = slot;
+        nextTicket = nextTicket % 0xfffff + 1;
+        transfer.ticket = nextTicket;
+        transfer.request(field, false);
+    }
+
+    void setDjinnPreview(int session, int ticket, String[] changes) {
+        DjinnTransfer move = transfer;
+        if (session != field || move == null || move.ticket != ticket) return;
+        if (changes.length != 2) {
+            endTargeting();
+            return;
+        }
+        String offered = move.sender.djinnNames[move.slot];
+        String action = move.returnedSlot < 0 ? skin.give : skin.trade;
+        String route = move.returnedSlot < 0 ? offered + " → " + move.recipient.name :
+                offered + " ⇄ " + move.recipient.djinnNames[move.returnedSlot];
+        skin.text(prompt, route, true);
+        cancelTap();
+        giveChoices.removeAllViews();
+        Context context = getContext();
+        LinearLayout comparison = new LinearLayout(context);
+        boolean sideBySide = getWidth() >= CompanionSkin.dp(context, 420);
+        comparison.setOrientation(sideBySide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        giveChoices.addView(comparison);
+        int inset = CompanionSkin.dp(context, 8);
+        for (int i = 0; i < changes.length; i++) {
+            LinearLayout card = new LinearLayout(context);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(inset, inset, inset, inset);
+            card.setBackground(skin.frame(context, false));
+            LinearLayout.LayoutParams size = sideBySide ? new LinearLayout.LayoutParams(0, -2, 1) :
+                    new LinearLayout.LayoutParams(-1, -2);
+            comparison.addView(card, size);
+            TextView name = skin.label(context, 18, false);
+            skin.text(name, i == 0 ? move.sender.name : move.recipient.name, true);
+            name.setAccessibilityHeading(true);
+            card.addView(name);
+            TextView status = skin.label(context, 16, false);
+            skin.text(status, changes[i], false);
+            card.addView(status);
+        }
+        giveChoices.addView(choiceButton(action, () -> {
+            if (transfer != move || move.ticket != ticket || session != field) return;
+            move.request(field, true);
+            endTargeting();
+        }));
+        scrollTo(0, 0);
     }
 
     private void showItems(LinearLayout items, Member member, int availableTargets) {
@@ -581,8 +707,10 @@ final class CompanionPartyView extends CompanionScrollView {
 
     void show(Member[] members, int selectedId, int field) {
         if (this.field != field || this.selectedId != selectedId ||
+                (transfer != null && (listCursor >= 0 || allyCursor >= 0 || healTargets != 0 || !transfer.current(members))) ||
                 (gift != null && (listCursor >= 0 || allyCursor >= 0 || healTargets != 0 || !gift.current(members)))) {
             gift = null;
+            transfer = null;
             cancelTap();
             targeting = null;
         }
@@ -614,9 +742,9 @@ final class CompanionPartyView extends CompanionScrollView {
         boolean previewRecovery = aiming && (recovery == REVIVE || recovery == CURE_POISON);
         if (aiming && !previewRecovery) setText(prompt, skin.chooseHero, true);
         cancel.setVisibility(aiming || switching || previewHeal ? GONE : VISIBLE);
-        targetBar.setVisibility(aiming || switching || previewHeal || targeting != null || gift != null ? VISIBLE : GONE);
+        targetBar.setVisibility(aiming || switching || previewHeal || targeting != null || gift != null || transfer != null ? VISIBLE : GONE);
         empty.setVisibility(members.length == 0 ? VISIBLE : GONE);
-        boolean givingToMember = gift != null && gift.recipient != null;
+        boolean givingToMember = (gift != null && gift.recipient != null) || (transfer != null && transfer.recipient != null);
         giveChoices.setVisibility(givingToMember ? VISIBLE : GONE);
         table.setVisibility(members.length == 0 || givingToMember ? GONE : VISIBLE);
         int childCount = 1 + 2 * members.length; // header, then a row and details for each member
@@ -649,13 +777,14 @@ final class CompanionPartyView extends CompanionScrollView {
             row.setTag(member.id);
             row.setSelected(selected);
             boolean available = aiming ? allyTargets[member.id] != 0 : targeting == null || member.accepts(requiredTarget);
+            if (transfer != null) available = member.id != transfer.sender.id;
             if (gift != null) available = gift.sender.giveOptions(gift.slot, member.id) != 0;
             setAvailable(row, listed && available);
             String name = member.accepts(POISON_TARGET) ? member.name + "\n" + skin.poisoned : member.name;
             setText((TextView) row.getChildAt(0), recovers ? "✓ " + name : name, selected || recovers);
             setText((TextView) row.getChildAt(1), member.hp, false);
             setText((TextView) row.getChildAt(2), member.pp, false);
-            boolean expanded = selected && !choosingAction && !aiming && !choosingMember && targeting == null && gift == null;
+            boolean expanded = selected && !choosingAction && !aiming && !choosingMember && targeting == null && gift == null && transfer == null;
             details.setVisibility(expanded ? VISIBLE : GONE);
             if (expanded) {
                 setText(details.status, member.status, false);

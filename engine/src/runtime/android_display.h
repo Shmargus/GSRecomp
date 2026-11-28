@@ -38,6 +38,7 @@ bool android_set_battle_list(int kind, int actor, int cursor, int first_key, con
 bool android_set_party(int field, const std::vector<std::string>& names, const std::vector<int>& records,
                        const std::vector<std::string>& bags, const std::vector<std::string>& psynergy,
                        const std::vector<std::string>& status, const std::vector<std::string>& djinn_names);
+void android_set_djinn_preview(int field, int ticket, const std::vector<std::string>& changes);
 bool android_set_map(const char* area, int location, int x, int y, int width, int height,
                      const std::uint16_t* pixels);
 bool android_set_companion_skin(const std::uint8_t* tiles, const std::uint8_t* widths,
@@ -54,6 +55,9 @@ struct CompanionPartyRequest {
     bool equip = false;
     int djinni = -1;
     bool set_djinni = false;
+    // Transfers carry each selected (id << 2 | state) word. -1 means a one-way gift.
+    int offered = -1, returned = -1, ticket = 0;
+    bool confirm = false;
 };
 bool android_read_party_event(const SDL_Event& event);
 CompanionPartyRequest android_take_party_request();

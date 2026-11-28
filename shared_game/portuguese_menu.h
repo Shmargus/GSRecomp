@@ -883,6 +883,8 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Agility", "Agilidade"},
     {"Set", "Preparado"},
     {"Standby", "Espera"},
+    {"Trade", "Trocar"},
+    {"Unchanged", "Sem alteração"},
     {"Recovering", "Recuperando"},
     {"Luck", "Sorte"},
     {"Equip", "Equipar"},
