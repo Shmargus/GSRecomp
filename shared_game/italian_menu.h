@@ -474,6 +474,8 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Live map", "Mappa del gruppo"},
     {"Browse doorways", "Esplora i passaggi"},
     {"Map unavailable", "Mappa non disponibile"},
+    {"Crossed", "Attraversato"},
+    {"Unexplored", "Inesplorato"},
     {"Doorway", "Passaggio"},
     {"Entrance", "Ingresso"},
     {"Chest", "Forziere"},

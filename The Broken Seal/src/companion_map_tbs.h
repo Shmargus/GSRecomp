@@ -40,10 +40,13 @@ inline void chest_actors(gba::GbaBus& bus, unsigned field, unsigned, std::vector
         }
     }
 }
-inline void update(gba::GbaBus& bus) {
+inline const Game& profile() {
     static const Game game{240, 160, gs::ram(0x03001EBCu), 0x19E, 0x02000434u,
         gs::rom_version() == gs::RomVersion::Usa ? 0x99Bu : 0xBDFu, 0x0682,
         project, load, chest_actors, gs::rom(0x08320000u), DoorGrid::PackedHeight};
-    sample(bus, game);
+    return game;
+}
+inline void update(gba::GbaBus& bus) {
+    sample(bus, profile());
 }
 }

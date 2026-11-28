@@ -8,7 +8,7 @@
 
 namespace gsr::companion_map {
 enum class DoorGrid { PackedHeight, SeparateHeight };
-struct Doorway { Point pin; bool entrance; unsigned route; };
+struct Doorway { Point pin; bool entrance; unsigned route; int first_cell; };
 
 // Evaluate the ground at the tile center, where the stock slope/step shapes
 // reduce to these heights (Seal 08011F54, Age 0802D45C). For the diagonal
@@ -36,6 +36,53 @@ inline Point doorway_pin(const Chamber& chamber, const MapImage& image, Point wo
         std::clamp(world.y, chamber.origin.y, std::min(chamber.rect.bottom, chamber.origin.y + image.height * chamber.scale) - 1)};
     if (std::abs(world.x - edge.x) > 16 || std::abs(world.y - edge.y) > 16) return {};
     return chamber.chart_point(edge, image);
+}
+
+// Row-major cell numbers identify the same threshold on live and preview
+// charts regardless of the camera crop, entry point or pin order.
+inline void threshold_cells(const std::uint8_t* grid, int start, std::bitset<128 * 128>& seen,
+                            std::vector<int>& connected) {
+    const unsigned id = grid[start * 4 + 2];
+    connected.assign(1, start);
+    seen.set(start);
+    for (std::size_t i = 0; i < connected.size(); ++i) {
+        const int cell = connected[i];
+        auto visit = [&](int next) {
+            if (next >= 0 && next < 128 * 128 && !seen[next] && grid[next * 4 + 2] == id) {
+                seen.set(next);
+                connected.push_back(next);
+            }
+        };
+        if (cell % 128) visit(cell - 1);
+        if (cell % 128 != 127) visit(cell + 1);
+        visit(cell - 128);
+        visit(cell + 128);
+    }
+}
+
+// The field probes just ahead of the party. Prefer the occupied tile. If
+// only nearby tiles match the accepted event, require one connected opening.
+inline int crossed_threshold(const std::uint8_t* grid, Point party, unsigned id) {
+    if (!id || party.x < 0 || party.y < 0 || party.x >= 2048 || party.y >= 2048) return -1;
+    std::bitset<128 * 128> seen;
+    std::vector<int> tiles;
+    auto first = [&](int cell) {
+        threshold_cells(grid, cell, seen, tiles);
+        return *std::min_element(tiles.begin(), tiles.end());
+    };
+    const int x = party.x / 16, y = party.y / 16, at = y * 128 + x;
+    if (grid[4 * at + 2] == id) return first(at);
+    int found = -1;
+    for (int row = std::max(0, y - 2); row <= std::min(127, y + 2); ++row) {
+        for (int col = std::max(0, x - 2); col <= std::min(127, x + 2); ++col) {
+            const int cell = row * 128 + col;
+            const int dx = col * 16 + 8 - party.x, dy = row * 16 + 8 - party.y;
+            if (dx * dx + dy * dy > 32 * 32 || seen[cell] || grid[4 * cell + 2] != id) continue;
+            if (found >= 0) return -1;
+            found = first(cell);
+        }
+    }
+    return found;
 }
 
 inline std::vector<Doorway> doorways(const Chamber& chamber, const MapImage& image, DoorGrid layout,
@@ -70,23 +117,11 @@ inline std::vector<Doorway> doorways(const Chamber& chamber, const MapImage& ima
         if (!id || !transitions[id] || seen[start]) continue;
         // One wide threshold can occupy several tiles. Disconnected doors
         // can reuse the same interaction ID on a shared sheet.
-        connected.assign(1, start);
-        seen.set(start);
+        threshold_cells(grid, start, seen, connected);
         visible.clear();
         Point sum{0, 0};
         bool entered = false;
-        for (std::size_t i = 0; i < connected.size(); ++i) {
-            const int cell = connected[i];
-            auto visit = [&](int next) {
-                if (next >= 0 && next < cells && !seen[next] && grid[next * 4 + 2] == id) {
-                    seen.set(next);
-                    connected.push_back(next);
-                }
-            };
-            if (cell % 128) visit(cell - 1);
-            if (cell % 128 != 127) visit(cell + 1);
-            visit(cell - 128);
-            visit(cell + 128);
+        for (const int cell : connected) {
             const unsigned surface = heights ? heights[cell] : grid[cell * 4 + 3];
             const Point world = doorway_position(cell, terrain + surface * 4, layout);
             const Point pin = doorway_pin(chamber, image, world);
@@ -105,7 +140,7 @@ inline std::vector<Doorway> doorways(const Chamber& chamber, const MapImage& ima
         };
         const auto middle = std::min_element(visible.begin(), visible.end(),
                                              [&](Point a, Point b) { return distance(a) < distance(b); });
-        pins.push_back({*middle, entered, transitions[id]});
+        pins.push_back({*middle, entered, transitions[id], start});
     }
     return pins;
 }

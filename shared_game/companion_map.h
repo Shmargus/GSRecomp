@@ -9,6 +9,8 @@
 #include "runtime_bus_bridge.h"
 #include "treasure_tracker.h"
 #include <chrono>
+#include <set>
+#include <compare>
 
 namespace gsr::companion_map {
 struct Chart {
@@ -67,16 +69,103 @@ inline Point party_position(gba::GbaBus& bus, const Game& game, unsigned field, 
     return slot < 192 ? actor_position(bus, bus.read32(field + 0x14 + 4 * slot), local) : Point{};
 }
 
+// Room and ground-grid component stay the same when the party returns to
+// the junction by a different entrance. Keep routes distinct on scripted tiles.
+struct Threshold {
+    unsigned room, route;
+    int first_cell;
+    auto operator<=>(const Threshold&) const = default;
+};
+
+struct DoorHistory {
+    std::set<Threshold> crossed;
+    int source = -1, arrival = -1;
+    bool unloaded = false;
+    Threshold departure{};
+    unsigned long long epoch = 0;
+
+    void reset() {
+        crossed.clear();
+        source = arrival = -1;
+        epoch = g_runtime_state_epoch;
+    }
+
+    // Both fields can dispatch a walk-on event and unload before the next
+    // VBlank. Capture the accepted event here and confirm the live arrival
+    // before marking either side.
+    void departing(gba::GbaBus& bus, const Game& game, unsigned event) {
+        if (epoch != g_runtime_state_epoch) reset();
+        if (!ram_record(event, 12) || (bus.read32(event) & 15) != 1 || !treasure_tracker::game) return;
+        const unsigned field = bus.read32(game.field_slot);
+        if (!ram_record(field, 0x314) || bus.read8(field + game.scene_offset) != 2) return;
+        const unsigned room_at = 0x02000000u + treasure_tracker::game->current_room;
+        const unsigned room = bus.read16(room_at);
+        if (room <= 2 || room != bus.read16(room_at + 8)) return;
+        source = int((room << 16) | bus.read16(room_at + 2));
+        arrival = -1;
+        unloaded = false;
+        const unsigned grid = bus.read32(field_game_profile().layer_record_addr +
+                                         (game.door_grid == DoorGrid::PackedHeight ? 0x2c : 0x30));
+        int first = -1;
+        if (ram_record(grid, 128 * 128 * 4)) {
+            const Point party = party_position(bus, game, field, false);
+            first = crossed_threshold(bus.ewram_ptr() + (grid - 0x02000000u), party, bus.read8(event + 4));
+        }
+        departure = {room, bus.read16(event + 8), first};
+    }
+
+    bool arrived(int key, bool field_ready, bool dungeon, bool world) {
+        if (arrival != key) arrival = -1;
+        if (source < 0) return false;
+        if (!field_ready) unloaded = true;
+        if ((!dungeon && !world) || (key == source && !unloaded)) return false;
+        if (departure.first_cell >= 0) crossed.insert(departure);
+        source = -1;
+        arrival = dungeon ? key : -1;
+        return true;
+    }
+
+    void entered(gba::GbaBus& bus, const Game& game, int key, const std::vector<Doorway>& doors) {
+        if (arrival != key) return;
+        const unsigned room = unsigned(key) >> 16, route = unsigned(key) & 0xffff;
+        const Doorway* back = nullptr;
+        bool ambiguous = false;
+        for (const auto& d : doors) {
+            if (d.route != route) continue;
+            // Prefer the component at the stock spawn. A raised floor or
+            // long walk-in can leave only the route number to identify it.
+            if (!back || (d.entrance && !back->entrance)) {
+                back = &d;
+                ambiguous = false;
+            } else if (d.entrance == back->entrance) ambiguous = true;
+        }
+        if (!back) return; // The new field may still be placing its actors.
+        arrival = -1;
+        if (ambiguous) return;
+        // A one-way arrival beside another exit leaves that exit unexplored.
+        ChamberReader reader(bus, game.file_table, treasure_tracker::game->room_records,
+                             treasure_tracker::game->current_room, game.door_grid);
+        if (reader.destination(room, route, route) == int((departure.room << 16) | departure.route))
+            crossed.emplace(room, route, back->first_cell);
+    }
+};
+
+inline DoorHistory door_history;
+
 struct MapPins {
     // x, y, kind, route for each label (chest, doorway, entrance).
     std::vector<int> markers;
     std::vector<std::string> labels;
     bool operator==(const MapPins&) const = default;
 
-    void add_doors(const std::vector<Doorway>& doors) {
+    void add_doors(const std::vector<Doorway>& doors, unsigned room, const DoorHistory& history) {
         for (const auto& d : doors) {
-            markers.insert(markers.end(), {d.pin.x, d.pin.y, d.entrance ? 2 : 1, int(d.route)});
-            labels.emplace_back(gbarecomp::ui_text(d.entrance ? "Entrance" : "Doorway"));
+            const bool used = history.crossed.contains({room, d.route, d.first_cell});
+            const int kind = (d.entrance ? 2 : 1) + (used ? 2 : 0);
+            markers.insert(markers.end(), {d.pin.x, d.pin.y, kind, int(d.route)});
+            const char* name = d.entrance ? "Entrance" : used ? "Crossed" : "Unexplored";
+            labels.emplace_back(gbarecomp::ui_text(name));
+            if (used && d.entrance) labels.back().insert(0, "✓ ");
         }
     }
 
@@ -147,8 +236,7 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     using Clock = std::chrono::steady_clock;
     static Clock::time_point next{};
     const auto now = Clock::now();
-    if (now < next || !treasure_tracker::game || !tracker_text::config) return;
-    next = now + std::chrono::milliseconds(100);
+    if ((now < next && door_history.source < 0) || !treasure_tracker::game || !tracker_text::config) return;
     const unsigned room_at = 0x02000000u + treasure_tracker::game->current_room;
     const unsigned room = bus.read16(room_at), door = bus.read16(room_at + 2);
     const unsigned field = bus.read32(game.field_slot);
@@ -159,15 +247,20 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     // A zeroed save on the title/naming screens still has a room-table entry.
     const bool located = field_ready && (room || door || map) && room != 0xFFFF &&
                          (room != 2 || world);
+    const unsigned key = (room << 16) | door;
+    const bool dungeon = located && room > 2 && room == map && bus.read8(field + game.scene_offset) == 2;
+    if (door_history.epoch != g_runtime_state_epoch || (!room && !map)) door_history.reset();
+    const bool crossed = door_history.arrived(int(key), field_ready, dungeon, world);
+    if (now < next && !crossed) return;
+    next = now + std::chrono::milliseconds(100);
     static unsigned last_key = 0;
     static bool had_location = false;
     static std::string area;
-    const unsigned key = (room << 16) | door;
     static int browsing = -1; // packed room and entrance on the far side
     static ChamberPreview preview;
     static std::string preview_area;
     static unsigned long long epoch = 0;
-    const bool moved = located != had_location || key != last_key || epoch != g_runtime_state_epoch;
+    const bool moved = crossed || located != had_location || key != last_key || epoch != g_runtime_state_epoch;
     epoch = g_runtime_state_epoch;
     if (moved || room != map) browsing = -1;
     if (located != had_location || (located && key != last_key)) {
@@ -185,7 +278,6 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     static int sent_key = 0;
     static std::string notice;
     const auto request = android_take_map_request();
-    const bool dungeon = located && room > 2 && room == map && bus.read8(field + game.scene_offset) == 2;
     if (!dungeon) browsing = -1;
     if (moved || !dungeon) notice.clear();
     // A negative published key identifies a preview, including a route that
@@ -212,7 +304,7 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     }
     if (browsing >= 0) {
         art = &preview.image;
-        pins.add_doors(preview.doors);
+        pins.add_doors(preview.doors, unsigned(browsing) >> 16, door_history);
     } else if (dungeon) {
         // Weather can change the BG registers between VBlank and the visible field.
         const auto* io = bus.io().raw();
@@ -229,7 +321,9 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
             }
             art = &floor;
             const auto slot = bus.read32(game.actor_slot);
-            pins.add_doors(doorways(chamber, floor, game.door_grid, field, slot, door));
+            const auto doors = doorways(chamber, floor, game.door_grid, field, slot, door);
+            door_history.entered(bus, game, int(key), doors);
+            pins.add_doors(doors, room, door_history);
             pins.sample_chests(bus, game, field, room, chamber, floor);
         }
     } else if (world) {

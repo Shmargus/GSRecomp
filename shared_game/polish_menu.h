@@ -583,6 +583,8 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Live map", "Mapa drużyny"},
     {"Browse doorways", "Przeglądaj przejścia"},
     {"Map unavailable", "Mapa niedostępna"},
+    {"Crossed", "Przebyte"},
+    {"Unexplored", "Niezbadane"},
     {"Doorway", "Przejście"},
     {"Entrance", "Wejście"},
     {"Chest", "Skrzynia"},

@@ -89,6 +89,9 @@
 #include "runtime.h"
 #include "memory_snapshot.h"
 #include "runtime_bus_bridge.h"
+#ifdef __ANDROID__
+#include "companion_map_tbs.h"
+#endif
 #include "runtime_arm.h"
 #include "arm_cpu_bridge.h"
 #include "arm_decode.h"
@@ -2758,6 +2761,12 @@ struct VerifiedRamActiveGuard {
 namespace gsr_runner {
 void verified_ram_dispatch_return_hook(std::uint32_t return_pc,
                                        std::uint32_t call_stack_depth) {
+#ifdef __ANDROID__
+    if (return_pc == GS_ROM(0x0808D896u) && g_cpu.R[0]) {
+        if (auto* bus = gbarecomp::active_bus())
+            gsr::companion_map::door_history.departing(*bus, gsr::companion_map::tbs::profile(), g_cpu.R[0]);
+    }
+#endif
     gsr::unpacker_guard_note_return(return_pc);
     // A guest return truncates the runtime call stack. Every marker created
     // below that new depth belongs to a callee that has now returned. Remove

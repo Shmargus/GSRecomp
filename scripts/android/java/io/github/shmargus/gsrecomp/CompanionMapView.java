@@ -40,7 +40,7 @@ final class CompanionMapView extends LinearLayout {
     private final LinearLayout pinChoices;
     private int[] pins = {};
     private String[] pinLabels = {};
-    private static final int CHEST = 0, ENTRANCE = 2;
+    private static final int CHEST = 0, ENTRANCE = 2, CROSSED = 3, CROSSED_ENTRANCE = 4;
     private int doorCount, location;
     private boolean padBrowsing;
     private int selectedDoor = -1;
@@ -406,14 +406,24 @@ final class CompanionMapView extends LinearLayout {
                     paint.setColor(0xffffdd74);
                     canvas.drawRect(x - 6 * u, y - 9 * u, x + 6 * u, y + 3 * u, paint);
                 }
-                boolean entry = kind(i) == ENTRANCE;
+                int kind = kind(i);
+                boolean entry = kind == ENTRANCE || kind == CROSSED_ENTRANCE;
+                boolean crossed = kind == CROSSED || kind == CROSSED_ENTRANCE;
                 // A lintel and two jambs, with the threshold on the event tile.
                 paint.setColor(0xff10202a);
                 canvas.drawRect(x - 5 * u, y - 8 * u, x + 5 * u, y + 2 * u, paint);
-                paint.setColor(entry ? 0xff9cf3ae : 0xff83d9f3);
+                paint.setColor(entry ? 0xff9cf3ae : crossed ? 0xffccbddc : 0xff83d9f3);
                 canvas.drawRect(x - 4 * u, y - 7 * u, x + 4 * u, y + u, paint);
                 paint.setColor(0xff10202a);
                 canvas.drawRect(x - 2.75f * u, y - 5.5f * u, x + 2.75f * u, y + u, paint);
+                if (crossed) {
+                    // Close the sill, with a tick beside the letter.
+                    paint.setColor(0xffffffff);
+                    canvas.drawRect(x - 4 * u, y, x + 4 * u, y + u, paint);
+                    paint.setStrokeWidth(1.3f * u);
+                    canvas.drawLine(x + u, y - 7 * u, x + 2.5f * u, y - 5.5f * u, paint);
+                    canvas.drawLine(x + 2.5f * u, y - 5.5f * u, x + 5.5f * u, y - 8.5f * u, paint);
+                }
                 String tag = pinTag(i);
                 if (!tag.isEmpty()) {
                     paint.setColor(0xffffffff);
