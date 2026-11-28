@@ -31,7 +31,7 @@ public class GameActivity extends CompanionActivity {
     private String[] battleRowNames = {};
     private int[] listMembers = {};
     private int allyCursor = -1, healTargets;
-    private boolean revive;
+    private int recovery;
     private int[] allyTargets = {};
     private volatile CompanionSettingsView.Page settingsPage = CompanionSettingsView.Page.Root;
     private CompanionSettingsView.DisplayState displayState;
@@ -104,7 +104,7 @@ public class GameActivity extends CompanionActivity {
     }
 
     public void setBattle(boolean active, int cursor, int affected, String[] names, int[] targets, int[] hp,
-                          int ally, int[] allies, int healTargets, boolean revive) {
+                          int ally, int[] allies, int healTargets, int recovery) {
         runOnUiThread(() -> {
             inBattle = active;
             enemyCursor = cursor;
@@ -115,8 +115,8 @@ public class GameActivity extends CompanionActivity {
             allyCursor = ally;
             allyTargets = allies;
             this.healTargets = healTargets;
-            this.revive = revive;
-            if (companionView != null) companionView.battle(active, cursor, affected, names, targets, hp, ally, allies, healTargets, revive, selectedTab);
+            this.recovery = recovery;
+            if (companionView != null) companionView.battle(active, cursor, affected, names, targets, hp, ally, allies, healTargets, recovery, selectedTab);
         });
     }
 
@@ -189,7 +189,7 @@ public class GameActivity extends CompanionActivity {
 
     private void restore(CompanionView view) {
         view.skin(menuSkin);
-        view.battle(inBattle, enemyCursor, affectedRows, enemies, enemyTargets, enemyHp, allyCursor, allyTargets, healTargets, revive, selectedTab);
+        view.battle(inBattle, enemyCursor, affectedRows, enemies, enemyTargets, enemyHp, allyCursor, allyTargets, healTargets, recovery, selectedTab);
         // Restore roster rows before scrolling to the battle cursor.
         view.party(party, selectedMember, fieldSession);
         view.setBattleList(battleListKind, listActor, listCursor, firstListKey, battleRowNames, listMembers);

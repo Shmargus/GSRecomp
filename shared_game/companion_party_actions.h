@@ -5,6 +5,9 @@
 namespace gba { class GbaBus; }
 
 namespace gsr::companion_party {
+// Both games' Cure Poison target checks read this byte of the character record.
+constexpr unsigned kPoisonOffset = 0x131;
+
 // Returns a validated shortcut word when Party requests an exploration spell.
 std::uint32_t poll_field(gba::GbaBus& bus, std::uint32_t field, bool available);
 void reset_field();

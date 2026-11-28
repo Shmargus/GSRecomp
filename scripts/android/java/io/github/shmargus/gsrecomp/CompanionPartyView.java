@@ -15,11 +15,11 @@ import java.util.function.IntConsumer;
 final class CompanionPartyView extends CompanionScrollView {
     static final class Member {
         static final int INVENTORY_SLOTS = 15;
-        private static final int HERBS_OFFSET = 7;
+        private static final int HERBS_OFFSET = 8;
         private static final int SPELLS_OFFSET = HERBS_OFFSET + INVENTORY_SLOTS;
         private static final int RECORD_SIZE = SPELLS_OFFSET + 32;
         final int id, cureIndex;
-        final boolean canReceiveHeal, canCastCure;
+        final boolean canReceiveHeal, canCastCure, poisoned;
         final int[] herbs, shortcuts;
         final String herbName;
         final String[] bag;
@@ -38,6 +38,7 @@ final class CompanionPartyView extends CompanionScrollView {
             int currentPp = records[at + 3], cureCost = records[at + 6];
             pp = currentPp + "/" + records[at + 4];
             cureIndex = records[at + 5];
+            poisoned = records[at + 7] != 0;
             canCastCure = cureIndex >= 0 && cureCost >= 0 && currentPp >= cureCost;
             this.bag = Arrays.copyOfRange(bags, index * INVENTORY_SLOTS, (index + 1) * INVENTORY_SLOTS);
             this.psynergy = psynergy;
@@ -55,7 +56,9 @@ final class CompanionPartyView extends CompanionScrollView {
     private int listActor = -1, listCursor = -1, firstListKey;
     private int[] listMembers = {};
     private int allyCursor = -1, healTargets;
-    private boolean revive;
+    // Single-target modes in companion_battle::Recovery.
+    private static final int CURE_POISON = 3, REVIVE = 5;
+    private int recovery;
     private int[] allyTargets = {};
     private static final int CURE = -1;
     private int herbSlot;
@@ -296,14 +299,14 @@ final class CompanionPartyView extends CompanionScrollView {
         if (cursor >= 0) revealBattleTarget();
     }
 
-    void battleTargets(int cursor, int[] targets, int healTargets, boolean revive) {
-        boolean changedPicker = this.revive != revive || this.healTargets != healTargets || !Arrays.equals(allyTargets, targets);
+    void battleTargets(int cursor, int[] targets, int healTargets, int recovery) {
+        boolean changedPicker = this.recovery != recovery || this.healTargets != healTargets || !Arrays.equals(allyTargets, targets);
         if (cursor == allyCursor && !changedPicker) return;
         if (changedPicker) cancelTap();
         allyCursor = cursor;
         allyTargets = targets;
         this.healTargets = healTargets;
-        this.revive = revive;
+        this.recovery = recovery;
         if (cursor >= 0 || healTargets != 0) targeting = null;
         show(members, selectedId, field);
         if (healTargets != 0) scrollTo(0, 0);
@@ -337,8 +340,8 @@ final class CompanionPartyView extends CompanionScrollView {
         boolean aiming = listCursor < 0 && allyCursor >= 0;
         boolean previewHeal = listCursor < 0 && healTargets != 0;
         battleList.setVisibility(listCursor >= 0 && !choosingMember ? VISIBLE : GONE);
-        boolean previewRevive = aiming && revive;
-        if (aiming && !revive) setText(prompt, skin.chooseHero, true);
+        boolean previewRecovery = aiming && (recovery == REVIVE || recovery == CURE_POISON);
+        if (aiming && !previewRecovery) setText(prompt, skin.chooseHero, true);
         cancel.setVisibility(aiming || switching || previewHeal ? GONE : VISIBLE);
         targetBar.setVisibility(aiming || switching || previewHeal || targeting != null ? VISIBLE : GONE);
         empty.setVisibility(members.length == 0 ? VISIBLE : GONE);
@@ -363,7 +366,7 @@ final class CompanionPartyView extends CompanionScrollView {
             row.setClickable(!choosingAction && !previewHeal);
             boolean selected = !previewHeal && member.id == highlightedId;
             boolean recovers = previewHeal && (healTargets & (1 << member.id)) != 0 && member.canReceiveHeal;
-            if (previewRevive) recovers = allyTargets[member.id] != 0;
+            if (previewRecovery) recovers = allyTargets[member.id] != 0;
             anyRecovery |= recovers;
             if (switching) {
                 if (member.id == listActor) outgoing = member.name;
@@ -374,7 +377,8 @@ final class CompanionPartyView extends CompanionScrollView {
             row.setSelected(selected);
             boolean available = aiming ? allyTargets[member.id] != 0 : targeting == null || member.canReceiveHeal;
             setAvailable(row, listed && available);
-            setText((TextView) row.getChildAt(0), recovers ? "✓ " + member.name : member.name, selected || recovers);
+            String name = member.poisoned ? member.name + "\n" + skin.poisoned : member.name;
+            setText((TextView) row.getChildAt(0), recovers ? "✓ " + name : name, selected || recovers);
             setText((TextView) row.getChildAt(1), member.hp, false);
             setText((TextView) row.getChildAt(2), member.pp, false);
             boolean expanded = selected && !choosingAction && !aiming && !choosingMember && targeting == null;
@@ -385,8 +389,8 @@ final class CompanionPartyView extends CompanionScrollView {
             }
         }
         if (switching) setText(prompt, outgoing + " → " + incoming, true);
-        if (previewHeal || previewRevive) {
-            String label = previewRevive ? skin.revive : skin.hpRecovery;
+        if (previewHeal || previewRecovery) {
+            String label = previewHeal ? skin.hpRecovery : recovery == REVIVE ? skin.revive : skin.curePoison;
             setText(prompt, anyRecovery ? label : label + "   " + skin.none, true);
         }
         if (aiming) revealBattleTarget();

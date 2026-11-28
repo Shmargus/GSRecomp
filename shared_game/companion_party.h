@@ -19,6 +19,7 @@ struct Member {
     unsigned id{};
     std::array<char, 13> name{}; // 12 cartridge bytes plus a terminator
     std::array<int, 4> stats{}; // current HP, maximum HP, current PP, maximum PP
+    bool poisoned = false;
     std::array<std::uint16_t, random_weapons::kItemSlots> bag{};
     std::array<std::uint16_t, radial_psynergy::kAbilitySlots> psynergy{};
     std::array<int, random_weapons::kItemSlots> herbs{};
@@ -167,6 +168,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         }
         member.stats = {bus.read16(record + game->hp_offset), bus.read16(record + 0x34),
                         static_cast<std::int16_t>(bus.read16(record + radial_psynergy::kPp)), bus.read16(record + 0x36)};
+        member.poisoned = bus.read8(record + kPoisonOffset) != 0;
         for (unsigned slot = 0; slot < member.bag.size(); ++slot) {
             const auto word = random_weapons::item_slot(bus, record, slot);
             if (usable_herb) member.herbs[slot] = herb_count(word);
@@ -187,6 +189,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         const auto cure = std::find(member.psynergy.begin(), member.psynergy.end(), cure_id);
         records.push_back(cure == member.psynergy.end() ? -1 : static_cast<int>(cure - member.psynergy.begin()));
         records.push_back(party.cure_cost);
+        records.push_back(member.poisoned);
         records.insert(records.end(), member.herbs.begin(), member.herbs.end());
         // One label per physical slot keeps a usable stack in its stock bag position.
         for (const auto word : member.bag) {

@@ -16,10 +16,11 @@ bool android_set_djinn_tracker(const std::string& title, const std::vector<std::
 bool android_set_treasure(const std::string& area, const std::string& progress, const std::vector<std::string>& rows);
 // Rows in formation order. A nonzero target identifies a row in the open picker.
 // For a ranged move, bit i of affected_rows marks row i. HP is empty when hidden.
-// Ally keys and the group heal mask are indexed by character ID. During Revive, only eligible fighters have keys.
+// Ally keys and the group heal mask are indexed by character ID.
+// During Revive and Cure Poison, only fighters who can benefit receive keys.
 bool android_set_battle(bool active, int selected, int affected_rows, const std::vector<std::string>& names,
                         const std::vector<int>& targets, const std::vector<int>& hp,
-                        int ally_cursor, const std::vector<int>& ally_targets, int heal_targets, bool revive);
+                        int ally_cursor, const std::vector<int>& ally_targets, int heal_targets, int recovery);
 
 // A tap sends first_key minus the row index through the battle target queue.
 // Status and Switch identify roster rows by member ID. For Switch, actor is the outgoing member.
@@ -27,7 +28,7 @@ bool android_set_battle_list(int kind, int actor, int cursor, int first_key, con
                              const std::vector<int>& list_members);
 
 // Records contain hero ID, current/max HP, current/max PP and Cure's list index (-1 if absent),
-// Cure cost, 15 Herb stack counts and 32 shortcut spell IDs in displayed order.
+// Cure cost, a poison flag, 15 Herb stack counts and 32 shortcut spell IDs in displayed order.
 // A negative spell ID means the member lacks PP, zero means no field shortcut.
 // field is the current field-control session, or zero while Party is inspection-only.
 bool android_set_party(int field, const char* herb_name, const std::vector<std::string>& names, const std::vector<int>& records,
