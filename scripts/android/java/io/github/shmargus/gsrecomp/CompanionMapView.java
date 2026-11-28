@@ -10,9 +10,11 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import java.util.Arrays;
 
 final class CompanionMapView extends LinearLayout {
     private static final float MAX_ZOOM = 8;
@@ -32,6 +34,10 @@ final class CompanionMapView extends LinearLayout {
     private final Viewport viewport;
     private final TextView area, locateParty, zoomOut, zoomIn;
     private final Chart chart;
+    private final HorizontalScrollView chestScroll;
+    private final LinearLayout chestChoices;
+    private int[] chestXY = {};
+    private String[] chestLabels = {};
     private Bitmap image;
     private int markerX, markerY;
 
@@ -60,6 +66,11 @@ final class CompanionMapView extends LinearLayout {
         zoomOut = mapButton(header, "-", "Zoom out", v -> chart.stepZoom(.5f));
         zoomIn = mapButton(header, "+", "Zoom in", v -> chart.stepZoom(2));
         addView(chart, new LayoutParams(-1, 0, 1));
+        chestScroll = new HorizontalScrollView(context);
+        chestChoices = new LinearLayout(context);
+        chestScroll.addView(chestChoices);
+        chestScroll.setVisibility(GONE);
+        addView(chestScroll, -1, -2);
     }
 
     private TextView mapButton(LinearLayout header, String label, String description, OnClickListener action) {
@@ -71,13 +82,36 @@ final class CompanionMapView extends LinearLayout {
         return button;
     }
 
-    void show(String name, Bitmap art, int x, int y) {
+    void show(String name, Bitmap art, int x, int y, int[] xy, String[] labels) {
         if (!name.contentEquals(area.getText())) skin.text(area, name, false);
         image = art;
         markerX = x;
         markerY = y;
+        chestXY = xy;
+        if (!Arrays.equals(labels, chestLabels)) {
+            chestLabels = labels;
+            chestChoices.removeAllViews();
+            for (int i = 0; i < labels.length; ++i) {
+                final int index = i;
+                TextView choice = skin.label(getContext(), 16, true);
+                skin.text(choice, labels.length > 1 ? (i + 1) + ". " + labels[i] : labels[i], false);
+                choice.setOnClickListener(v -> focusChest(index));
+                chestChoices.addView(choice);
+            }
+            chestScroll.scrollTo(0, 0);
+            chestScroll.setVisibility(labels.length == 0 ? GONE : VISIBLE);
+        }
         updateButtons();
         chart.updateBounds();
+    }
+
+    private void focusChest(int index) {
+        if (image == null || index >= chestLabels.length) return;
+        viewport.zoom = Math.max(2, viewport.zoom);
+        viewport.offsetX = chestXY[2 * index] + .5f - image.getWidth() / 2f;
+        viewport.offsetY = chestXY[2 * index + 1] + .5f - image.getHeight() / 2f;
+        chart.updateBounds();
+        updateButtons();
     }
 
     private boolean hasPartyMarker() {
@@ -113,6 +147,20 @@ final class CompanionMapView extends LinearLayout {
             paint.setFilterBitmap(false);
             drag = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
                 @Override public boolean onDown(MotionEvent event) { return true; }
+
+                @Override public boolean onSingleTapUp(MotionEvent event) {
+                    float nearest = CompanionSkin.dp(context, 24);
+                    int hit = -1;
+                    for (int i = 0; i < chestLabels.length; ++i) {
+                        float distance = (float) Math.hypot(chestX(i) - event.getX(), chestY(i) - event.getY());
+                        if (distance < nearest) {
+                            nearest = distance;
+                            hit = i;
+                        }
+                    }
+                    if (hit >= 0) focusChest(hit);
+                    return hit >= 0;
+                }
 
                 @Override public boolean onScroll(MotionEvent down, MotionEvent move, float dx, float dy) {
                     viewport.offsetX += dx / scale;
@@ -185,10 +233,37 @@ final class CompanionMapView extends LinearLayout {
             invalidate();
         }
 
+        private float chestX(int i) { return bounds.left + (chestXY[2 * i] + .5f) * scale; }
+        private float chestY(int i) { return bounds.top + (chestXY[2 * i + 1] + .5f) * scale; }
+
+        private void drawChests(Canvas canvas) {
+            float u = CompanionSkin.dp(getContext(), 2);
+            for (int i = 0; i < chestLabels.length; ++i) {
+                float x = chestX(i), y = chestY(i);
+                paint.setColor(0xff22190e);
+                canvas.drawRect(x - 6 * u, y - 5 * u, x + 6 * u, y + 4 * u, paint);
+                paint.setColor(0xffedbc61);
+                canvas.drawRect(x - 5 * u, y - 4 * u, x + 5 * u, y - 1 * u, paint);
+                canvas.drawRect(x - 5 * u, y, x + 5 * u, y + 3 * u, paint);
+                paint.setColor(0xffffffff);
+                canvas.drawRect(x - u, y - 2 * u, x + u, y + u, paint);
+                if (chestLabels.length > 1) {
+                    paint.setTextSize(6 * u);
+                    paint.setTextAlign(Paint.Align.CENTER);
+                    String number = Integer.toString(i + 1);
+                    paint.setColor(0xff22190e);
+                    canvas.drawRect(x - 3 * u, y - 11 * u, x + 3 * u, y - 5 * u, paint);
+                    paint.setColor(0xffffffff);
+                    canvas.drawText(number, x, y - 5 * u, paint);
+                }
+            }
+        }
+
         @Override protected void onDraw(Canvas canvas) {
             if (bounds.isEmpty()) return;
             paint.setColor(0xffffffff);
             canvas.drawBitmap(image, null, bounds, paint);
+            drawChests(canvas);
             if (!hasPartyMarker()) return;
             float x = bounds.left + (markerX + .5f) * scale;
             float y = bounds.top + (markerY + .5f) * scale;

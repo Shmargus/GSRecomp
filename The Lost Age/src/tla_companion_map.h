@@ -28,11 +28,35 @@ inline bool load(const gba::GbaBus& bus, Chart& chart) {
     chart.tiles = tla_flat_map::unpack_rows(rom, size);
     return !chart.tiles.empty();
 }
+// The pickup addresses the matching room block's rows by actor slot 0x40 + row
+// (080CCEC8). The field loader creates at most sixteen of these actors (080CEC34).
+inline void chest_actors(gba::GbaBus& bus, unsigned field, unsigned room, std::vector<ChestActor>& out) {
+    const auto* rom = bus.rom_ptr();
+    const auto bytes = bus.rom_size();
+    std::size_t at = treasure_tracker::game->reward_table;
+    if (!rom || !at) return;
+    while (at + 4 <= bytes) {
+        const unsigned header = Chamber::half(rom + at), gate = Chamber::half(rom + at + 2);
+        if (!(header & 0x4000)) return;
+        const bool here = (header & 0x3FFF) == room && (gate == 0xFFFF || !read_flag(bus.ewram_ptr(), gate));
+        at += 4;
+        for (unsigned row = 0; at + 2 <= bytes; ++row, at += 8) {
+            const unsigned kind = Chamber::half(rom + at);
+            if (!kind || (kind & 0x4000)) break;
+            if (at + 8 > bytes) return;
+            if (here && row < 16 && (kind == 0x80 || kind == 0x81)) {
+                const unsigned actor = bus.read32(field + 0x14 + 4 * (0x40 + row));
+                if (actor) out.push_back({unsigned(Chamber::half(rom + at + 4)), actor});
+            }
+        }
+        if (here) return;
+    }
+}
 inline void update(gba::GbaBus& bus) {
     static const Game game{tla_flat_map::kWidth, tla_flat_map::kHeight,
         0x0300006Cu, 0x18A, 0x02000454u,
         tla_rom::version() == tla_rom::Version::English ? 0xE58u : 0x1025u,
-        0x8682, project, load, 0x020004B6u, 0x02000000u + tla_flat_map::kFileSwitch};
+        0x8682, project, load, chest_actors, 0x020004B6u, 0x02000000u + tla_flat_map::kFileSwitch};
     sample(bus, game);
 }
 }

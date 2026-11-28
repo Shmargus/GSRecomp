@@ -161,15 +161,17 @@ inline Entry entry(std::size_t i, bool contents) {
     }
     return {t.sub, reward, is_taken(i)};
 }
-inline std::string entry_label(const Game& g, const Entry& e, bool contents) {
-    std::string label = e.taken ? "x " : "- ";
-    label += container(g, e.sub);
+inline std::string entry_description(const Game& g, const Entry& e, bool contents) {
+    std::string label = container(g, e.sub);
     if (contents) {
         label += ": ";
         label += (e.reward & kCoins) ? tracker_text::coins(e.reward & ~kCoins)
                                      : tracker_text::reward_name(e.reward, e.sub == kTablet);
     }
     return label;
+}
+inline std::string entry_label(const Game& g, const Entry& e, bool contents) {
+    return (e.taken ? "x " : "- ") + entry_description(g, e, contents);
 }
 
 #ifdef GBARECOMP_HAVE_IMGUI

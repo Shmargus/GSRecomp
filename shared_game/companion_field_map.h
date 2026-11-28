@@ -166,13 +166,26 @@ struct Chamber {
 
     Point origin;
     int scale = 2;
+    Rect rect{};
+    std::array<Rect, 2> holes{};
+    unsigned hole_count = 0;
+
+    bool excluded(int x, int y) const {
+        return std::any_of(holes.begin(), holes.begin() + hole_count,
+                           [=](Rect hole) { return hole.contains(x, y); });
+    }
+    Point chart_point(Point p, const MapImage& image) const {
+        if (!rect.contains(p.x, p.y) || p.x < origin.x || p.y < origin.y || excluded(p.x, p.y)) return {};
+        Point pin{(p.x - origin.x) / scale, (p.y - origin.y) / scale};
+        return pin.x < image.width && pin.y < image.height ? pin : Point{};
+    }
     bool draw(Point actor, MapImage& image, Point& marker) {
         const int display = half(io);
         if ((display & 0x87) != 0) return false; // regular field layers, LCD active
         const auto* bounds = record(profile.room_rect_addr);
-        const Rect rect{std::int16_t(half(record(profile.clamp_min_x_addr))),
-                        std::int16_t(half(record(profile.clamp_min_y_addr))),
-                        integer(bounds), integer(bounds + 4)};
+        rect = {std::int16_t(half(record(profile.clamp_min_x_addr))),
+                std::int16_t(half(record(profile.clamp_min_y_addr))),
+                integer(bounds), integer(bounds + 4)};
         if (rect.left < 0 || rect.top < 0 || rect.right > 2048 || rect.bottom > 2048 ||
             rect.right <= rect.left || rect.bottom <= rect.top) return false;
         // On a doorway the actor's feet can sit on the far edge of the last tile.
@@ -203,8 +216,7 @@ struct Chamber {
 
         // Some field scripts carve a camera exclusion out of the chamber.
         // That part of the shared grid can store another layer's artwork.
-        std::array<Rect, 2> holes;
-        unsigned hole_count = 0;
+        hole_count = 0;
         if (profile.keep_out_list_addr) {
             unsigned list = word(record(profile.keep_out_list_addr));
             while (hole_count < holes.size() && list >= 0x02000000u && list <= 0x0203FFF8u) {
@@ -226,9 +238,7 @@ struct Chamber {
             const int py = std::min(rect.top + y * scale + scale / 2, rect.bottom - 1);
             for (int x = 0; x < image.width; ++x) {
                 const int px = std::min(rect.left + x * scale + scale / 2, rect.right - 1);
-                const bool excluded = std::any_of(holes.begin(), holes.begin() + hole_count,
-                                                  [=](Rect hole) { return hole.contains(px, py); });
-                image.pixels[y * image.width + x] = excluded ? 0 : color_at(px, py, layers.data(), count);
+                image.pixels[y * image.width + x] = excluded(px, py) ? 0 : color_at(px, py, layers.data(), count);
             }
         }
         // Floating structures against a moving backdrop can legitimately

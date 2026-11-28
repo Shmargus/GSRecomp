@@ -149,8 +149,8 @@ final class CompanionView extends LinearLayout {
         if (settings != null) settings.show(volume, mute, maxVolume);
     }
 
-    void map(String name, Bitmap art, int x, int y) {
-        if (exploration != null) exploration.show(name, art, x, y);
+    void map(String name, Bitmap art, int x, int y, int[] xy, String[] labels) {
+        if (exploration != null) exploration.show(name, art, x, y, xy, labels);
     }
 
     void djinn(DjinnTrackerView.Snapshot data, int element) {

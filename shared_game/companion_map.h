@@ -23,12 +23,14 @@ struct Chart {
         return true;
     }
 };
+struct ChestActor { unsigned flag, actor; };
 struct Game {
     int width, height;
     unsigned field_slot, scene_offset, actor_slot, area_text;
     unsigned stock_bg1;
     Point (*project)(int x, int z);
     bool (*load)(const gba::GbaBus&, Chart&);
+    void (*chest_actors)(gba::GbaBus&, unsigned field, unsigned room, std::vector<ChestActor>&);
     unsigned ship_flag = 0;
     unsigned alternate_chart = 0; // only meaningful while the stock chart is open
 };
@@ -50,11 +52,7 @@ inline bool ram_record(unsigned p, unsigned bytes) {
     return !(p & 3u) && p >= 0x02000000u && p <= 0x02040000u - bytes;
 }
 
-inline Point actor_position(gba::GbaBus& bus, const Game& game, unsigned field, bool local) {
-    const bool sailing = game.ship_flag && bus.read16(game.ship_flag);
-    const unsigned slot = sailing ? 8 : bus.read32(game.actor_slot);
-    if (slot >= 192) return {};
-    const unsigned actor = bus.read32(field + 0x14 + 4 * slot);
+inline Point actor_position(gba::GbaBus& bus, unsigned actor, bool local) {
     if (!ram_record(actor, 0x14)) return {};
     const auto x = static_cast<std::int32_t>(bus.read32(actor + 8));
     const auto z = static_cast<std::int32_t>(bus.read32(actor + 16));
@@ -64,6 +62,42 @@ inline Point actor_position(gba::GbaBus& bus, const Game& game, unsigned field, 
     if (x == 0 && height == 0 && z == 0 && bus.read8(actor + 4) == 0) return {};
     return {x >> 16, static_cast<int>((std::int64_t(z) - height) >> 16)};
 }
+
+inline Point party_position(gba::GbaBus& bus, const Game& game, unsigned field, bool local) {
+    const bool sailing = game.ship_flag && bus.read16(game.ship_flag);
+    const unsigned slot = sailing ? 8 : bus.read32(game.actor_slot);
+    return slot < 192 ? actor_position(bus, bus.read32(field + 0x14 + 4 * slot), local) : Point{};
+}
+
+struct ChestPins {
+    std::vector<int> xy;
+    std::vector<std::string> labels;
+    bool operator==(const ChestPins&) const = default;
+
+    void sample(gba::GbaBus& bus, const Game& game, unsigned field, unsigned room,
+                const Chamber& chamber, const MapImage& image) {
+        namespace tt = treasure_tracker;
+        const int place = tt::current_place.load(std::memory_order_relaxed);
+        if (place < 0) return;
+        const bool contents = gbarecomp::game_option_get(tt::kContentsKey, 0) != 0;
+        std::vector<ChestActor> actors;
+        game.chest_actors(bus, field, room, actors);
+        for (const auto& chest : actors) {
+            const Point pin = chamber.chart_point(actor_position(bus, chest.actor, true), image);
+            if (pin.x < 0) continue;
+            for (std::size_t i = 0; i < tt::all.size(); ++i) {
+                const auto& t = tt::all[i];
+                if (t.flag != chest.flag || t.place != unsigned(place) || t.sub != tt::kChest) continue;
+                const auto row = tt::entry(i, contents);
+                if (!row.taken) {
+                    xy.insert(xy.end(), {pin.x, pin.y});
+                    labels.push_back(tt::entry_description(*tt::game, row, contents));
+                }
+                break;
+            }
+        }
+    }
+};
 
 inline Point party_marker(gba::GbaBus& bus, const Game& game, unsigned field) {
     const auto* io = bus.io().raw();
@@ -75,7 +109,7 @@ inline Point party_marker(gba::GbaBus& bus, const Game& game, unsigned field) {
     // hidden. Its alternate zoom chart in Age has a different coordinate space.
     if (read_flag(bus.ewram_ptr(), 0x11C) ||
         (stock && game.alternate_chart && bus.read16(game.alternate_chart))) return {};
-    const Point at = actor_position(bus, game, field, false);
+    const Point at = party_position(bus, game, field, false);
     if (at.x < 0) return {};
     const Point p = game.project(at.x, at.y);
     return p.x >= 0 && p.x < game.width && p.y >= 0 && p.y < game.height ? p : Point{};
@@ -124,6 +158,8 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     }
     companion_treasure::publish(located && map != 1);
     Point marker;
+    ChestPins chests;
+    static ChestPins last_chests;
     const MapImage* art = nullptr;
     static const MapImage* sent = nullptr;
     static bool changed = false;
@@ -136,12 +172,13 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
             io = ppu->latched_native_line_io() + middle * gba::GbaPpu::kLineIoBytes;
         Chamber chamber{field_game_profile(), bus.ewram_ptr(), io, bus.vram_ptr(), bus.pal_ptr()};
         static MapImage floor, scratch;
-        if (chamber.draw(actor_position(bus, game, field, true), scratch, marker)) {
+        if (chamber.draw(party_position(bus, game, field, true), scratch, marker)) {
             if (floor != scratch) {
                 std::swap(floor, scratch);
                 changed = true;
             }
             art = &floor;
+            chests.sample(bus, game, field, room, chamber, floor);
         }
     } else if (world) {
         marker = party_marker(bus, game, field);
@@ -155,9 +192,10 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     static std::string last_area;
     const char* label = area.empty() ? gbarecomp::ui_text("Unknown area") : area.c_str();
     if (!changed && sent == art && sent_key == key && last.x == marker.x &&
-        last.y == marker.y && last_area == label) return;
+        last.y == marker.y && last_area == label && last_chests == chests) return;
     if (android_set_map(label, key, marker.x, marker.y, art ? art->width : 0, art ? art->height : 0,
-                        art && (changed || art != sent) ? art->pixels.data() : nullptr)) {
+                        art && (changed || art != sent) ? art->pixels.data() : nullptr, chests.xy, chests.labels)) {
+        last_chests = std::move(chests);
         changed = false;
         sent = art;
         sent_key = key;

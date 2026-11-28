@@ -203,14 +203,18 @@ void android_set_djinn_preview(int field, int ticket, const std::vector<std::str
 }
 
 bool android_set_map(const char* area, int location, int x, int y, int width, int height,
-                     const std::uint16_t* pixels) {
-    return companion_call("setExplorationMap", "(Ljava/lang/String;IIIII[S)V",
+                     const std::uint16_t* pixels, const std::vector<int>& chest_xy,
+                     const std::vector<std::string>& chest_labels) {
+    return companion_call("setExplorationMap", "(Ljava/lang/String;IIIII[S[I[Ljava/lang/String;)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto label = env->NewStringUTF(area);
             if (!label) return;
             auto art = pixels ? colors(env, pixels, width * height) : nullptr;
-            if (!env->ExceptionCheck())
-                env->CallVoidMethod(activity, method, label, location, x, y, width, height, art);
+            if (env->ExceptionCheck()) return;
+            auto xy = integers(env, chest_xy);
+            auto type = xy ? env->FindClass("java/lang/String") : nullptr;
+            auto labels = type ? strings(env, type, chest_labels) : nullptr;
+            if (labels) env->CallVoidMethod(activity, method, label, location, x, y, width, height, art, xy, labels);
         });
 }
 
