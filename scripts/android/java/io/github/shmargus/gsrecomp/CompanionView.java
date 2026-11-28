@@ -29,6 +29,8 @@ final class CompanionView extends LinearLayout {
     private CompanionPartyView party;
     private CompanionSettingsView settings;
     private CompanionMapView exploration;
+    private CompanionBattleView battle;
+    private boolean inBattle;
     private CompanionJournalView journal;
 
     CompanionView(Context context, CompanionMapView.Viewport viewport, Consumer<Tab> tab, IntConsumer member, IntConsumer element,
@@ -80,6 +82,8 @@ final class CompanionView extends LinearLayout {
         }
         exploration = new CompanionMapView(c, skin, viewport);
         addView(exploration, -1, -1);
+        battle = new CompanionBattleView(c, skin);
+        addView(battle, -1, -1);
         party = new CompanionPartyView(c, skin, selectMember);
         addView(party, -1, -1);
         journal = new CompanionJournalView(c, skin, selectJournal, selectElement);
@@ -90,7 +94,7 @@ final class CompanionView extends LinearLayout {
 
     void tab(Tab selected) {
         if (skin == null) return;
-        String[] labels = {skin.map, skin.party, skin.journal, skin.settings};
+        String[] labels = {inBattle ? skin.monsters : skin.map, skin.party, skin.journal, skin.settings};
         for (Tab tab : Tab.values()) {
             TextView button = tabs[tab.ordinal()];
             button.setSelected(tab == selected);
@@ -99,10 +103,19 @@ final class CompanionView extends LinearLayout {
         TextView active = tabs[selected.ordinal()];
         active.post(() -> active.requestRectangleOnScreen(
                 new Rect(0, 0, active.getWidth(), active.getHeight()), true));
-        exploration.setVisibility(selected == Tab.Map ? VISIBLE : GONE);
+        exploration.setVisibility(selected == Tab.Map && !inBattle ? VISIBLE : GONE);
+        battle.setVisibility(selected == Tab.Map && inBattle ? VISIBLE : GONE);
         party.setVisibility(selected == Tab.Party ? VISIBLE : GONE);
         journal.setVisibility(selected == Tab.Journal ? VISIBLE : GONE);
         settings.setVisibility(selected == Tab.Settings ? VISIBLE : GONE);
+    }
+
+    void battle(boolean active, int cursor, String[] names, int[] hp, Tab selected) {
+        if (active != inBattle) {
+            inBattle = active;
+            tab(selected);
+        }
+        if (battle != null) battle.show(names, cursor, hp);
     }
 
     void party(CompanionPartyView.Member[] members, int selectedId, int field) {

@@ -20,6 +20,10 @@ public class GameActivity extends CompanionActivity {
     private final CompanionMapView.Viewport mapViewport = new CompanionMapView.Viewport();
     private String area = "";
     private int markerX = -1, markerY = -1;
+    private boolean inBattle;
+    private int enemyCursor = -1;
+    private String[] enemies = {};
+    private int[] enemyHp = {};
     private volatile CompanionSettingsView.Page settingsPage = CompanionSettingsView.Page.Root;
     private CompanionSettingsView.DisplayState displayState;
     private volatile CompanionView.Tab selectedTab = CompanionView.Tab.Map;
@@ -90,6 +94,16 @@ public class GameActivity extends CompanionActivity {
         });
     }
 
+    public void setBattle(boolean active, int cursor, String[] names, int[] hp) {
+        runOnUiThread(() -> {
+            inBattle = active;
+            enemyCursor = cursor;
+            enemies = names;
+            enemyHp = hp;
+            if (companionView != null) companionView.battle(inBattle, enemyCursor, enemies, enemyHp, selectedTab);
+        });
+    }
+
     public void setParty(int field, String herb, String[] names, int[] records, String[] bags, String[] psynergy) {
         runOnUiThread(() -> {
             fieldSession = field;
@@ -147,6 +161,7 @@ public class GameActivity extends CompanionActivity {
 
     private void restore(CompanionView view) {
         view.skin(menuSkin);
+        view.battle(inBattle, enemyCursor, enemies, enemyHp, selectedTab);
         view.tab(selectedTab);
         view.party(party, selectedMember, fieldSession);
         view.audio(volume, mute, maxVolume);

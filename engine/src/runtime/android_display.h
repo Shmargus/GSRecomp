@@ -14,6 +14,9 @@ void android_set_frame_rate(double hz);
 bool android_set_djinn_tracker(const std::string& title, const std::vector<std::string>& elements,
                               const std::vector<std::string>& names, const std::vector<std::string>& locations);
 bool android_set_treasure(const std::string& area, const std::string& progress, const std::vector<std::string>& rows);
+// Rows in formation order. HP is empty when hidden, otherwise current/max pairs.
+bool android_set_battle(bool active, int selected, const std::vector<std::string>& names,
+                        const std::vector<int>& hp);
 
 // Records contain hero ID, current/max HP, current/max PP and Cure's list index (-1 if absent),
 // Cure cost, 15 Herb stack counts and 32 shortcut spell IDs in displayed order.

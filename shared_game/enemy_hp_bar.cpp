@@ -44,7 +44,6 @@ void on_entry(std::uint32_t pc, int (*name_width)(std::uint32_t name)) {
     const std::uint32_t lr = g_cpu.R[14] & ~1u;
     if (pc == g_game.frame_routine_pc && lr == g_game.target_loop_return) {
         const std::uint16_t unit = hovered(g_cpu.R[13]);
-        if (unit == 0) return;
         g_unit.store(unit);
         g_seen_frame.store(runtime_current_frame());
     } else if (pc == g_game.name_draw_pc && lr == g_game.name_draw_return) {
@@ -58,15 +57,18 @@ void on_entry(std::uint32_t pc, int (*name_width)(std::uint32_t name)) {
     }
 }
 
-bool bar(Bar* out) {
+std::uint16_t cursor_unit() {
     const unsigned long long now = runtime_current_frame();
     const unsigned long long seen = g_seen_frame.load();
-    if (!g_installed || seen == 0 || now < seen || now > seen + 1u ||
-        g_name_unit.load() != g_unit.load() ||
-        gbarecomp::game_option_get(kOptionKey, 0) == 0)
+    return seen != 0 && now >= seen && now - seen <= 1u ? g_unit.load() : 0;
+}
+
+bool bar(Bar* out) {
+    const auto unit = cursor_unit();
+    if (!g_installed || !unit || g_name_unit.load() != unit || gbarecomp::game_option_get(kOptionKey, 0) == 0)
         return false;
     const std::uint32_t record = bus_read_u32(g_game.enemy_base_slot) +
-        (g_unit.load() - kFirstEnemy) * kUnitStride;
+        (unit - kFirstEnemy) * kUnitStride;
     out->max_hp = bus_read_u16(record + kMaxHpOffset);
     if (out->max_hp <= 0) return false;
     out->hp = std::min<int>(bus_read_u16(record + kCurrentHpOffset), out->max_hp);

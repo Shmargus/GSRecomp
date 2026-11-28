@@ -87,6 +87,8 @@ void install(const Game& game);
 // Function entries, emulation thread. name_width: the drawn name's width in
 // pixels, from its u16 text at `name`.
 void on_entry(std::uint32_t pc, int (*name_width)(std::uint32_t name));
+// Enemy unit selected this frame, or zero outside enemy targeting.
+std::uint16_t cursor_unit();
 
 // Where the bar goes this frame and what it shows, native pixels; false when
 // none (switch off, not choosing an enemy).
