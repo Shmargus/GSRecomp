@@ -24,7 +24,7 @@ final class CompanionBattleView extends CompanionScrollView {
         addView(rows);
     }
 
-    void show(String[] names, int cursor, int[] targets, int[] hp) {
+    void show(String[] names, int cursor, int affected, int[] targets, int[] hp) {
         Context c = getContext();
         int pad = CompanionSkin.dp(c, 8);
         rows.removeAllViews();
@@ -49,6 +49,13 @@ final class CompanionBattleView extends CompanionScrollView {
             LinearLayout line = new LinearLayout(c);
             line.setGravity(Gravity.CENTER_VERTICAL);
             row.addView(line);
+            if (affected != 0) {
+                TextView mark = skin.label(c, 18, false);
+                mark.setText("✓");
+                mark.setPadding(0, 0, pad, 0);
+                mark.setVisibility((affected & (1 << i)) != 0 ? VISIBLE : INVISIBLE);
+                line.addView(mark);
+            }
             TextView name = skin.label(c, 18, false);
             skin.text(name, names[i], selected);
             name.setSelected(selected);

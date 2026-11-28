@@ -24,6 +24,7 @@ struct Battle {
     std::array<Enemy, kSlots> enemies{};
     unsigned count = 0;
     int selected = -1;
+    int affected_rows = 0;
     bool active = false;
     bool operator==(const Battle&) const = default;
 };
@@ -36,6 +37,30 @@ inline bool battle_block(std::uint32_t address, unsigned bytes) {
 // The frame hook and VBlank sampler both run on the emulation thread.
 inline std::array<int, kSlots> targets{};
 
+// Both games draw their range markers from the same picker locals. The list
+// starts with the center, followed by the other units in reach. Input can
+// already have moved the cursor at the frame hook, so keep the displayed
+// center and its markers together until the game redraws them.
+struct Preview {
+    unsigned units = 0;
+    std::uint16_t center = 0;
+};
+inline Preview preview;
+
+inline Preview read_preview(std::uint32_t sp, unsigned range) {
+    constexpr unsigned kMarkerCountSp = 0x40, kMarkerListSp = 0xac;
+    Preview result;
+    const auto count = bus_read_u32(sp + kMarkerCountSp);
+    if (range <= 1 || count > kSlots) return result;
+    for (unsigned i = 0; i < count; ++i) {
+        const auto id = bus_read_u16(sp + kMarkerListSp + 2 * i);
+        if (id < hp::kFirstEnemy || id > hp::kLastEnemy) continue;
+        result.units |= 1u << (id - hp::kFirstEnemy);
+        if (i == 0 && range != 0xff) result.center = id;
+    }
+    return result;
+}
+
 inline std::uint16_t poll_cursor(const hp::Game& game, std::uint32_t sp, std::uint16_t unit) {
     static unsigned next_key = 0;
     const int request = android_take_battle_target();
@@ -43,7 +68,9 @@ inline std::uint16_t poll_cursor(const hp::Game& game, std::uint32_t sp, std::ui
     targets.fill(0);
     // Range 0xff (all targets) bypasses the game's directional-input handler.
     constexpr unsigned kRangeSp = 0x54, kFlagsSp = 0x38;
-    if (!unit || bus_read_u32(sp + kRangeSp) == 0xff) return unit;
+    const auto range = bus_read_u32(sp + kRangeSp);
+    preview = unit ? read_preview(sp, range) : Preview{};
+    if (!unit || range == 0xff) return unit;
     const auto count = bus_read_u32(sp + hp::kCandidateCountSp);
     if (count > kSlots) return unit;
     const auto list = bus_read_u32(sp + game.candidate_list_sp);
@@ -84,6 +111,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t e
     if (battle_block(base, kSlots * hp::kUnitStride)) {
         const bool show_hp = gbarecomp::game_option_get(hp::kOptionKey, 0) != 0;
         const auto cursor = hp::cursor_unit();
+        const auto center = cursor && preview.units ? preview.center : cursor;
         for (int i = 0; i < battle_retarget::kListMax && battle.count < kSlots; ++i) {
             const auto unit = bus.read16(context + battle_retarget::kEnemyList + 2 * i);
             if (unit == 0xFF) break;
@@ -101,7 +129,9 @@ inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t e
                 enemy.maximum = bus.read16(record + hp::kMaxHpOffset);
                 enemy.current = std::min<int>(current, enemy.maximum);
             }
-            if (unit == cursor) battle.selected = static_cast<int>(battle.count);
+            if (unit == center) battle.selected = static_cast<int>(battle.count);
+            if (cursor && (preview.units & (1u << (unit - hp::kFirstEnemy))))
+                battle.affected_rows |= 1 << battle.count;
             ++battle.count;
         }
     }
@@ -120,6 +150,6 @@ inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t e
             health.push_back(enemy.maximum);
         }
     }
-    if (android_set_battle(battle.active, battle.selected, names, keys, health)) last = battle;
+    if (android_set_battle(battle.active, battle.selected, battle.affected_rows, names, keys, health)) last = battle;
 }
 } // namespace gsr::companion_battle

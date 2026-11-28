@@ -147,15 +147,15 @@ bool android_set_treasure(const std::string& area, const std::string& progress, 
         });
 }
 
-bool android_set_battle(bool active, int selected, const std::vector<std::string>& names,
+bool android_set_battle(bool active, int selected, int affected_rows, const std::vector<std::string>& names,
                         const std::vector<int>& targets, const std::vector<int>& hp) {
-    return companion_call("setBattle", "(ZI[Ljava/lang/String;[I[I)V",
+    return companion_call("setBattle", "(ZII[Ljava/lang/String;[I[I)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto type = env->FindClass("java/lang/String");
             auto rows = type ? strings(env, type, names) : nullptr;
             auto keys = rows ? integers(env, targets) : nullptr;
             auto values = keys ? integers(env, hp) : nullptr;
-            if (values) env->CallVoidMethod(activity, method, active, selected, rows, keys, values);
+            if (values) env->CallVoidMethod(activity, method, active, selected, affected_rows, rows, keys, values);
         });
 }
 
