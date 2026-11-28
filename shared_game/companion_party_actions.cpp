@@ -79,7 +79,7 @@ bool apply_action(gba::GbaBus& bus, const CompanionPartyRequest& request) {
 } // namespace
 
 unsigned field_item_ability(gba::GbaBus& bus, unsigned item_id) {
-    if (item_id != kHerb && item_id != kAntidote) return 0;
+    if (!supports_field_item(item_id)) return 0;
     // The installed inventory profile maps both the item table and stack removal.
     const auto* inventory = save_editor::state.game;
     if (!inventory || !inventory->items || !inventory->remove_pc) return 0;
@@ -87,7 +87,7 @@ unsigned field_item_ability(gba::GbaBus& bus, unsigned item_id) {
     if (bus.read8(item + random_weapons::kUse) != 1) return 0;
     const unsigned id = bus.read16(item + 0x28) & radial::kIdMask;
     if (item_id == kHerb) return single_ally_ability(bus, id, 0xC1) ? id : 0;
-    return status_recovery(bus, id, 3) ? id : 0;
+    return status_recovery(bus, id, item_id == kWaterOfLife ? 5 : 3) ? id : 0;
 }
 
 int field_recovery_cost(gba::GbaBus& bus, unsigned id) {

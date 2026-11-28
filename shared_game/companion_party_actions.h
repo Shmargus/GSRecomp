@@ -16,7 +16,10 @@ int field_spell_cost(gba::GbaBus& bus, unsigned id); // -1 for inspection-only a
 constexpr unsigned kPurePly = 95, kCurePoison = 99, kRevive = 101;
 int field_recovery_cost(gba::GbaBus& bus, unsigned id);
 
-constexpr unsigned kHerb = 180, kAntidote = 187;
+constexpr unsigned kHerb = 180, kAntidote = 187, kWaterOfLife = 189;
+constexpr bool supports_field_item(unsigned item) {
+    return item == kHerb || item == kAntidote || item == kWaterOfLife;
+}
 // Keep the equipped and broken flags when matching a usable stack.
 constexpr unsigned kStackItemMask = 0x7FF;
 unsigned field_item_ability(gba::GbaBus& bus, unsigned item);

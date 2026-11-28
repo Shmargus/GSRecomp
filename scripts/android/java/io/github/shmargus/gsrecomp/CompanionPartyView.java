@@ -38,9 +38,14 @@ final class CompanionPartyView extends CompanionScrollView {
             this.psynergy = psynergy;
         }
 
-        boolean isAntidote(int slot) {
+        int itemTarget(int slot) {
             // The low nine bits of the cartridge stack word identify the item.
-            return (fieldItems[slot] & 0x1FF) == 187;
+            switch (fieldItems[slot] & 0x1FF) {
+                case 180: return HEAL_TARGET;   // Herb
+                case 187: return POISON_TARGET; // Antidote
+                case 189: return REVIVE_TARGET; // Water of Life
+                default: return 0;
+            }
         }
 
         boolean accepts(int target) {
@@ -198,9 +203,9 @@ final class CompanionPartyView extends CompanionScrollView {
         return button;
     }
 
-    private void showItems(LinearLayout items, Member member, boolean hasHealTarget, boolean hasPoisonTarget) {
+    private void showItems(LinearLayout items, Member member, int availableTargets) {
         // A stat change between touch-down and release must preserve the button.
-        String key = member.id + "/" + field + "/" + hasHealTarget + "/" + hasPoisonTarget + "/" +
+        String key = member.id + "/" + field + "/" + availableTargets + "/" +
                 Arrays.toString(member.fieldItems) + Arrays.toString(member.bag);
         if (key.equals(items.getTag())) return;
         items.setTag(key);
@@ -211,7 +216,7 @@ final class CompanionPartyView extends CompanionScrollView {
             if (label.isEmpty()) continue;
             if (field != 0 && member.fieldItems[slot] != 0) {
                 TextView button = actionButton(member, label, slot, 0);
-                setAvailable(button, member.isAntidote(slot) ? hasPoisonTarget : hasHealTarget);
+                setAvailable(button, (availableTargets & member.itemTarget(slot)) != 0);
                 items.addView(button);
             } else addListText(items, label);
         }
@@ -341,8 +346,7 @@ final class CompanionPartyView extends CompanionScrollView {
         for (Member member : members) availableTargets |= member.fieldTargets;
         int requiredTarget = 0;
         if (targeting != null) {
-            requiredTarget = targetedSpell != 0 ? spellTarget(targetedSpell) :
-                    targeting.isAntidote(actionSlot) ? POISON_TARGET : HEAL_TARGET;
+            requiredTarget = targetedSpell != 0 ? spellTarget(targetedSpell) : targeting.itemTarget(actionSlot);
             boolean available = false;
             for (Member m : members) {
                 if (m.id == targeting.id)
@@ -404,8 +408,7 @@ final class CompanionPartyView extends CompanionScrollView {
             boolean expanded = selected && !choosingAction && !aiming && !choosingMember && targeting == null;
             details.setVisibility(expanded ? VISIBLE : GONE);
             if (expanded) {
-                showItems((LinearLayout) details.getChildAt(0), member,
-                        (availableTargets & HEAL_TARGET) != 0, (availableTargets & POISON_TARGET) != 0);
+                showItems((LinearLayout) details.getChildAt(0), member, availableTargets);
                 showSpells((LinearLayout) details.getChildAt(1), member, availableTargets);
             }
         }

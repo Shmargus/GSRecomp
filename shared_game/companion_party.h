@@ -80,7 +80,7 @@ inline std::string item_label(std::uint16_t word) {
     std::string label = name ? name : "#" + std::to_string(item);
     const auto count = random_weapons::item_count(word);
     const auto stack_item = word & kStackItemMask;
-    if (count > 1 || stack_item == kHerb || stack_item == kAntidote) label += " x" + std::to_string(count);
+    if (count > 1 || supports_field_item(stack_item)) label += " x" + std::to_string(count);
     if (word & random_weapons::kEquipped) label += " [E]";
     return label;
 }
@@ -162,8 +162,6 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     // The title screen can retain the previous game's character records.
     unsigned joined = bus.read16(map_number) == 1 ? 0 : bus.read8(game->joined);
     const unsigned count = std::popcount(joined);
-    const bool usable_herb = field_item_ability(bus, kHerb) != 0;
-    const bool usable_antidote = field_item_ability(bus, kAntidote) != 0;
     for (unsigned i = 0; i < count; ++i) {
         const unsigned id = bus.read8(game->order + i);
         if (id >= party.members.size() || !(joined & (1u << id))) continue;
@@ -183,8 +181,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         for (unsigned slot = 0; slot < member.bag.size(); ++slot) {
             const auto word = random_weapons::item_slot(bus, record, slot);
             const auto item = word & kStackItemMask;
-            if ((usable_herb && item == kHerb) || (usable_antidote && item == kAntidote))
-                member.field_items[slot] = word;
+            if (field_item_ability(bus, item)) member.field_items[slot] = word;
             member.bag[slot] = word;
         }
         read_psynergy(bus, record, member);
