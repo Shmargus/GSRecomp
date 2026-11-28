@@ -26,8 +26,9 @@ public class GameActivity extends CompanionActivity {
     private String[] enemies = {};
     private int[] enemyTargets = {};
     private int[] enemyHp = {};
-    private int spellActor = -1, spellCursor = -1, firstSpellKey;
-    private String[] battleSpells = {};
+    private boolean battleItems;
+    private int listActor = -1, listCursor = -1, firstListKey;
+    private String[] battleRowNames = {};
     private int allyCursor = -1;
     private int[] allyTargets = {};
     private volatile CompanionSettingsView.Page settingsPage = CompanionSettingsView.Page.Root;
@@ -115,13 +116,14 @@ public class GameActivity extends CompanionActivity {
         });
     }
 
-    public void setBattleSpells(int actor, int cursor, int firstKey, String[] names) {
+    public void setBattleList(boolean items, int actor, int cursor, int firstKey, String[] names) {
         runOnUiThread(() -> {
-            spellActor = actor;
-            spellCursor = cursor;
-            firstSpellKey = firstKey;
-            battleSpells = names;
-            if (companionView != null) companionView.battleSpells(actor, cursor, firstKey, names);
+            battleItems = items;
+            listActor = actor;
+            listCursor = cursor;
+            firstListKey = firstKey;
+            battleRowNames = names;
+            if (companionView != null) companionView.setBattleList(items, actor, cursor, firstKey, names);
         });
     }
 
@@ -183,7 +185,7 @@ public class GameActivity extends CompanionActivity {
     private void restore(CompanionView view) {
         view.skin(menuSkin);
         view.battle(inBattle, enemyCursor, affectedRows, enemies, enemyTargets, enemyHp, allyCursor, allyTargets, selectedTab);
-        view.battleSpells(spellActor, spellCursor, firstSpellKey, battleSpells);
+        view.setBattleList(battleItems, listActor, listCursor, firstListKey, battleRowNames);
         view.tab(selectedTab);
         view.party(party, selectedMember, fieldSession);
         view.audio(volume, mute, maxVolume);

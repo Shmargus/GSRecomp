@@ -1,7 +1,7 @@
 // Read the same joined flags, display order and character records as the field menu.
 #pragma once
 #include "android_display.h"
-#include "companion_battle_spells.h"
+#include "companion_battle_list.h"
 #include "companion_party_actions.h"
 #include "party_window_fade.h"
 #include "radial_psynergy.h"
@@ -65,13 +65,28 @@ inline const std::string& psynergy_name(gba::GbaBus& bus, unsigned id) {
     return it->second;
 }
 
-inline void publish_battle_spells(gba::GbaBus& bus) {
-    const auto& picker = companion_battle_spells::current;
-    static companion_battle_spells::Picker last;
+inline std::string item_label(std::uint16_t word) {
+    const auto item = word & random_weapons::kItemMask;
+    if (!item) return {};
+    const char* name = tracker_text::decoded_reward_name(item, false);
+    std::string label = name ? name : "#" + std::to_string(item);
+    const auto count = random_weapons::item_count(word);
+    if (count > 1 || herb_count(word)) label += " x" + std::to_string(count);
+    if (word & random_weapons::kEquipped) label += " [E]";
+    return label;
+}
+
+inline void publish_battle_list(gba::GbaBus& bus) {
+    const auto& picker = companion_battle_list::current;
+    static companion_battle_list::Picker last;
     if (picker == last) return;
     std::vector<std::string> names;
     for (unsigned i = 0; i < picker.list.count; ++i) {
         const auto id = picker.list.ids[i];
+        if (picker.list.items) {
+            names.push_back(item_label(id));
+            continue;
+        }
         auto label = psynergy_name(bus, id);
         if (radial_psynergy::game && id < radial_psynergy::game->ability_count) {
             const int cost = bus.read8(radial_psynergy::ability(id) + radial_psynergy::kCostOffset);
@@ -79,7 +94,7 @@ inline void publish_battle_spells(gba::GbaBus& bus) {
         }
         names.push_back(std::move(label));
     }
-    if (android_set_battle_spells(picker.list.actor, picker.cursor, picker.first_key, names)) last = picker;
+    if (android_set_battle_list(picker.list.items, picker.list.actor, picker.cursor, picker.first_key, names)) last = picker;
 }
 
 inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
@@ -90,7 +105,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     if (!game || now < next) return;
     next = now + std::chrono::milliseconds(100);
 
-    publish_battle_spells(bus);
+    publish_battle_list(bus);
     Party party;
     party.field = field_session();
     const auto cure_id = radial_psynergy::kCure;
@@ -136,14 +151,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         records.insert(records.end(), member.herbs.begin(), member.herbs.end());
         // One label per physical slot keeps a usable stack in its stock bag position.
         for (const auto word : member.bag) {
-            auto& label = bags.emplace_back();
-            const auto item = word & random_weapons::kItemMask;
-            if (!item) continue;
-            const char* name = tracker_text::decoded_reward_name(item, false);
-            label = name ? name : "#" + std::to_string(item);
-            const auto count = random_weapons::item_count(word);
-            if (count > 1 || herb_count(word)) label += " x" + std::to_string(count);
-            if (word & random_weapons::kEquipped) label += " [E]";
+            bags.push_back(item_label(word));
         }
         auto& spells = psynergy.emplace_back();
         std::array<int, radial_psynergy::kAbilitySlots> shortcuts{};

@@ -122,8 +122,8 @@ final class CompanionView extends LinearLayout {
         if (party != null) party.battleTargets(allyCursor, allyTargets);
     }
 
-    void battleSpells(int actor, int cursor, int firstKey, String[] names) {
-        if (party != null) party.battleSpells(actor, cursor, firstKey, names);
+    void setBattleList(boolean items, int actor, int cursor, int firstKey, String[] names) {
+        if (party != null) party.setBattleList(items, actor, cursor, firstKey, names);
     }
 
     void party(CompanionPartyView.Member[] members, int selectedId, int field) {

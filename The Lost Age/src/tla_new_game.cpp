@@ -91,7 +91,7 @@
 #include "runtime_arm.h"
 #include "runtime_bus_bridge.h"
 #ifdef __ANDROID__
-#include "../../shared_game/companion_battle_spells.h"
+#include "../../shared_game/companion_battle_list.h"
 #endif
 #include "tla.h"
 #include "../../shared_game/autosave.h"
@@ -980,7 +980,7 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
     }
     if (pc == TLA_ROM(0x08013560u)) {
 #ifdef __ANDROID__
-        gsr::companion_battle_spells::frame(gsr::companion_battle_spells::Layout::Age,
+        gsr::companion_battle_list::frame(gsr::companion_battle_list::Layout::Age,
             TLA_ROM(0x0804A32Eu), TLA_ROM(0x0804C354u));
 #endif
         hold_frame_entry();

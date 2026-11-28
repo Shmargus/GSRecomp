@@ -52,7 +52,7 @@ final class CompanionPartyView extends CompanionScrollView {
     private int selectedId = -1, field;
     private Member targeting;
     private final LinearLayout battleList;
-    private int spellActor = -1, spellCursor = -1, firstSpellKey;
+    private int listActor = -1, listCursor = -1, firstListKey;
     private int allyCursor = -1;
     private int[] allyTargets = {};
     private static final int CURE = -1;
@@ -122,7 +122,7 @@ final class CompanionPartyView extends CompanionScrollView {
         row.setMinimumHeight(CompanionSkin.dp(c, 48));
         row.setBackground(skin.frame(c, true));
         onTap(row, v -> {
-            if (spellActor >= 0) return;
+            if (listActor >= 0) return;
             int id = (Integer) v.getTag();
             if (allyCursor >= 0) {
                 if (allyTargets[id] != 0) CompanionView.requestBattleTarget(allyTargets[id]);
@@ -241,27 +241,28 @@ final class CompanionPartyView extends CompanionScrollView {
         list.addView(label);
     }
 
-    void battleSpells(int actor, int cursor, int firstKey, String[] names) {
-        if (firstKey != firstSpellKey) {
+    void setBattleList(boolean items, int actor, int cursor, int firstKey, String[] names) {
+        if (firstKey != firstListKey) {
             cancelTap();
-            firstSpellKey = firstKey;
+            firstListKey = firstKey;
+            setText((TextView) battleList.getChildAt(0), items ? skin.items : skin.psynergy, false);
             battleList.removeViews(1, battleList.getChildCount() - 1);
             for (int i = 0; i < names.length; i++) {
                 int key = firstKey - i;
-                TextView spell = skin.label(getContext(), 18, true);
-                onTap(spell, v -> {
-                    if (firstSpellKey == firstKey && v.isShown()) CompanionView.requestBattleTarget(key);
+                TextView row = skin.label(getContext(), 18, true);
+                onTap(row, v -> {
+                    if (firstListKey == firstKey && v.isShown()) CompanionView.requestBattleTarget(key);
                 });
-                battleList.addView(spell);
+                battleList.addView(row);
             }
         }
-        spellActor = actor;
-        spellCursor = cursor;
+        listActor = actor;
+        listCursor = cursor;
         if (actor >= 0) targeting = null;
         for (int i = 0; i < names.length; i++) {
-            TextView spell = (TextView) battleList.getChildAt(1 + i);
-            spell.setSelected(i == cursor);
-            setText(spell, names[i], i == cursor);
+            TextView row = (TextView) battleList.getChildAt(1 + i);
+            row.setSelected(i == cursor);
+            setText(row, names[i], i == cursor);
         }
         show(members, selectedId, field);
     }
@@ -301,9 +302,9 @@ final class CompanionPartyView extends CompanionScrollView {
                 cancelTap();
             }
         }
-        boolean choosingSpell = spellActor >= 0;
-        boolean aiming = !choosingSpell && allyCursor >= 0;
-        battleList.setVisibility(choosingSpell ? VISIBLE : GONE);
+        boolean choosingAction = listActor >= 0;
+        boolean aiming = !choosingAction && allyCursor >= 0;
+        battleList.setVisibility(choosingAction ? VISIBLE : GONE);
         cancel.setVisibility(aiming ? GONE : VISIBLE);
         targetBar.setVisibility(aiming || targeting != null ? VISIBLE : GONE);
         empty.setVisibility(members.length == 0 ? VISIBLE : GONE);
@@ -313,13 +314,13 @@ final class CompanionPartyView extends CompanionScrollView {
         if (table.getChildCount() > childCount)
             table.removeViews(childCount, table.getChildCount() - childCount);
         int highlightedId = aiming ? allyCursor : selectedId;
-        if (choosingSpell) highlightedId = spellActor;
+        if (choosingAction) highlightedId = listActor;
         for (int i = 0; i < members.length; i++) {
             Member member = members[i];
             TableRow row = (TableRow) table.getChildAt(1 + 2 * i);
             TableRow details = (TableRow) table.getChildAt(2 + 2 * i);
-            row.setVisibility(!choosingSpell || member.id == spellActor ? VISIBLE : GONE);
-            row.setClickable(!choosingSpell);
+            row.setVisibility(!choosingAction || member.id == listActor ? VISIBLE : GONE);
+            row.setClickable(!choosingAction);
             boolean selected = member.id == highlightedId;
             if (!Integer.valueOf(member.id).equals(row.getTag())) cancelTap();
             row.setTag(member.id);
@@ -328,7 +329,7 @@ final class CompanionPartyView extends CompanionScrollView {
             setText((TextView) row.getChildAt(0), member.name, selected);
             setText((TextView) row.getChildAt(1), member.hp, false);
             setText((TextView) row.getChildAt(2), member.pp, false);
-            boolean expanded = selected && !choosingSpell && !aiming && targeting == null;
+            boolean expanded = selected && !choosingAction && !aiming && targeting == null;
             details.setVisibility(expanded ? VISIBLE : GONE);
             if (expanded) {
                 showItems((LinearLayout) details.getChildAt(0), member, hasHealTarget);
@@ -341,7 +342,7 @@ final class CompanionPartyView extends CompanionScrollView {
     private void revealBattleTarget() {
         if (table == null || !isShown()) return;
         View row;
-        if (spellCursor >= 0) row = battleList.getChildAt(1 + spellCursor);
+        if (listCursor >= 0) row = battleList.getChildAt(1 + listCursor);
         else if (allyCursor >= 0) row = table.findViewWithTag(allyCursor);
         else return;
         if (row != null) row.post(() -> {
