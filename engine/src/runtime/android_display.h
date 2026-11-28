@@ -27,7 +27,7 @@ bool android_set_battle(bool active, int selected, int affected_rows, const std:
 bool android_set_battle_list(int kind, int actor, int cursor, int first_key, const std::vector<std::string>& names,
                              const std::vector<int>& list_members);
 
-// Records contain hero ID, current/max HP, current/max PP, a poison flag,
+// Records contain hero ID, current/max HP, current/max PP, field recovery target flags,
 // 15 field item stack words (zero for other slots), and 32 field spell IDs in displayed order.
 // A negative spell ID means the member lacks PP, zero means no field shortcut.
 // field is the current field-control session, or zero while Party is inspection-only.

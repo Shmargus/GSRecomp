@@ -18,9 +18,9 @@ bool single_ally_ability(gba::GbaBus& bus, unsigned id, unsigned kind) {
            (bus.read8(row + 1) & 0xCF) == kind;
 }
 
-bool cures_poison(gba::GbaBus& bus, unsigned id) {
-    // The field executor dispatches status recovery by ability byte 3 (3 clears poison).
-    return single_ally_ability(bus, id, 0xC2) && bus.read8(radial::ability(id) + 3) == 3;
+bool status_recovery(gba::GbaBus& bus, unsigned id, unsigned effect) {
+    // The field executor dispatches by ability byte 3 (3 clears poison, 5 revives).
+    return single_ally_ability(bus, id, 0xC2) && bus.read8(radial::ability(id) + 3) == effect;
 }
 
 bool apply_action(gba::GbaBus& bus, const CompanionPartyRequest& request) {
@@ -87,14 +87,15 @@ unsigned field_item_ability(gba::GbaBus& bus, unsigned item_id) {
     if (bus.read8(item + random_weapons::kUse) != 1) return 0;
     const unsigned id = bus.read16(item + 0x28) & radial::kIdMask;
     if (item_id == kHerb) return single_ally_ability(bus, id, 0xC1) ? id : 0;
-    return cures_poison(bus, id) ? id : 0;
+    return status_recovery(bus, id, 3) ? id : 0;
 }
 
 int field_recovery_cost(gba::GbaBus& bus, unsigned id) {
     // The three Cure spells are followed by the three Ply spells in both cartridges.
     if (id >= radial::kCure && id <= kPurePly && single_ally_ability(bus, id, 0xC1))
         return bus.read8(radial::ability(id) + radial::kCostOffset);
-    if (id == kCurePoison && cures_poison(bus, id))
+    if ((id == kCurePoison && status_recovery(bus, id, 3)) ||
+        (id == kRevive && status_recovery(bus, id, 5)))
         return bus.read8(radial::ability(id) + radial::kCostOffset);
     return -1;
 }

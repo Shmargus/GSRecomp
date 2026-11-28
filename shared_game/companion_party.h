@@ -1,6 +1,7 @@
 // Read the same joined flags, display order and character records as the field menu.
 #pragma once
 #include "android_display.h"
+#include "challenge_mode.h"
 #include "companion_battle_list.h"
 #include "companion_party_actions.h"
 #include "djinn_tracker.h"
@@ -15,11 +16,14 @@
 #include <unordered_map>
 
 namespace gsr::companion_party {
+// Bit values shared with CompanionPartyView.
+enum FieldTarget { HealTarget = 1, PoisonTarget = 2, ReviveTarget = 4 };
+
 struct Member {
     unsigned id{};
     std::array<char, 13> name{}; // 12 cartridge bytes plus a terminator
     std::array<int, 4> stats{}; // current HP, maximum HP, current PP, maximum PP
-    bool poisoned = false;
+    int field_targets = 0;
     std::array<std::uint16_t, random_weapons::kItemSlots> bag{};
     std::array<std::uint16_t, radial_psynergy::kAbilitySlots> psynergy{};
     std::array<std::uint16_t, random_weapons::kItemSlots> field_items{};
@@ -31,6 +35,7 @@ struct Party {
     int field = 0;
     std::array<int, kPurePly - radial_psynergy::kCure + 1> heal_costs{};
     int cure_poison_cost = -1;
+    int revive_cost = -1;
     unsigned count = 0;
     bool operator==(const Party&) const = default;
 };
@@ -153,6 +158,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     for (unsigned id = radial_psynergy::kCure; id <= kPurePly; ++id)
         party.heal_costs[id - radial_psynergy::kCure] = field_recovery_cost(bus, id);
     party.cure_poison_cost = field_recovery_cost(bus, kCurePoison);
+    party.revive_cost = field_recovery_cost(bus, kRevive);
     // The title screen can retain the previous game's character records.
     unsigned joined = bus.read16(map_number) == 1 ? 0 : bus.read8(game->joined);
     const unsigned count = std::popcount(joined);
@@ -171,7 +177,9 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         }
         member.stats = {bus.read16(record + game->hp_offset), bus.read16(record + 0x34),
                         static_cast<std::int16_t>(bus.read16(record + radial_psynergy::kPp)), bus.read16(record + 0x36)};
-        member.poisoned = bus.read8(record + kPoisonOffset) != 0;
+        if (member.stats[0] > 0 && member.stats[0] < member.stats[1]) member.field_targets |= HealTarget;
+        if (bus.read8(record + kPoisonOffset)) member.field_targets |= PoisonTarget;
+        if (member.stats[0] == 0 && !challenge::excluded(id)) member.field_targets |= ReviveTarget;
         for (unsigned slot = 0; slot < member.bag.size(); ++slot) {
             const auto word = random_weapons::item_slot(bus, record, slot);
             const auto item = word & kStackItemMask;
@@ -191,7 +199,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         names.push_back(tracker_text::utf8(member.name.data()));
         records.push_back(member.id);
         records.insert(records.end(), member.stats.begin(), member.stats.end());
-        records.push_back(member.poisoned);
+        records.push_back(member.field_targets);
         records.insert(records.end(), member.field_items.begin(), member.field_items.end());
         // One label per physical slot keeps a usable stack in its stock bag position.
         for (const auto word : member.bag) {
@@ -209,6 +217,8 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
                 cost = party.heal_costs[id - radial_psynergy::kCure];
             else if (id == kCurePoison)
                 cost = party.cure_poison_cost;
+            else if (id == kRevive)
+                cost = party.revive_cost;
             else
                 cost = field_spell_cost(bus, id);
             if (cost >= 0) {
