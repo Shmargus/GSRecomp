@@ -22,9 +22,10 @@ final class CompanionPartyView extends ScrollView {
         final boolean canReceiveHeal, canCastCure;
         final int[] herbs;
         final String herbName;
-        final String name, hp, pp, equipment, psynergy;
+        final String[] bag;
+        final String name, hp, pp, psynergy;
 
-        Member(String name, int[] records, int index, String equipment, String psynergy, String herbName) {
+        Member(String name, int[] records, int index, String[] bags, String psynergy, String herbName) {
             int at = index * (HERBS_OFFSET + INVENTORY_SLOTS);
             this.herbs = Arrays.copyOfRange(records, at + HERBS_OFFSET, at + HERBS_OFFSET + INVENTORY_SLOTS);
             this.herbName = herbName;
@@ -37,7 +38,7 @@ final class CompanionPartyView extends ScrollView {
             pp = currentPp + "/" + records[at + 4];
             cureIndex = records[at + 5];
             canCastCure = cureIndex >= 0 && cureCost >= 0 && currentPp >= cureCost;
-            this.equipment = equipment;
+            this.bag = Arrays.copyOfRange(bags, index * INVENTORY_SLOTS, (index + 1) * INVENTORY_SLOTS);
             this.psynergy = psynergy;
         }
     }
@@ -129,7 +130,6 @@ final class CompanionPartyView extends ScrollView {
         LinearLayout items = new LinearLayout(c);
         items.setOrientation(LinearLayout.VERTICAL);
         items.setPadding(inset, inset, inset, inset);
-        items.addView(skin.label(c, 18, false));
         details.addView(items);
         LinearLayout spells = new LinearLayout(c);
         spells.setOrientation(LinearLayout.VERTICAL);
@@ -199,23 +199,22 @@ final class CompanionPartyView extends ScrollView {
     }
 
     private void showItems(LinearLayout items, Member member, boolean hasHealTarget) {
-        setText((TextView) items.getChildAt(0), skin.equipment + "\n" +
-                (member.equipment.isEmpty() ? skin.none : member.equipment), false);
         // A stat change between touch-down and release must preserve the button.
-        String key = member.id + "/" + field + "/" + hasHealTarget + "/" + member.herbName + Arrays.toString(member.herbs);
+        String key = member.id + "/" + field + "/" + hasHealTarget + "/" + Arrays.toString(member.herbs) + Arrays.toString(member.bag);
         if (key.equals(items.getTag())) return;
         items.setTag(key);
-        items.removeViews(1, items.getChildCount() - 1);
-        for (int slot = 0; slot < member.herbs.length; slot++) {
-            int count = member.herbs[slot];
-            if (count == 0) continue;
-            String label = member.herbName + " x" + count;
-            if (field != 0) {
+        items.removeAllViews();
+        addListText(items, skin.items);
+        for (int slot = 0; slot < member.bag.length; slot++) {
+            String label = member.bag[slot];
+            if (label.isEmpty()) continue;
+            if (field != 0 && member.herbs[slot] > 0) {
                 TextView herb = actionButton(member, label, slot);
                 setAvailable(herb, hasHealTarget);
                 items.addView(herb);
             } else addListText(items, label);
         }
+        if (items.getChildCount() == 1) addListText(items, skin.none);
     }
 
     private void showSpells(LinearLayout list, Member member, boolean hasHealTarget) {

@@ -17,7 +17,7 @@ struct Member {
     unsigned id{};
     std::array<char, 13> name{}; // 12 cartridge bytes plus a terminator
     std::array<int, 4> stats{}; // current HP, maximum HP, current PP, maximum PP
-    std::array<std::uint16_t, random_weapons::kItemSlots> equipped{};
+    std::array<std::uint16_t, random_weapons::kItemSlots> bag{};
     std::array<std::uint16_t, radial_psynergy::kAbilitySlots> psynergy{};
     std::array<int, random_weapons::kItemSlots> herbs{};
     bool operator==(const Member&) const = default;
@@ -94,19 +94,17 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         }
         member.stats = {bus.read16(record + game->hp_offset), bus.read16(record + 0x34),
                         static_cast<std::int16_t>(bus.read16(record + radial_psynergy::kPp)), bus.read16(record + 0x36)};
-        unsigned worn = 0;
-        for (unsigned slot = 0; slot < member.equipped.size(); ++slot) {
+        for (unsigned slot = 0; slot < member.bag.size(); ++slot) {
             const auto word = random_weapons::item_slot(bus, record, slot);
             if (usable_herb) member.herbs[slot] = herb_count(word);
-            const auto item = word & random_weapons::kItemMask;
-            if ((word & random_weapons::kEquipped) && item) member.equipped[worn++] = item;
+            member.bag[slot] = word;
         }
         read_psynergy(bus, record, member);
     }
 
     static Party last;
     if (party == last) return;
-    std::vector<std::string> names, equipment, psynergy;
+    std::vector<std::string> names, bags, psynergy;
     std::vector<int> records;
     for (unsigned i = 0; i < party.count; ++i) {
         const auto& member = party.members[i];
@@ -117,12 +115,16 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         records.push_back(cure == member.psynergy.end() ? -1 : static_cast<int>(cure - member.psynergy.begin()));
         records.push_back(party.cure_cost);
         records.insert(records.end(), member.herbs.begin(), member.herbs.end());
-        auto& list = equipment.emplace_back();
-        for (auto item : member.equipped) {
-            if (!item) break;
-            if (!list.empty()) list += '\n';
+        // One label per physical slot keeps a usable stack in its stock bag position.
+        for (const auto word : member.bag) {
+            auto& label = bags.emplace_back();
+            const auto item = word & random_weapons::kItemMask;
+            if (!item) continue;
             const char* name = tracker_text::decoded_reward_name(item, false);
-            list += name ? name : "#" + std::to_string(item);
+            label = name ? name : "#" + std::to_string(item);
+            const auto count = random_weapons::item_count(word);
+            if (count > 1 || herb_count(word)) label += " x" + std::to_string(count);
+            if (word & random_weapons::kEquipped) label += " [E]";
         }
         auto& spells = psynergy.emplace_back();
         for (auto id : member.psynergy) {
@@ -134,6 +136,6 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         }
     }
     const char* herb = tracker_text::decoded_reward_name(kHerb, false);
-    if (android_set_party(party.field, herb ? herb : "#180", names, records, equipment, psynergy)) last = party;
+    if (android_set_party(party.field, herb ? herb : "#180", names, records, bags, psynergy)) last = party;
 }
 } // namespace gsr::companion_party

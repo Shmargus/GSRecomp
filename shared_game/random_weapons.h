@@ -56,6 +56,8 @@ constexpr std::uint32_t kItems = 0xD8u;
 constexpr unsigned kItemSlots = 15;
 constexpr std::uint16_t kEquipped = 0x200u, kItemMask = 0x1FFu;
 
+inline unsigned item_count(std::uint16_t word) { return (word >> 11) + 1u; }
+
 inline std::uint16_t item_slot(gba::GbaBus& bus, std::uint32_t record, unsigned slot) {
     return bus.read16(record + kItems + slot * 2u);
 }

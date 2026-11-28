@@ -142,13 +142,13 @@ bool android_set_treasure(const std::string& area, const std::string& progress, 
 }
 
 bool android_set_party(int field, const char* herb_name, const std::vector<std::string>& names, const std::vector<int>& records,
-                       const std::vector<std::string>& equipment, const std::vector<std::string>& psynergy) {
+                       const std::vector<std::string>& bags, const std::vector<std::string>& psynergy) {
     return companion_call("setParty", "(ILjava/lang/String;[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto type = env->FindClass("java/lang/String");
             auto herb = type ? env->NewStringUTF(herb_name) : nullptr;
             auto members = herb ? strings(env, type, names) : nullptr;
-            auto items = members ? strings(env, type, equipment) : nullptr;
+            auto items = members ? strings(env, type, bags) : nullptr;
             auto spells = items ? strings(env, type, psynergy) : nullptr;
             auto values = spells ? env->NewIntArray(static_cast<jsize>(records.size())) : nullptr;
             if (!values) return;

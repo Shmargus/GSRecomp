@@ -19,7 +19,7 @@ bool android_set_treasure(const std::string& area, const std::string& progress, 
 // followed by the carried Herb count in each of the 15 inventory slots.
 // field is the current field-control session, or zero while Party is inspection-only.
 bool android_set_party(int field, const char* herb_name, const std::vector<std::string>& names, const std::vector<int>& records,
-                       const std::vector<std::string>& equipment, const std::vector<std::string>& psynergy);
+                       const std::vector<std::string>& bags, const std::vector<std::string>& psynergy);
 bool android_set_map(const char* area, int location, int x, int y, int width, int height,
                      const std::uint16_t* pixels);
 bool android_set_companion_skin(const std::uint8_t* tiles, const std::uint8_t* widths,

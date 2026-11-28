@@ -89,8 +89,6 @@ inline State state;
 
 inline void install(const Game& g) { state.game = &g; }
 
-inline unsigned count_of(std::uint16_t word) { return (word >> 11) + 1u; }
-
 // Emulation thread, on entry to the frame routine.
 inline void frame() {
     State& s = state;
@@ -320,7 +318,8 @@ inline void draw() {
         any = true;
         ImGui::PushID(static_cast<int>(slot));
         std::string row = name_of(word & random_weapons::kItemMask);
-        if (count_of(word) > 1) row += " x" + std::to_string(count_of(word));
+        const auto count = random_weapons::item_count(word);
+        if (count > 1) row += " x" + std::to_string(count);
         if (word & random_weapons::kEquipped) row += std::string(" (") + ui_text("equipped") + ")";
         // Equipped items stay: the game's own menus take them off first.
         const bool equipped = (word & random_weapons::kEquipped) != 0;
