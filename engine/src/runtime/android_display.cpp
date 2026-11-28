@@ -310,7 +310,7 @@ extern "C" JNIEXPORT void JNICALL
 Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestFieldSpell(
         JNIEnv*, jclass, jint field, jint member, jint spell, jint target) {
     if (field <= 0 || member < 0 || member > 7 || spell <= 0 || spell > 0x3ff ||
-        target < -1 || (target > 7 && !CompanionPartyRequest::shortcut_target(target))) return;
+        target < -1 || (target > CompanionPartyRequest::WholeParty && !CompanionPartyRequest::shortcut_target(target))) return;
     push_party_command(PartySpell, field, member, target, spell);
 }
 

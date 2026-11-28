@@ -14,11 +14,10 @@ void reset_field();
 int field_session();
 bool can_assign_shortcut(gba::GbaBus& bus, unsigned id);
 int field_spell_cost(gba::GbaBus& bus, unsigned id); // -1 for inspection-only abilities
-constexpr unsigned kPurePly = 95, kCurePoison = 99, kRevive = 101;
+constexpr unsigned kWish = 96, kPureWish = 98, kCurePoison = 99, kRevive = 101;
 int field_recovery_cost(gba::GbaBus& bus, unsigned id);
 
-// Single-ally eligibility bits shared with CompanionPartyView. The last two
-// modes apply immediately, as the stock Item menu does for range FF and field use.
+// Field target modes shared with CompanionPartyView.
 enum FieldTarget { HealTarget = 1, PoisonTarget = 2, ReviveTarget = 4, PpTarget = 8,
                    AnyAlly = 16, HealParty = 32, UseInField = 64 };
 int field_item_target(gba::GbaBus& bus, unsigned word);

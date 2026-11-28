@@ -72,7 +72,7 @@ final class CompanionPartyView extends CompanionScrollView {
 
     private final CompanionSkin skin;
     private final IntConsumer selectMember;
-    private final TextView empty, prompt, cancel, changeOrder;
+    private final TextView empty, prompt, cast, cancel, changeOrder;
     private final LinearLayout targetBar, giveChoices;
     private final LinearLayout shortcutPanel;
     private final TextView[] shoulderButtons = new TextView[2];
@@ -160,17 +160,19 @@ final class CompanionPartyView extends CompanionScrollView {
     private int recovery;
     private int[] allyTargets = {};
     // Learned ability IDs in both games.
-    private static final int SPELL_CURE = 90, SPELL_PURE_PLY = 95, SPELL_CURE_POISON = 99, SPELL_REVIVE = 101;
+    private static final int SPELL_CURE = 90, SPELL_WISH = 96, SPELL_PURE_WISH = 98,
+            SPELL_CURE_POISON = 99, SPELL_REVIVE = 101;
     // Bit values from companion_party::FieldTarget.
     private static final int HEAL_TARGET = 1, POISON_TARGET = 2, REVIVE_TARGET = 4,
             HEAL_PARTY = 32, USE_IN_FIELD = 64;
-    // Item destinations after the eight character IDs, shared with CompanionPartyRequest.
+    // Field destinations after the eight character IDs, shared with CompanionPartyRequest.
     private static final int WHOLE_PARTY = 8, FIELD = 9;
 
     private static final int SHORTCUT_L = 11, SHORTCUT_R = 12;
 
     private static int spellTarget(int spell) {
-        if (spell >= SPELL_CURE && spell <= SPELL_PURE_PLY) return HEAL_TARGET;
+        if (spell >= SPELL_CURE && spell < SPELL_WISH) return HEAL_TARGET;
+        if (spell >= SPELL_WISH && spell <= SPELL_PURE_WISH) return HEAL_PARTY;
         if (spell == SPELL_CURE_POISON) return POISON_TARGET;
         if (spell == SPELL_REVIVE) return REVIVE_TARGET;
         return 0;
@@ -214,6 +216,12 @@ final class CompanionPartyView extends CompanionScrollView {
         targetBar.setGravity(Gravity.CENTER_VERTICAL);
         prompt = skin.label(context, 18, false);
         targetBar.addView(prompt, new LinearLayout.LayoutParams(0, -2, 1));
+        cast = choiceButton(skin.cast, () -> {
+            if (targeting == null || spellTarget(targetedSpell) != HEAL_PARTY) return;
+            requestFieldSpell(field, targeting.id, targetedSpell, WHOLE_PARTY);
+            endTargeting();
+        });
+        targetBar.addView(cast);
         cancel = skin.label(context, 18, true);
         skin.text(cancel, skin.cancel, false);
         onTap(cancel, v -> endTargeting());
@@ -269,7 +277,6 @@ final class CompanionPartyView extends CompanionScrollView {
         Context c = getContext();
         TableRow row = addRow();
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(CompanionSkin.dp(c, 48));
         row.setBackground(skin.frame(c, true));
         onTap(row, v -> {
             if (healTargets != 0 || (listActor >= 0 && listMembers.length == 0)) return;
@@ -371,7 +378,8 @@ final class CompanionPartyView extends CompanionScrollView {
             targeting = member;
             actionSlot = slot;
             targetedSpell = spell;
-            skin.text(prompt, label + "   " + skin.chooseTarget, true);
+            String hint = spellTarget(spell) == HEAL_PARTY ? skin.hpRecovery : skin.chooseTarget;
+            skin.text(prompt, label + "   " + hint, true);
             show(members, selectedId, field);
             scrollTo(0, 0);
         });
@@ -878,6 +886,8 @@ final class CompanionPartyView extends CompanionScrollView {
         boolean switching = listActor >= 0 && choosingMember;
         boolean aiming = listCursor < 0 && allyCursor >= 0;
         boolean previewHeal = listCursor < 0 && healTargets != 0;
+        boolean fieldHeal = targeting != null && targetedSpell != 0 && requiredTarget == HEAL_PARTY;
+        cast.setVisibility(fieldHeal ? VISIBLE : GONE);
         battleList.setVisibility(listCursor >= 0 && !choosingMember ? VISIBLE : GONE);
         boolean previewRecovery = aiming && (recovery == REVIVE || recovery == CURE_POISON);
         if (aiming && !previewRecovery) setText(prompt, skin.chooseHero, true);
@@ -909,6 +919,8 @@ final class CompanionPartyView extends CompanionScrollView {
         if (choosingAction) highlightedId = listActor;
         String outgoing = "", incoming = "";
         boolean anyRecovery = false;
+        // The Wish roster is read-only. Let its rows fit the text, including reserves.
+        int rowHeight = fieldHeal ? 0 : CompanionSkin.dp(getContext(), 48);
         for (int i = 0; i < members.length; i++) {
             Member member = members[i];
             TableRow row = (TableRow) table.getChildAt(1 + 2 * i);
@@ -917,9 +929,11 @@ final class CompanionPartyView extends CompanionScrollView {
             // Keep the swap preview and its waiting list together, including the last reserve.
             boolean visible = choosingAction ? member.id == listActor : !switching || listed;
             row.setVisibility(visible ? VISIBLE : GONE);
-            row.setClickable(!choosingAction && !previewHeal);
-            boolean selected = !previewHeal && member.id == highlightedId;
+            if (row.getMinimumHeight() != rowHeight) row.setMinimumHeight(rowHeight);
+            row.setClickable(!choosingAction && !previewHeal && !fieldHeal);
+            boolean selected = !previewHeal && !fieldHeal && member.id == highlightedId;
             boolean recovers = previewHeal && (healTargets & (1 << member.id)) != 0 && member.accepts(HEAL_TARGET);
+            if (fieldHeal) recovers = member.accepts(HEAL_PARTY);
             if (previewRecovery) recovers = allyTargets[member.id] != 0;
             anyRecovery |= recovers;
             if (switching) {

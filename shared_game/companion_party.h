@@ -33,7 +33,7 @@ struct Party {
     std::array<Member, 8> members{};
     int field = 0;
     std::array<std::uint16_t, 2> shortcuts{};
-    std::array<int, kPurePly - radial_psynergy::kCure + 1> heal_costs{};
+    std::array<int, kPureWish - radial_psynergy::kCure + 1> heal_costs{};
     int cure_poison_cost = -1;
     int revive_cost = -1;
     unsigned count = 0;
@@ -115,7 +115,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     party.field = field_session();
     if (const auto* profile = radial_psynergy::game)
         party.shortcuts = {bus.read16(profile->shortcut_l), bus.read16(profile->shortcut_r)};
-    for (unsigned id = radial_psynergy::kCure; id <= kPurePly; ++id)
+    for (unsigned id = radial_psynergy::kCure; id <= kPureWish; ++id)
         party.heal_costs[id - radial_psynergy::kCure] = field_recovery_cost(bus, id);
     party.cure_poison_cost = field_recovery_cost(bus, kCurePoison);
     party.revive_cost = field_recovery_cost(bus, kRevive);
@@ -195,7 +195,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
                 shortcut_names.push_back(name + " · " + names.back());
             }
             int cost;
-            if (id >= radial_psynergy::kCure && id <= kPurePly)
+            if (id >= radial_psynergy::kCure && id <= kPureWish)
                 cost = party.heal_costs[id - radial_psynergy::kCure];
             else if (id == kCurePoison)
                 cost = party.cure_poison_cost;

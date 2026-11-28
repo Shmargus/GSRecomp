@@ -92,16 +92,16 @@ FieldItem read_item(gba::GbaBus& bus, unsigned word, bool event) {
     return {ability_target(bus, ability), ability, bottle ? kEmptyBottle : 0};
 }
 
-bool single_ally_ability(gba::GbaBus& bus, unsigned id, unsigned kind) {
+bool ally_ability(gba::GbaBus& bus, unsigned id, unsigned kind, unsigned range) {
     if (!radial::game || !id || id >= radial::game->ability_count) return false;
     const auto row = radial::ability(id);
-    return bus.read8(row) == radial::kTargetAlly && bus.read8(row + 8) == 1 &&
+    return bus.read8(row) == radial::kTargetAlly && bus.read8(row + 8) == range &&
            (bus.read8(row + 1) & 0xCF) == kind;
 }
 
 bool status_recovery(gba::GbaBus& bus, unsigned id, unsigned effect) {
     // The field executor dispatches by ability byte 3 (3 clears poison, 5 revives).
-    return single_ally_ability(bus, id, 0xC2) && bus.read8(radial::ability(id) + 3) == effect;
+    return ally_ability(bus, id, 0xC2, 1) && bus.read8(radial::ability(id) + 3) == effect;
 }
 
 bool change_gear(gba::GbaBus& bus, const CompanionPartyRequest& request) {
@@ -193,7 +193,9 @@ bool apply_action(gba::GbaBus& bus, const CompanionPartyRequest& request) {
         }
     } else {
         cost = field_recovery_cost(bus, id);
-        if (cost < 0 || !radial::knows(bus, member, id) ||
+        const bool whole_party = id >= kWish && id <= kPureWish;
+        if (cost < 0 || whole_party != (request.target == CompanionPartyRequest::WholeParty) ||
+            !radial::knows(bus, member, id) ||
             static_cast<std::int16_t>(bus.read16(record + radial::kPp)) < cost) return false;
     }
 
@@ -235,8 +237,8 @@ int field_item_target(gba::GbaBus& bus, unsigned word) {
 }
 
 int field_recovery_cost(gba::GbaBus& bus, unsigned id) {
-    // The three Cure spells are followed by the three Ply spells in both cartridges.
-    if (id >= radial::kCure && id <= kPurePly && single_ally_ability(bus, id, 0xC1))
+    // Both cartridges group the Cure, Ply and Wish families in that order.
+    if (id >= radial::kCure && id <= kPureWish && ally_ability(bus, id, 0xC1, id >= kWish ? 0xFF : 1))
         return bus.read8(radial::ability(id) + radial::kCostOffset);
     if ((id == kCurePoison && status_recovery(bus, id, 3)) ||
         (id == kRevive && status_recovery(bus, id, 5)))
