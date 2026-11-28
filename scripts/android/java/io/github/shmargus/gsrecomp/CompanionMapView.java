@@ -30,7 +30,7 @@ final class CompanionMapView extends LinearLayout {
 
     private final CompanionSkin skin;
     private final Viewport viewport;
-    private final TextView area, zoomOut, zoomIn;
+    private final TextView area, locateParty, zoomOut, zoomIn;
     private final Chart chart;
     private Bitmap image;
     private int markerX, markerY;
@@ -53,17 +53,21 @@ final class CompanionMapView extends LinearLayout {
         header.addView(names, new LayoutParams(0, -2, 1));
 
         chart = new Chart(context);
-        zoomOut = zoomButton(header, "-", "Zoom out", .5f);
-        zoomIn = zoomButton(header, "+", "Zoom in", 2);
+        locateParty = mapButton(header, "◎", "Center on party", v -> {
+            centerViewportOnParty();
+            chart.updateBounds();
+        });
+        zoomOut = mapButton(header, "-", "Zoom out", v -> chart.stepZoom(.5f));
+        zoomIn = mapButton(header, "+", "Zoom in", v -> chart.stepZoom(2));
         addView(chart, new LayoutParams(-1, 0, 1));
     }
 
-    private TextView zoomButton(LinearLayout header, String label, String description, float factor) {
+    private TextView mapButton(LinearLayout header, String label, String description, OnClickListener action) {
         TextView button = skin.label(getContext(), 22, true);
         skin.text(button, label, false);
         button.setContentDescription(description);
         header.addView(button, CompanionSkin.dp(getContext(), 48), -2);
-        button.setOnClickListener(v -> chart.stepZoom(factor));
+        button.setOnClickListener(action);
         return button;
     }
 
@@ -76,7 +80,18 @@ final class CompanionMapView extends LinearLayout {
         chart.updateBounds();
     }
 
+    private boolean hasPartyMarker() {
+        return image != null && markerX >= 0 && markerY >= 0;
+    }
+
+    private void centerViewportOnParty() {
+        if (!hasPartyMarker()) return;
+        viewport.offsetX = markerX + .5f - image.getWidth() / 2f;
+        viewport.offsetY = markerY + .5f - image.getHeight() / 2f;
+    }
+
     private void updateButtons() {
+        enable(locateParty, hasPartyMarker() && viewport.zoom > 1);
         enable(zoomOut, image != null && viewport.zoom > 1);
         enable(zoomIn, image != null && viewport.zoom < MAX_ZOOM);
     }
@@ -128,10 +143,7 @@ final class CompanionMapView extends LinearLayout {
 
         void stepZoom(float factor) {
             if (scale <= 0) return;
-            if (viewport.zoom == 1 && markerX >= 0 && markerY >= 0) {
-                viewport.offsetX = markerX + .5f - image.getWidth() / 2f;
-                viewport.offsetY = markerY + .5f - image.getHeight() / 2f;
-            }
+            if (viewport.zoom == 1) centerViewportOnParty();
             zoom(factor, getWidth() / 2f, getHeight() / 2f);
         }
 
@@ -177,7 +189,7 @@ final class CompanionMapView extends LinearLayout {
             if (bounds.isEmpty()) return;
             paint.setColor(0xffffffff);
             canvas.drawBitmap(image, null, bounds, paint);
-            if (markerX < 0 || markerY < 0) return;
+            if (!hasPartyMarker()) return;
             float x = bounds.left + (markerX + .5f) * scale;
             float y = bounds.top + (markerY + .5f) * scale;
             float unit = Math.max(1, fit);
