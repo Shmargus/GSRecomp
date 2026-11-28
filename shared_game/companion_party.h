@@ -29,7 +29,7 @@ struct Member {
 struct Party {
     std::array<Member, 8> members{};
     int field = 0;
-    int cure_cost = -1;
+    std::array<int, kPurePly - radial_psynergy::kCure + 1> heal_costs{};
     int cure_poison_cost = -1;
     unsigned count = 0;
     bool operator==(const Party&) const = default;
@@ -150,7 +150,8 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     publish_battle_list(bus);
     Party party;
     party.field = field_session();
-    party.cure_cost = field_recovery_cost(bus, radial_psynergy::kCure);
+    for (unsigned id = radial_psynergy::kCure; id <= kPurePly; ++id)
+        party.heal_costs[id - radial_psynergy::kCure] = field_recovery_cost(bus, id);
     party.cure_poison_cost = field_recovery_cost(bus, kCurePoison);
     // The title screen can retain the previous game's character records.
     unsigned joined = bus.read16(map_number) == 1 ? 0 : bus.read8(game->joined);
@@ -204,11 +205,12 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
             if (!spells.empty()) spells += '\n';
             spells += ability_name(bus, id);
             int cost;
-            switch (id) {
-                case radial_psynergy::kCure: cost = party.cure_cost; break;
-                case kCurePoison: cost = party.cure_poison_cost; break;
-                default: cost = field_spell_cost(bus, id); break;
-            }
+            if (id >= radial_psynergy::kCure && id <= kPurePly)
+                cost = party.heal_costs[id - radial_psynergy::kCure];
+            else if (id == kCurePoison)
+                cost = party.cure_poison_cost;
+            else
+                cost = field_spell_cost(bus, id);
             if (cost >= 0) {
                 spells += tracker_text::format(" (%d %s)", cost, gbarecomp::ui_text("PP"));
                 shortcuts[index] = member.stats[2] >= cost ? id : -id;

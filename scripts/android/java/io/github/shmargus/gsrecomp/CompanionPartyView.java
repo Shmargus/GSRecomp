@@ -61,7 +61,7 @@ final class CompanionPartyView extends CompanionScrollView {
     private int recovery;
     private int[] allyTargets = {};
     // Learned ability IDs in both games.
-    private static final int SPELL_CURE = 90, SPELL_CURE_POISON = 99;
+    private static final int SPELL_CURE = 90, SPELL_PURE_PLY = 95, SPELL_CURE_POISON = 99;
     private int actionSlot, targetedSpell; // Bag slot when targetedSpell is zero, otherwise a Psynergy slot.
     private static native void requestFieldItem(int field, int member, int target, int itemSlot, int itemWord);
     private static native void requestFieldSpell(int field, int member, int spell, int target);
@@ -233,7 +233,7 @@ final class CompanionPartyView extends CompanionScrollView {
                 if (text.length() > 0) addListText(list, text.toString());
                 text.setLength(0);
                 int spell = Math.abs(shortcut);
-                if (spell == SPELL_CURE || spell == SPELL_CURE_POISON) {
+                if ((spell >= SPELL_CURE && spell <= SPELL_PURE_PLY) || spell == SPELL_CURE_POISON) {
                     TextView cure = actionButton(member, spells[i], i, spell);
                     setAvailable(cure, shortcut > 0 && (spell == SPELL_CURE_POISON ? hasPoisonTarget : hasHealTarget));
                     list.addView(cure);

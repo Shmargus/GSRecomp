@@ -91,7 +91,8 @@ unsigned field_item_ability(gba::GbaBus& bus, unsigned item_id) {
 }
 
 int field_recovery_cost(gba::GbaBus& bus, unsigned id) {
-    if (id == radial::kCure && single_ally_ability(bus, id, 0xC1))
+    // The three Cure spells are followed by the three Ply spells in both cartridges.
+    if (id >= radial::kCure && id <= kPurePly && single_ally_ability(bus, id, 0xC1))
         return bus.read8(radial::ability(id) + radial::kCostOffset);
     if (id == kCurePoison && cures_poison(bus, id))
         return bus.read8(radial::ability(id) + radial::kCostOffset);
