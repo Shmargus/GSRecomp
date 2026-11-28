@@ -102,6 +102,35 @@ bool status_recovery(gba::GbaBus& bus, unsigned id, unsigned effect) {
     return single_ally_ability(bus, id, 0xC2) && bus.read8(radial::ability(id) + 3) == effect;
 }
 
+bool change_gear(gba::GbaBus& bus, const CompanionPartyRequest& request) {
+    const int who = request.member, slot = request.item_slot;
+    if (slot < 0 || slot >= int(random_weapons::kItemSlots)) return false;
+    const auto bag = give::read_bag(bus, who);
+    const auto choice = give::gear_choice(bag, slot);
+    if (choice.action != give::GearChoice::Equip && choice.action != give::GearChoice::Remove) return false;
+    const int old = choice.replacement;
+    if (bag.slots[slot].word != request.item_word || old != request.swap_slot ||
+        (old >= 0 && bag.slots[old].word != request.swap_word)) return false;
+
+    const auto record = radial::record(who);
+    auto* bytes = bus.ewram_ptr() + (record - 0x02000000u);
+    std::array<std::uint8_t, radial::kRecordSize> before;
+    std::copy_n(bytes, before.size(), before.begin());
+    if (choice.action == give::GearChoice::Remove) {
+        // Both stock Remove commands clear only the worn bit in this slot.
+        bus.write16(record + random_weapons::kItems + 2 * slot, request.item_word & ~random_weapons::kEquipped);
+    } else {
+        std::uint32_t result;
+        if (!gbarecomp::guest_call(radial::game->give.equip | 1u, who, slot, 0, 0, &result) || result != 0) {
+            std::copy(before.begin(), before.end(), bytes);
+            return false;
+        }
+    }
+    if (give::refresh(who)) return true;
+    std::copy(before.begin(), before.end(), bytes);
+    return false;
+}
+
 bool apply_action(gba::GbaBus& bus, const CompanionPartyRequest& request) {
     const unsigned member = request.member;
     const unsigned target = request.target >= CompanionPartyRequest::WholeParty ? member : request.target;
@@ -112,6 +141,7 @@ bool apply_action(gba::GbaBus& bus, const CompanionPartyRequest& request) {
     if (std::find(members.begin(), members.end(), member) == members.end() ||
         std::find(members.begin(), members.end(), target) == members.end()) return false;
 
+    if (request.target == CompanionPartyRequest::OwnGear) return change_gear(bus, request);
     if (request.quantity)
         return request.target == int(target) && member != target && give::apply(bus, request);
 

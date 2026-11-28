@@ -292,7 +292,8 @@ void apply_pending_menu_art() {
              ui_text("(none)"), ui_text("Psynergy"), ui_text("Use it on whom?"), ui_text("Cancel"),
              ui_text("Monsters"), ui_text("Summon"), ui_text("Choose your hero."), ui_text("HP recovery"), ui_text("Revive"),
              ui_text("Cure poison"), ui_text("Poisoned"), ui_text("Give"), ui_text("How many?"),
-             ui_text("Swap it for what?"), ui_text("Equip this item?"), ui_text("Yes"), ui_text("No")});
+             ui_text("Swap it for what?"), ui_text("Equip this item?"), ui_text("Yes"), ui_text("No"),
+             ui_text("Equip"), ui_text("Remove"), ui_text("Replaces %s"), ui_text("Locked"), ui_text("Locks when equipped")});
 #endif
     g_menu_art_ready = upload_menu_texture(tiles.data(), palette.data());
     auto palette_color = [&](int i) {

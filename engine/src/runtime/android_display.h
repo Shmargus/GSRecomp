@@ -28,12 +28,14 @@ bool android_set_battle_list(int kind, int actor, int cursor, int first_key, con
                              const std::vector<int>& list_members);
 
 // Records contain hero ID, current/max HP, current/max PP, field recovery target flags,
-// 15 bag slots (use target mode << 16 | word), 32 field spell IDs, then Give choices
-// for each bag slot and recipient ID (quantity | equip << 5 | exchange slot mask << 6).
+// 15 bag slots (use target mode << 16 | word), 32 field spell IDs, Give choices
+// for each bag slot and recipient ID (quantity | equip << 5 | exchange slot mask << 6),
+// then 15 own-bag GearChoice values (action | (replacement + 1) << 4 | locks_on_equip << 8).
 // A negative spell ID means the member lacks PP, zero means no field shortcut.
 // field is the current field-control session, or zero while Party is inspection-only.
 bool android_set_party(int field, const std::vector<std::string>& names, const std::vector<int>& records,
-                       const std::vector<std::string>& bags, const std::vector<std::string>& psynergy);
+                       const std::vector<std::string>& bags, const std::vector<std::string>& psynergy,
+                       const std::vector<std::string>& status);
 bool android_set_map(const char* area, int location, int x, int y, int width, int height,
                      const std::uint16_t* pixels);
 bool android_set_companion_skin(const std::uint8_t* tiles, const std::uint8_t* widths,
@@ -42,7 +44,7 @@ bool android_set_companion_skin(const std::uint8_t* tiles, const std::uint8_t* w
 union SDL_Event;
 // Companion gestures travel on SDL's event queue to the owning game pump.
 struct CompanionPartyRequest {
-    enum { WholeParty = 8, Field = 9 }; // item destinations after character IDs 0..7
+    enum { WholeParty = 8, Field = 9, OwnGear = 10 }; // item destinations after character IDs 0..7
     int field = 0, member = -1, target = -1;
     int item_slot = -1, item_word = 0;
     int spell = 0;

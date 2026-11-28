@@ -9,6 +9,7 @@
 #include "party_window_fade.h"
 #include "radial_psynergy.h"
 #include "random_weapons.h"
+#include "run_sheet.h"
 #include "tracker_text.h"
 #include <algorithm>
 #include <array>
@@ -21,6 +22,8 @@ struct Member {
     unsigned id{};
     std::array<char, 13> name{}; // 12 cartridge bytes plus a terminator
     std::array<int, 4> stats{}; // current HP, maximum HP, current PP, maximum PP
+    std::array<int, 3> combat_stats{}; // attack, defense, agility
+    unsigned character_class = 0;
     int field_targets = 0;
     give::Bag bag{};
     std::array<std::uint16_t, radial_psynergy::kAbilitySlots> psynergy{};
@@ -173,6 +176,8 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         }
         member.stats = {bus.read16(record + game->hp_offset), bus.read16(record + 0x34),
                         static_cast<std::int16_t>(bus.read16(record + radial_psynergy::kPp)), bus.read16(record + 0x36)};
+        member.combat_stats = {bus.read16(record + 0x3C), bus.read16(record + 0x3E), bus.read16(record + 0x40)};
+        member.character_class = bus.read8(record + random_psynergy::kClass);
         member.field_targets = AnyAlly | UseInField;
         if (member.stats[2] < member.stats[3]) member.field_targets |= PpTarget;
         if (member.stats[0] > 0 && member.stats[0] < member.stats[1]) member.field_targets |= HealTarget | HealParty;
@@ -189,11 +194,17 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
 
     static Party last;
     if (party == last) return;
-    std::vector<std::string> names, bags, psynergy;
+    std::vector<std::string> names, bags, psynergy, status;
     std::vector<int> records;
     for (unsigned i = 0; i < party.count; ++i) {
         const auto& member = party.members[i];
         names.push_back(tracker_text::utf8(member.name.data()));
+        auto& summary = status.emplace_back();
+        if (const auto* sheet = run_sheet::state.game)
+            summary = command_name(bus, sheet->class_name_text + member.character_class) + "   ";
+        const auto& stats = member.combat_stats;
+        summary += tracker_text::format("%s %d   %s %d   %s %d", gbarecomp::ui_text("Attack"), stats[0],
+                                        gbarecomp::ui_text("Defense"), stats[1], gbarecomp::ui_text("Agility"), stats[2]);
         records.push_back(member.id);
         records.insert(records.end(), member.stats.begin(), member.stats.end());
         records.push_back(member.field_targets);
@@ -235,7 +246,9 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
             }
             records.insert(records.end(), choices.begin(), choices.end());
         }
+        for (unsigned slot = 0; slot < member.bag.slots.size(); ++slot)
+            records.push_back(party.field ? give::gear_choice(member.bag, slot).packed() : 0);
     }
-    if (android_set_party(party.field, names, records, bags, psynergy)) last = party;
+    if (android_set_party(party.field, names, records, bags, psynergy, status)) last = party;
 }
 } // namespace gsr::companion_party

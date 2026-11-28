@@ -174,17 +174,19 @@ bool android_set_battle_list(int kind, int actor, int cursor, int first_key, con
 }
 
 bool android_set_party(int field, const std::vector<std::string>& names, const std::vector<int>& records,
-                       const std::vector<std::string>& bags, const std::vector<std::string>& psynergy) {
-    return companion_call("setParty", "(I[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;)V",
+                       const std::vector<std::string>& bags, const std::vector<std::string>& psynergy,
+                       const std::vector<std::string>& status) {
+    return companion_call("setParty", "(I[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto type = env->FindClass("java/lang/String");
             auto members = type ? strings(env, type, names) : nullptr;
             auto items = members ? strings(env, type, bags) : nullptr;
             auto spells = items ? strings(env, type, psynergy) : nullptr;
-            auto values = spells ? env->NewIntArray(static_cast<jsize>(records.size())) : nullptr;
+            auto summaries = spells ? strings(env, type, status) : nullptr;
+            auto values = summaries ? env->NewIntArray(static_cast<jsize>(records.size())) : nullptr;
             if (!values) return;
             if (!records.empty()) env->SetIntArrayRegion(values, 0, static_cast<jsize>(records.size()), records.data());
-            if (!env->ExceptionCheck()) env->CallVoidMethod(activity, method, field, members, values, items, spells);
+            if (!env->ExceptionCheck()) env->CallVoidMethod(activity, method, field, members, values, items, spells, summaries);
         });
 }
 
@@ -250,6 +252,15 @@ Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestFieldItem(
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestGear(
+        JNIEnv*, jclass, jint field, jint member, jint slot, jint word, jint old_slot, jint old_word) {
+    if (field <= 0 || member < 0 || member > 7 || slot < 0 || slot >= 15 || word <= 0 || word > 0xFFFF ||
+        old_slot < -1 || old_slot >= 15 || old_word < 0 || old_word > 0xFFFF) return;
+    push_party_command(PartyAction, field, member, CompanionPartyRequest::OwnGear,
+                       slot | (word << 8), (old_slot + 1) | (old_word << 4));
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestGive(
         JNIEnv*, jclass, jint field, jint member, jint target, jint slot, jint word,
         jint quantity, jint swap_slot, jint swap_word, jboolean equip) {
@@ -287,6 +298,8 @@ bool android_read_party_event(const SDL_Event& event) {
         if (event.user.code == PartyGive) {
             pending_party.quantity = (action >> 24) & 31;
             pending_party.equip = (action >> 29) & 1;
+        }
+        if (event.user.code == PartyGive || pending_party.target == CompanionPartyRequest::OwnGear) {
             pending_party.swap_slot = int((heroes >> 12) & 15) - 1;
             pending_party.swap_word = heroes >> 16;
         }

@@ -61,6 +61,39 @@ inline int capacity(const Bag& bag, const Item& item, int removed = -1) {
     return space ? stack_limit : -1;
 }
 
+inline bool can_wear(const Bag& bag, const Item& item) {
+    return bag.wearer < 8 && (item.wearers & (1u << bag.wearer));
+}
+
+inline int replacement_slot(const Bag& bag, const Item& item) {
+    // Ability-granting items and Age's equipped quest items can coexist.
+    if (item.type == 6 || (radial::game->give.class_items && item.type == 11)) return -1;
+    for (int i = 0; i < int(kItemSlots); ++i) {
+        const auto& held = bag.slots[i];
+        if (held.equipped() && held.type == item.type) return i;
+    }
+    return -1;
+}
+
+struct GearChoice {
+    enum Action { None, Equip, Remove, Locked };
+    Action action = None;
+    int replacement = -1;
+    bool locks_on_equip = false;
+
+    int packed() const { return action | ((replacement + 1) << 4) | (int(locks_on_equip) << 8); }
+};
+
+inline GearChoice gear_choice(const Bag& bag, int slot) {
+    const auto& item = bag.slots[slot];
+    if (!item.valid) return {};
+    if (item.equipped()) return {item.movable() ? GearChoice::Remove : GearChoice::Locked};
+    if (!can_wear(bag, item)) return {};
+    const int old = replacement_slot(bag, item);
+    if (old >= 0 && !bag.slots[old].movable()) return {GearChoice::Locked, old};
+    return {GearChoice::Equip, old, bool(item.flags & 2)};
+}
+
 struct Options {
     int quantity = 0, swaps = 0;
     bool equip = false;
@@ -80,17 +113,20 @@ inline Options options(const Bag& from, int slot, const Bag& to) {
         }
     } else result.quantity = std::min(room, item.count());
     if (!result.quantity && !result.swaps) return {};
-    result.equip = to.wearer < 8 && (item.wearers & (1 << to.wearer));
-    // Ability-granting items and Age's equipped quest items can coexist.
-    if (result.equip && item.type != 6 && !(radial::game->give.class_items && item.type == 11)) {
-        for (const auto& held : to.slots) {
-            if (held.equipped() && held.type == item.type) {
-                result.equip = held.movable();
-                break;
-            }
-        }
+    if (can_wear(to, item)) {
+        const int old = replacement_slot(to, item);
+        result.equip = old < 0 || to.slots[old].movable();
     }
     return result;
+}
+
+// Stock finishes inventory changes in a different order in each game.
+inline bool refresh(int who) {
+    const auto& game = *radial::game;
+    auto first = game.cure.refresh, second = game.give.rebuild_abilities;
+    if (game.give.class_items) std::swap(first, second);
+    return gbarecomp::guest_call(first | 1u, who, 0, 0, 0, nullptr) &&
+           gbarecomp::guest_call(second | 1u, who, 0, 0, 0, nullptr);
 }
 
 inline bool apply(gba::GbaBus& bus, const CompanionPartyRequest& request) {
@@ -140,17 +176,8 @@ inline bool apply(gba::GbaBus& bus, const CompanionPartyRequest& request) {
         const auto& back = to.slots[swap];
         for (int i = 0; ok && i < back.count(); ++i) ok = add(sender, back) >= 0;
     }
-    const auto& game = *radial::game;
-    // Seal's Give rebuilds stats then abilities. Age updates the class and
-    // its abilities first. Both refresh even when the items stay in the bag.
-    const auto refresh = [&](int who) {
-        auto first = game.cure.refresh, second = game.give.rebuild_abilities;
-        if (game.give.class_items) std::swap(first, second);
-        return gbarecomp::guest_call(first | 1u, who, 0, 0, 0, nullptr) &&
-               gbarecomp::guest_call(second | 1u, who, 0, 0, 0, nullptr);
-    };
     ok = ok && refresh(sender) && refresh(recipient);
-    if (ok && request.equip) ok = call(game.give.equip, recipient, received) == 0;
+    if (ok && request.equip) ok = call(radial::game->give.equip, recipient, received) == 0;
     if (!ok) {
         std::copy(before_from.begin(), before_from.end(), record_bytes(sender));
         std::copy(before_to.begin(), before_to.end(), record_bytes(recipient));
