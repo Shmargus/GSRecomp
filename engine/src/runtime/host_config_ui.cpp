@@ -290,7 +290,7 @@ void apply_pending_menu_art() {
              ui_text("Aspect ratio"), ui_text("Djinn"), ui_text("Treasure"),
              std::string(ui_text("Items")) + "   [E] " + ui_text("equipped"),
              ui_text("(none)"), ui_text("Psynergy"), ui_text("Use it on whom?"), ui_text("Cancel"),
-             ui_text("Monsters"), ui_text("Summon")});
+             ui_text("Monsters"), ui_text("Summon"), ui_text("Choose your hero.")});
 #endif
     g_menu_art_ready = upload_menu_texture(tiles.data(), palette.data());
     auto palette_color = [&](int i) {

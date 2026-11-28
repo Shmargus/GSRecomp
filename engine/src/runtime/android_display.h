@@ -22,9 +22,9 @@ bool android_set_battle(bool active, int selected, int affected_rows, const std:
                         int ally_cursor, const std::vector<int>& ally_targets);
 
 // A tap sends first_key minus the row index through the battle target queue.
-// Status rows identify existing party members by ID. Other lists supply their own labels.
+// Status and Switch identify roster rows by member ID. For Switch, actor is the outgoing member.
 bool android_set_battle_list(int kind, int actor, int cursor, int first_key, const std::vector<std::string>& names,
-                             const std::vector<int>& status_members);
+                             const std::vector<int>& list_members);
 
 // Records contain hero ID, current/max HP, current/max PP and Cure's list index (-1 if absent),
 // Cure cost, 15 Herb stack counts and 32 shortcut spell IDs in displayed order.

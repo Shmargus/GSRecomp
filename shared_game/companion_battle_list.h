@@ -16,7 +16,7 @@ namespace gsr::companion_battle_list {
 namespace radial = radial_psynergy;
 
 // Values also identify the list heading in CompanionPartyView.
-enum class Kind { Closed, Psynergy, Item, Djinn, Summon, Command, Status };
+enum class Kind { Closed, Psynergy, Item, Djinn, Summon, Command, Status, SwitchReserve };
 inline constexpr unsigned kPageSize = 5;
 inline constexpr unsigned kSummonPageSize = 4;
 inline constexpr unsigned kSummonEnd = 0x20; // terminates the stock list of summon indices
@@ -56,6 +56,14 @@ inline std::uint32_t loop_start(std::uint32_t lr) {
 
 inline Kind open_list(Layout layout, std::uint32_t lr, std::uint32_t sp, std::uint32_t spell_draw,
                       std::uint32_t command_check) {
+    // Switch starts in the ordinary ally target picker. Its reserve preview
+    // resumes by indexing the waiting list, then checks B before A or Left/Right.
+    if (layout == Layout::Age && lr < command_check && command_check - lr < 0xc00 &&
+        bus_read_u16(lr) == 0x9906 && bus_read_u16(lr + 2) == 0x9a00 && bus_read_u16(lr + 6) == 0x5a8b) {
+        const auto caller = bus_read_u32(sp + 0x4c) & ~1u;
+        if (caller > lr && caller < command_check && bus_read_u16(caller) == 0x1c06 &&
+            bus_read_u16(caller + 2) == 0x42ae) return Kind::SwitchReserve;
+    }
     // Item immediately precedes Psynergy. The mapped spell lookup and battle
     // command check locate these menus across cartridge revisions.
     if (lr < spell_draw - 0x5000 || lr >= spell_draw + 0x800) return Kind::Closed;
@@ -268,6 +276,37 @@ inline void summon_frame(std::uint32_t sp) {
     bus_write_u32(sp + 0x10, 2 * row); // hand and tile highlight
 }
 
+inline void switch_reserve_frame(std::uint32_t sp) {
+    const auto count = g_cpu.R[11];
+    const auto cursor = bus_read_u32(sp + 0x14);
+    const auto entries = sp + 0x24;
+    const auto outgoing = g_cpu.R[10];
+    if (outgoing >= radial::kCasters || count > 4 || cursor >= count || bus_read_u32(sp + 0x18) != entries ||
+        bus_read_u32(sp) != 2 * cursor || bus_read_u16(entries + 2 * count) != 0xff) {
+        current = {};
+        return;
+    }
+    List list;
+    list.kind = Kind::SwitchReserve;
+    list.actor = static_cast<int>(outgoing);
+    list.count = count;
+    for (unsigned i = 0; i < count; ++i) {
+        const auto id = bus_read_u16(entries + 2 * i);
+        if (id >= radial::kCasters) {
+            current = {};
+            return;
+        }
+        list.ids[i] = id;
+    }
+    const int index = select_row(list, 0, cursor);
+    if (index < 0) return;
+    // Match Left/Right. The game previews this member in the outgoing slot,
+    // restores it on B and updates party order only when the player presses A.
+    bus_write_u32(sp + 0x14, index);
+    bus_write_u32(sp, 2 * index);
+    bus_write_u32(sp + 0x10, 1);
+}
+
 inline void status_frame(Layout layout, std::uint32_t sp) {
     const bool age = layout == Layout::Age;
     const auto cursor_slot = sp + (age ? 0x7c : 0x44);
@@ -325,6 +364,10 @@ inline void frame(Layout layout, std::uint32_t spell_draw, std::uint32_t command
     }
     if (kind == Kind::Status) {
         status_frame(layout, sp);
+        return;
+    }
+    if (kind == Kind::SwitchReserve) {
+        switch_reserve_frame(sp);
         return;
     }
     if (kind == Kind::Summon) {
