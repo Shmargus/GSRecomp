@@ -1,0 +1,128 @@
+// Walk-on transitions in the active field. Both games dispatch event kind 1
+// by the interaction byte in the ground grid (Seal 0808D48C, Age 080CCD78).
+#pragma once
+#include "companion_field_map.h"
+#include "flag_bank.h"
+#include <bitset>
+#include <cstdlib>
+
+namespace gsr::companion_map {
+enum class DoorGrid { PackedHeight, SeparateHeight };
+struct Doorway { Point pin; bool entrance; };
+
+// Evaluate the ground at the tile center, where the stock slope/step shapes
+// reduce to these heights (Seal 08011F54, Age 0802D45C). For the diagonal
+// three-height ramp use (8,7), exactly on its middle contour.
+inline Point doorway_position(int cell, const std::uint8_t* terrain, DoorGrid layout) {
+    const int shape = terrain[0] & 15;
+    const int a = std::int8_t(terrain[1]) * 8, b = std::int8_t(terrain[2]) * 8;
+    int height = b;
+    switch (shape) {
+    case 0: height = a; break;
+    case 1: case 2: height = (a + b) / 2; break;
+    case 4: height = std::max(a, b); break;
+    case 11: if (layout == DoorGrid::PackedHeight) height = terrain[2] * 8; break;
+    case 14: case 15: height = layout == DoorGrid::PackedHeight ? a : std::int8_t(terrain[3]) * 8; break;
+    }
+    return {(cell % 128) * 16 + 8, (cell / 128) * 16 + (shape == 5 ? 7 : 8) - height};
+}
+
+// The camera clamp or cave crop can end one tile before the walk-on
+// trigger. Keep that threshold on the edge of the chart.
+inline Point doorway_pin(const Chamber& chamber, const MapImage& image, Point world) {
+    if (chamber.excluded(world.x, world.y)) return {};
+    const Point edge{
+        std::clamp(world.x, chamber.origin.x, std::min(chamber.rect.right, chamber.origin.x + image.width * chamber.scale) - 1),
+        std::clamp(world.y, chamber.origin.y, std::min(chamber.rect.bottom, chamber.origin.y + image.height * chamber.scale) - 1)};
+    if (std::abs(world.x - edge.x) > 16 || std::abs(world.y - edge.y) > 16) return {};
+    return chamber.chart_point(edge, image);
+}
+
+inline std::vector<Doorway> doorways(const Chamber& chamber, const MapImage& image, DoorGrid layout,
+                                     unsigned field, unsigned actor_slot, unsigned entrance) {
+    auto record = [&](unsigned address, unsigned size) -> const std::uint8_t* {
+        return ram_record(address, size) ? chamber.record(address) : nullptr;
+    };
+    const auto* state = chamber.record(field);
+    std::array<unsigned, 256> transitions{};
+    unsigned at = Chamber::word(state + 0x10);
+    bool any = false;
+    for (;; at += 12) {
+        const auto* event = record(at, 4);
+        if (!event) return {};
+        const unsigned type = Chamber::word(event);
+        if (type == 0xffffffffu) break;
+        if (!ram_record(at, 12)) return {};
+        if ((type & 15) == 1) {
+            const int flag = Chamber::half(event + 6);
+            if (flag == 0xffff || read_flag(chamber.ram, flag) == bool(flag & 0x1000)) {
+                transitions[event[4]] = Chamber::half(event + 8);
+                any = true;
+            }
+        }
+    }
+    if (!any) return {};
+
+    constexpr int cells = 128 * 128;
+    const auto* layer = chamber.record(chamber.profile.layer_record_addr);
+    const bool separate = layout == DoorGrid::SeparateHeight;
+    const auto* grid = record(Chamber::word(layer + (separate ? 0x30 : 0x2c)), cells * 4);
+    const auto* heights = separate ? record(Chamber::word(layer + 0x34), cells) : nullptr;
+    if (!grid || (separate && !heights)) return {};
+    const auto* terrain = chamber.record(0x0202c000u);
+    // The field's first object list holds the party's entry placement. Only
+    // identify an entrance when its transition ID and nearby threshold agree.
+    Point arrival;
+    const auto* spawn = record(Chamber::word(state), 24);
+    if (spawn && Chamber::half(spawn) == actor_slot)
+        arrival = {Chamber::integer(spawn + 8), Chamber::integer(spawn + 16) - Chamber::integer(spawn + 12)};
+
+    std::vector<Doorway> pins;
+    std::bitset<cells> seen;
+    std::vector<int> connected;
+    std::vector<Point> visible;
+    for (int start = 0; start < cells; ++start) {
+        const unsigned id = grid[start * 4 + 2];
+        if (!id || !transitions[id] || seen[start]) continue;
+        // One wide threshold can occupy several tiles. Disconnected doors
+        // can reuse the same interaction ID on a shared sheet.
+        connected.assign(1, start);
+        seen.set(start);
+        visible.clear();
+        Point sum{0, 0};
+        bool entered = false;
+        for (std::size_t i = 0; i < connected.size(); ++i) {
+            const int cell = connected[i];
+            auto visit = [&](int next) {
+                if (next >= 0 && next < cells && !seen[next] && grid[next * 4 + 2] == id) {
+                    seen.set(next);
+                    connected.push_back(next);
+                }
+            };
+            if (cell % 128) visit(cell - 1);
+            if (cell % 128 != 127) visit(cell + 1);
+            visit(cell - 128);
+            visit(cell + 128);
+            const unsigned surface = separate ? heights[cell] : grid[cell * 4 + 3];
+            const Point world = doorway_position(cell, terrain + surface * 4, layout);
+            const Point pin = doorway_pin(chamber, image, world);
+            if (pin.x < 0) continue;
+            visible.push_back(pin);
+            sum.x += pin.x;
+            sum.y += pin.y;
+            if (transitions[id] == entrance && arrival.x >= 0 &&
+                std::abs(world.x - arrival.x) <= 32 && std::abs(world.y - arrival.y) <= 32) entered = true;
+        }
+        if (visible.empty()) continue;
+        const int count = static_cast<int>(visible.size());
+        auto distance = [&](Point p) {
+            const int dx = p.x - sum.x / count, dy = p.y - sum.y / count;
+            return dx * dx + dy * dy;
+        };
+        const auto middle = std::min_element(visible.begin(), visible.end(),
+                                             [&](Point a, Point b) { return distance(a) < distance(b); });
+        pins.push_back({*middle, entered});
+    }
+    return pins;
+}
+} // namespace gsr::companion_map

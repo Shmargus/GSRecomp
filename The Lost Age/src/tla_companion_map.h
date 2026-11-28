@@ -56,7 +56,8 @@ inline void update(gba::GbaBus& bus) {
     static const Game game{tla_flat_map::kWidth, tla_flat_map::kHeight,
         0x0300006Cu, 0x18A, 0x02000454u,
         tla_rom::version() == tla_rom::Version::English ? 0xE58u : 0x1025u,
-        0x8682, project, load, chest_actors, 0x020004B6u, 0x02000000u + tla_flat_map::kFileSwitch};
+        0x8682, project, load, chest_actors, DoorGrid::SeparateHeight,
+        0x020004B6u, 0x02000000u + tla_flat_map::kFileSwitch};
     sample(bus, game);
 }
 }

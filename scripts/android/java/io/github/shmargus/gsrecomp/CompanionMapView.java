@@ -34,10 +34,12 @@ final class CompanionMapView extends LinearLayout {
     private final Viewport viewport;
     private final TextView area, locateParty, zoomOut, zoomIn;
     private final Chart chart;
-    private final HorizontalScrollView chestScroll;
-    private final LinearLayout chestChoices;
-    private int[] chestXY = {};
-    private String[] chestLabels = {};
+    private final HorizontalScrollView pinScroll;
+    private final LinearLayout pinChoices;
+    private int[] pins = {};
+    private String[] pinLabels = {};
+    private static final int CHEST = 0, ENTRANCE = 2;
+    private int doorCount;
     private Bitmap image;
     private int markerX, markerY;
 
@@ -66,11 +68,11 @@ final class CompanionMapView extends LinearLayout {
         zoomOut = mapButton(header, "-", "Zoom out", v -> chart.stepZoom(.5f));
         zoomIn = mapButton(header, "+", "Zoom in", v -> chart.stepZoom(2));
         addView(chart, new LayoutParams(-1, 0, 1));
-        chestScroll = new HorizontalScrollView(context);
-        chestChoices = new LinearLayout(context);
-        chestScroll.addView(chestChoices);
-        chestScroll.setVisibility(GONE);
-        addView(chestScroll, -1, -2);
+        pinScroll = new HorizontalScrollView(context);
+        pinChoices = new LinearLayout(context);
+        pinScroll.addView(pinChoices);
+        pinScroll.setVisibility(GONE);
+        addView(pinScroll, -1, -2);
     }
 
     private TextView mapButton(LinearLayout header, String label, String description, OnClickListener action) {
@@ -82,34 +84,48 @@ final class CompanionMapView extends LinearLayout {
         return button;
     }
 
-    void show(String name, Bitmap art, int x, int y, int[] xy, String[] labels) {
+    void show(String name, Bitmap art, int x, int y, int[] markers, String[] labels) {
         if (!name.contentEquals(area.getText())) skin.text(area, name, false);
         image = art;
         markerX = x;
         markerY = y;
-        chestXY = xy;
-        if (!Arrays.equals(labels, chestLabels)) {
-            chestLabels = labels;
-            chestChoices.removeAllViews();
+        pins = markers;
+        int doors = 0;
+        while (doors < labels.length && kind(doors) != CHEST) ++doors;
+        if (doorCount != doors || !Arrays.equals(labels, pinLabels)) {
+            doorCount = doors;
+            pinLabels = labels;
+            pinChoices.removeAllViews();
             for (int i = 0; i < labels.length; ++i) {
                 final int index = i;
                 TextView choice = skin.label(getContext(), 16, true);
-                skin.text(choice, labels.length > 1 ? (i + 1) + ". " + labels[i] : labels[i], false);
-                choice.setOnClickListener(v -> focusChest(index));
-                chestChoices.addView(choice);
+                String tag = pinTag(index);
+                skin.text(choice, tag.isEmpty() ? labels[index] : tag + ". " + labels[index], false);
+                choice.setOnClickListener(v -> focusPin(index));
+                pinChoices.addView(choice);
             }
-            chestScroll.scrollTo(0, 0);
-            chestScroll.setVisibility(labels.length == 0 ? GONE : VISIBLE);
+            pinScroll.scrollTo(0, 0);
+            pinScroll.setVisibility(labels.length == 0 ? GONE : VISIBLE);
         }
         updateButtons();
         chart.updateBounds();
     }
 
-    private void focusChest(int index) {
-        if (image == null || index >= chestLabels.length) return;
+    private int kind(int index) { return pins[3 * index + 2]; }
+
+    private String pinTag(int index) {
+        if (index >= doorCount) {
+            return pinLabels.length - doorCount > 1 ? Integer.toString(index - doorCount + 1) : "";
+        }
+        if (doorCount == 1) return "";
+        return index < 26 ? Character.toString((char) ('A' + index)) : Integer.toString(index + 1);
+    }
+
+    private void focusPin(int index) {
+        if (image == null || index >= pinLabels.length) return;
         viewport.zoom = Math.max(2, viewport.zoom);
-        viewport.offsetX = chestXY[2 * index] + .5f - image.getWidth() / 2f;
-        viewport.offsetY = chestXY[2 * index + 1] + .5f - image.getHeight() / 2f;
+        viewport.offsetX = pins[3 * index] + .5f - image.getWidth() / 2f;
+        viewport.offsetY = pins[3 * index + 1] + .5f - image.getHeight() / 2f;
         chart.updateBounds();
         updateButtons();
     }
@@ -151,14 +167,14 @@ final class CompanionMapView extends LinearLayout {
                 @Override public boolean onSingleTapUp(MotionEvent event) {
                     float nearest = CompanionSkin.dp(context, 24);
                     int hit = -1;
-                    for (int i = 0; i < chestLabels.length; ++i) {
-                        float distance = (float) Math.hypot(chestX(i) - event.getX(), chestY(i) - event.getY());
+                    for (int i = 0; i < pinLabels.length; ++i) {
+                        float distance = (float) Math.hypot(pinX(i) - event.getX(), pinY(i) - event.getY());
                         if (distance < nearest) {
                             nearest = distance;
                             hit = i;
                         }
                     }
-                    if (hit >= 0) focusChest(hit);
+                    if (hit >= 0) focusPin(hit);
                     return hit >= 0;
                 }
 
@@ -233,13 +249,13 @@ final class CompanionMapView extends LinearLayout {
             invalidate();
         }
 
-        private float chestX(int i) { return bounds.left + (chestXY[2 * i] + .5f) * scale; }
-        private float chestY(int i) { return bounds.top + (chestXY[2 * i + 1] + .5f) * scale; }
+        private float pinX(int i) { return bounds.left + (pins[3 * i] + .5f) * scale; }
+        private float pinY(int i) { return bounds.top + (pins[3 * i + 1] + .5f) * scale; }
 
         private void drawChests(Canvas canvas) {
             float u = CompanionSkin.dp(getContext(), 2);
-            for (int i = 0; i < chestLabels.length; ++i) {
-                float x = chestX(i), y = chestY(i);
+            for (int i = doorCount; i < pinLabels.length; ++i) {
+                float x = pinX(i), y = pinY(i);
                 paint.setColor(0xff22190e);
                 canvas.drawRect(x - 6 * u, y - 5 * u, x + 6 * u, y + 4 * u, paint);
                 paint.setColor(0xffedbc61);
@@ -247,10 +263,10 @@ final class CompanionMapView extends LinearLayout {
                 canvas.drawRect(x - 5 * u, y, x + 5 * u, y + 3 * u, paint);
                 paint.setColor(0xffffffff);
                 canvas.drawRect(x - u, y - 2 * u, x + u, y + u, paint);
-                if (chestLabels.length > 1) {
+                if (pinLabels.length - doorCount > 1) {
                     paint.setTextSize(6 * u);
                     paint.setTextAlign(Paint.Align.CENTER);
-                    String number = Integer.toString(i + 1);
+                    String number = pinTag(i);
                     paint.setColor(0xff22190e);
                     canvas.drawRect(x - 3 * u, y - 11 * u, x + 3 * u, y - 5 * u, paint);
                     paint.setColor(0xffffffff);
@@ -259,10 +275,33 @@ final class CompanionMapView extends LinearLayout {
             }
         }
 
+        private void drawDoorways(Canvas canvas) {
+            float u = CompanionSkin.dp(getContext(), 2);
+            for (int i = 0; i < doorCount; ++i) {
+                float x = pinX(i), y = pinY(i);
+                boolean entry = kind(i) == ENTRANCE;
+                // A lintel and two jambs, with the threshold on the event tile.
+                paint.setColor(0xff10202a);
+                canvas.drawRect(x - 5 * u, y - 8 * u, x + 5 * u, y + 2 * u, paint);
+                paint.setColor(entry ? 0xff9cf3ae : 0xff83d9f3);
+                canvas.drawRect(x - 4 * u, y - 7 * u, x + 4 * u, y + u, paint);
+                paint.setColor(0xff10202a);
+                canvas.drawRect(x - 2.75f * u, y - 5.5f * u, x + 2.75f * u, y + u, paint);
+                String tag = pinTag(i);
+                if (!tag.isEmpty()) {
+                    paint.setColor(0xffffffff);
+                    paint.setTextSize(5.5f * u);
+                    paint.setTextAlign(Paint.Align.CENTER);
+                    canvas.drawText(tag, x, y - u / 2, paint);
+                }
+            }
+        }
+
         @Override protected void onDraw(Canvas canvas) {
             if (bounds.isEmpty()) return;
             paint.setColor(0xffffffff);
             canvas.drawBitmap(image, null, bounds, paint);
+            drawDoorways(canvas);
             drawChests(canvas);
             if (!hasPartyMarker()) return;
             float x = bounds.left + (markerX + .5f) * scale;

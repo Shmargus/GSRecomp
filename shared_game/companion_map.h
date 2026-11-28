@@ -3,7 +3,7 @@
 #pragma once
 #include "android_display.h"
 #include "companion_treasure.h"
-#include "companion_field_map.h"
+#include "companion_doorways.h"
 #include "gba_bus.h"
 #include "gba_ppu.h"
 #include "runtime_bus_bridge.h"
@@ -31,6 +31,7 @@ struct Game {
     Point (*project)(int x, int z);
     bool (*load)(const gba::GbaBus&, Chart&);
     void (*chest_actors)(gba::GbaBus&, unsigned field, unsigned room, std::vector<ChestActor>&);
+    DoorGrid door_grid;
     unsigned ship_flag = 0;
     unsigned alternate_chart = 0; // only meaningful while the stock chart is open
 };
@@ -46,10 +47,6 @@ inline std::string area_name(const gba::GbaBus& bus, unsigned room, unsigned doo
         if (decoder.decode(base + id, &name)) return tracker_text::utf8(name);
     }
     return {};
-}
-
-inline bool ram_record(unsigned p, unsigned bytes) {
-    return !(p & 3u) && p >= 0x02000000u && p <= 0x02040000u - bytes;
 }
 
 inline Point actor_position(gba::GbaBus& bus, unsigned actor, bool local) {
@@ -69,13 +66,14 @@ inline Point party_position(gba::GbaBus& bus, const Game& game, unsigned field, 
     return slot < 192 ? actor_position(bus, bus.read32(field + 0x14 + 4 * slot), local) : Point{};
 }
 
-struct ChestPins {
-    std::vector<int> xy;
+struct MapPins {
+    // x, y, kind for each label (chest, doorway, entrance).
+    std::vector<int> markers;
     std::vector<std::string> labels;
-    bool operator==(const ChestPins&) const = default;
+    bool operator==(const MapPins&) const = default;
 
-    void sample(gba::GbaBus& bus, const Game& game, unsigned field, unsigned room,
-                const Chamber& chamber, const MapImage& image) {
+    void sample_chests(gba::GbaBus& bus, const Game& game, unsigned field, unsigned room,
+                       const Chamber& chamber, const MapImage& image) {
         namespace tt = treasure_tracker;
         const int place = tt::current_place.load(std::memory_order_relaxed);
         if (place < 0) return;
@@ -90,7 +88,7 @@ struct ChestPins {
                 if (t.flag != chest.flag || t.place != unsigned(place) || t.sub != tt::kChest) continue;
                 const auto row = tt::entry(i, contents);
                 if (!row.taken) {
-                    xy.insert(xy.end(), {pin.x, pin.y});
+                    markers.insert(markers.end(), {pin.x, pin.y, 0});
                     labels.push_back(tt::entry_description(*tt::game, row, contents));
                 }
                 break;
@@ -158,8 +156,8 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     }
     companion_treasure::publish(located && map != 1);
     Point marker;
-    ChestPins chests;
-    static ChestPins last_chests;
+    MapPins pins;
+    static MapPins last_pins;
     const MapImage* art = nullptr;
     static const MapImage* sent = nullptr;
     static bool changed = false;
@@ -178,7 +176,12 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
                 changed = true;
             }
             art = &floor;
-            chests.sample(bus, game, field, room, chamber, floor);
+            const auto slot = bus.read32(game.actor_slot);
+            for (const auto& entry : doorways(chamber, floor, game.door_grid, field, slot, door)) {
+                pins.markers.insert(pins.markers.end(), {entry.pin.x, entry.pin.y, entry.entrance ? 2 : 1});
+                pins.labels.emplace_back(gbarecomp::ui_text(entry.entrance ? "Entrance" : "Doorway"));
+            }
+            pins.sample_chests(bus, game, field, room, chamber, floor);
         }
     } else if (world) {
         marker = party_marker(bus, game, field);
@@ -192,10 +195,10 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     static std::string last_area;
     const char* label = area.empty() ? gbarecomp::ui_text("Unknown area") : area.c_str();
     if (!changed && sent == art && sent_key == key && last.x == marker.x &&
-        last.y == marker.y && last_area == label && last_chests == chests) return;
+        last.y == marker.y && last_area == label && last_pins == pins) return;
     if (android_set_map(label, key, marker.x, marker.y, art ? art->width : 0, art ? art->height : 0,
-                        art && (changed || art != sent) ? art->pixels.data() : nullptr, chests.xy, chests.labels)) {
-        last_chests = std::move(chests);
+                        art && (changed || art != sent) ? art->pixels.data() : nullptr, pins.markers, pins.labels)) {
+        last_pins = std::move(pins);
         changed = false;
         sent = art;
         sent_key = key;

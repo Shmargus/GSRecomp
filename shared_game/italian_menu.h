@@ -471,6 +471,8 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"%u coin", "%u moneta"},
     {"%u coins", "%u monete"},
     {"Summon", "Evocazione"},
+    {"Doorway", "Passaggio"},
+    {"Entrance", "Ingresso"},
     {"Chest", "Forziere"},
     {"Jar", "Vaso"},
     {"Barrel", "Barile"},

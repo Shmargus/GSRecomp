@@ -17,8 +17,8 @@ public class GameActivity extends CompanionActivity {
     private CompanionSkin menuSkin;
     private Bitmap chart;
     private int chartLocation;
-    private int[] chestXY = {};
-    private String[] chestLabels = {};
+    private int[] mapPins = {};
+    private String[] pinLabels = {};
     private final CompanionMapView.Viewport mapViewport = new CompanionMapView.Viewport();
     private String area = "";
     private int markerX = -1, markerY = -1;
@@ -90,7 +90,7 @@ public class GameActivity extends CompanionActivity {
     }
 
     public void setExplorationMap(String name, int location, int x, int y, int width, int height,
-                                  short[] pixels, int[] xy, String[] labels) {
+                                  short[] pixels, int[] pins, String[] labels) {
         runOnUiThread(() -> {
             // The terrain can be cropped or repainted as the camera moves within a room.
             if (location != chartLocation || width == 0) mapViewport.reset();
@@ -103,9 +103,9 @@ public class GameActivity extends CompanionActivity {
             area = name;
             markerX = x;
             markerY = y;
-            chestXY = xy;
-            chestLabels = labels;
-            if (companionView != null) companionView.map(area, chart, x, y, xy, labels);
+            mapPins = pins;
+            pinLabels = labels;
+            if (companionView != null) companionView.map(area, chart, x, y, pins, labels);
         });
     }
 
@@ -219,7 +219,7 @@ public class GameActivity extends CompanionActivity {
         view.djinn(djinn, selectedElement);
         view.treasure(treasureArea, treasureProgress, treasureRows);
         view.journalPage(journalPage);
-        view.map(area, chart, markerX, markerY, chestXY, chestLabels);
+        view.map(area, chart, markerX, markerY, mapPins, pinLabels);
     }
 
     @Override

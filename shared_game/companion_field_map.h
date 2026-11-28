@@ -11,6 +11,10 @@
 #include <vector>
 
 namespace gsr::companion_map {
+inline bool ram_record(unsigned p, unsigned bytes) {
+    return !(p & 3u) && p >= 0x02000000u && p <= 0x02040000u - bytes;
+}
+
 struct Point { int x = -1, y = -1; };
 
 struct MapImage {

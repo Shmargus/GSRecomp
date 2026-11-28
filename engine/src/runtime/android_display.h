@@ -45,8 +45,8 @@ bool android_set_party(int field, const std::vector<std::string>& names, const s
                        const std::vector<std::string>& recovery_text);
 void android_set_djinn_preview(int field, int ticket, const std::vector<std::string>& changes);
 bool android_set_map(const char* area, int location, int x, int y, int width, int height,
-                     const std::uint16_t* pixels, const std::vector<int>& chest_xy,
-                     const std::vector<std::string>& chest_labels);
+                     const std::uint16_t* pixels, const std::vector<int>& markers,
+                     const std::vector<std::string>& marker_labels);
 bool android_set_companion_skin(const std::uint8_t* tiles, const std::uint8_t* widths,
                                 const std::uint16_t* palette, const std::vector<std::string>& labels);
 
