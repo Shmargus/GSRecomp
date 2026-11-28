@@ -135,7 +135,7 @@ public class GameActivity extends CompanionActivity {
     }
 
     public void setParty(int field, String[] names, int[] records, String[] bags, String[] psynergy, String[] status,
-                         String[] djinnNames, int[] shortcutWords, String[] shortcutNames) {
+                         String[] djinnNames, int[] shortcutWords, String[] shortcutNames, String[] recoveryText) {
         runOnUiThread(() -> {
             fieldSession = field;
             this.shortcutWords = shortcutWords;
@@ -145,7 +145,7 @@ public class GameActivity extends CompanionActivity {
             int at = 0, firstDjinn = 0;
             for (int i = 0; i < names.length; i++) {
                 party[i] = new CompanionPartyView.Member(names[i], records, at, i, bags, psynergy[i], status[i],
-                                                        djinnNames, firstDjinn);
+                                                        djinnNames, firstDjinn, recoveryText[i]);
                 at += CompanionPartyView.Member.FIXED_WORDS + party[i].djinn.length;
                 firstDjinn += party[i].djinn.length;
                 if (party[i].id == selectedMember) stillJoined = true;

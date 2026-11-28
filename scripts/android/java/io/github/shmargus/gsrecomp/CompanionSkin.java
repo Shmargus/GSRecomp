@@ -26,6 +26,7 @@ final class CompanionSkin {
     final String give, howMany, swapFor, equipItem, yes, no, equip, remove, replaces, locked, locksWhenEquipped;
     final String set, standby, recovering, trade;
     final String changeOrder, choosePair, swapWith, frontLine, reserves, done, psynergyShortcuts, cast;
+    final String recover, wounded, downed, ppRecovery, oneAlly, use, noRecovery;
     final String[] elements;
     private final Bitmap atlas, gold;
     private final byte[] advances;
@@ -101,6 +102,13 @@ final class CompanionSkin {
         done = labels[56];
         psynergyShortcuts = labels[57];
         cast = labels[58];
+        recover = labels[59];
+        wounded = labels[60];
+        downed = labels[61];
+        ppRecovery = labels[62];
+        oneAlly = labels[63];
+        use = labels[64];
+        noRecovery = labels[65];
         palette = colors(raw);
         advances = widths;
         int[] normal = new int[128 * 128], selected = new int[normal.length];

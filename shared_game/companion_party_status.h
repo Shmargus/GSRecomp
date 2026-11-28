@@ -48,12 +48,16 @@ inline const std::string& ability_name(gba::GbaBus& bus, unsigned id) {
     return it->second;
 }
 
-inline std::string command_name(gba::GbaBus& bus, unsigned line) {
+inline mods::TextEncoder& party_text(gba::GbaBus& bus) {
     const auto& game = *radial_psynergy::game;
     // The cartridge stays loaded for the lifetime of the game process.
     static mods::TextEncoder text({bus.rom_ptr(), bus.rom_size()}, game.text_table, game.tree_table);
+    return text;
+}
+
+inline std::string command_name(gba::GbaBus& bus, unsigned line) {
     std::string name;
-    if (text.decode(line, &name, 40)) return tracker_text::utf8(name);
+    if (party_text(bus).decode(line, &name, 40)) return tracker_text::utf8(name);
     return "#" + std::to_string(line);
 }
 

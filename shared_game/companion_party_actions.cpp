@@ -193,7 +193,7 @@ bool apply_action(gba::GbaBus& bus, const CompanionPartyRequest& request) {
         }
     } else {
         cost = field_recovery_cost(bus, id);
-        const bool whole_party = id >= kWish && id <= kPureWish;
+        const bool whole_party = recovery_target(id) == HealParty;
         if (cost < 0 || whole_party != (request.target == CompanionPartyRequest::WholeParty) ||
             !radial::knows(bus, member, id) ||
             static_cast<std::int16_t>(bus.read16(record + radial::kPp)) < cost) return false;
@@ -236,9 +236,18 @@ int field_item_target(gba::GbaBus& bus, unsigned word) {
     return read_item(bus, word, item_events[word & random_weapons::kItemMask]).target;
 }
 
+int recovery_target(unsigned id) {
+    if (id >= radial::kCure && id < kWish) return HealTarget;
+    if ((id >= kAura && id < radial::kCure) || (id >= kWish && id <= kPureWish)) return HealParty;
+    if (id == kCurePoison) return PoisonTarget;
+    if (id == kRevive) return ReviveTarget;
+    return 0;
+}
+
 int field_recovery_cost(gba::GbaBus& bus, unsigned id) {
-    // Both cartridges group the Cure, Ply and Wish families in that order.
-    if (id >= radial::kCure && id <= kPureWish && ally_ability(bus, id, 0xC1, id >= kWish ? 0xFF : 1))
+    // Aura's three rows are empty in Seal. Check the cartridge's effect and range.
+    const auto target = recovery_target(id);
+    if ((target == HealTarget || target == HealParty) && ally_ability(bus, id, 0xC1, target == HealParty ? 0xFF : 1))
         return bus.read8(radial::ability(id) + radial::kCostOffset);
     if ((id == kCurePoison && status_recovery(bus, id, 3)) ||
         (id == kRevive && status_recovery(bus, id, 5)))

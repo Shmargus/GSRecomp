@@ -28,19 +28,21 @@ bool android_set_battle_list(int kind, int actor, int cursor, int first_key, con
                              const std::vector<int>& list_members);
 
 // Records contain hero ID, current/max HP, current/max PP, field recovery target flags,
-// 15 bag slots (use target mode << 16 | word), 32 field spell IDs, Give choices
-// for each bag slot and recipient ID (quantity | equip << 5 | exchange slot mask << 6),
+// 15 bag slots (use target mode << 16 | word), 32 field spell words (recovery target mode << 16 | ID),
+// Give choices for each bag slot and recipient ID (quantity | equip << 5 | exchange slot mask << 6),
 // then 15 own-bag GearChoice values (action | (replacement + 1) << 4 | locks_on_equip << 8).
 // Each record ends with the owned Djinn count and that many (element * 20 + index) << 2 | state
 // entries. States are standby (0), set (1), recovering (2). djinn_names follows the same order.
-// A negative spell ID means the member lacks PP, zero means no field shortcut.
+// recovery_text holds each member's cartridge descriptions in bag-slot then spell-slot order.
+// A negative spell word means the member lacks PP, zero means no field shortcut.
 // shortcut_words and shortcut_names start with the saved L and R assignments, followed
 // by eligible caster/spell pairs in party order. A shortcut word is spell | caster << 10.
 // field is the current field-control session, or zero while Party is inspection-only.
 bool android_set_party(int field, const std::vector<std::string>& names, const std::vector<int>& records,
                        const std::vector<std::string>& bags, const std::vector<std::string>& psynergy,
                        const std::vector<std::string>& status, const std::vector<std::string>& djinn_names,
-                       const std::vector<int>& shortcut_words, const std::vector<std::string>& shortcut_names);
+                       const std::vector<int>& shortcut_words, const std::vector<std::string>& shortcut_names,
+                       const std::vector<std::string>& recovery_text);
 void android_set_djinn_preview(int field, int ticket, const std::vector<std::string>& changes);
 bool android_set_map(const char* area, int location, int x, int y, int width, int height,
                      const std::uint16_t* pixels);

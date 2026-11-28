@@ -176,8 +176,9 @@ bool android_set_battle_list(int kind, int actor, int cursor, int first_key, con
 bool android_set_party(int field, const std::vector<std::string>& names, const std::vector<int>& records,
                        const std::vector<std::string>& bags, const std::vector<std::string>& psynergy,
                        const std::vector<std::string>& status, const std::vector<std::string>& djinn_names,
-                       const std::vector<int>& shortcut_words, const std::vector<std::string>& shortcut_names) {
-    return companion_call("setParty", "(I[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[I[Ljava/lang/String;)V",
+                       const std::vector<int>& shortcut_words, const std::vector<std::string>& shortcut_names,
+                       const std::vector<std::string>& recovery_text) {
+    return companion_call("setParty", "(I[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto type = env->FindClass("java/lang/String");
             auto members = type ? strings(env, type, names) : nullptr;
@@ -188,7 +189,8 @@ bool android_set_party(int field, const std::vector<std::string>& names, const s
             auto values = djinn ? integers(env, records) : nullptr;
             auto words = values ? integers(env, shortcut_words) : nullptr;
             auto labels = words ? strings(env, type, shortcut_names) : nullptr;
-            if (labels) env->CallVoidMethod(activity, method, field, members, values, items, spells, summaries, djinn, words, labels);
+            auto effects = labels ? strings(env, type, recovery_text) : nullptr;
+            if (effects) env->CallVoidMethod(activity, method, field, members, values, items, spells, summaries, djinn, words, labels, effects);
         });
 }
 

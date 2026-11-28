@@ -33,9 +33,7 @@ struct Party {
     std::array<Member, 8> members{};
     int field = 0;
     std::array<std::uint16_t, 2> shortcuts{};
-    std::array<int, kPureWish - radial_psynergy::kCure + 1> heal_costs{};
-    int cure_poison_cost = -1;
-    int revive_cost = -1;
+    std::array<int, kRevive - kAura + 1> recovery_costs{};
     unsigned count = 0;
     bool operator==(const Party&) const = default;
 };
@@ -63,6 +61,17 @@ inline std::string summon_label(gba::GbaBus& bus, std::uint32_t record) {
     }
     if (!costs.empty()) label += " (" + costs + ")";
     return label;
+}
+
+inline const std::string& recovery_description(gba::GbaBus& bus, unsigned base, unsigned id) {
+    static std::unordered_map<unsigned, std::string> lines;
+    const unsigned line = base ? base + id : 0;
+    auto [it, added] = lines.try_emplace(line);
+    if (added && line) {
+        std::string raw;
+        if (party_text(bus).decode(line, &raw)) it->second = tracker_text::utf8(raw);
+    }
+    return it->second;
 }
 
 inline void publish_battle_list(gba::GbaBus& bus) {
@@ -115,10 +124,8 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     party.field = field_session();
     if (const auto* profile = radial_psynergy::game)
         party.shortcuts = {bus.read16(profile->shortcut_l), bus.read16(profile->shortcut_r)};
-    for (unsigned id = radial_psynergy::kCure; id <= kPureWish; ++id)
-        party.heal_costs[id - radial_psynergy::kCure] = field_recovery_cost(bus, id);
-    party.cure_poison_cost = field_recovery_cost(bus, kCurePoison);
-    party.revive_cost = field_recovery_cost(bus, kRevive);
+    for (unsigned id = kAura; id <= kRevive; ++id)
+        party.recovery_costs[id - kAura] = field_recovery_cost(bus, id);
     // The title screen can retain the previous game's character records.
     unsigned joined = bus.read16(map_number) == 1 ? 0 : bus.read8(game->joined);
     const unsigned count = std::popcount(joined);
@@ -153,7 +160,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
 
     static Party last;
     if (party == last) return;
-    std::vector<std::string> names, bags, psynergy, status, djinn_names;
+    std::vector<std::string> names, bags, psynergy, status, djinn_names, recovery_text;
     std::vector<int> records;
     std::vector<int> shortcut_words(party.shortcuts.begin(), party.shortcuts.end());
     std::vector<std::string> shortcut_names;
@@ -178,9 +185,17 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         records.insert(records.end(), member.stats.begin(), member.stats.end());
         records.push_back(member.field_targets);
         records.insert(records.end(), member.field_items.begin(), member.field_items.end());
-        // One label per physical slot keeps a usable stack in its stock bag position.
+        auto& descriptions = recovery_text.emplace_back();
+        const auto* sheet = run_sheet::state.game;
+        // One line per bag slot, followed by one per learned spell in the same display order.
+        // Keep the stock strength and the physical slot of each remedy.
         for (unsigned slot = 0; slot < member.bag.slots.size(); ++slot) {
-            bags.push_back(item_label(member.bag.slots[slot].word, (member.field_items[slot] >> 16) != 0));
+            const auto word = member.bag.slots[slot].word;
+            const int target = member.field_items[slot] >> 16;
+            bags.push_back(item_label(word, target != 0));
+            if (party.field && sheet && sheet->equipment && (target & (HealTarget | HealParty | ReviveTarget | PoisonTarget | PpTarget)))
+                descriptions += recovery_description(bus, sheet->equipment->description_text, word & random_weapons::kItemMask);
+            descriptions += '\n';
         }
         auto& spells = psynergy.emplace_back();
         std::array<int, radial_psynergy::kAbilitySlots> shortcuts{};
@@ -194,19 +209,16 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
                 shortcut_words.push_back(id | (member.id << 10));
                 shortcut_names.push_back(name + " · " + names.back());
             }
-            int cost;
-            if (id >= radial_psynergy::kCure && id <= kPureWish)
-                cost = party.heal_costs[id - radial_psynergy::kCure];
-            else if (id == kCurePoison)
-                cost = party.cure_poison_cost;
-            else if (id == kRevive)
-                cost = party.revive_cost;
-            else
-                cost = field_spell_cost(bus, id);
+            const int recovery_cost = id >= kAura && id <= kRevive ? party.recovery_costs[id - kAura] : -1;
+            const int cost = recovery_cost >= 0 ? recovery_cost : field_spell_cost(bus, id);
             if (cost >= 0) {
                 spells += tracker_text::format(" (%d %s)", cost, gbarecomp::ui_text("PP"));
-                shortcuts[index] = member.stats[2] >= cost ? id : -id;
+                const int word = id | ((recovery_cost >= 0 ? recovery_target(id) : 0) << 16);
+                shortcuts[index] = member.stats[2] >= cost ? word : -word;
             }
+            if (party.field && sheet && sheet->psynergy && recovery_cost >= 0)
+                descriptions += recovery_description(bus, sheet->psynergy->description_text, id);
+            descriptions += '\n';
             ++index;
         }
         records.insert(records.end(), shortcuts.begin(), shortcuts.end());
@@ -237,6 +249,6 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         }
     }
     if (android_set_party(party.field, names, records, bags, psynergy, status, djinn_names,
-                          shortcut_words, shortcut_names)) last = party;
+                          shortcut_words, shortcut_names, recovery_text)) last = party;
 }
 } // namespace gsr::companion_party
