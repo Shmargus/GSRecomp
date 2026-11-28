@@ -3,6 +3,7 @@
 #include "android_display.h"
 #include "companion_battle_list.h"
 #include "companion_party_actions.h"
+#include "djinn_tracker.h"
 #include "party_window_fade.h"
 #include "radial_psynergy.h"
 #include "random_weapons.h"
@@ -76,6 +77,19 @@ inline std::string item_label(std::uint16_t word) {
     return label;
 }
 
+inline std::string summon_label(gba::GbaBus& bus, std::uint32_t record) {
+    auto label = ability_name(bus, bus.read16(record));
+    std::string costs;
+    for (unsigned e = 0; e < djinn_tracker::kElements; ++e) {
+        const unsigned count = bus.read8(record + 4 + e);
+        if (!count) continue;
+        if (!costs.empty()) costs += ", ";
+        costs += std::to_string(count) + " " + gbarecomp::ui_text(djinn_tracker::kElementNames[e]);
+    }
+    if (!costs.empty()) label += " (" + costs + ")";
+    return label;
+}
+
 inline void publish_battle_list(gba::GbaBus& bus) {
     const auto& picker = companion_battle_list::current;
     static companion_battle_list::Picker last;
@@ -85,6 +99,10 @@ inline void publish_battle_list(gba::GbaBus& bus) {
         const auto id = picker.list.ids[i];
         if (picker.list.kind == companion_battle_list::Kind::Item) {
             names.push_back(item_label(id));
+            continue;
+        }
+        if (picker.list.kind == companion_battle_list::Kind::Summon) {
+            names.push_back(summon_label(bus, picker.list.summon_table + id * companion_battle_list::kSummonRecordSize));
             continue;
         }
         auto label = ability_name(bus, id);

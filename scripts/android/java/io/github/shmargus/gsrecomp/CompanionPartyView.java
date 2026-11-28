@@ -242,13 +242,19 @@ final class CompanionPartyView extends CompanionScrollView {
     }
 
     // Values from companion_battle_list::Kind.
-    private static final int BATTLE_ITEM = 2, BATTLE_DJINN = 3;
+    private static final int BATTLE_ITEM = 2, BATTLE_DJINN = 3, BATTLE_SUMMON = 4;
 
     void setBattleList(int kind, int actor, int cursor, int firstKey, String[] names) {
         if (firstKey != firstListKey) {
             cancelTap();
             firstListKey = firstKey;
-            String heading = kind == BATTLE_DJINN ? skin.djinn : kind == BATTLE_ITEM ? skin.items : skin.psynergy;
+            String heading;
+            switch (kind) {
+                case BATTLE_ITEM: heading = skin.items; break;
+                case BATTLE_DJINN: heading = skin.djinn; break;
+                case BATTLE_SUMMON: heading = skin.summon; break;
+                default: heading = skin.psynergy;
+            }
             setText((TextView) battleList.getChildAt(0), heading, false);
             battleList.removeViews(1, battleList.getChildCount() - 1);
             for (int i = 0; i < names.length; i++) {

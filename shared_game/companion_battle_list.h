@@ -6,6 +6,7 @@
 #include "random_weapons.h"
 #include "runtime_arm.h"
 #include "runtime_bus_bridge.h"
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <limits>
@@ -15,8 +16,11 @@ namespace gsr::companion_battle_list {
 namespace radial = radial_psynergy;
 
 // Values also identify the list heading in CompanionPartyView.
-enum class Kind { Closed, Psynergy, Item, Djinn };
+enum class Kind { Closed, Psynergy, Item, Djinn, Summon };
 inline constexpr unsigned kPageSize = 5;
+inline constexpr unsigned kSummonPageSize = 4;
+inline constexpr unsigned kSummonEnd = 0x20; // terminates the stock list of summon indices
+inline constexpr unsigned kSummonRecordSize = 8;
 inline constexpr unsigned kDjinnPerElement = 20; // bits scanned by the stock picker
 inline constexpr unsigned kDjinnSlots = 4 * kDjinnPerElement;
 
@@ -25,6 +29,7 @@ struct List {
     int actor = -1;
     unsigned count = 0;
     std::array<std::uint16_t, kDjinnSlots> ids{};
+    std::uint32_t summon_table = 0; // ids index these cartridge records for Summon
     bool operator==(const List&) const = default;
 };
 
@@ -57,6 +62,13 @@ inline Kind open_list(std::uint32_t lr, std::uint32_t sp, std::uint32_t spell_dr
     const auto loop = loop_start(lr);
     if (!loop) return Kind::Closed;
     if (lr < spell_draw - 0x800) {
+        // Summon's redraw compares the live page (r11) with the last page
+        // drawn (r9). Only the battle command's call supplies an acting hero.
+        if (bus_read_u16(loop) == 0x45cb) {
+            const auto caller = bus_read_u32(sp + 0x190) & ~1u;
+            if (caller > command_check && caller - command_check < 0x900 &&
+                bus_read_u16(caller) == 0x1c06) return Kind::Summon;
+        }
         // The Djinn arm passes (actor, 1). The redraw compares its previous
         // row at sp+0x40 with the live row in r10.
         const auto caller = bus_read_u32(sp + 0xfc) & ~1u;
@@ -79,8 +91,8 @@ inline Kind open_list(std::uint32_t lr, std::uint32_t sp, std::uint32_t spell_dr
     return Kind::Closed;
 }
 
-inline bool valid_cursor(unsigned count, unsigned page, unsigned row) {
-    return page < count && page % kPageSize == 0 && row < kPageSize && page + row < count;
+inline bool valid_cursor(unsigned count, unsigned page, unsigned row, unsigned page_size = kPageSize) {
+    return page < count && page % page_size == 0 && row < page_size && page + row < count;
 }
 
 // Publish the game cursor and return a different row only for a tap on this opening.
@@ -138,6 +150,49 @@ inline void djinn_frame(std::uint32_t sp) {
     bus_write_u32(sp + 0x24, row); // preferred row when paging with left/right
 }
 
+inline void summon_frame(std::uint32_t sp) {
+    const auto actor = bus_read_u32(sp + 0x194 + 0x40); // battle command's actor
+    const auto count = bus_read_u32(sp + 0x50);
+    const auto entries = bus_read_u32(sp + 0x20); // sorted indices in the picker's stack frame
+    auto& row = g_cpu.R[10];
+    auto& page = g_cpu.R[11];
+    const auto drawn_page = g_cpu.R[9];
+    if (actor >= radial::kCasters || count > kSummonEnd ||
+        entries != sp + 0xf0 || bus_read_u8(entries + count) != kSummonEnd ||
+        !valid_cursor(count, page, row, kSummonPageSize) ||
+        !valid_cursor(count, drawn_page, 0, kSummonPageSize)) {
+        current = {};
+        return;
+    }
+    List list;
+    list.kind = Kind::Summon;
+    list.actor = static_cast<int>(actor);
+    list.count = count;
+    for (unsigned i = 0; i < count; ++i) {
+        const auto id = bus_read_u8(entries + i);
+        if (id >= kSummonEnd) {
+            current = {};
+            return;
+        }
+        list.ids[i] = id;
+    }
+    // The page painter retains the record of its last visible summon. Use
+    // that entry to locate the running cartridge's name IDs and Djinn costs.
+    const auto last = std::min(drawn_page + kSummonPageSize, count) - 1;
+    list.summon_table = bus_read_u32(sp + 0x24) - kSummonRecordSize * list.ids[last];
+    if ((list.summon_table & 3u) || list.summon_table < 0x08000000u ||
+        list.summon_table > 0x0a000000u - kSummonEnd * kSummonRecordSize) {
+        current = {};
+        return;
+    }
+    const int index = select_row(list, page, row);
+    if (index < 0) return;
+    row = index % kSummonPageSize;
+    page = index - row;
+    bus_write_u32(sp + 0x30, row); // preferred row for the next page
+    bus_write_u32(sp + 0x10, 2 * row); // hand and tile highlight
+}
+
 inline void frame(Layout layout, std::uint32_t spell_draw, std::uint32_t command_check) {
     const auto sp = g_cpu.R[13];
     const auto kind = open_list(g_cpu.R[14] & ~1u, sp, spell_draw, command_check);
@@ -147,6 +202,10 @@ inline void frame(Layout layout, std::uint32_t spell_draw, std::uint32_t command
     }
     if (kind == Kind::Djinn) {
         djinn_frame(sp);
+        return;
+    }
+    if (kind == Kind::Summon) {
+        summon_frame(sp);
         return;
     }
     const bool items = kind == Kind::Item;
