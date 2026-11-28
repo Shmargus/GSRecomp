@@ -307,6 +307,7 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Duo", "Duo"},
     {"Triple", "Trio"},
     {"HP recovery", "Recupero PS"},
+    {"Revive", "Rianima"},
     {"Choose your hero.", "Scegli il tuo eroe."},
     {"Choose your heroes.", "Scegli i tuoi eroi."},
     {"The first one leads.", "Il primo guida il gruppo."},

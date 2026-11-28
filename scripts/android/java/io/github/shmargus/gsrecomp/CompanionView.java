@@ -113,13 +113,13 @@ final class CompanionView extends LinearLayout {
     static native void requestBattleTarget(int target);
 
     void battle(boolean active, int cursor, int affected, String[] names, int[] targets, int[] hp,
-                int allyCursor, int[] allyTargets, int healTargets, Tab selected) {
+                int allyCursor, int[] allyTargets, int healTargets, boolean revive, Tab selected) {
         if (active != inBattle) {
             inBattle = active;
             tab(selected);
         }
         if (battle != null) battle.show(names, cursor, affected, targets, hp);
-        if (party != null) party.battleTargets(allyCursor, allyTargets, healTargets);
+        if (party != null) party.battleTargets(allyCursor, allyTargets, healTargets, revive);
     }
 
     void setBattleList(int kind, int actor, int cursor, int firstKey, String[] names, int[] listMembers) {

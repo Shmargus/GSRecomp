@@ -149,8 +149,8 @@ bool android_set_treasure(const std::string& area, const std::string& progress, 
 
 bool android_set_battle(bool active, int selected, int affected_rows, const std::vector<std::string>& names,
                         const std::vector<int>& targets, const std::vector<int>& hp,
-                        int ally_cursor, const std::vector<int>& ally_targets, int heal_targets) {
-    return companion_call("setBattle", "(ZII[Ljava/lang/String;[I[II[II)V",
+                        int ally_cursor, const std::vector<int>& ally_targets, int heal_targets, bool revive) {
+    return companion_call("setBattle", "(ZII[Ljava/lang/String;[I[II[IIZ)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto type = env->FindClass("java/lang/String");
             auto rows = type ? strings(env, type, names) : nullptr;
@@ -158,7 +158,7 @@ bool android_set_battle(bool active, int selected, int affected_rows, const std:
             auto values = keys ? integers(env, hp) : nullptr;
             auto allies = values ? integers(env, ally_targets) : nullptr;
             if (allies) env->CallVoidMethod(activity, method, active, selected, affected_rows, rows, keys, values,
-                                            ally_cursor, allies, heal_targets);
+                                            ally_cursor, allies, heal_targets, revive);
         });
 }
 

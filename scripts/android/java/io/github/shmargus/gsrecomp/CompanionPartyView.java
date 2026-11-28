@@ -55,6 +55,7 @@ final class CompanionPartyView extends CompanionScrollView {
     private int listActor = -1, listCursor = -1, firstListKey;
     private int[] listMembers = {};
     private int allyCursor = -1, healTargets;
+    private boolean revive;
     private int[] allyTargets = {};
     private static final int CURE = -1;
     private int herbSlot;
@@ -295,13 +296,14 @@ final class CompanionPartyView extends CompanionScrollView {
         if (cursor >= 0) revealBattleTarget();
     }
 
-    void battleTargets(int cursor, int[] targets, int healTargets) {
-        boolean changedPicker = this.healTargets != healTargets || !Arrays.equals(allyTargets, targets);
+    void battleTargets(int cursor, int[] targets, int healTargets, boolean revive) {
+        boolean changedPicker = this.revive != revive || this.healTargets != healTargets || !Arrays.equals(allyTargets, targets);
         if (cursor == allyCursor && !changedPicker) return;
         if (changedPicker) cancelTap();
         allyCursor = cursor;
         allyTargets = targets;
         this.healTargets = healTargets;
+        this.revive = revive;
         if (cursor >= 0 || healTargets != 0) targeting = null;
         show(members, selectedId, field);
         if (healTargets != 0) scrollTo(0, 0);
@@ -335,7 +337,8 @@ final class CompanionPartyView extends CompanionScrollView {
         boolean aiming = listCursor < 0 && allyCursor >= 0;
         boolean previewHeal = listCursor < 0 && healTargets != 0;
         battleList.setVisibility(listCursor >= 0 && !choosingMember ? VISIBLE : GONE);
-        if (aiming) setText(prompt, skin.chooseHero, true);
+        boolean previewRevive = aiming && revive;
+        if (aiming && !revive) setText(prompt, skin.chooseHero, true);
         cancel.setVisibility(aiming || switching || previewHeal ? GONE : VISIBLE);
         targetBar.setVisibility(aiming || switching || previewHeal || targeting != null ? VISIBLE : GONE);
         empty.setVisibility(members.length == 0 ? VISIBLE : GONE);
@@ -360,6 +363,7 @@ final class CompanionPartyView extends CompanionScrollView {
             row.setClickable(!choosingAction && !previewHeal);
             boolean selected = !previewHeal && member.id == highlightedId;
             boolean recovers = previewHeal && (healTargets & (1 << member.id)) != 0 && member.canReceiveHeal;
+            if (previewRevive) recovers = allyTargets[member.id] != 0;
             anyRecovery |= recovers;
             if (switching) {
                 if (member.id == listActor) outgoing = member.name;
@@ -381,7 +385,10 @@ final class CompanionPartyView extends CompanionScrollView {
             }
         }
         if (switching) setText(prompt, outgoing + " → " + incoming, true);
-        if (previewHeal) setText(prompt, anyRecovery ? skin.hpRecovery : skin.hpRecovery + "   " + skin.none, true);
+        if (previewHeal || previewRevive) {
+            String label = previewRevive ? skin.revive : skin.hpRecovery;
+            setText(prompt, anyRecovery ? label : label + "   " + skin.none, true);
+        }
         if (aiming) revealBattleTarget();
     }
 

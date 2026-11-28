@@ -4,6 +4,7 @@
 #include "android_display.h"
 #include "gba_bus.h"
 #include "battle_retarget.h"
+#include "challenge_mode.h"
 #include "enemy_hp_bar.h"
 #include "tracker_text.h"
 #include <array>
@@ -30,6 +31,7 @@ struct Battle {
     int ally_cursor = -1;
     AllyTargets ally_targets{};
     unsigned heal_targets = 0;
+    bool revive = false;
     bool active = false;
     bool operator==(const Battle&) const = default;
 };
@@ -50,15 +52,20 @@ inline std::array<int, std::max<unsigned>(hp::kPartyUnits, kSlots)> targets{};
 struct Preview {
     unsigned units = 0;
     std::uint16_t center = hp::kNoUnit;
+    bool revive = false;
 };
 inline Preview preview;
 
 inline Preview read_preview(std::uint32_t sp, unsigned range, bool ally) {
     constexpr unsigned kMarkerCountSp = 0x40, kMarkerListSp = 0xac;
     Preview result;
-    // The picker saves its fourth argument at +0x50. Both games pass 1 for
-    // HP recovery. An all-party heal has markers but no movable center.
-    if (ally && (range != 0xff || bus_read_u32(sp + 0x50) != 1)) return result;
+    // Both games save the targeting mode at +0x50. Revive has a movable
+    // cursor even over living allies. Group HP recovery only draws markers.
+    if (ally) {
+        const auto mode = bus_read_u32(sp + 0x50);
+        result.revive = range == 1 && mode == 5;
+        if (range != 0xff || mode != 1) return result;
+    }
     const auto count = bus_read_u32(sp + kMarkerCountSp);
     if (range <= 1 || count > kSlots) return result;
     const unsigned first = ally ? 0 : hp::kFirstEnemy;
@@ -72,6 +79,11 @@ inline Preview read_preview(std::uint32_t sp, unsigned range, bool ally) {
     return result;
 }
 
+inline bool can_revive(unsigned id) {
+    return challenge::game && id < static_cast<unsigned>(challenge::game->heroes) &&
+           bus_read_u16(challenge::record(id) + challenge::game->hp_offset) == 0 && !challenge::excluded(id);
+}
+
 inline std::uint16_t poll_cursor(const hp::Game& game, std::uint32_t sp, std::uint16_t unit) {
     static unsigned next_key = 0;
     const int request = android_take_battle_target();
@@ -81,18 +93,21 @@ inline std::uint16_t poll_cursor(const hp::Game& game, std::uint32_t sp, std::ui
     constexpr unsigned kRangeSp = 0x54, kFlagsSp = 0x38;
     const auto range = bus_read_u32(sp + kRangeSp);
     const bool ally = unit < hp::kPartyUnits;
+    const bool was_revive = preview.revive;
     preview = unit != hp::kNoUnit ? read_preview(sp, range, ally) : Preview{};
     if (unit == hp::kNoUnit || range == 0xff) return unit;
     const auto count = bus_read_u32(sp + hp::kCandidateCountSp);
     if (count > (ally ? hp::kPartyUnits : kSlots)) return unit;
     const auto list = bus_read_u32(sp + game.candidate_list_sp);
     const auto last_unit = hp::cursor_unit();
-    const bool continuing = last_unit != hp::kNoUnit && (last_unit < hp::kPartyUnits) == ally;
+    const bool continuing = last_unit != hp::kNoUnit && (last_unit < hp::kPartyUnits) == ally &&
+                            was_revive == preview.revive;
     const unsigned first = ally ? 0 : hp::kFirstEnemy;
     const unsigned last = ally ? hp::kPartyUnits - 1 : hp::kLastEnemy;
     for (unsigned i = 0; i < count; ++i) {
         const auto id = bus_read_u16(list + 2 * i);
         if (id < first || id > last) continue;
+        if (preview.revive && !can_revive(id)) continue;
         const auto slot = id - first;
         if (continuing && previous[slot]) {
             targets[slot] = previous[slot];
@@ -131,7 +146,8 @@ inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t e
         const bool enemy_picker = cursor >= hp::kFirstEnemy && cursor <= hp::kLastEnemy;
         const auto center = enemy_picker && preview.units ? preview.center : cursor;
         if (cursor < hp::kPartyUnits) battle.heal_targets = preview.units;
-        if (cursor < hp::kPartyUnits && targets[cursor]) {
+        if (cursor < hp::kPartyUnits && (targets[cursor] || preview.revive)) {
+            battle.revive = preview.revive;
             battle.ally_cursor = cursor;
             std::copy_n(targets.begin(), hp::kPartyUnits, battle.ally_targets.begin());
         }
@@ -176,6 +192,6 @@ inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t e
     std::vector<int> allies;
     if (battle.ally_cursor >= 0) allies.assign(battle.ally_targets.begin(), battle.ally_targets.end());
     if (android_set_battle(battle.active, battle.selected, battle.affected_rows, names, keys, health,
-                           battle.ally_cursor, allies, battle.heal_targets)) last = battle;
+                           battle.ally_cursor, allies, battle.heal_targets, battle.revive)) last = battle;
 }
 } // namespace gsr::companion_battle
