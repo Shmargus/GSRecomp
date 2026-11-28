@@ -29,6 +29,7 @@ public class GameActivity extends CompanionActivity {
     private int battleListKind;
     private int listActor = -1, listCursor = -1, firstListKey;
     private String[] battleRowNames = {};
+    private int[] statusMembers = {};
     private int allyCursor = -1;
     private int[] allyTargets = {};
     private volatile CompanionSettingsView.Page settingsPage = CompanionSettingsView.Page.Root;
@@ -116,14 +117,15 @@ public class GameActivity extends CompanionActivity {
         });
     }
 
-    public void setBattleList(int kind, int actor, int cursor, int firstKey, String[] names) {
+    public void setBattleList(int kind, int actor, int cursor, int firstKey, String[] names, int[] members) {
         runOnUiThread(() -> {
             battleListKind = kind;
             listActor = actor;
             listCursor = cursor;
             firstListKey = firstKey;
             battleRowNames = names;
-            if (companionView != null) companionView.setBattleList(kind, actor, cursor, firstKey, names);
+            statusMembers = members;
+            if (companionView != null) companionView.setBattleList(kind, actor, cursor, firstKey, names, members);
         });
     }
 
@@ -185,9 +187,10 @@ public class GameActivity extends CompanionActivity {
     private void restore(CompanionView view) {
         view.skin(menuSkin);
         view.battle(inBattle, enemyCursor, affectedRows, enemies, enemyTargets, enemyHp, allyCursor, allyTargets, selectedTab);
-        view.setBattleList(battleListKind, listActor, listCursor, firstListKey, battleRowNames);
-        view.tab(selectedTab);
+        // The Status cursor scrolls to a member row when the companion reattaches.
         view.party(party, selectedMember, fieldSession);
+        view.setBattleList(battleListKind, listActor, listCursor, firstListKey, battleRowNames, statusMembers);
+        view.tab(selectedTab);
         view.audio(volume, mute, maxVolume);
         view.display(displayState);
         view.settingsPage(settingsPage);

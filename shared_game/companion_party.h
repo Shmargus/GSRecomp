@@ -104,8 +104,13 @@ inline void publish_battle_list(gba::GbaBus& bus) {
     static companion_battle_list::Picker last;
     if (picker == last) return;
     std::vector<std::string> names;
+    std::vector<int> status_members;
     for (unsigned i = 0; i < picker.list.count; ++i) {
         const auto id = picker.list.ids[i];
+        if (picker.list.kind == companion_battle_list::Kind::Status) {
+            status_members.push_back(id);
+            continue;
+        }
         if (picker.list.kind == companion_battle_list::Kind::Command) {
             names.push_back(command_name(bus, id));
             continue;
@@ -127,7 +132,7 @@ inline void publish_battle_list(gba::GbaBus& bus) {
         names.push_back(std::move(label));
     }
     if (android_set_battle_list(static_cast<int>(picker.list.kind), picker.list.actor,
-                                picker.cursor, picker.first_key, names)) last = picker;
+                                picker.cursor, picker.first_key, names, status_members)) last = picker;
 }
 
 inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {

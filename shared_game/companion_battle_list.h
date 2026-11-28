@@ -16,7 +16,7 @@ namespace gsr::companion_battle_list {
 namespace radial = radial_psynergy;
 
 // Values also identify the list heading in CompanionPartyView.
-enum class Kind { Closed, Psynergy, Item, Djinn, Summon, Command };
+enum class Kind { Closed, Psynergy, Item, Djinn, Summon, Command, Status };
 inline constexpr unsigned kPageSize = 5;
 inline constexpr unsigned kSummonPageSize = 4;
 inline constexpr unsigned kSummonEnd = 0x20; // terminates the stock list of summon indices
@@ -54,11 +54,21 @@ inline std::uint32_t loop_start(std::uint32_t lr) {
     return lr + 4 - 2 * (0x800u - (branch & 0x7ffu));
 }
 
-inline Kind open_list(std::uint32_t lr, std::uint32_t sp, std::uint32_t spell_draw,
+inline Kind open_list(Layout layout, std::uint32_t lr, std::uint32_t sp, std::uint32_t spell_draw,
                       std::uint32_t command_check) {
     // Item immediately precedes Psynergy. The mapped spell lookup and battle
     // command check locate these menus across cartridge revisions.
     if (lr < spell_draw - 0x5000 || lr >= spell_draw + 0x800) return Kind::Closed;
+    // L/R ends by storing the new unit and requesting a Status redraw before
+    // the frame wait. The opening-menu caller then frees its temporary roster.
+    const bool age = layout == Layout::Age;
+    if (bus_read_u16(lr - 0xc) == (age ? 0x9324 : 0x4692) &&
+        bus_read_u16(lr - 0xe) == (age ? 0x206f : 0x9315)) {
+        const auto caller = bus_read_u32(sp + (age ? 0x300 : 0x17c)) & ~1u;
+        if (caller > command_check - 0x600 && caller < command_check &&
+            bus_read_u16(caller - 6) == 0x1c29 && bus_read_u16(caller) == (age ? 0x1c38 : 0x1c30))
+            return Kind::Status;
+    }
     const auto loop = loop_start(lr);
     if (!loop) return Kind::Closed;
     if (lr < spell_draw - 0x1800) {
@@ -258,10 +268,49 @@ inline void summon_frame(std::uint32_t sp) {
     bus_write_u32(sp + 0x10, 2 * row); // hand and tile highlight
 }
 
+inline void status_frame(Layout layout, std::uint32_t sp) {
+    const bool age = layout == Layout::Age;
+    const auto cursor_slot = sp + (age ? 0x7c : 0x44);
+    const auto unit_slot = sp + (age ? 0x90 : 0x54);
+    const auto cursor = bus_read_u32(cursor_slot);
+    const auto count = bus_read_u32(unit_slot + 4);
+    const auto entries = bus_read_u32(unit_slot + 8);
+    // The temporary roster allocator uses IWRAM first and falls back to EWRAM.
+    const auto bytes = 2 * (count + 1);
+    const bool in_iwram = entries >= 0x03000000u && entries <= 0x03008000u - bytes;
+    const bool in_ewram = entries >= 0x02000000u && entries <= 0x02040000u - bytes;
+    if (count > radial::kCasters || cursor >= count || (entries & 1u) || (!in_iwram && !in_ewram) ||
+        bus_read_u16(entries + 2 * count) != 0xff) {
+        current = {};
+        return;
+    }
+    List list;
+    list.kind = Kind::Status;
+    list.count = count;
+    for (unsigned i = 0; i < count; ++i) {
+        const auto id = bus_read_u16(entries + 2 * i);
+        if (id >= radial::kCasters) { // Status can also be opened on enemy units
+            current = {};
+            return;
+        }
+        list.ids[i] = id;
+    }
+    if (list.ids[cursor] != bus_read_u32(unit_slot)) {
+        current = {};
+        return;
+    }
+    const int index = select_row(list, 0, cursor);
+    if (index < 0) return;
+    bus_write_u32(cursor_slot, index);
+    bus_write_u32(unit_slot, list.ids[index]);
+    if (age) bus_write_u32(sp + 0x84, 1);
+    else g_cpu.R[10] = 1; // Seal keeps the redraw flag in r10 across the frame wait
+}
+
 inline void frame(Layout layout, std::uint32_t spell_draw, std::uint32_t command_check) {
     const auto sp = g_cpu.R[13];
     const auto lr = g_cpu.R[14] & ~1u;
-    const auto kind = open_list(lr, sp, spell_draw, command_check);
+    const auto kind = open_list(layout, lr, sp, spell_draw, command_check);
     if (kind == Kind::Closed || !radial::game) {
         current = {};
         return;
@@ -272,6 +321,10 @@ inline void frame(Layout layout, std::uint32_t spell_draw, std::uint32_t command
     }
     if (kind == Kind::Command) {
         command_frame(sp, lr);
+        return;
+    }
+    if (kind == Kind::Status) {
+        status_frame(layout, sp);
         return;
     }
     if (kind == Kind::Summon) {
