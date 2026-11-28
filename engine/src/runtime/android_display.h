@@ -28,7 +28,8 @@ bool android_set_battle_list(int kind, int actor, int cursor, int first_key, con
                              const std::vector<int>& list_members);
 
 // Records contain hero ID, current/max HP, current/max PP, field recovery target flags,
-// 15 field items (target mode << 16 | stack word, zero for other slots), then 32 field spell IDs.
+// 15 bag slots (use target mode << 16 | word), 32 field spell IDs, then Give choices
+// for each bag slot and recipient ID (quantity | equip << 5 | exchange slot mask << 6).
 // A negative spell ID means the member lacks PP, zero means no field shortcut.
 // field is the current field-control session, or zero while Party is inspection-only.
 bool android_set_party(int field, const std::vector<std::string>& names, const std::vector<int>& records,
@@ -45,6 +46,8 @@ struct CompanionPartyRequest {
     int field = 0, member = -1, target = -1;
     int item_slot = -1, item_word = 0;
     int spell = 0;
+    int quantity = 0, swap_slot = -1, swap_word = 0; // positive quantity requests Give
+    bool equip = false;
 };
 bool android_read_party_event(const SDL_Event& event);
 CompanionPartyRequest android_take_party_request();

@@ -17,17 +17,20 @@ final class CompanionPartyView extends CompanionScrollView {
         static final int INVENTORY_SLOTS = 15;
         private static final int ITEMS_OFFSET = 6;
         private static final int SPELLS_OFFSET = ITEMS_OFFSET + INVENTORY_SLOTS;
-        private static final int RECORD_SIZE = SPELLS_OFFSET + 32;
+        private static final int GIVE_OFFSET = SPELLS_OFFSET + 32;
+        private static final int RECIPIENTS = 8;
+        private static final int RECORD_SIZE = GIVE_OFFSET + INVENTORY_SLOTS * RECIPIENTS;
         final int id;
         final int fieldTargets;
-        final int[] fieldItems, shortcuts;
+        final int[] fieldItems, shortcuts, giveOptions;
         final String[] bag;
         final String name, hp, pp, psynergy;
 
         Member(String name, int[] records, int index, String[] bags, String psynergy) {
             int at = index * RECORD_SIZE;
             this.fieldItems = Arrays.copyOfRange(records, at + ITEMS_OFFSET, at + SPELLS_OFFSET);
-            this.shortcuts = Arrays.copyOfRange(records, at + SPELLS_OFFSET, at + RECORD_SIZE);
+            this.shortcuts = Arrays.copyOfRange(records, at + SPELLS_OFFSET, at + GIVE_OFFSET);
+            giveOptions = Arrays.copyOfRange(records, at + GIVE_OFFSET, at + RECORD_SIZE);
             this.name = name;
             id = records[at];
             int currentHp = records[at + 1], maxHp = records[at + 2];
@@ -46,6 +49,16 @@ final class CompanionPartyView extends CompanionScrollView {
             return fieldItems[slot] & 0xFFFF;
         }
 
+        int giveOptions(int slot, int recipient) {
+            return giveOptions[slot * RECIPIENTS + recipient];
+        }
+
+        boolean canGive(int slot) {
+            for (int id = 0; id < RECIPIENTS; id++)
+                if (giveOptions(slot, id) != 0) return true;
+            return false;
+        }
+
         boolean accepts(int target) {
             return (fieldTargets & target) != 0;
         }
@@ -54,7 +67,35 @@ final class CompanionPartyView extends CompanionScrollView {
     private final CompanionSkin skin;
     private final IntConsumer selectMember;
     private final TextView empty, prompt, cancel;
-    private final LinearLayout targetBar;
+    private final LinearLayout targetBar, giveChoices;
+    private Gift gift;
+
+    private static final class Gift {
+        final Member sender;
+        final int slot;
+        Member recipient;
+        int quantity, swap = -1;
+
+        Gift(Member sender, int slot) {
+            this.sender = sender;
+            this.slot = slot;
+        }
+
+        boolean current(Member[] members) {
+            boolean foundSender = false, foundRecipient = recipient == null;
+            for (Member member : members) {
+                if (member.id == sender.id) {
+                    foundSender = member.itemWord(slot) == sender.itemWord(slot) &&
+                            Arrays.equals(member.giveOptions, sender.giveOptions);
+                }
+                if (recipient != null && member.id == recipient.id)
+                    foundRecipient = Arrays.equals(member.fieldItems, recipient.fieldItems);
+            }
+            return foundSender && foundRecipient;
+        }
+    }
+    private static native void requestGive(int field, int member, int target, int slot, int word,
+                                           int quantity, int swapSlot, int swapWord, boolean equip);
     private Member[] members = {};
     private int selectedId = -1, field;
     private Member targeting;
@@ -108,6 +149,10 @@ final class CompanionPartyView extends CompanionScrollView {
         targetBar.addView(cancel);
         targetBar.setVisibility(GONE);
         panel.addView(targetBar);
+        giveChoices = new LinearLayout(context);
+        giveChoices.setOrientation(LinearLayout.VERTICAL);
+        giveChoices.setVisibility(GONE);
+        panel.addView(giveChoices);
         // Keep whole names and stat pairs readable when a hinge leaves a narrow pane.
         columns = new HorizontalScrollView(context);
         columns.setFillViewport(true);
@@ -154,6 +199,9 @@ final class CompanionPartyView extends CompanionScrollView {
                 if (index >= 0) CompanionView.requestBattleTarget(firstListKey - index);
             } else if (allyCursor >= 0) {
                 if (allyTargets[id] != 0) CompanionView.requestBattleTarget(allyTargets[id]);
+            } else if (gift != null) {
+                for (Member member : members)
+                    if (member.id == id) chooseRecipient(member);
             } else if (targeting == null) selectMember.accept(id);
             else {
                 if (targetedSpell != 0) requestFieldSpell(field, targeting.id, targetedSpell, id);
@@ -179,13 +227,14 @@ final class CompanionPartyView extends CompanionScrollView {
     }
 
     private void endTargeting() {
+        gift = null;
         targeting = null;
         show(members, selectedId, field);
     }
 
     @Override protected void onVisibilityChanged(View changed, int visibility) {
         super.onVisibilityChanged(changed, visibility);
-        if (visibility != VISIBLE && targeting != null && targetBar != null) endTargeting();
+        if (visibility != VISIBLE && (targeting != null || gift != null) && targetBar != null) endTargeting();
         if (visibility == VISIBLE) revealBattleTarget();
     }
 
@@ -211,10 +260,79 @@ final class CompanionPartyView extends CompanionScrollView {
         return button;
     }
 
+    private TextView giveButton(String label, Runnable action) {
+        TextView button = skin.label(getContext(), 18, true);
+        skin.text(button, label, true);
+        onTap(button, v -> { if (v.isShown()) action.run(); });
+        return button;
+    }
+
+    private void finishGive(boolean equip) {
+        int back = gift.swap < 0 ? 0 : gift.recipient.itemWord(gift.swap);
+        requestGive(field, gift.sender.id, gift.recipient.id, gift.slot, gift.sender.itemWord(gift.slot),
+                gift.quantity, gift.swap, back, equip);
+        endTargeting();
+    }
+
+    private void givePrompt(String question) {
+        String label = gift.sender.bag[gift.slot];
+        if (gift.recipient == null) label = skin.give + " " + label;
+        if (gift.recipient != null) label += " → " + gift.recipient.name;
+        skin.text(prompt, label + "   " + question, true);
+        giveChoices.removeAllViews();
+        scrollTo(0, 0);
+    }
+
+    private void chooseQuantity(int quantity) {
+        gift.quantity = quantity;
+        if ((gift.sender.giveOptions(gift.slot, gift.recipient.id) & 32) == 0) {
+            finishGive(false);
+            return;
+        }
+        givePrompt(skin.equipItem);
+        giveChoices.addView(giveButton(skin.yes, () -> finishGive(true)));
+        giveChoices.addView(giveButton(skin.no, () -> finishGive(false)));
+    }
+
+    private void chooseRecipient(Member recipient) {
+        int options = gift.sender.giveOptions(gift.slot, recipient.id);
+        if (options == 0) return;
+        gift.recipient = recipient;
+        int maximum = options & 31;
+        show(members, selectedId, field);
+        if (maximum == 0) {
+            givePrompt(skin.swapFor);
+            for (int i = 0; i < recipient.bag.length; i++) {
+                if (recipient.bag[i].isEmpty()) continue;
+                int slot = i;
+                TextView button = giveButton(recipient.bag[i], () -> {
+                    gift.swap = slot;
+                    chooseQuantity((gift.sender.itemWord(gift.slot) >>> 11) + 1);
+                });
+                setAvailable(button, (options & (1 << (6 + i))) != 0);
+                giveChoices.addView(button);
+            }
+        } else if (maximum == 1) chooseQuantity(1);
+        else {
+            givePrompt(skin.howMany);
+            // Every legal quantity takes one tap, including the entire stack.
+            int columns = Math.max(1, Math.min(5, getWidth() / CompanionSkin.dp(getContext(), 56)));
+            for (int first = 1; first <= maximum; first += columns) {
+                LinearLayout row = new LinearLayout(getContext());
+                giveChoices.addView(row);
+                for (int i = first; i < first + columns && i <= maximum; i++) {
+                    int count = i;
+                    row.addView(giveButton(String.valueOf(i), () -> chooseQuantity(count)),
+                            new LinearLayout.LayoutParams(0, -2, 1));
+                }
+            }
+        }
+    }
+
     private void showItems(LinearLayout items, Member member, int availableTargets) {
         // A stat change between touch-down and release must preserve the button.
         String key = member.id + "/" + field + "/" + availableTargets + "/" +
-                Arrays.toString(member.fieldItems) + Arrays.toString(member.bag);
+                Arrays.toString(member.fieldItems) + Arrays.toString(member.bag) + Arrays.toString(member.giveOptions);
         if (key.equals(items.getTag())) return;
         items.setTag(key);
         items.removeAllViews();
@@ -222,11 +340,30 @@ final class CompanionPartyView extends CompanionScrollView {
         for (int slot = 0; slot < member.bag.length; slot++) {
             String label = member.bag[slot];
             if (label.isEmpty()) continue;
-            if (field != 0 && member.fieldItems[slot] != 0) {
-                TextView button = actionButton(member, label, slot, 0);
-                setAvailable(button, (availableTargets & member.itemTarget(slot)) != 0);
-                items.addView(button);
-            } else addListText(items, label);
+            if (field == 0) {
+                addListText(items, label);
+                continue;
+            }
+            int giveSlot = slot;
+            int session = field;
+            TextView give = giveButton(skin.give, () -> {
+                if (field != session || selectedId != member.id) return;
+                gift = new Gift(member, giveSlot);
+                givePrompt(skin.chooseHero);
+                show(members, selectedId, field);
+            });
+            give.setContentDescription(skin.give + " " + label);
+            setAvailable(give, member.canGive(slot));
+            LinearLayout row = new LinearLayout(getContext());
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            items.addView(row);
+            if (member.itemTarget(slot) != 0) {
+                TextView use = actionButton(member, label, slot, 0);
+                setAvailable(use, (availableTargets & member.itemTarget(slot)) != 0);
+                row.addView(use);
+            } else addListText(row, label);
+            row.getChildAt(0).setLayoutParams(new LinearLayout.LayoutParams(-2, -2, 1));
+            row.addView(give);
         }
         if (items.getChildCount() == 1) addListText(items, skin.none);
     }
@@ -343,7 +480,9 @@ final class CompanionPartyView extends CompanionScrollView {
     }
 
     void show(Member[] members, int selectedId, int field) {
-        if (this.field != field || this.selectedId != selectedId) {
+        if (this.field != field || this.selectedId != selectedId ||
+                (gift != null && (listCursor >= 0 || allyCursor >= 0 || healTargets != 0 || !gift.current(members)))) {
+            gift = null;
             cancelTap();
             targeting = null;
         }
@@ -375,9 +514,11 @@ final class CompanionPartyView extends CompanionScrollView {
         boolean previewRecovery = aiming && (recovery == REVIVE || recovery == CURE_POISON);
         if (aiming && !previewRecovery) setText(prompt, skin.chooseHero, true);
         cancel.setVisibility(aiming || switching || previewHeal ? GONE : VISIBLE);
-        targetBar.setVisibility(aiming || switching || previewHeal || targeting != null ? VISIBLE : GONE);
+        targetBar.setVisibility(aiming || switching || previewHeal || targeting != null || gift != null ? VISIBLE : GONE);
         empty.setVisibility(members.length == 0 ? VISIBLE : GONE);
-        table.setVisibility(members.length == 0 ? GONE : VISIBLE);
+        boolean givingToMember = gift != null && gift.recipient != null;
+        giveChoices.setVisibility(givingToMember ? VISIBLE : GONE);
+        table.setVisibility(members.length == 0 || givingToMember ? GONE : VISIBLE);
         int childCount = 1 + 2 * members.length; // header, then a row and details for each member
         while (table.getChildCount() < childCount) addMember();
         if (table.getChildCount() > childCount)
@@ -408,12 +549,13 @@ final class CompanionPartyView extends CompanionScrollView {
             row.setTag(member.id);
             row.setSelected(selected);
             boolean available = aiming ? allyTargets[member.id] != 0 : targeting == null || member.accepts(requiredTarget);
+            if (gift != null) available = gift.sender.giveOptions(gift.slot, member.id) != 0;
             setAvailable(row, listed && available);
             String name = member.accepts(POISON_TARGET) ? member.name + "\n" + skin.poisoned : member.name;
             setText((TextView) row.getChildAt(0), recovers ? "✓ " + name : name, selected || recovers);
             setText((TextView) row.getChildAt(1), member.hp, false);
             setText((TextView) row.getChildAt(2), member.pp, false);
-            boolean expanded = selected && !choosingAction && !aiming && !choosingMember && targeting == null;
+            boolean expanded = selected && !choosingAction && !aiming && !choosingMember && targeting == null && gift == null;
             details.setVisibility(expanded ? VISIBLE : GONE);
             if (expanded) {
                 showItems((LinearLayout) details.getChildAt(0), member, availableTargets);

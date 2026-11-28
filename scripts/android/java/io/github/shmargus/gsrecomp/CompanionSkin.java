@@ -23,6 +23,7 @@ final class CompanionSkin {
     final String map, journal, settings, volume, mute, party, hp, pp, noParty;
     final String video, display, back, companionScreen, showFps, sharpPixels, vsync, viewSize, aspectRatio;
     final String djinn, treasure, items, none, psynergy, chooseTarget, cancel, monsters, summon, chooseHero, hpRecovery, revive, curePoison, poisoned;
+    final String give, howMany, swapFor, equipItem, yes, no;
     private final Bitmap atlas, gold;
     private final byte[] advances;
     private final boolean[] printable = new boolean[256];
@@ -73,6 +74,12 @@ final class CompanionSkin {
         revive = labels[29];
         curePoison = labels[30];
         poisoned = labels[31];
+        give = labels[32];
+        howMany = labels[33];
+        swapFor = labels[34];
+        equipItem = labels[35];
+        yes = labels[36];
+        no = labels[37];
         palette = colors(raw);
         advances = widths;
         int[] normal = new int[128 * 128], selected = new int[normal.length];

@@ -217,7 +217,7 @@ namespace {
 // The launcher loads the game engine in the same process. Both use the
 // same SDL queue, even though Java calls into libmain and the game pumps
 // events in its own library. Other SDL_USEREVENT producers use code zero.
-enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleTarget };
+enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleTarget, PartyGive };
 
 void push_command(CompanionCommand command, jint value = 0) {
     SDL_Event event{};
@@ -227,12 +227,13 @@ void push_command(CompanionCommand command, jint value = 0) {
     SDL_PushEvent(&event);
 }
 
-void push_party_command(CompanionCommand command, jint field, jint member, jint target, jint action_data) {
+void push_party_command(CompanionCommand command, jint field, jint member, jint target, std::uint32_t action_data,
+                        std::uint32_t exchange = 0) {
     SDL_Event event{};
     event.type = SDL_USEREVENT;
     event.user.code = command;
     event.user.windowID = field;
-    const int heroes = member | ((target + 1) << 8);
+    const auto heroes = member | ((target + 1) << 8) | (exchange << 12);
     event.user.data1 = reinterpret_cast<void*>(static_cast<std::intptr_t>(heroes));
     event.user.data2 = reinterpret_cast<void*>(static_cast<std::intptr_t>(action_data));
     SDL_PushEvent(&event);
@@ -249,6 +250,18 @@ Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestFieldItem(
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestGive(
+        JNIEnv*, jclass, jint field, jint member, jint target, jint slot, jint word,
+        jint quantity, jint swap_slot, jint swap_word, jboolean equip) {
+    if (field <= 0 || member < 0 || member > 7 || target < 0 || target > 7 || member == target ||
+        slot < 0 || slot >= 15 || word <= 0 || word > 0xFFFF || quantity < 1 || quantity > 30 ||
+        swap_slot < -1 || swap_slot >= 15 || swap_word < 0 || swap_word > 0xFFFF) return;
+    const unsigned exchange = (swap_slot + 1) | (swap_word << 4);
+    push_party_command(PartyGive, field, member, target,
+                       slot | (word << 8) | (quantity << 24) | (unsigned(equip) << 29), exchange);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestFieldSpell(
         JNIEnv*, jclass, jint field, jint member, jint spell, jint target) {
     if (field <= 0 || member < 0 || member > 7 || spell <= 0 || spell > 0x3ff ||
@@ -261,15 +274,22 @@ Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestFieldSpell(
 static CompanionPartyRequest pending_party;
 static Uint32 party_timestamp;
 bool android_read_party_event(const SDL_Event& event) {
-    if (event.type != SDL_USEREVENT || (event.user.code != PartyAction && event.user.code != PartySpell)) return false;
+    if (event.type != SDL_USEREVENT) return false;
+    if (event.user.code != PartyAction && event.user.code != PartySpell && event.user.code != PartyGive) return false;
     const int field = static_cast<int>(event.user.windowID);
-    const int heroes = static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data1));
+    const auto heroes = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(event.user.data1));
     const int action = static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data2));
-    pending_party = {.field = field, .member = heroes & 255, .target = (heroes >> 8) - 1};
+    pending_party = {.field = field, .member = int(heroes & 255), .target = int((heroes >> 8) & 15) - 1};
     if (event.user.code == PartySpell) pending_party.spell = action;
     else {
         pending_party.item_slot = action & 255;
-        pending_party.item_word = action >> 8;
+        pending_party.item_word = (action >> 8) & 0xFFFF;
+        if (event.user.code == PartyGive) {
+            pending_party.quantity = (action >> 24) & 31;
+            pending_party.equip = (action >> 29) & 1;
+            pending_party.swap_slot = int((heroes >> 12) & 15) - 1;
+            pending_party.swap_word = heroes >> 16;
+        }
     }
     party_timestamp = event.user.timestamp;
     return true;

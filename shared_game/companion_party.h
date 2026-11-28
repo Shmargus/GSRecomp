@@ -4,6 +4,7 @@
 #include "challenge_mode.h"
 #include "companion_battle_list.h"
 #include "companion_party_actions.h"
+#include "companion_party_give.h"
 #include "djinn_tracker.h"
 #include "party_window_fade.h"
 #include "radial_psynergy.h"
@@ -21,7 +22,7 @@ struct Member {
     std::array<char, 13> name{}; // 12 cartridge bytes plus a terminator
     std::array<int, 4> stats{}; // current HP, maximum HP, current PP, maximum PP
     int field_targets = 0;
-    std::array<std::uint16_t, random_weapons::kItemSlots> bag{};
+    give::Bag bag{};
     std::array<std::uint16_t, radial_psynergy::kAbilitySlots> psynergy{};
     std::array<int, random_weapons::kItemSlots> field_items{};
     bool operator==(const Member&) const = default;
@@ -77,6 +78,7 @@ inline std::string item_label(std::uint16_t word, bool show_count) {
     std::string label = name ? name : "#" + std::to_string(item);
     const auto count = random_weapons::item_count(word);
     if (count > 1 || show_count) label += " x" + std::to_string(count);
+    if (word & 0x400) label += std::string(" [") + gbarecomp::ui_text("Broken") + "]";
     if (word & random_weapons::kEquipped) label += " [E]";
     return label;
 }
@@ -176,11 +178,11 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         if (member.stats[0] > 0 && member.stats[0] < member.stats[1]) member.field_targets |= HealTarget | HealParty;
         if (bus.read8(record + kPoisonOffset)) member.field_targets |= PoisonTarget;
         if (member.stats[0] == 0 && !challenge::excluded(id)) member.field_targets |= ReviveTarget;
-        for (unsigned slot = 0; slot < member.bag.size(); ++slot) {
-            const auto word = random_weapons::item_slot(bus, record, slot);
+        member.bag = give::read_bag(bus, id);
+        for (unsigned slot = 0; slot < member.bag.slots.size(); ++slot) {
+            const auto word = member.bag.slots[slot].word;
             const int target = field_item_target(bus, word);
-            if (target) member.field_items[slot] = (target << 16) | word;
-            member.bag[slot] = word;
+            member.field_items[slot] = (target << 16) | word;
         }
         read_psynergy(bus, record, member);
     }
@@ -197,8 +199,8 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         records.push_back(member.field_targets);
         records.insert(records.end(), member.field_items.begin(), member.field_items.end());
         // One label per physical slot keeps a usable stack in its stock bag position.
-        for (unsigned slot = 0; slot < member.bag.size(); ++slot) {
-            bags.push_back(item_label(member.bag[slot], member.field_items[slot] != 0));
+        for (unsigned slot = 0; slot < member.bag.slots.size(); ++slot) {
+            bags.push_back(item_label(member.bag.slots[slot].word, (member.field_items[slot] >> 16) != 0));
         }
         auto& spells = psynergy.emplace_back();
         std::array<int, radial_psynergy::kAbilitySlots> shortcuts{};
@@ -223,6 +225,16 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
             ++index;
         }
         records.insert(records.end(), shortcuts.begin(), shortcuts.end());
+        for (unsigned slot = 0; slot < member.bag.slots.size(); ++slot) {
+            std::array<int, 8> choices{};
+            if (party.field && member.bag.slots[slot].movable()) {
+                for (unsigned j = 0; j < party.count; ++j) {
+                    const auto& recipient = party.members[j];
+                    if (i != j) choices[recipient.id] = give::options(member.bag, slot, recipient.bag).packed();
+                }
+            }
+            records.insert(records.end(), choices.begin(), choices.end());
+        }
     }
     if (android_set_party(party.field, names, records, bags, psynergy)) last = party;
 }

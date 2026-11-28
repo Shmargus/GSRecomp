@@ -106,6 +106,10 @@ struct Game {
     // branch.
     unsigned world_state = 0, world_state_size = 0, request = 0;
     PartyCure cure{};
+    struct {
+        std::uint32_t equip, rebuild_abilities;
+        bool class_items; // Age rebuilds class before stats and supports additional equipment types.
+    } give{};
 };
 
 // Measured in both games:

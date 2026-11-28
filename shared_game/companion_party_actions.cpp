@@ -1,4 +1,5 @@
 #include "companion_party_actions.h"
+#include "companion_party_give.h"
 #include "android_display.h"
 #include "radial_psynergy.h"
 #include "save_editor.h"
@@ -110,6 +111,9 @@ bool apply_action(gba::GbaBus& bus, const CompanionPartyRequest& request) {
     const auto members = radial::party(bus);
     if (std::find(members.begin(), members.end(), member) == members.end() ||
         std::find(members.begin(), members.end(), target) == members.end()) return false;
+
+    if (request.quantity)
+        return request.target == int(target) && member != target && give::apply(bus, request);
 
     const bool item = request.item_slot >= 0;
     const auto record = radial::record(member);

@@ -1,0 +1,160 @@
+// Stock Give and full-bag exchanges. The Party sampler and field poll use the
+// same choices, so a changed bag is checked again before touching either record.
+#pragma once
+#include "android_display.h"
+#include "radial_psynergy.h"
+#include "save_editor.h"
+#include <array>
+
+namespace gsr::companion_party::give {
+namespace radial = radial_psynergy;
+using random_weapons::kItemSlots;
+constexpr int stack_limit = 30;
+
+struct Item {
+    std::uint16_t word{}, wearers{};
+    std::uint8_t type{}, flags{};
+    bool valid = false;
+    bool operator==(const Item&) const = default;
+
+    unsigned id() const { return word & random_weapons::kItemMask; }
+    int count() const { return random_weapons::item_count(word); }
+    bool equipped() const { return word & random_weapons::kEquipped; }
+    bool movable() const { return valid && !(equipped() && (flags & 2)); }
+};
+
+struct Bag {
+    std::array<Item, kItemSlots> slots{};
+    unsigned wearer{};
+    bool operator==(const Bag&) const = default;
+};
+
+inline Bag read_bag(gba::GbaBus& bus, unsigned member) {
+    Bag bag;
+    const auto record = radial::record(member);
+    // These are the character identity fields used by the stock Equip check.
+    bag.wearer = radial::game->give.class_items ? bus.read16(record + 0x14A) : bus.read8(record + 0x128);
+    const auto* game = save_editor::state.game;
+    for (unsigned i = 0; i < kItemSlots; ++i) {
+        auto& item = bag.slots[i];
+        item.word = random_weapons::item_slot(bus, record, i);
+        if (!game || !game->items || !item.id() || item.id() > game->items->last_item) continue;
+        const auto row = game->items->item_table + item.id() * random_weapons::kRecordSize;
+        item.type = bus.read8(row + random_weapons::kType);
+        item.flags = bus.read8(row + 3);
+        item.wearers = bus.read16(row + random_weapons::kMask);
+        item.valid = true;
+    }
+    return bag;
+}
+
+// Return -1 only when stock asks for an exchange. A saturated matching stack
+// refuses more of that item even if the bag has free slots.
+inline int capacity(const Bag& bag, const Item& item, int removed = -1) {
+    bool space = false;
+    for (int i = 0; i < int(kItemSlots); ++i) {
+        const auto& held = bag.slots[i];
+        if (i == removed || !held.word) space = true;
+        else if ((item.flags & 0x10) && held.id() == item.id())
+            return std::max(0, stack_limit - held.count());
+    }
+    return space ? stack_limit : -1;
+}
+
+struct Options {
+    int quantity = 0, swaps = 0;
+    bool equip = false;
+    int packed() const { return quantity | (int(equip) << 5) | (swaps << 6); }
+};
+
+inline Options options(const Bag& from, int slot, const Bag& to) {
+    const auto& item = from.slots[slot];
+    if (!item.movable()) return {};
+    Options result;
+    const int room = capacity(to, item);
+    if (room < 0) {
+        for (int i = 0; i < int(kItemSlots); ++i) {
+            const auto& back = to.slots[i];
+            if (back.movable() && capacity(from, back, slot) >= back.count())
+                result.swaps |= 1 << i;
+        }
+    } else result.quantity = std::min(room, item.count());
+    if (!result.quantity && !result.swaps) return {};
+    result.equip = to.wearer < 8 && (item.wearers & (1 << to.wearer));
+    // Ability-granting items and Age's equipped quest items can coexist.
+    if (result.equip && item.type != 6 && !(radial::game->give.class_items && item.type == 11)) {
+        for (const auto& held : to.slots) {
+            if (held.equipped() && held.type == item.type) {
+                result.equip = held.movable();
+                break;
+            }
+        }
+    }
+    return result;
+}
+
+inline bool apply(gba::GbaBus& bus, const CompanionPartyRequest& request) {
+    const int sender = request.member, recipient = request.target;
+    const int slot = request.item_slot, swap = request.swap_slot;
+    if (slot < 0 || slot >= int(kItemSlots) || swap < -1 || swap >= int(kItemSlots)) return false;
+    const auto from = read_bag(bus, sender), to = read_bag(bus, recipient);
+    const auto& item = from.slots[slot];
+    const auto choices = options(from, slot, to);
+    if (item.word != request.item_word || (request.equip && !choices.equip)) return false;
+    if (swap >= 0) {
+        if (!(choices.swaps & (1 << swap)) || request.swap_word != to.slots[swap].word ||
+            request.quantity != item.count()) return false;
+    } else if (request.quantity < 1 || request.quantity > choices.quantity) return false;
+
+    // Stock exchanges save both records before removing either stack. A refused
+    // grant must also restore the stats and Psynergy rebuilt by Remove or Equip.
+    const auto record_bytes = [&](int who) {
+        return bus.ewram_ptr() + (radial::record(who) - 0x02000000u);
+    };
+    std::array<std::uint8_t, radial::kRecordSize> before_from, before_to;
+    std::copy_n(record_bytes(sender), before_from.size(), before_from.begin());
+    std::copy_n(record_bytes(recipient), before_to.size(), before_to.begin());
+    auto call = [](std::uint32_t pc, int who, int arg) -> int {
+        std::uint32_t result;
+        return gbarecomp::guest_call(pc | 1u, who, arg, 0, 0, &result) ? static_cast<int>(result) : -1;
+    };
+    const auto& inventory = *save_editor::state.game;
+    auto remove = [&](int who, int pos, int count) {
+        for (int i = 0; i < count; ++i)
+            if (call(inventory.remove_pc, who, pos) < 0) return false;
+        return true;
+    };
+    auto add = [&](int who, const Item& incoming) {
+        // Give strips the equipped and count bits, retaining the broken bit.
+        return call(inventory.give_pc, who, incoming.word & 0x5FF);
+    };
+    bool ok = true;
+    if (swap >= 0)
+        ok = remove(sender, slot, item.count()) && remove(recipient, swap, to.slots[swap].count());
+    int received = -1;
+    for (int i = 0; ok && i < request.quantity; ++i) {
+        received = add(recipient, item);
+        ok = received >= 0 && (swap >= 0 || remove(sender, slot, 1));
+    }
+    if (swap >= 0) {
+        const auto& back = to.slots[swap];
+        for (int i = 0; ok && i < back.count(); ++i) ok = add(sender, back) >= 0;
+    }
+    const auto& game = *radial::game;
+    // Seal's Give rebuilds stats then abilities. Age updates the class and
+    // its abilities first. Both refresh even when the items stay in the bag.
+    const auto refresh = [&](int who) {
+        auto first = game.cure.refresh, second = game.give.rebuild_abilities;
+        if (game.give.class_items) std::swap(first, second);
+        return gbarecomp::guest_call(first | 1u, who, 0, 0, 0, nullptr) &&
+               gbarecomp::guest_call(second | 1u, who, 0, 0, 0, nullptr);
+    };
+    ok = ok && refresh(sender) && refresh(recipient);
+    if (ok && request.equip) ok = call(game.give.equip, recipient, received) == 0;
+    if (!ok) {
+        std::copy(before_from.begin(), before_from.end(), record_bytes(sender));
+        std::copy(before_to.begin(), before_to.end(), record_bytes(recipient));
+    }
+    return ok;
+}
+} // namespace gsr::companion_party::give
