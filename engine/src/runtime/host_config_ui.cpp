@@ -295,7 +295,9 @@ void apply_pending_menu_art() {
              ui_text("Swap it for what?"), ui_text("Equip this item?"), ui_text("Yes"), ui_text("No"),
              ui_text("Equip"), ui_text("Remove"), ui_text("Replaces %s"), ui_text("Locked"), ui_text("Locks when equipped"),
              ui_text("Set"), ui_text("Standby"), ui_text("Recovering"),
-             ui_text("Venus"), ui_text("Mercury"), ui_text("Mars"), ui_text("Jupiter"), ui_text("Trade")});
+             ui_text("Venus"), ui_text("Mercury"), ui_text("Mars"), ui_text("Jupiter"), ui_text("Trade"),
+             ui_text("Change order"), ui_text("Choose two members to swap."), ui_text("Swap %s with whom?"),
+             ui_text("Front line"), ui_text("Reserves"), ui_text("Done")});
 #endif
     g_menu_art_ready = upload_menu_texture(tiles.data(), palette.data());
     auto palette_color = [&](int i) {

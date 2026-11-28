@@ -228,7 +228,7 @@ namespace {
 // The launcher loads the game engine in the same process. Both use the
 // same SDL queue, even though Java calls into libmain and the game pumps
 // events in its own library. Other SDL_USEREVENT producers use code zero.
-enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleTarget, PartyGive, PartyDjinni, PartyTransfer };
+enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleTarget, PartyGive, PartyDjinni, PartyTransfer, PartyReorder };
 
 void push_command(CompanionCommand command, jint value = 0) {
     SDL_Event event{};
@@ -258,6 +258,14 @@ Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestFieldItem(
     if (field <= 0 || member < 0 || member > 7 || target < 0 || target > CompanionPartyRequest::Field ||
         item_slot < 0 || item_slot >= 15 || item_word <= 0 || item_word > 0xFFFF) return;
     push_party_command(PartyAction, field, member, target, item_slot | (item_word << 8));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestSwapPositions(
+        JNIEnv*, jclass, jint field, jint member, jint target, jint slot, jint target_slot) {
+    if (field <= 0 || member < 0 || member > 7 || target < 0 || target > 7 || member == target ||
+        slot < 0 || slot > 7 || target_slot < 0 || target_slot > 7 || slot == target_slot) return;
+    push_party_command(PartyReorder, field, member, target, slot | (target_slot << 3));
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -312,13 +320,16 @@ static Uint32 party_timestamp;
 bool android_read_party_event(const SDL_Event& event) {
     if (event.type != SDL_USEREVENT) return false;
     if (event.user.code != PartyAction && event.user.code != PartySpell && event.user.code != PartyGive &&
-        event.user.code != PartyDjinni && event.user.code != PartyTransfer) return false;
+        event.user.code != PartyDjinni && event.user.code != PartyTransfer && event.user.code != PartyReorder) return false;
     const int field = static_cast<int>(event.user.windowID);
     const auto heroes = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(event.user.data1));
     const int action = static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data2));
     pending_party = {.field = field, .member = int(heroes & 255), .target = int((heroes >> 8) & 15) - 1};
     if (event.user.code == PartySpell) pending_party.spell = action;
-    else if (event.user.code == PartyTransfer) {
+    else if (event.user.code == PartyReorder) {
+        pending_party.order_slot = action & 7;
+        pending_party.target_order_slot = (action >> 3) & 7;
+    } else if (event.user.code == PartyTransfer) {
         pending_party.offered = action & 511;
         pending_party.returned = ((action >> 9) & 511) - 1;
         pending_party.confirm = (action >> 18) & 1;

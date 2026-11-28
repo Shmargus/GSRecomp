@@ -4,6 +4,7 @@
 #include "android_display.h"
 #include "radial_psynergy.h"
 #include "save_editor.h"
+#include <bit>
 #include <bitset>
 
 namespace gsr::companion_party {
@@ -138,6 +139,17 @@ bool apply_action(gba::GbaBus& bus, const CompanionPartyRequest& request) {
     const auto joined = bus.read8(radial::game->joined);
     if (member >= radial::kCasters || target >= radial::kCasters ||
         !(joined & (1u << member)) || !(joined & (1u << target))) return false;
+    if (request.order_slot >= 0) {
+        const int count = std::popcount(unsigned(joined));
+        const int from = request.order_slot, to = request.target_order_slot;
+        if (from >= count || to < 0 || to >= count || member == target) return false;
+        // Stock Status rebuilds this order after exchanging two IDs. Battle reads the front four here.
+        const auto order = radial::game->order;
+        if (bus.read8(order + from) != member || bus.read8(order + to) != target) return false;
+        bus.write8(order + from, target);
+        bus.write8(order + to, member);
+        return true;
+    }
     const auto members = radial::party(bus);
     if (std::find(members.begin(), members.end(), member) == members.end() ||
         std::find(members.begin(), members.end(), target) == members.end()) return false;
@@ -281,6 +293,7 @@ std::uint32_t poll_field(gba::GbaBus& bus, std::uint32_t field, bool available) 
     }
     unsigned success_sound = (request.item_slot >= 0 || request.offered >= 0) ? 0x7E : 0xAD;
     if (request.djinni >= 0) success_sound = request.set_djinni ? 0x8B : 0xAF;
+    if (request.order_slot >= 0) success_sound = retreat_travel::kSelect;
     if (!applied || request.target != CompanionPartyRequest::Field)
         radial::guest(radial::game->sound, applied ? success_sound : 0x72);
     return 0;

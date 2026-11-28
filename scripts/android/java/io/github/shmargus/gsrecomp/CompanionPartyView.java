@@ -72,10 +72,12 @@ final class CompanionPartyView extends CompanionScrollView {
 
     private final CompanionSkin skin;
     private final IntConsumer selectMember;
-    private final TextView empty, prompt, cancel;
+    private final TextView empty, prompt, cancel, changeOrder;
     private final LinearLayout targetBar, giveChoices;
     private Gift gift;
     private DjinnTransfer transfer;
+    private Member[] orderMembers; // Roster shown in the position picker, null when closed.
+    private int orderSlot = -1;
     private static int nextTicket;
 
     private static final class DjinnTransfer {
@@ -133,6 +135,7 @@ final class CompanionPartyView extends CompanionScrollView {
             return foundSender && foundRecipient;
         }
     }
+    private static native void requestSwapPositions(int field, int member, int target, int slot, int targetSlot);
     private static native void requestDjinnTransfer(int field, int member, int target, int offered, int returned,
                                                     int ticket, boolean confirm);
     private static native void requestDjinni(int field, int member, int djinni, boolean set);
@@ -204,6 +207,15 @@ final class CompanionPartyView extends CompanionScrollView {
         table.setStretchAllColumns(true);
         columns.addView(table);
         TableRow header = addRow();
+        changeOrder = choiceButton(skin.changeOrder, () -> {
+            orderMembers = members;
+            orderSlot = -1;
+            showPositions();
+            show(members, selectedId, field);
+            scrollTo(0, 0);
+        });
+        header.removeViewAt(0);
+        header.addView(changeOrder, 0);
         skin.text((TextView) header.getChildAt(1), skin.hp, true);
         skin.text((TextView) header.getChildAt(2), skin.pp, true);
         header.setAccessibilityHeading(true);
@@ -304,6 +316,7 @@ final class CompanionPartyView extends CompanionScrollView {
     }
 
     private void endTargeting() {
+        orderMembers = null;
         transfer = null;
         gift = null;
         targeting = null;
@@ -312,7 +325,8 @@ final class CompanionPartyView extends CompanionScrollView {
 
     @Override protected void onVisibilityChanged(View changed, int visibility) {
         super.onVisibilityChanged(changed, visibility);
-        if (visibility != VISIBLE && (targeting != null || gift != null || transfer != null) && targetBar != null) endTargeting();
+        if (visibility != VISIBLE && targetBar != null &&
+                (targeting != null || gift != null || transfer != null || orderMembers != null)) endTargeting();
         if (visibility == VISIBLE) revealBattleTarget();
     }
 
@@ -343,6 +357,56 @@ final class CompanionPartyView extends CompanionScrollView {
         skin.text(button, label, true);
         onTap(button, v -> { if (v.isShown()) action.run(); });
         return button;
+    }
+
+    private static boolean sameOrder(Member[] before, Member[] after) {
+        if (before.length != after.length) return false;
+        for (int i = 0; i < before.length; i++) {
+            if (before[i].id != after[i].id || !before[i].name.equals(after[i].name)) return false;
+        }
+        return true;
+    }
+
+    private void choosePosition(int slot) {
+        if (orderSlot < 0) {
+            orderSlot = slot;
+        } else {
+            if (orderSlot != slot)
+                requestSwapPositions(field, orderMembers[orderSlot].id, orderMembers[slot].id, orderSlot, slot);
+            orderSlot = -1;
+        }
+        showPositions();
+    }
+
+    private void showPositions() {
+        setText(prompt, orderSlot < 0 ? skin.choosePair : String.format(skin.swapWith, orderMembers[orderSlot].name), true);
+        giveChoices.removeAllViews();
+        Context context = getContext();
+        LinearLayout groups = new LinearLayout(context);
+        boolean sideBySide = getWidth() >= CompanionSkin.dp(context, 320);
+        groups.setOrientation(sideBySide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        giveChoices.addView(groups);
+        for (int first = 0; first < orderMembers.length; first += 4) {
+            LinearLayout group = new LinearLayout(context);
+            group.setOrientation(LinearLayout.VERTICAL);
+            groups.addView(group, sideBySide ? new LinearLayout.LayoutParams(0, -2, 1) :
+                    new LinearLayout.LayoutParams(-1, -2));
+            addListText(group, first == 0 ? skin.frontLine : skin.reserves);
+            for (int i = first; i < Math.min(first + 4, orderMembers.length); i++) {
+                int slot = i;
+                TextView button = choiceButton((i + 1) + ". " + orderMembers[i].name, () -> choosePosition(slot));
+                button.setSelected(i == orderSlot);
+                group.addView(button);
+            }
+        }
+    }
+
+    @Override protected void onSizeChanged(int w, int h, int oldWidth, int oldHeight) {
+        super.onSizeChanged(w, h, oldWidth, oldHeight);
+        if (orderMembers != null && w != oldWidth) {
+            cancelTap();
+            showPositions();
+        }
     }
 
     private void finishGive(boolean equip) {
@@ -706,17 +770,26 @@ final class CompanionPartyView extends CompanionScrollView {
     }
 
     void show(Member[] members, int selectedId, int field) {
+        boolean battleChoice = listCursor >= 0 || allyCursor >= 0 || healTargets != 0;
         if (this.field != field || this.selectedId != selectedId ||
-                (transfer != null && (listCursor >= 0 || allyCursor >= 0 || healTargets != 0 || !transfer.current(members))) ||
-                (gift != null && (listCursor >= 0 || allyCursor >= 0 || healTargets != 0 || !gift.current(members)))) {
+                (orderMembers != null && (battleChoice || members.length < 2)) ||
+                (transfer != null && (battleChoice || !transfer.current(members))) ||
+                (gift != null && (battleChoice || !gift.current(members)))) {
             gift = null;
             transfer = null;
+            orderMembers = null;
             cancelTap();
             targeting = null;
         }
         this.members = members;
         this.selectedId = selectedId;
         this.field = field;
+        if (orderMembers != null && !sameOrder(orderMembers, members)) {
+            orderMembers = members;
+            orderSlot = -1;
+            cancelTap();
+            showPositions();
+        }
         int availableTargets = 0;
         for (Member member : members) availableTargets |= member.fieldTargets;
         int requiredTarget = 0;
@@ -741,12 +814,16 @@ final class CompanionPartyView extends CompanionScrollView {
         battleList.setVisibility(listCursor >= 0 && !choosingMember ? VISIBLE : GONE);
         boolean previewRecovery = aiming && (recovery == REVIVE || recovery == CURE_POISON);
         if (aiming && !previewRecovery) setText(prompt, skin.chooseHero, true);
+        setText(cancel, orderMembers == null ? skin.cancel : skin.done, false);
         cancel.setVisibility(aiming || switching || previewHeal ? GONE : VISIBLE);
-        targetBar.setVisibility(aiming || switching || previewHeal || targeting != null || gift != null || transfer != null ? VISIBLE : GONE);
+        boolean fieldChoice = targeting != null || gift != null || transfer != null || orderMembers != null;
+        targetBar.setVisibility(aiming || switching || previewHeal || fieldChoice ? VISIBLE : GONE);
+        changeOrder.setVisibility(field != 0 && members.length >= 2 && !battleChoice && !fieldChoice ? VISIBLE : GONE);
         empty.setVisibility(members.length == 0 ? VISIBLE : GONE);
         boolean givingToMember = (gift != null && gift.recipient != null) || (transfer != null && transfer.recipient != null);
-        giveChoices.setVisibility(givingToMember ? VISIBLE : GONE);
-        table.setVisibility(members.length == 0 || givingToMember ? GONE : VISIBLE);
+        boolean choosingDetails = givingToMember || orderMembers != null;
+        giveChoices.setVisibility(choosingDetails ? VISIBLE : GONE);
+        table.setVisibility(members.length == 0 || choosingDetails ? GONE : VISIBLE);
         int childCount = 1 + 2 * members.length; // header, then a row and details for each member
         while (table.getChildCount() < childCount) addMember();
         if (table.getChildCount() > childCount)

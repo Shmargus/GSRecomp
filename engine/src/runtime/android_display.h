@@ -49,6 +49,7 @@ union SDL_Event;
 struct CompanionPartyRequest {
     enum { WholeParty = 8, Field = 9, OwnGear = 10 }; // item destinations after character IDs 0..7
     int field = 0, member = -1, target = -1;
+    int order_slot = -1, target_order_slot = -1;
     int item_slot = -1, item_word = 0;
     int spell = 0;
     int quantity = 0, swap_slot = -1, swap_word = 0; // positive quantity requests Give
