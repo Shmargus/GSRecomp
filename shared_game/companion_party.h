@@ -127,13 +127,20 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
             if (word & random_weapons::kEquipped) label += " [E]";
         }
         auto& spells = psynergy.emplace_back();
+        std::array<int, radial_psynergy::kAbilitySlots> shortcuts{};
+        unsigned index = 0;
         for (auto id : member.psynergy) {
             if (!id) break;
             if (!spells.empty()) spells += '\n';
             spells += psynergy_name(bus, id);
-            if (id == cure_id && party.cure_cost >= 0)
-                spells += tracker_text::format(" (%d %s)", party.cure_cost, gbarecomp::ui_text("PP"));
+            const int cost = id == cure_id ? party.cure_cost : field_spell_cost(bus, id);
+            if (cost >= 0) {
+                spells += tracker_text::format(" (%d %s)", cost, gbarecomp::ui_text("PP"));
+                if (id != cure_id) shortcuts[index] = member.stats[2] >= cost ? id : -id;
+            }
+            ++index;
         }
+        records.insert(records.end(), shortcuts.begin(), shortcuts.end());
     }
     const char* herb = tracker_text::decoded_reward_name(kHerb, false);
     if (android_set_party(party.field, herb ? herb : "#180", names, records, bags, psynergy)) last = party;

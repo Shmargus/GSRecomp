@@ -82,6 +82,11 @@ unsigned herb_ability(gba::GbaBus& bus) {
     return single_target_heal(bus, id) ? id : 0;
 }
 
+int field_spell_cost(gba::GbaBus& bus, unsigned id) {
+    if (!radial::game || id > radial::kWordId || !radial::field_psynergy(bus, id)) return -1;
+    return bus.read8(radial::ability(id) + radial::kCostOffset);
+}
+
 int field_session() {
     // Field updates may skip VBlanks. Keep the chooser through short scheduling gaps.
     return last_field && runtime_current_frame() - poll_frame <= 8 ? session : 0;
@@ -92,13 +97,13 @@ void reset_field() {
     android_take_party_request();
 }
 
-void poll_field(gba::GbaBus& bus, std::uint32_t field, bool available) {
+std::uint32_t poll_field(gba::GbaBus& bus, std::uint32_t field, bool available) {
     const auto request = android_take_party_request();
     const auto& c = radial::game->cure;
     if (!available || !c.effect || bus.read32(c.menu_slot) ||
         read_flag(bus.ewram_ptr(), radial::kCastRefusedFlag) || read_flag(bus.ewram_ptr(), 0x150)) {
         last_field = 0;
-        return;
+        return 0;
     }
     const auto at = retreat_travel::game->room;
     const auto room = bus.read16(at) | (std::uint32_t(bus.read16(at + 2)) << 16);
@@ -108,10 +113,21 @@ void poll_field(gba::GbaBus& bus, std::uint32_t field, bool available) {
         last_room = room;
     }
     poll_frame = runtime_current_frame();
-    if (request.field == static_cast<int>(session)) {
-        const bool applied = apply_action(bus, request);
-        const unsigned success_sound = request.herb_slot >= 0 ? 0x7E : 0xAD;
-        radial::guest(radial::game->sound, applied ? success_sound : 0x72);
+    if (request.field != static_cast<int>(session)) return 0;
+    if (request.spell) {
+        const unsigned who = request.member, id = request.spell;
+        const int cost = field_spell_cost(bus, id);
+        const auto members = radial::party(bus);
+        if (cost >= 0 && who < radial::kCasters && (bus.read8(radial::game->joined) & (1u << who)) &&
+            std::find(members.begin(), members.end(), who) != members.end() && radial::knows(bus, who, id) &&
+            static_cast<std::int16_t>(bus.read16(radial::record(who) + radial::kPp)) >= cost)
+            return id | (who << 10);
+        radial::guest(radial::game->sound, 0x72);
+        return 0;
     }
+    const bool applied = apply_action(bus, request);
+    const unsigned success_sound = request.herb_slot >= 0 ? 0x7E : 0xAD;
+    radial::guest(radial::game->sound, applied ? success_sound : 0x72);
+    return 0;
 }
 } // namespace gsr::companion_party

@@ -5,9 +5,11 @@
 namespace gba { class GbaBus; }
 
 namespace gsr::companion_party {
-void poll_field(gba::GbaBus& bus, std::uint32_t field, bool available);
+// Returns a validated shortcut word when Party requests an exploration spell.
+std::uint32_t poll_field(gba::GbaBus& bus, std::uint32_t field, bool available);
 void reset_field();
 int field_session();
+int field_spell_cost(gba::GbaBus& bus, unsigned id); // -1 for inspection-only abilities
 
 constexpr unsigned kHerb = 180;
 unsigned herb_ability(gba::GbaBus& bus); // zero if this cartridge's Herb cannot heal one ally

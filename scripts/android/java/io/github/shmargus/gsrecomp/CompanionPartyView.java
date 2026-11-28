@@ -18,16 +18,19 @@ final class CompanionPartyView extends ScrollView {
     static final class Member {
         static final int INVENTORY_SLOTS = 15;
         private static final int HERBS_OFFSET = 7;
+        private static final int SPELLS_OFFSET = HERBS_OFFSET + INVENTORY_SLOTS;
+        private static final int RECORD_SIZE = SPELLS_OFFSET + 32;
         final int id, cureIndex;
         final boolean canReceiveHeal, canCastCure;
-        final int[] herbs;
+        final int[] herbs, shortcuts;
         final String herbName;
         final String[] bag;
         final String name, hp, pp, psynergy;
 
         Member(String name, int[] records, int index, String[] bags, String psynergy, String herbName) {
-            int at = index * (HERBS_OFFSET + INVENTORY_SLOTS);
-            this.herbs = Arrays.copyOfRange(records, at + HERBS_OFFSET, at + HERBS_OFFSET + INVENTORY_SLOTS);
+            int at = index * RECORD_SIZE;
+            this.herbs = Arrays.copyOfRange(records, at + HERBS_OFFSET, at + SPELLS_OFFSET);
+            this.shortcuts = Arrays.copyOfRange(records, at + SPELLS_OFFSET, at + RECORD_SIZE);
             this.herbName = herbName;
             this.name = name;
             id = records[at];
@@ -56,6 +59,7 @@ final class CompanionPartyView extends ScrollView {
     private static final int CURE = -1;
     private int herbSlot;
     private static native void requestAction(int field, int member, int target, int herbSlot, int count);
+    private static native void requestFieldSpell(int field, int member, int spell);
     private final TableLayout table;
 
     CompanionPartyView(Context context, CompanionSkin skin, IntConsumer selectMember) {
@@ -217,24 +221,39 @@ final class CompanionPartyView extends ScrollView {
         if (items.getChildCount() == 1) addListText(items, skin.none);
     }
 
+    private TextView fieldSpellButton(Member member, String label, int spell) {
+        TextView button = skin.label(getContext(), 18, true);
+        skin.text(button, label, true);
+        int session = field;
+        onTap(button, v -> {
+            if (v.isShown() && field == session && selectedId == member.id) requestFieldSpell(session, member.id, spell);
+        });
+        setAvailable(button, spell > 0);
+        return button;
+    }
+
     private void showSpells(LinearLayout list, Member member, boolean hasHealTarget) {
         boolean canChoose = field != 0;
         boolean cureAvailable = member.canCastCure && hasHealTarget;
         // Reuse controls across HP/PP updates so an in-progress touch keeps its owner.
-        String key = member.id + "/" + (canChoose ? member.cureIndex : -1) + "/" +
-                (canChoose && cureAvailable) + "/" + member.psynergy;
+        String key = member.id + "/" + field + "/" + member.cureIndex + "/" + cureAvailable + "/" +
+                Arrays.toString(member.shortcuts) + member.psynergy;
         if (key.equals(list.getTag())) return;
         list.setTag(key);
         list.removeAllViews();
         String[] spells = member.psynergy.split("\n");
         StringBuilder text = new StringBuilder(skin.psynergy);
         for (int i = 0; i < spells.length; i++) {
-            if (canChoose && i == member.cureIndex) {
-                addListText(list, text.toString());
+            if (canChoose && (i == member.cureIndex || member.shortcuts[i] != 0)) {
+                if (text.length() > 0) addListText(list, text.toString());
                 text.setLength(0);
-                TextView cure = actionButton(member, spells[i], CURE);
-                setAvailable(cure, cureAvailable);
-                list.addView(cure);
+                if (i == member.cureIndex) {
+                    TextView cure = actionButton(member, spells[i], CURE);
+                    setAvailable(cure, cureAvailable);
+                    list.addView(cure);
+                } else {
+                    list.addView(fieldSpellButton(member, spells[i], member.shortcuts[i]));
+                }
             } else {
                 if (text.length() > 0) text.append('\n');
                 text.append(spells[i].isEmpty() ? skin.none : spells[i]);

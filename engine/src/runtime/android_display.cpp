@@ -186,13 +186,23 @@ namespace {
 // The launcher loads the game engine in the same process. Both use the
 // same SDL queue, even though Java calls into libmain and the game pumps
 // events in its own library. Other SDL_USEREVENT producers use code zero.
-enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction };
+enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell };
 
 void push_command(CompanionCommand command, jint value = 0) {
     SDL_Event event{};
     event.type = SDL_USEREVENT;
     event.user.code = command;
     event.user.data1 = reinterpret_cast<void*>(static_cast<std::intptr_t>(value));
+    SDL_PushEvent(&event);
+}
+
+void push_party_command(CompanionCommand command, jint field, jint member_data, jint action_data) {
+    SDL_Event event{};
+    event.type = SDL_USEREVENT;
+    event.user.code = command;
+    event.user.windowID = field;
+    event.user.data1 = reinterpret_cast<void*>(static_cast<std::intptr_t>(member_data));
+    event.user.data2 = reinterpret_cast<void*>(static_cast<std::intptr_t>(action_data));
     SDL_PushEvent(&event);
 }
 }
@@ -203,13 +213,14 @@ Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestAction(
     // Copy both hero IDs and the selected stack into the event. No cross-thread pointers.
     if (field <= 0 || member < 0 || member > 7 || target < 0 || target > 7 ||
         herb_slot < -1 || herb_slot >= 15 || count < 0 || count > 32) return;
-    SDL_Event event{};
-    event.type = SDL_USEREVENT;
-    event.user.code = PartyAction;
-    event.user.windowID = field;
-    event.user.data1 = reinterpret_cast<void*>(static_cast<std::intptr_t>(member | (target << 8)));
-    event.user.data2 = reinterpret_cast<void*>(static_cast<std::intptr_t>((herb_slot + 1) | (count << 8)));
-    SDL_PushEvent(&event);
+    push_party_command(PartyAction, field, member | (target << 8), (herb_slot + 1) | (count << 8));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestFieldSpell(
+        JNIEnv*, jclass, jint field, jint member, jint spell) {
+    if (field <= 0 || member < 0 || member > 7 || spell <= 0 || spell > 0x3ff) return;
+    push_party_command(PartySpell, field, member, spell);
 }
 
 // The SDL pump and the guest field poll both run on the game thread. A field
@@ -217,11 +228,14 @@ Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestAction(
 static CompanionPartyRequest pending_party;
 static Uint32 party_timestamp;
 bool android_read_party_event(const SDL_Event& event) {
-    if (event.type != SDL_USEREVENT || event.user.code != PartyAction) return false;
+    if (event.type != SDL_USEREVENT || (event.user.code != PartyAction && event.user.code != PartySpell)) return false;
+    const int field = static_cast<int>(event.user.windowID);
     const int heroes = static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data1));
-    const int stack = static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data2));
-    pending_party = {static_cast<int>(event.user.windowID), heroes & 255, heroes >> 8,
-                     (stack & 255) - 1, stack >> 8};
+    const int action = static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data2));
+    if (event.user.code == PartySpell)
+        pending_party = {.field = field, .member = heroes, .spell = action};
+    else
+        pending_party = {field, heroes & 255, heroes >> 8, (action & 255) - 1, action >> 8};
     party_timestamp = event.user.timestamp;
     return true;
 }

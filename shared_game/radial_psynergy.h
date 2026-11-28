@@ -511,14 +511,15 @@ inline bool on_entry(std::uint32_t pc) {
     const auto sound = [&](unsigned id) {
         gbarecomp::guest_call(game->sound | 1u, id, 0, 0, 0, nullptr);
     };
+    std::uint32_t w = 0;
 #ifdef __ANDROID__
-    companion_party::poll_field(*b, field, !was_open && !asked && !cast && !set_l && !set_r && retreat_travel::game);
+    w = companion_party::poll_field(*b, field, !was_open && !asked && !cast && !set_l && !set_r && retreat_travel::game);
 #endif
     for (const unsigned s : play_now) sound(s);
     // L and R: the game's own shortcut words, the caster chosen now.
     if (set_l) if (const auto w = word(*b, set_l)) b->write16(game->shortcut_l, static_cast<std::uint16_t>(w));
     if (set_r) if (const auto w = word(*b, set_r)) b->write16(game->shortcut_r, static_cast<std::uint16_t>(w));
-    std::uint32_t w = cast ? word(*b, cast) : 0u;
+    if (cast) w = word(*b, cast);
     if (!cast && !was_open && (asked & kMenu)) {
         auto built = build(*b);
         const bool any = !built.empty();
@@ -546,7 +547,7 @@ inline bool on_entry(std::uint32_t pc) {
             w = word(*b, id);
             if (!w) sound(retreat_travel::kBack);
         }
-    } else if (!cast && !was_open && !asked && game->auto_cast &&
+    } else if (!w && !cast && !was_open && !asked && game->auto_cast &&
                gbarecomp::game_option_get(auto_field_psynergy::kOptionKey, 0)) {
         w = auto_word(*b, field);
     }

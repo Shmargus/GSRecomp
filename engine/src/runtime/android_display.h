@@ -16,7 +16,8 @@ bool android_set_djinn_tracker(const std::string& title, const std::vector<std::
 bool android_set_treasure(const std::string& area, const std::string& progress, const std::vector<std::string>& rows);
 
 // Records contain hero ID, current/max HP, current/max PP and Cure's list index (-1 if absent),
-// followed by the carried Herb count in each of the 15 inventory slots.
+// Cure cost, 15 Herb stack counts and 32 shortcut spell IDs in displayed order.
+// A negative spell ID means the member lacks PP, zero means no field shortcut.
 // field is the current field-control session, or zero while Party is inspection-only.
 bool android_set_party(int field, const char* herb_name, const std::vector<std::string>& names, const std::vector<int>& records,
                        const std::vector<std::string>& bags, const std::vector<std::string>& psynergy);
@@ -29,7 +30,8 @@ union SDL_Event;
 // Companion gestures travel on SDL's event queue to the owning game pump.
 struct CompanionPartyRequest {
     int field = 0, member = -1, target = -1;
-    int herb_slot = -1, count = 0; // -1 selects learned Cure
+    int herb_slot = -1, count = 0; // -1 selects learned Cure when spell is zero
+    int spell = 0;
 };
 bool android_read_party_event(const SDL_Event& event);
 CompanionPartyRequest android_take_party_request();
