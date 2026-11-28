@@ -62,12 +62,16 @@ inline Kind open_list(std::uint32_t lr, std::uint32_t sp, std::uint32_t spell_dr
     const auto loop = loop_start(lr);
     if (!loop) return Kind::Closed;
     if (lr < spell_draw - 0x1800) {
-        // The icon menu saves its count and cursor pointers just before the
-        // redraw loop. Its actor-command caller passes 1 (Fight/Flee passes 0).
+        // Both battle callers use the icon menu's count and cursor pointers.
         const auto caller = bus_read_u32(sp + 0x58) & ~1u;
-        if (bus_read_u16(loop - 4) == 0x9704 && bus_read_u16(loop - 2) == 0x9106 &&
-            caller > command_check - 0x500 && caller < command_check &&
-            bus_read_u16(caller - 6) == 0x2001 && bus_read_u32(sp + 0x34) == 1)
+        if (bus_read_u16(loop - 4) != 0x9704 || bus_read_u16(loop - 2) != 0x9106 ||
+            caller <= command_check - 0x600 || caller >= command_check)
+            return Kind::Closed;
+        const auto mode = bus_read_u32(sp + 0x34);
+        if (mode == 1 && bus_read_u16(caller - 6) == 0x2001) return Kind::Command;
+        // The opening caller takes the result in r6 and skips its automatic Fight fallback.
+        if (mode == 0 && bus_read_u16(caller) == 0x1c06 && bus_read_u16(caller + 2) == 0xe000 &&
+            bus_read_u16(caller + 4) == 0x260e)
             return Kind::Command;
         return Kind::Closed;
     }
@@ -140,11 +144,10 @@ inline unsigned command_text_base(std::uint32_t lr) {
 
 inline void command_frame(std::uint32_t sp, std::uint32_t lr) {
     const auto menu = g_cpu.R[9];
-    const auto actor = bus_read_u32(sp + 0x5c + 0x40);
     // r8 points to the flag that gives scripted battles control of the icons.
     if (menu < 0x02000000u || menu > 0x02040000u - 0x1e0 || (menu & 3u) ||
         bus_read_u32(sp + 0x10) != menu + 0x1b0 || bus_read_u32(sp + 0x18) != menu + 0x1c0 ||
-        actor >= radial::kCasters || bus_read_u32(g_cpu.R[8])) {
+        bus_read_u32(g_cpu.R[8])) {
         current = {};
         return;
     }
@@ -157,7 +160,14 @@ inline void command_frame(std::uint32_t sp, std::uint32_t lr) {
     }
     List list;
     list.kind = Kind::Command;
-    list.actor = static_cast<int>(actor);
+    if (bus_read_u32(sp + 0x34) == 1) {
+        const auto actor = bus_read_u32(sp + 0x5c + 0x40);
+        if (actor >= radial::kCasters) {
+            current = {};
+            return;
+        }
+        list.actor = static_cast<int>(actor);
+    }
     list.count = count;
     for (unsigned i = 0; i < count; ++i) {
         const auto command = bus_read_u32(menu + 0x1c8 + 4 * i);

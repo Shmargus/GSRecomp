@@ -60,6 +60,7 @@ final class CompanionPartyView extends CompanionScrollView {
     private static native void requestAction(int field, int member, int target, int herbSlot, int count);
     private static native void requestFieldSpell(int field, int member, int spell);
     private final TableLayout table;
+    private final HorizontalScrollView columns;
 
     CompanionPartyView(Context context, CompanionSkin skin, IntConsumer selectMember) {
         super(context);
@@ -84,7 +85,7 @@ final class CompanionPartyView extends CompanionScrollView {
         targetBar.setVisibility(GONE);
         panel.addView(targetBar);
         // Keep whole names and stat pairs readable when a hinge leaves a narrow pane.
-        HorizontalScrollView columns = new HorizontalScrollView(context);
+        columns = new HorizontalScrollView(context);
         columns.setFillViewport(true);
         panel.addView(columns);
         table = new TableLayout(context);
@@ -248,6 +249,9 @@ final class CompanionPartyView extends CompanionScrollView {
         if (firstKey != firstListKey) {
             cancelTap();
             firstListKey = firstKey;
+            // Put encounter-wide choices above the browsable roster. An actor's list follows their row.
+            if (kind == BATTLE_COMMAND && actor < 0) columns.bringToFront();
+            else battleList.bringToFront();
             String heading;
             switch (kind) {
                 case BATTLE_ITEM: heading = skin.items; break;
@@ -270,13 +274,14 @@ final class CompanionPartyView extends CompanionScrollView {
         }
         listActor = actor;
         listCursor = cursor;
-        if (actor >= 0) targeting = null;
+        if (cursor >= 0) targeting = null;
         for (int i = 0; i < names.length; i++) {
             TextView row = (TextView) battleList.getChildAt(1 + i);
             row.setSelected(i == cursor);
             setText(row, names[i], i == cursor);
         }
         show(members, selectedId, field);
+        if (cursor >= 0) revealBattleTarget();
     }
 
     void battleTargets(int cursor, int[] targets) {
@@ -315,8 +320,8 @@ final class CompanionPartyView extends CompanionScrollView {
             }
         }
         boolean choosingAction = listActor >= 0;
-        boolean aiming = !choosingAction && allyCursor >= 0;
-        battleList.setVisibility(choosingAction ? VISIBLE : GONE);
+        boolean aiming = listCursor < 0 && allyCursor >= 0;
+        battleList.setVisibility(listCursor >= 0 ? VISIBLE : GONE);
         cancel.setVisibility(aiming ? GONE : VISIBLE);
         targetBar.setVisibility(aiming || targeting != null ? VISIBLE : GONE);
         empty.setVisibility(members.length == 0 ? VISIBLE : GONE);
@@ -348,7 +353,7 @@ final class CompanionPartyView extends CompanionScrollView {
                 showSpells((LinearLayout) details.getChildAt(1), member, hasHealTarget);
             }
         }
-        revealBattleTarget();
+        if (aiming) revealBattleTarget();
     }
 
     private void revealBattleTarget() {
