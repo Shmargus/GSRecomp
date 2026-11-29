@@ -231,6 +231,7 @@ final class CompanionMapView extends LinearLayout {
         if (!menu.caption.contentEquals(caption.getText())) skin.text(caption, menu.caption, false);
         int[] actions = menu.actions;
         String[] choices = menu.labels;
+        guidance.setVisibility(actions.length > 0 || !menu.caption.isEmpty() ? VISIBLE : GONE);
         if (!changedRoom && Arrays.equals(actions, actionIds) && Arrays.equals(choices, actionLabels) &&
                 Arrays.equals(menu.chambers, chambers) && Arrays.equals(menu.exits, exitPins) &&
                 menu.pictures == pickerPictures) return;
@@ -244,7 +245,7 @@ final class CompanionMapView extends LinearLayout {
         pickerPictures = menu.pictures;
         boolean choosing = choosingJunction();
         if (wasChoosing && !choosing) clearSelection();
-        guidance.setVisibility(actions.length > 0 ? VISIBLE : GONE);
+        guideButtons.setVisibility(actions.length > 0 ? VISIBLE : GONE);
         if (actions.length > 0) {
             updateJunctionButton();
             junctionButton.setContentDescription(choices[0]);

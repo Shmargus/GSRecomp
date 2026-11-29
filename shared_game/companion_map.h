@@ -276,6 +276,13 @@ struct MapGuide {
         return ordinal ? std::to_string(ordinal) + ". " + label : label;
     }
 
+    std::string finish_exit(const Threshold& departure) {
+        if (picker->kind != RouteKind::Doorway || !selected.number || selected.target_door != departure) return {};
+        auto name = destination_name(selected.number, selected.ordinal);
+        *this = {};
+        return "✓ " + name + " · " + gbarecomp::ui_text("Crossed");
+    }
+
     void update(gba::GbaBus& bus, const Game& game, int key, const std::vector<Doorway>& doors,
                 const DoorTrail& trail, MapPins& pins, const std::vector<ChartChest>& chests,
                 const MapImage& image, const ChestCatalog& catalog, const std::string& current_area) {
@@ -447,10 +454,12 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     const unsigned key = (room << 16) | door;
     const bool dungeon = located && room > 2 && room == map && bus.read8(field + game.scene_offset) == 2;
     static MapGuide guide;
+    static std::string crossed_exit;
     static unsigned long long trail_revision = 0;
     door_history.sync(bus, !room && !map);
-    if (trail_revision != door_history.revision || world) {
+    if (trail_revision != door_history.revision) {
         guide = {};
+        crossed_exit.clear();
         trail_revision = door_history.revision;
     }
     const bool crossed = door_history.arrived(bus, int(key), field_ready, dungeon, world);
@@ -466,7 +475,11 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     const bool moved = crossed || located != had_location || key != last_key || epoch != g_runtime_state_epoch;
     epoch = g_runtime_state_epoch;
     if (moved || room != map) browsing = -1;
-    if (moved) guide.choosing = false;
+    if (moved) {
+        guide.choosing = false;
+        crossed_exit = crossed ? guide.finish_exit(door_history.departure) : "";
+    }
+    if (world) guide = {};
     if (located != had_location || (located && key != last_key)) {
         area = located ? area_name(bus, room, door, game.area_text) : "";
         last_key = key;
@@ -548,6 +561,11 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
             static const MapImage chart = world_image(bus, game);
             if (!chart.pixels.empty()) art = &chart;
         }
+    }
+    if (guide.selected.number) crossed_exit.clear();
+    else if (!crossed_exit.empty() && browsing < 0 && !guide.choosing) {
+        auto& caption = pins.menu.caption;
+        caption = caption.empty() ? crossed_exit : crossed_exit + "\n" + caption;
     }
     const int shown_key = browsing >= 0 ? ~browsing : int(key);
     static Point last;
