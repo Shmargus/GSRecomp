@@ -36,7 +36,9 @@ bool android_set_battle_list(int kind, int actor, int cursor, int first_key, con
 // 15 bag slots (use target mode << 16 | word), 32 field spell words (recovery target mode << 16 | ID),
 // Give choices for each slot and recipient (quantity | equip << 5 | exchange mask << 6 | (worn slot + 1) << 21),
 // then 15 own-bag GearChoice values (action | (replacement + 1) << 4 | locks_on_equip << 8).
-// Then 15 equipment ratings (signed Attack in low 16 bits, Defense in next 8, wearable, curse and recent pickup in bits 24-26).
+// Then 15 equipment ratings (signed Attack in low 16 bits, Defense in next 8, wearable, curse and recent pickup in bits 24-26, worn breakable in bit 27).
+// Then 15 shop repair costs (-1 when unavailable). A repair session accepts a tap for
+// any owner at the hero picker (-1), or for the current owner at the inventory grid.
 // Each record ends with the owned Djinn count and that many (element * 20 + index) << 2 | state
 // entries. States are standby (0), set (1), recovering (2). djinn_names follows the same order.
 // recovery_text includes gear and remedy descriptions in bag-slot then spell-slot order.
@@ -44,7 +46,7 @@ bool android_set_battle_list(int kind, int actor, int cursor, int first_key, con
 // shortcut_words and shortcut_names start with the saved L and R assignments, followed
 // by eligible caster/spell pairs in party order. A shortcut word is spell | caster << 10.
 // field is the current field-control session, or zero while Party is inspection-only.
-bool android_set_party(int field, const std::vector<std::string>& names, const std::vector<int>& records,
+bool android_set_party(int field, int repair_session, int repair_owner, const std::vector<std::string>& names, const std::vector<int>& records,
                        const std::vector<std::string>& bags, const std::vector<std::string>& psynergy,
                        const std::vector<std::string>& status, const std::vector<std::string>& djinn_names,
                        const std::vector<int>& shortcut_words, const std::vector<std::string>& shortcut_names,
@@ -76,7 +78,7 @@ bool android_set_companion_skin(const std::uint8_t* tiles, const std::uint8_t* w
 union SDL_Event;
 // Companion gestures travel on SDL's event queue to the owning game pump.
 struct CompanionPartyRequest {
-    enum { WholeParty = 8, Field = 9, OwnGear = 10, ShortcutL = 11, ShortcutR = 12 };
+    enum { WholeParty = 8, Field = 9, OwnGear = 10, ShortcutL = 11, ShortcutR = 12, Repair = 13 };
     static bool shortcut_target(int target) { return target == ShortcutL || target == ShortcutR; }
     int field = 0, member = -1, target = -1;
     int order_slot = -1, target_order_slot = -1;

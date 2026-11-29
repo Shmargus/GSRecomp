@@ -22,11 +22,12 @@ final class CompanionPartyView extends CompanionScrollView {
         private static final int RECIPIENTS = 8;
         private static final int GEAR_OFFSET = GIVE_OFFSET + INVENTORY_SLOTS * RECIPIENTS;
         private static final int RATINGS_OFFSET = GEAR_OFFSET + INVENTORY_SLOTS;
-        static final int FIXED_WORDS = RATINGS_OFFSET + INVENTORY_SLOTS + 1; // includes the Djinn count
+        private static final int REPAIRS_OFFSET = RATINGS_OFFSET + INVENTORY_SLOTS;
+        static final int FIXED_WORDS = REPAIRS_OFFSET + INVENTORY_SLOTS + 1; // includes the Djinn count
         final int id;
         final int fieldTargets;
         final boolean down;
-        final int[] fieldItems, shortcuts, giveOptions, gear, ratings, djinn;
+        final int[] fieldItems, shortcuts, giveOptions, gear, ratings, repairCosts, djinn;
         final String[] bag, djinnNames, recoveryText;
         final String name, hp, pp, psynergy, status;
 
@@ -37,7 +38,8 @@ final class CompanionPartyView extends CompanionScrollView {
             this.shortcuts = Arrays.copyOfRange(records, at + SPELLS_OFFSET, at + GIVE_OFFSET);
             giveOptions = Arrays.copyOfRange(records, at + GIVE_OFFSET, at + GEAR_OFFSET);
             gear = Arrays.copyOfRange(records, at + GEAR_OFFSET, at + RATINGS_OFFSET);
-            ratings = Arrays.copyOfRange(records, at + RATINGS_OFFSET, at + RATINGS_OFFSET + INVENTORY_SLOTS);
+            ratings = Arrays.copyOfRange(records, at + RATINGS_OFFSET, at + REPAIRS_OFFSET);
+            repairCosts = Arrays.copyOfRange(records, at + REPAIRS_OFFSET, at + REPAIRS_OFFSET + INVENTORY_SLOTS);
             int count = records[at + FIXED_WORDS - 1];
             djinn = Arrays.copyOfRange(records, at + FIXED_WORDS, at + FIXED_WORDS + count);
             djinnNames = Arrays.copyOfRange(names, firstDjinn, firstDjinn + count);
@@ -96,7 +98,8 @@ final class CompanionPartyView extends CompanionScrollView {
     private final IntConsumer selectMember;
     private final TextView empty, prompt, cast, cancel, changeOrder, recover, equipment, recentGear;
     private final LinearLayout targetBar, giveChoices;
-    private final LinearLayout shortcutPanel;
+    private final LinearLayout shortcutPanel, repairs;
+    private int repairSession, repairOwner = -1;
     private final TextView[] shoulderButtons = new TextView[2];
     private int[] shortcutWords = {};
     private String[] shortcutNames = {};
@@ -173,6 +176,7 @@ final class CompanionPartyView extends CompanionScrollView {
     private static native void requestDjinnTransfer(int field, int member, int target, int offered, int returned,
                                                     int ticket, boolean confirm);
     private static native void requestDjinni(int field, int member, int djinni, boolean set);
+    private static native void requestRepair(int session, int member, int slot, int word);
     private static native void requestGear(int field, int member, int slot, int word, int oldSlot, int oldWord);
     private static native void requestGive(int field, int member, int target, int slot, int word,
                                            int quantity, int swapSlot, int swapWord, boolean equip, int wornWord);
@@ -217,6 +221,9 @@ final class CompanionPartyView extends CompanionScrollView {
         enemies = new CompanionBattleView(this, skin);
         enemies.setVisibility(GONE);
         panel.addView(enemies);
+        repairs = new LinearLayout(context);
+        repairs.setOrientation(LinearLayout.VERTICAL);
+        panel.addView(repairs);
         recover = choiceButton(skin.recover, () -> {
             recoveryOpen = true;
             recoveryFilter = 0;
@@ -639,6 +646,34 @@ final class CompanionPartyView extends CompanionScrollView {
         if (orderMembers != null && w != oldWidth) {
             cancelTap();
             showPositions();
+        }
+    }
+
+    void setRepairPicker(int session, int owner) {
+        if (session != 0 && repairSession == 0 && owner < 0) {
+            cancelTap();
+            scrollTo(0, 0);
+        }
+        repairSession = session;
+        repairOwner = owner;
+    }
+
+    private void showRepairs(Member[] party) {
+        repairs.removeAllViews();
+        for (Member member : party) {
+            for (int i = 0; i < member.bag.length; i++) {
+                int word = member.itemWord(i);
+                if ((word & 0x400) == 0) continue;
+                int slot = i, cost = member.repairCosts[i];
+                String label = member.name + " · " + member.bag[i] + "\n" + skin.repair + " · " +
+                        (cost < 0 ? skin.locked : cost + " " + skin.coins);
+                if (cost >= 0 && repairSession != 0 && (repairOwner < 0 || repairOwner == member.id)) {
+                    int session = repairSession;
+                    repairs.addView(choiceButton(label, () -> requestRepair(session, member.id, slot, word)));
+                } else {
+                    addListText(repairs, label);
+                }
+            }
         }
     }
 
@@ -1125,7 +1160,10 @@ final class CompanionPartyView extends CompanionScrollView {
             cancelTap();
             targeting = null;
         }
-        if (this.members != members) updateRecentGear(members);
+        if (this.members != members) {
+            updateRecentGear(members);
+            showRepairs(members);
+        }
         this.members = members;
         this.selectedId = selectedId;
         this.field = field;
@@ -1165,6 +1203,7 @@ final class CompanionPartyView extends CompanionScrollView {
         setText(cancel, orderMembers != null || recoveryList ? skin.done : skin.cancel, false);
         cancel.setVisibility(aiming || switching || previewHeal ? GONE : VISIBLE);
         boolean fieldChoice = equipmentOpen || recoveryOpen || targeting != null || gift != null || transfer != null || orderMembers != null;
+        repairs.setVisibility(!inBattle && !battleChoice && !fieldChoice && shoulder < 0 ? VISIBLE : GONE);
         shortcutPanel.setVisibility(members.length != 0 && !inBattle && !battleChoice && !fieldChoice ? VISIBLE : GONE);
         boolean canAssign = field != 0 && shortcutWords.length > 2;
         for (int i = 0; i < shoulderButtons.length && i < shortcutNames.length; i++) {

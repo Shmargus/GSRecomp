@@ -2,7 +2,7 @@
 #pragma once
 #include "android_display.h"
 #include "challenge_mode.h"
-#include "companion_battle_list.h"
+#include "companion_shop.h"
 #include "companion_party_actions.h"
 #include "companion_party_status.h"
 #include "companion_party_give.h"
@@ -31,7 +31,7 @@ struct Member : Status {
 
 struct Party {
     std::array<Member, 8> members{};
-    int field = 0, recent_slot = -1;
+    int field = 0, recent_slot = -1, repair_session = 0, repair_owner = -1;
     std::array<std::uint16_t, 2> shortcuts{};
     std::array<int, kRevive - kAura + 1> recovery_costs{};
     unsigned count = 0;
@@ -170,6 +170,8 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     publish_battle_list(bus);
     Party party;
     party.field = field_session();
+    party.repair_session = companion_shop::session;
+    party.repair_owner = party.repair_session ? companion_shop::owner : -1;
     if (const auto* profile = radial_psynergy::game)
         party.shortcuts = {bus.read16(profile->shortcut_l), bus.read16(profile->shortcut_r)};
     for (unsigned id = kAura; id <= kRevive; ++id)
@@ -304,6 +306,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
                 (int(recent) << 26) | (int(item.use == random_weapons::kUsable && item.equipped()) << 27) |
                 (int(item.defense) << 16) | std::uint16_t(item.attack) : 0);
         }
+        for (const auto& item : member.bag.slots) records.push_back(item.repair_cost);
         const auto count_at = records.size();
         records.push_back(0);
         for (unsigned e = 0; e < member.djinn.size(); ++e) {
@@ -318,7 +321,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
             }
         }
     }
-    if (android_set_party(party.field, names, records, bags, psynergy, status, djinn_names,
+    if (android_set_party(party.field, party.repair_session, party.repair_owner, names, records, bags, psynergy, status, djinn_names,
                           shortcut_words, shortcut_names, recovery_text)) {
         last = party;
         epoch = g_runtime_state_epoch;

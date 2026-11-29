@@ -166,12 +166,12 @@ bool android_set_battle_list(int kind, int actor, int cursor, int first_key, con
         });
 }
 
-bool android_set_party(int field, const std::vector<std::string>& names, const std::vector<int>& records,
+bool android_set_party(int field, int repair_session, int repair_owner, const std::vector<std::string>& names, const std::vector<int>& records,
                        const std::vector<std::string>& bags, const std::vector<std::string>& psynergy,
                        const std::vector<std::string>& status, const std::vector<std::string>& djinn_names,
                        const std::vector<int>& shortcut_words, const std::vector<std::string>& shortcut_names,
                        const std::vector<std::string>& recovery_text) {
-    return companion_call("setParty", "(I[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;)V",
+    return companion_call("setParty", "(III[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto type = env->FindClass("java/lang/String");
             auto members = type ? strings(env, type, names) : nullptr;
@@ -183,7 +183,7 @@ bool android_set_party(int field, const std::vector<std::string>& names, const s
             auto words = values ? integers(env, shortcut_words) : nullptr;
             auto labels = words ? strings(env, type, shortcut_names) : nullptr;
             auto effects = labels ? strings(env, type, recovery_text) : nullptr;
-            if (effects) env->CallVoidMethod(activity, method, field, members, values, items, spells, summaries, djinn, words, labels, effects);
+            if (effects) env->CallVoidMethod(activity, method, field, repair_session, repair_owner, members, values, items, spells, summaries, djinn, words, labels, effects);
         });
 }
 
@@ -294,6 +294,13 @@ Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestDjinnTransfer(
         offered < 0 || offered >= 320 || returned < -1 || returned >= 320 || ticket <= 0 || ticket > 0xfffff) return;
     push_party_command(PartyTransfer, field, member, target,
                        offered | ((returned + 1) << 9) | (unsigned(confirm) << 18), ticket);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestRepair(
+        JNIEnv*, jclass, jint session, jint member, jint slot, jint word) {
+    if (session <= 0 || unsigned(member) >= 8 || unsigned(slot) >= 15 || unsigned(word) > 0xffff) return;
+    push_party_command(PartyAction, -session, member, CompanionPartyRequest::Repair, slot | (word << 8));
 }
 
 extern "C" JNIEXPORT void JNICALL

@@ -48,7 +48,7 @@ public class GameActivity extends CompanionActivity {
     private CompanionPartyView.Member[] party = {};
     private int[] shortcutWords = {};
     private String[] shortcutNames = {};
-    private int selectedMember = -1, fieldSession;
+    private int selectedMember = -1, fieldSession, repairSession, repairOwner = -1;
     private DjinnTrackerView.Snapshot djinn;
     private int selectedDjinni; // Element-major tracker slot, retained with the game session.
     private CompanionJournalView.Page journalPage = CompanionJournalView.Page.Djinn;
@@ -147,10 +147,13 @@ public class GameActivity extends CompanionActivity {
         });
     }
 
-    public void setParty(int field, String[] names, int[] records, String[] bags, String[] psynergy, String[] status,
+    public void setParty(int field, int repair, int owner, String[] names, int[] records, String[] bags, String[] psynergy, String[] status,
                          String[] djinnNames, int[] shortcutWords, String[] shortcutNames, String[] recoveryText) {
         runOnUiThread(() -> {
+            boolean enteringRepair = repairSession == 0 && repair != 0;
             fieldSession = field;
+            repairSession = repair;
+            repairOwner = owner;
             this.shortcutWords = shortcutWords;
             this.shortcutNames = shortcutNames;
             party = new CompanionPartyView.Member[names.length];
@@ -164,7 +167,9 @@ public class GameActivity extends CompanionActivity {
                 if (party[i].id == selectedMember) stillJoined = true;
             }
             if (!stillJoined) selectedMember = -1;
-            if (companionView != null) companionView.party(party, selectedMember, fieldSession, shortcutWords, shortcutNames);
+            if (enteringRepair && companionView != null && selectedTab == CompanionView.Tab.Map)
+                selectTab(CompanionView.Tab.Party);
+            if (companionView != null) companionView.party(party, selectedMember, fieldSession, repairSession, repairOwner, shortcutWords, shortcutNames);
         });
     }
 
@@ -176,7 +181,7 @@ public class GameActivity extends CompanionActivity {
 
     private void selectMember(int id) {
         selectedMember = selectedMember == id ? -1 : id;
-        if (companionView != null) companionView.party(party, selectedMember, fieldSession, shortcutWords, shortcutNames);
+        if (companionView != null) companionView.party(party, selectedMember, fieldSession, repairSession, repairOwner, shortcutWords, shortcutNames);
     }
 
     public void setCompanionAudio(int level, boolean muted, int maximum) {
@@ -219,7 +224,7 @@ public class GameActivity extends CompanionActivity {
         view.skin(menuSkin);
         view.battle(inBattle, enemyCursor, affectedRows, enemies, enemyTargets, enemyHp, allyCursor, allyTargets, healTargets, recovery, selectedTab);
         // Restore roster rows before scrolling to the battle cursor.
-        view.party(party, selectedMember, fieldSession, shortcutWords, shortcutNames);
+        view.party(party, selectedMember, fieldSession, repairSession, repairOwner, shortcutWords, shortcutNames);
         view.setBattleList(battleListKind, listActor, listCursor, firstListKey, battleRowNames, listMembers);
         view.tab(selectedTab);
         view.audio(volume, mute, maxVolume);
