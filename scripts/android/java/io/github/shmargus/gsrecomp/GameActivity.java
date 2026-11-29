@@ -26,7 +26,7 @@ public class GameActivity extends CompanionActivity {
     private final SparseBooleanArray heldMapKeys = new SparseBooleanArray();
     private final CompanionMapView.Viewport mapViewport = new CompanionMapView.Viewport();
     private String area = "";
-    private int markerX = -1, markerY = -1;
+    private int markerX = -1, markerY = -1, markerFacing = -1;
     private boolean inBattle;
     private int enemyCursor = -1;
     private int affectedRows;
@@ -94,7 +94,7 @@ public class GameActivity extends CompanionActivity {
         });
     }
 
-    public void setExplorationMap(String name, int location, int x, int y, int width, int height,
+    public void setExplorationMap(String name, int location, int x, int y, int facing, int width, int height,
                                   short[] pixels, int[] pins, String[] labels, String caption, int[] actions,
                                   String[] actionLabels, String[] chambers, int[] exits, short[] pictures) {
         runOnUiThread(() -> {
@@ -109,11 +109,12 @@ public class GameActivity extends CompanionActivity {
             area = name;
             markerX = x;
             markerY = y;
+            markerFacing = facing;
             mapPins = pins;
             pinLabels = labels;
             junctions = new CompanionMapView.JunctionMenu(caption, actions, actionLabels, chambers, exits,
                     pictures == null && CompanionMapView.isPicker(actions) ? junctions.pictures : pictures);
-            if (companionView != null) companionView.map(area, chartLocation, chart, x, y, pins, labels, junctions);
+            if (companionView != null) companionView.map(area, chartLocation, chart, x, y, facing, pins, labels, junctions);
         });
     }
 
@@ -227,7 +228,7 @@ public class GameActivity extends CompanionActivity {
         view.djinn(djinn, selectedElement);
         view.treasure(treasureArea, treasureProgress, treasureRows);
         view.journalPage(journalPage);
-        view.map(area, chartLocation, chart, markerX, markerY, mapPins, pinLabels, junctions);
+        view.map(area, chartLocation, chart, markerX, markerY, markerFacing, mapPins, pinLabels, junctions);
     }
 
     @Override

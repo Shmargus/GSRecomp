@@ -61,7 +61,7 @@ struct CompanionMapMenu {
         labels.push_back(std::move(label));
     }
 };
-bool android_set_map(const char* area, int location, int x, int y, int width, int height,
+bool android_set_map(const char* area, int location, int x, int y, int facing, int width, int height,
                      const std::uint16_t* pixels, const std::vector<int>& markers,
                      const std::vector<std::string>& marker_labels, const CompanionMapMenu& menu,
                      const std::vector<std::uint16_t>* junction_pictures);

@@ -61,10 +61,10 @@ inline Point actor_position(gba::GbaBus& bus, unsigned actor, bool local) {
     return {x >> 16, static_cast<int>((std::int64_t(z) - height) >> 16)};
 }
 
-inline Point party_position(gba::GbaBus& bus, const Game& game, unsigned field, bool local) {
+inline unsigned party_actor(gba::GbaBus& bus, const Game& game, unsigned field) {
     const bool sailing = game.ship_flag && bus.read16(game.ship_flag);
     const unsigned slot = sailing ? 8 : bus.read32(game.actor_slot);
-    return slot < 192 ? actor_position(bus, bus.read32(field + 0x14 + 4 * slot), local) : Point{};
+    return slot < 192 ? bus.read32(field + 0x14 + 4 * slot) : 0;
 }
 
 // Room and ground-grid component stay the same when the party returns to
@@ -116,7 +116,7 @@ struct DoorHistory {
                                          (game.door_grid == DoorGrid::PackedHeight ? 0x2c : 0x30));
         int first = -1;
         if (ram_record(grid, 128 * 128 * 4)) {
-            const Point party = party_position(bus, game, field, false);
+            const Point party = actor_position(bus, party_actor(bus, game, field), false);
             first = crossed_threshold(bus.ewram_ptr() + (grid - 0x02000000u), party, bus.read8(event + 4));
         }
         departure = {room, bus.read16(event + 8), first};
@@ -161,7 +161,7 @@ inline DoorHistory door_history;
 struct MapPins {
     // x, y, kind and action for each label. Doorway actions are 16-bit routes.
     static constexpr int chest_action_base = 1 << 16;
-    enum { Guide = 8, ChestBearing = 16 };
+    enum { Guide = 8, ChestBearing = 16, GuidedExit = 32 };
     std::vector<int> markers;
     std::vector<std::string> labels;
     CompanionMapMenu menu;
@@ -394,6 +394,7 @@ struct MapGuide {
                 if (dest.first_door != Threshold{room, doors[i].route, doors[i].first_cell}) continue;
                 pins.markers[4 * i + 2] |= MapPins::Guide;
                 if (kind == RouteKind::Chest) pins.markers[4 * i + 2] |= MapPins::ChestBearing;
+                if (kind == RouteKind::Doorway) pins.markers[4 * i + 2] |= MapPins::GuidedExit;
                 pins.labels[i] = gbarecomp::ui_text(kind == RouteKind::Doorway && dest.distance == 1 ? "Cross doorway" : "Next doorway");
                 break;
             }
@@ -404,7 +405,7 @@ struct MapGuide {
     }
 };
 
-inline Point party_marker(gba::GbaBus& bus, const Game& game, unsigned field) {
+inline Point party_marker(gba::GbaBus& bus, const Game& game, unsigned actor) {
     const auto* io = bus.io().raw();
     const unsigned display = io[0] | (io[1] << 8);
     const bool terrain = (display & 0x0C87u) == 0x0C02u; // mode 2, both affine layers, not blanked
@@ -414,7 +415,7 @@ inline Point party_marker(gba::GbaBus& bus, const Game& game, unsigned field) {
     // hidden. Its alternate zoom chart in Age has a different coordinate space.
     if (read_flag(bus.ewram_ptr(), 0x11C) ||
         (stock && game.alternate_chart && bus.read16(game.alternate_chart))) return {};
-    const Point at = party_position(bus, game, field, false);
+    const Point at = actor_position(bus, actor, false);
     if (at.x < 0) return {};
     const Point p = game.project(at.x, at.y);
     return p.x >= 0 && p.x < game.width && p.y >= 0 && p.y < game.height ? p : Point{};
@@ -524,6 +525,7 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
             } else notice = gbarecomp::ui_text("Map unavailable");
         }
     }
+    const unsigned actor = dungeon || world ? party_actor(bus, game, field) : 0;
     if (browsing >= 0) {
         art = &preview.image;
         pins.add_doors(preview.doors, unsigned(browsing) >> 16, door_history);
@@ -536,7 +538,7 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
             io = ppu->latched_native_line_io() + middle * gba::GbaPpu::kLineIoBytes;
         Chamber chamber{field_game_profile(), bus.ewram_ptr(), io, bus.vram_ptr(), bus.pal_ptr()};
         static MapImage floor, scratch;
-        if (chamber.draw(party_position(bus, game, field, true), scratch, marker)) {
+        if (chamber.draw(actor_position(bus, actor, true), scratch, marker)) {
             if (floor != scratch) {
                 std::swap(floor, scratch);
                 changed = true;
@@ -556,7 +558,7 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
             guide.update(bus, game, int(key), doors, door_history.trail, pins, chests, floor, catalog, area);
         }
     } else if (world) {
-        marker = party_marker(bus, game, field);
+        marker = party_marker(bus, game, actor);
         if (marker.x >= 0) {
             static const MapImage chart = world_image(bus, game);
             if (!chart.pixels.empty()) art = &chart;
@@ -568,6 +570,9 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
         caption = caption.empty() ? crossed_exit : crossed_exit + "\n" + caption;
     }
     const int shown_key = browsing >= 0 ? ~browsing : int(key);
+    // The field actor stores facing at +6 as a clockwise 16-bit turn from east.
+    const int facing = marker.x >= 0 ? bus.read16(actor + 6) : -1;
+    static int last_facing = -1;
     static Point last;
     static std::string last_area;
     const auto& name = browsing >= 0 ? preview_area : area;
@@ -575,8 +580,8 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     const bool send_pictures = guide.choosing && pins.menu.actions.size() > 1 &&
                                (guide.refresh_pictures || pins.menu.actions != last_pins.menu.actions);
     if (!send_pictures && !changed && sent == art && sent_key == shown_key && last.x == marker.x &&
-        last.y == marker.y && last_area == label && last_pins == pins) return;
-    if (android_set_map(label, shown_key, marker.x, marker.y, art ? art->width : 0, art ? art->height : 0,
+        last.y == marker.y && last_facing == facing && last_area == label && last_pins == pins) return;
+    if (android_set_map(label, shown_key, marker.x, marker.y, facing, art ? art->width : 0, art ? art->height : 0,
                         art && (changed || art != sent) ? art->pixels.data() : nullptr, pins.markers, pins.labels,
                         pins.menu, send_pictures ? &guide.routes.pictures : nullptr)) {
         guide.refresh_pictures = false;
@@ -586,6 +591,7 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
         sent_key = shown_key;
         last_area = label;
         last = marker;
+        last_facing = facing;
     }
 }
 } // namespace gsr::companion_map

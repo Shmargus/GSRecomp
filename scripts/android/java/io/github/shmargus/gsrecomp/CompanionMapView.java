@@ -61,7 +61,7 @@ final class CompanionMapView extends LinearLayout {
     private int[] pins = {};
     private String[] pinLabels = {};
     private static final int CHEST = 0, ENTRANCE = 2, CROSSED = 3, CROSSED_ENTRANCE = 4;
-    private static final int GUIDE_PIN = 8, CHEST_BEARING = 16, PIN_KIND_MASK = GUIDE_PIN - 1;
+    private static final int GUIDE_PIN = 8, CHEST_BEARING = 16, GUIDED_EXIT = 32, PIN_KIND_MASK = GUIDE_PIN - 1;
     private int doorCount, location, guidePin = -1;
     private boolean padBrowsing;
     private int selectedChoice = -1;
@@ -79,7 +79,7 @@ final class CompanionMapView extends LinearLayout {
     private static final int OPEN_JUNCTIONS = -2, CLOSE_JUNCTIONS = -3, OPEN_CHESTS = -5, OPEN_UNEXPLORED = -6;
     static native void requestDoorway(int location, int route);
     private Bitmap image;
-    private int markerX, markerY;
+    private int markerX, markerY, markerFacing;
 
     CompanionMapView(Context context, CompanionSkin skin, Viewport viewport) {
         super(context);
@@ -172,7 +172,7 @@ final class CompanionMapView extends LinearLayout {
         return button;
     }
 
-    void show(String name, int key, Bitmap art, int x, int y, int[] markers, String[] labels,
+    void show(String name, int key, Bitmap art, int x, int y, int facing, int[] markers, String[] labels,
               JunctionMenu menu) {
         if (!name.contentEquals(area.getText())) skin.text(area, name, false);
         boolean changedRoom = key != location;
@@ -182,6 +182,7 @@ final class CompanionMapView extends LinearLayout {
         image = art;
         markerX = x;
         markerY = y;
+        markerFacing = facing;
         pins = markers;
         int doors = 0;
         while (doors < labels.length && (kind(doors) & PIN_KIND_MASK) != CHEST) ++doors;
@@ -507,9 +508,12 @@ final class CompanionMapView extends LinearLayout {
     }
 
     private final class Chart extends View {
+        private static final int CHEST_TIP_DP = 22;
         private final RectF bounds = new RectF();
+        private final RectF visibleMap = new RectF();
         private final Paint paint = new Paint();
-        private final Path arrow = new Path();
+        private final Path heading = new Path();
+        private final Path routeTick = new Path();
         private final GestureDetector drag;
         private final ScaleGestureDetector pinch;
         private float fit, scale;
@@ -517,18 +521,24 @@ final class CompanionMapView extends LinearLayout {
         Chart(Context context) {
             super(context);
             paint.setFilterBitmap(false);
-            arrow.moveTo(7, 0);
-            arrow.lineTo(0, -3.5f);
-            arrow.lineTo(1, 0);
-            arrow.lineTo(0, 3.5f);
-            arrow.close();
+            heading.moveTo(12, 0);
+            heading.lineTo(-8, -8);
+            heading.lineTo(-4, 0);
+            heading.lineTo(-8, 8);
+            heading.close();
+            routeTick.moveTo(0, 0);
+            routeTick.lineTo(-7, -4.5f);
+            routeTick.lineTo(-7, 4.5f);
+            routeTick.close();
             drag = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
                 @Override public boolean onDown(MotionEvent event) { return true; }
 
                 @Override public boolean onSingleTapUp(MotionEvent event) {
                     float nearest = CompanionSkin.dp(context, 24);
                     int hit = -1;
+                    int hiddenExit = offscreenExit();
                     for (int i = 0; i < pinLabels.length; ++i) {
+                        if (i == hiddenExit) continue;
                         float distance = (float) Math.hypot(pinX(i) - event.getX(), pinY(i) - event.getY());
                         if (distance < nearest) {
                             nearest = distance;
@@ -576,8 +586,8 @@ final class CompanionMapView extends LinearLayout {
             viewport.zoom = Math.max(2, viewport.zoom);
             float x = pins[4 * index], y = pins[4 * index + 1];
             if (hasPartyMarker() && fit > 0) {
-                // Center on the chest as far as the zoomed view allows while keeping the arrow visible.
-                float margin = 3 * Math.max(1, fit) + 8 * CompanionSkin.dp(getContext(), 2);
+                // Keep the party and its chest bearing visible when centering on the chest.
+                float margin = CompanionSkin.dp(getContext(), CHEST_TIP_DP + 1);
                 float zoomScale = fit * viewport.zoom;
                 float halfW = Math.max(0, getWidth() / 2f - margin) / zoomScale;
                 float halfH = Math.max(0, getHeight() / 2f - margin) / zoomScale;
@@ -625,20 +635,30 @@ final class CompanionMapView extends LinearLayout {
                 float top = (h - height) / 2 - viewport.offsetY * scale;
                 bounds.set(left, top, left + width, top + height);
             }
+            visibleMap.set(bounds);
+            visibleMap.intersect(0, 0, w, h);
             invalidate();
+        }
+
+        private float chartX(int x) { return bounds.left + (x + .5f) * scale; }
+        private float chartY(int y) { return bounds.top + (y + .5f) * scale; }
+
+        private int offscreenExit() {
+            if (guidePin < 0 || (kind(guidePin) & GUIDED_EXIT) == 0) return -1;
+            return visibleMap.contains(chartX(pins[4 * guidePin]), chartY(pins[4 * guidePin + 1])) ? -1 : guidePin;
         }
 
         // Keep a visible edge doorway's letter and selection ring inside the
         // touch surface. Hit testing uses the same center as the drawing.
         private float pinX(int i) {
-            float x = bounds.left + (pins[4 * i] + .5f) * scale;
+            float x = chartX(pins[4 * i]);
             if (i >= doorCount || x < 0 || x >= getWidth()) return x;
             float margin = 6 * CompanionSkin.dp(getContext(), 2);
             return Math.max(margin, Math.min(x, getWidth() - margin));
         }
 
         private float pinY(int i) {
-            float y = bounds.top + (pins[4 * i + 1] + .5f) * scale;
+            float y = chartY(pins[4 * i + 1]);
             if (i >= doorCount || y < 0 || y >= getHeight()) return y;
             float unit = CompanionSkin.dp(getContext(), 2);
             return Math.max(9 * unit, Math.min(y, getHeight() - 3 * unit));
@@ -673,12 +693,13 @@ final class CompanionMapView extends LinearLayout {
             }
         }
 
-        private void drawDoorways(Canvas canvas) {
+        private void drawDoorways(Canvas canvas, int hiddenExit) {
             float u = CompanionSkin.dp(getContext(), 2);
             for (int i = 0; i < doorCount; ++i) {
+                if (i == hiddenExit) continue;
                 float x = pinX(i), y = pinY(i);
-                boolean next = (kind(i) & GUIDE_PIN) != 0;
-                if (next) {
+                boolean exit = (kind(i) & GUIDED_EXIT) != 0;
+                if (i == guidePin && !exit) {
                     paint.setColor(0xff402218);
                     canvas.drawCircle(x, y - 3 * u, 8 * u, paint);
                     paint.setColor(0xffffbf47);
@@ -694,7 +715,7 @@ final class CompanionMapView extends LinearLayout {
                 // A lintel and two jambs, with the threshold on the event tile.
                 paint.setColor(0xff10202a);
                 canvas.drawRect(x - 5 * u, y - 8 * u, x + 5 * u, y + 2 * u, paint);
-                paint.setColor(entry ? 0xff9cf3ae : crossed ? 0xffccbddc : 0xff83d9f3);
+                paint.setColor(exit ? skin.palette[13] : entry ? 0xff9cf3ae : crossed ? 0xffccbddc : 0xff83d9f3);
                 canvas.drawRect(x - 4 * u, y - 7 * u, x + 4 * u, y + u, paint);
                 paint.setColor(0xff10202a);
                 canvas.drawRect(x - 2.75f * u, y - 5.5f * u, x + 2.75f * u, y + u, paint);
@@ -716,45 +737,67 @@ final class CompanionMapView extends LinearLayout {
             }
         }
 
-        private void drawChestBearing(Canvas canvas, float x, float y, float radius) {
+        private void drawChestBearing(Canvas canvas, float density) {
             if (guidePin < 0 || (kind(guidePin) & CHEST_BEARING) == 0) return;
             // Use the chart positions even when zoom clips the target or its icon is inset.
             int dx = pins[4 * guidePin] - markerX, dy = pins[4 * guidePin + 1] - markerY;
             if (dx == 0 && dy == 0) return;
-            float u = CompanionSkin.dp(getContext(), 2);
-            canvas.save();
-            canvas.translate(x, y);
             canvas.rotate((float) Math.toDegrees(Math.atan2(dy, dx)));
-            canvas.translate(radius - u, 0);
-            canvas.scale(u, u);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(1.5f);
-            paint.setStrokeJoin(Paint.Join.ROUND);
-            paint.setColor(0xff402218);
-            canvas.drawPath(arrow, paint);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(0xffffbf47);
-            canvas.drawPath(arrow, paint);
+            // Draw closer to the party on the final steps.
+            float distanceDp = (float) Math.hypot(dx, dy) * scale / density;
+            canvas.translate(Math.max(12, Math.min(CHEST_TIP_DP, distanceDp / 2)), 0);
+            drawMarker(canvas, routeTick, skin.palette[13]); // Window red
+        }
+
+        private void drawEdgeArrow(Canvas canvas, int exit, float density) {
+            float cx = visibleMap.centerX(), cy = visibleMap.centerY();
+            float dx = chartX(pins[4 * exit]) - cx, dy = chartY(pins[4 * exit + 1]) - cy;
+            // Intersect the ray from the visible map's center with its inset edge.
+            // The 12 dp arrow and its outline stay on the chart even near a corner.
+            float inset = 14 * density;
+            float halfW = Math.max(0, visibleMap.width() / 2 - inset);
+            float halfH = Math.max(0, visibleMap.height() / 2 - inset);
+            float t = Math.min(dx == 0 ? Float.POSITIVE_INFINITY : halfW / Math.abs(dx),
+                               dy == 0 ? Float.POSITIVE_INFINITY : halfH / Math.abs(dy));
+            canvas.save();
+            canvas.translate(cx + t * dx, cy + t * dy);
+            canvas.rotate((float) Math.toDegrees(Math.atan2(dy, dx)));
+            canvas.scale(density, density);
+            drawMarker(canvas, heading, skin.palette[13]);
             canvas.restore();
+        }
+
+        private void drawMarker(Canvas canvas, Path shape, int fill) {
+            paint.setStyle(Paint.Style.FILL_AND_STROKE);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            paint.setStrokeWidth(2);
+            paint.setColor(skin.palette[3]);
+            canvas.drawPath(shape, paint);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(fill);
+            canvas.drawPath(shape, paint);
         }
 
         @Override protected void onDraw(Canvas canvas) {
             if (bounds.isEmpty()) return;
             paint.setColor(0xffffffff);
             canvas.drawBitmap(image, null, bounds, paint);
-            drawDoorways(canvas);
+            int hiddenExit = offscreenExit();
+            drawDoorways(canvas, hiddenExit);
             drawChests(canvas);
-            if (!hasPartyMarker()) return;
-            float x = bounds.left + (markerX + .5f) * scale;
-            float y = bounds.top + (markerY + .5f) * scale;
-            float unit = Math.max(1, fit);
-            drawChestBearing(canvas, x, y, 3 * unit);
-            paint.setColor(0xff000000);
-            canvas.drawCircle(x, y, 3 * unit, paint);
-            paint.setColor(0xffffdf80);
-            canvas.drawCircle(x, y, 2 * unit, paint);
-            paint.setColor(0xffffffff);
-            canvas.drawCircle(x, y, unit, paint);
+            float density = getResources().getDisplayMetrics().density;
+            if (hasPartyMarker()) {
+                canvas.save();
+                canvas.translate(chartX(markerX), chartY(markerY));
+                canvas.scale(density, density);
+                canvas.save();
+                canvas.rotate(markerFacing * (360f / 65536));
+                drawMarker(canvas, heading, skin.palette[1]);
+                canvas.restore();
+                drawChestBearing(canvas, density);
+                canvas.restore();
+            }
+            if (hiddenExit >= 0) drawEdgeArrow(canvas, hiddenExit, density);
         }
     }
 }

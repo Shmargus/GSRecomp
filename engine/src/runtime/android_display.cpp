@@ -202,11 +202,11 @@ void android_set_djinn_preview(int field, int ticket, const std::vector<std::str
     });
 }
 
-bool android_set_map(const char* area, int location, int x, int y, int width, int height,
+bool android_set_map(const char* area, int location, int x, int y, int facing, int width, int height,
                      const std::uint16_t* pixels, const std::vector<int>& markers,
                      const std::vector<std::string>& marker_labels, const CompanionMapMenu& menu,
                      const std::vector<std::uint16_t>* junction_pictures) {
-    return companion_call("setExplorationMap", "(Ljava/lang/String;IIIII[S[I[Ljava/lang/String;Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;[I[S)V",
+    return companion_call("setExplorationMap", "(Ljava/lang/String;IIIIII[S[I[Ljava/lang/String;Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;[I[S)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto label = env->NewStringUTF(area);
             if (!label) return;
@@ -222,7 +222,7 @@ bool android_set_map(const char* area, int location, int x, int y, int width, in
             auto exits = chambers ? integers(env, menu.exits) : nullptr;
             auto pictures = exits && junction_pictures ? colors(env, junction_pictures->data(), junction_pictures->size()) : nullptr;
             if (env->ExceptionCheck()) return;
-            if (exits) env->CallVoidMethod(activity, method, label, location, x, y, width, height,
+            if (exits) env->CallVoidMethod(activity, method, label, location, x, y, facing, width, height,
                                               art, pins, labels, caption, keys, choices, chambers, exits, pictures);
         });
 }
