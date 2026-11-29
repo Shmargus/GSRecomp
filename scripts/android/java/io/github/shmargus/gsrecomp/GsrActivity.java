@@ -1,6 +1,7 @@
 package io.github.shmargus.gsrecomp;
 
 import android.Manifest;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -10,6 +11,11 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.provider.DocumentsContract;
 import android.provider.Settings;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
 
 import org.libsdl.app.SDLActivity;
 
@@ -21,6 +27,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CompletableFuture;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -40,6 +48,9 @@ public abstract class GsrActivity extends SDLActivity {
     static native void nativeFilePicked(String path);
 
     private String pickDestination;
+    private CompletableFuture<byte[]> pendingText;
+    private AlertDialog textDialog;
+    private boolean destroying;
 
     protected abstract String part();
 
@@ -60,6 +71,13 @@ public abstract class GsrActivity extends SDLActivity {
 
     @Override
     protected void onDestroy() {
+        // SDL waits for its native thread in onDestroy. Release an editor
+        // wait even if the activity closes before its dialog can be shown.
+        synchronized (this) {
+            destroying = true;
+            if (pendingText != null) pendingText.complete(null);
+        }
+        if (textDialog != null) textDialog.dismiss();
         super.onDestroy();
         // Each part runs once per process, like a program on a PC: the next
         // start gets a fresh process (the engine is not made to restart).
@@ -67,6 +85,71 @@ public abstract class GsrActivity extends SDLActivity {
     }
 
     // ---- called from native code (android_host.cpp) ----
+
+    // The native caller waits on the SDL thread. The editor and keyboard
+    // are owned by the UI thread and also work with hardware keyboards.
+    public byte[] editText(byte[][] strings, int limit, int mode) {
+        CompletableFuture<byte[]> result = new CompletableFuture<>();
+        synchronized (this) {
+            if (destroying || pendingText != null) return null;
+            pendingText = result;
+        }
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) {
+                result.complete(null);
+                return;
+            }
+            String[] text = new String[strings.length];
+            for (int i = 0; i < text.length; ++i)
+                text[i] = new String(strings[i], StandardCharsets.UTF_8);
+
+            boolean multiline = mode == 1;
+            boolean seed = mode == 2;
+            EditText field = new EditText(this);
+            field.setSingleLine(!multiline);
+            field.setInputType(InputType.TYPE_CLASS_TEXT |
+                (multiline ? InputType.TYPE_TEXT_FLAG_MULTI_LINE :
+                 seed ? InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS |
+                        InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS : 0));
+            field.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI |
+                (multiline ? EditorInfo.IME_ACTION_NONE : EditorInfo.IME_ACTION_DONE));
+            field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(limit)});
+            field.setText(text[2]);
+            field.setSelection(field.length());
+
+            byte[][] accepted = new byte[1][];
+            AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle(text[0]).setView(field)
+                .setPositiveButton(text[3], (dialog, which) ->
+                    accepted[0] = field.getText().toString().getBytes(StandardCharsets.UTF_8))
+                .setNegativeButton(text[4], null);
+            if (!text[1].isEmpty()) builder.setMessage(text[1]);
+            AlertDialog dialog = builder.create();
+            textDialog = dialog;
+            dialog.setOnDismissListener(dismissed -> {
+                textDialog = null;
+                result.complete(accepted[0]);
+            });
+            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE |
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            field.requestFocus();
+            if (!multiline) {
+                field.setOnEditorActionListener((view, action, event) -> {
+                    if (action != EditorInfo.IME_ACTION_DONE) return false;
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+                    return true;
+                });
+            }
+            dialog.show();
+        });
+        try {
+            return result.join();
+        } finally {
+            synchronized (this) {
+                pendingText = null;
+            }
+        }
+    }
 
     public String nativeLibraryDir() {
         return getApplicationInfo().nativeLibraryDir;

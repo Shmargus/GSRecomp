@@ -42,6 +42,7 @@ constexpr std::array<bool, test_options.size()> defaults() {
 }
 struct GameSettings {
     bool english_save_test = false;
+    bool detailed_reports = true;
     bool test_variables = false;
     std::array<bool, test_options.size()> tests = defaults();
 };
@@ -71,6 +72,8 @@ inline CollectionSettings load_settings(const std::filesystem::path& root) {
     while (std::getline(file, line)) {
         if (line == "broken_seal_english_save_test=1") settings[0].english_save_test = true;
         if (line == "lost_age_english_save_test=1") settings[1].english_save_test = true;
+        if (line == "broken_seal_detailed_reports=0") settings[0].detailed_reports = false;
+        if (line == "lost_age_detailed_reports=0") settings[1].detailed_reports = false;
     }
     return settings;
 }
@@ -81,6 +84,8 @@ inline bool save_settings(const std::filesystem::path& root, const CollectionSet
     std::ofstream file(root / "local" / "collection-launcher.ini", std::ios::trunc);
     file << "broken_seal_english_save_test=" << settings[0].english_save_test << '\n'
          << "lost_age_english_save_test=" << settings[1].english_save_test << '\n';
+    file << "broken_seal_detailed_reports=" << (settings[0].detailed_reports ? '1' : '0') << '\n';
+    file << "lost_age_detailed_reports=" << (settings[1].detailed_reports ? '1' : '0') << '\n';
     return bool(file);
 }
 } // namespace gsr_collection

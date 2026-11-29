@@ -192,14 +192,14 @@ class ReleaseCheck {
     std::shared_ptr<State> state_ = std::make_shared<State>();
 
 public:
-    explicit ReleaseCheck(bool enabled = true) {
+    explicit ReleaseCheck(bool enabled = true, bool ashley = false) {
         if (!enabled || !gsr_online::update_checks_enabled()) {
             state_->finished = true;
             return;
         }
         const auto state = state_;
         try {
-            std::thread([state] {
+            std::thread([state, ashley] {
                 struct MarkDone {
                     std::shared_ptr<State> state;
                     ~MarkDone() { state->finished = true; }
@@ -209,12 +209,8 @@ public:
                     if (!update_detail::request_releases(reply)) return;
                     gsr_online::Release release;
                     std::string error;
-#ifdef _WIN32
-                    constexpr bool linux_build = false;
-#else
-                    constexpr bool linux_build = true;
-#endif
-                    if (!gsr_online::parse_newest_release(reply, linux_build, &release, &error) ||
+                    if (!gsr_online::parse_newest_release(
+                            reply, gsr_online::kReleasePlatform, ashley, &release, &error) ||
                         !gsr_online::is_newer_release(release)) return;
                     std::lock_guard<std::mutex> lock(state->mutex);
                     state->release = std::move(release);

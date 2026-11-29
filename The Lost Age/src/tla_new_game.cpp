@@ -109,6 +109,7 @@ namespace {
 
 namespace ch = gsr::challenge;
 namespace rp = gsr::random_psynergy;
+namespace rd = gsr::random_djinn;
 namespace rw = gsr::random_weapons;
 
 constexpr std::uint32_t kRecords = 0x02000520u, kRecordSize = 0x14Cu;
@@ -367,6 +368,7 @@ const gsr::random_djinn::Game& rd_game() {
         //     The (set, index) pairs are at 0x080EEF54 + 4n, sets 1..8, two per element.
         0x0300006Cu, 8, 0x4F, TLA_ROM(0x08300000u), {243, 244, 245, 246},
         TLA_ROM(0x080CA1A4u), TLA_ROM(0x080D2BC6u),
+        0x02002950u,  // join's per-element table for index 0x13, verified in all revisions
     };
     return g;
 }
@@ -677,6 +679,94 @@ constexpr std::uint32_t kRoom = 0x02000420u;
 constexpr std::uint16_t kOpeningRoom = 0, kOpeningEntrance = 8;
 constexpr std::uint16_t kSkipRoom = 2, kSkipEntrance = 1;
 constexpr std::uint16_t kSkipRoomHistory[] = {0xC, 1, 2, 1, 2};  // 0x02000424..
+constexpr rd::Djinni kEcho{0, 7};
+
+const rd::StoryRoutines& story_djinn_routines() {
+    static const rd::StoryRoutines routines{
+        TLA_ROM(0x080B0B78u), TLA_ROM(0x080B0E04u), TLA_ROM(0x080B0D04u),
+        TLA_ROM(0x080B0D58u), TLA_ROM(0x080AD3F8u),
+    };
+    return routines;
+}
+
+void finish_echo_lesson(gba::GbaBus& b, std::uint32_t* r) {
+    const auto& game = rd_game();
+    // The lesson's final join sets the spot flag and uses r5/r6 for the
+    // subsequent scene and message. Until this call the lesson needs Echo.
+    const std::uint32_t hero = r[7];
+    if (hero >= static_cast<std::uint32_t>(game.heroes)) return;
+    if (rd::owner_of(game, b, kEcho) != static_cast<int>(hero)) return;
+    rp::Config config;
+    if (!rd::enabled(game, &config)) return;
+    const rd::Djinni reward = rd::given_for(game, b, config.seed, kEcho, true);
+    if (rd::finish_lesson(game, story_djinn_routines(), b, hero, kEcho, reward, true)) {
+        r[5] = reward.element;
+        r[6] = reward.index;
+    }
+}
+
+void unlinked_party_djinn_on_entry(std::uint32_t pc, std::uint32_t caller, std::uint32_t* r) {
+    // Without a transfer, the game gives Isaac and Mia one Djinni each,
+    // then fills the rest of the balanced set using its own random draw.
+    // Keep its count, balance and recovery flags, with the run code driving
+    // both the fixed gifts and the RNG used for the rest of the draw.
+    static const std::uint32_t give = TLA_ROM(0x080AE834u);
+    static const std::uint32_t rebuild = TLA_ROM(0x080B1004u);
+    constexpr std::uint32_t kRandomState = 0x030011BCu;
+    static std::uint32_t saved_rng = 0;
+    static bool seeded_rng = false;
+    if (pc == rebuild && caller == TLA_ROM(0x080AE9A8u)) {
+        if (auto* b = bus(); seeded_rng && b) b->write32(kRandomState, saved_rng);
+        seeded_rng = false;
+        return;
+    }
+    if (pc != give) return;
+    const bool isaac = caller == TLA_ROM(0x080AE8DEu);
+    if (!isaac && caller != TLA_ROM(0x080AE8E8u)) return;
+    auto* b = bus();
+    rp::Config config;
+    if (!b || !rd::enabled(rd_game(), &config)) return;
+    rp::Rng rng(config.seed, 5, isaac ? 1u : 2u);
+    r[2] = rng.below(7u);  // seven original Djinn of each element
+    if (isaac) {
+        saved_rng = b->read32(kRandomState);
+        b->write32(kRandomState, static_cast<std::uint32_t>(rng.next()));
+        seeded_rng = true;
+    }
+}
+
+void story_djinn_on_entry(std::uint32_t pc, std::uint32_t* r) {
+    const auto& game = rd_game();
+    const std::uint32_t caller = r[14] & ~1u;
+    unlinked_party_djinn_on_entry(pc, caller, r);
+    if (pc == game.flag_set_pc && caller == TLA_ROM(0x080D77CEu) &&
+        r[0] == rd::flag_of(kEcho)) {
+        if (auto* b = bus(); b && b->read16(kRoom) == kSkipRoom)
+            finish_echo_lesson(*b, r);
+        return;
+    }
+
+    // The world map's Piers setup sets each location flag itself. Swap the
+    // award and the corresponding Set call without altering those flags.
+    const std::uint32_t give = story_djinn_routines().give;
+    static const std::uint32_t set = TLA_ROM(0x080B0C9Cu);
+    if ((pc != give && pc != set) || r[0] != 7u || r[1] != 1u ||
+        (r[2] != 9u && r[2] != 10u)) return;
+    static const std::uint32_t give_return = TLA_ROM(0x080AE130u);
+    static rd::Djinni reward{};
+    static std::uint32_t pending_spot = 0;
+    if (pc == give && caller == give_return) {
+        const rd::Djinni spot{1, static_cast<std::uint8_t>(r[2])};
+        auto* b = bus();
+        reward = b ? rd::story_reward(game, *b, spot) : spot;
+        pending_spot = r[2];
+    } else {
+        if (pc != set || caller != TLA_ROM(0x080AE13Cu) || r[2] != pending_spot) return;
+        pending_spot = 0;
+    }
+    r[1] = reward.element;
+    r[2] = reward.index;
+}
 
 void skip_opening(std::uint32_t args[4]) {
     if (!g_skip_opening_pending) return;
@@ -697,17 +787,17 @@ void skip_opening(std::uint32_t args[4]) {
     // The picks otherwise join on the first field frame, after this. Join them now so
     // a challenge without Felix has someone to take it (a tested save: Solo Piers, no
     // Echo).
-    constexpr std::uint32_t kVenus = 0, kEcho = 7;
+    const rd::Djinni reward = rd::story_reward(rd_game(), *b, kEcho);
     int echo_to = static_cast<int>(kFelix);
     if (ch::excluded(kFelix)) {
         ch::join_picks(*b, ch::current());
-        echo_to = ch::djinn_recipient(kVenus, 0x118u);
+        echo_to = ch::djinn_recipient(reward.element, rd::kCount);
     }
-    const std::uint32_t echo_flag = 0x30u + kVenus * 20u + kEcho;
+    const std::uint32_t echo_flag = rd::flag_of(kEcho);
     const std::uint32_t echo_at = kStoryFlags + (echo_flag >> 3);
-    if (echo_to >= 0 && !(b->read8(echo_at) & (1u << (echo_flag & 7u)))) {
-        gbarecomp::guest_call(TLA_ROM(0x080B0B78u) | 1u, std::uint32_t(echo_to), kVenus, kEcho, 0, nullptr);
-        gbarecomp::guest_call(TLA_ROM(0x080B0E04u) | 1u, std::uint32_t(echo_to), kVenus, kEcho, 0, nullptr);
+    if (echo_to >= 0 && !(b->read8(echo_at) & (1u << (echo_flag & 7u))) &&
+        rd::award(story_djinn_routines(), static_cast<std::uint32_t>(echo_to), reward)) {
+        rd::list(story_djinn_routines(), static_cast<std::uint32_t>(echo_to), reward);
         b->write8(echo_at, static_cast<std::uint8_t>(b->read8(echo_at) | (1u << (echo_flag & 7u))));
     }
     for (std::uint32_t i = 0; i < std::size(kSkipRoomHistory); ++i)
@@ -966,6 +1056,7 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
     }
     // Random Djinn: a Djinni joining from the field is swapped.
     gsr::random_djinn::on_entry(rd_game(), pc, g_cpu.R);
+    story_djinn_on_entry(pc, g_cpu.R);
     gsr::name_scroll::on_entry(scroll_game(), pc, g_cpu.R);
     // Enemy skills: the hero's PP readers see the hero cost.
     rp::pp_on_getter(rp_game(), pc, g_cpu.R[0], g_cpu.R[5], g_cpu.R[10], g_cpu.R[14]);

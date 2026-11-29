@@ -57,6 +57,7 @@ extern "C" unsigned long long g_cost_irq_handler_calls;
 #include "frame_timing.h"
 #include "frame_interpolation.h"
 #include "frame_history.h"
+#include "report_party_stats.h"
 #include "runtime_arm.h"
 #include "runtime_bus_bridge.h"
 #include "host_prof_phase.h"
@@ -79,7 +80,9 @@ extern "C" unsigned long long g_cost_irq_handler_calls;
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <filesystem>
+#include <sstream>
 #include <fstream>
 #include <limits>
 #include <mutex>
@@ -1896,6 +1899,142 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                                  std::string& e) -> bool {
         return debug::save_state(path.c_str(), make_snapshot_ctx(), &e);
     };
+    const char* report_history_env = std::getenv("GSR_REPORT_HISTORY");
+    const bool detailed_reports = args.window && report_history_env &&
+                                  std::strcmp(report_history_env, "1") == 0 &&
+                                  !std::getenv("GBARECOMP_INPUT_REPLAY");
+    struct PartyStatsScope {
+        explicit PartyStatsScope(bool enabled) { report_party_stats_reset(enabled); }
+        ~PartyStatsScope() { report_party_stats_reset(false); }
+    } party_stats_scope(detailed_reports);
+
+    struct ReportCheckpoint {
+        std::vector<uint8_t> state;
+        uint64_t dispatch;
+        uint64_t frame;
+        unsigned long long vblank;
+        uint64_t cycle;
+    };
+    struct ReportInput {
+        uint64_t dispatch;
+        uint64_t cycle;
+        uint64_t frame;
+        uint16_t keys;
+        uint16_t host_keys;
+        uint16_t host_pressed;
+        unsigned cheats;
+    };
+    std::deque<ReportCheckpoint> report_checkpoints;
+    std::deque<ReportInput> report_inputs;
+    uint16_t report_host_keys = 0x03FFu;
+    uint64_t report_last_sample_frame = 0;
+
+    auto record_report_input = [&](bool checkpoint_start, uint16_t host_pressed) {
+        if (report_checkpoints.empty()) return;
+        const auto keys = static_cast<uint16_t>(bus.io().read16(gba::IoReg::KEYINPUT) & 0x03FFu);
+        const unsigned cheats = unsigned(runtime_get_infinite_hp()) |
+                               (unsigned(runtime_get_infinite_pp()) << 1);
+        if (checkpoint_start || host_pressed || report_inputs.back().keys != keys ||
+            report_inputs.back().host_keys != report_host_keys ||
+            report_inputs.back().cheats != cheats) {
+            ReportInput row{taken, g_runtime_cycles, ppu.frame_count(),
+                            keys, report_host_keys, host_pressed, cheats};
+            if (!checkpoint_start && report_inputs.back().dispatch == taken &&
+                report_inputs.back().cycle == row.cycle) {
+                row.host_pressed |= report_inputs.back().host_pressed;
+                report_inputs.back() = row;
+            } else {
+                report_inputs.push_back(row);
+            }
+        }
+    };
+
+    auto maintain_report_checkpoints = [&]() {
+        const auto frame = ppu.frame_count();
+        if (report_checkpoints.empty() || frame != report_last_sample_frame) {
+            report_party_stats_sample();
+            report_last_sample_frame = frame;
+        }
+        if (!report_checkpoints.empty() &&
+            frame - report_checkpoints.back().frame < FrameHistory::kFrames) return;
+        if (report_checkpoints.size() == 2) report_checkpoints.pop_front();
+        report_checkpoints.push_back({debug::capture_state(make_snapshot_ctx()), taken,
+                                      frame, g_runtime_vblank_starts, g_runtime_cycles});
+        while (!report_inputs.empty() &&
+               report_inputs.front().dispatch < report_checkpoints.front().dispatch)
+            report_inputs.pop_front();
+        record_report_input(true, 0);
+    };
+
+    auto write_report_history = [&](const std::string& folder) {
+        if (report_checkpoints.empty() || report_inputs.empty()) return;
+        const auto& checkpoint = report_checkpoints.front();
+        const std::filesystem::path directory(folder);
+        const auto state_path = directory / "report_before.state";
+        const auto inputs_path = directory / "report_inputs.csv";
+        const auto stats_path = directory / "report_party_stats.csv";
+        std::ostringstream input;
+        input << "# gbarecomp-cycle-keyinput-v2\n"
+              << "# state=report_before.state\n"
+              << "# start_dispatch=" << checkpoint.dispatch << "\n"
+              << "# end_dispatch=" << taken << "\n"
+              << "# cycle,keyinput_active_low,cheats,dispatch,frame,host_keys_active_low,host_pressed_mask\n";
+        for (const auto& row : report_inputs) {
+            input << row.cycle - checkpoint.cycle << ",0x" << std::hex << row.keys << std::dec
+                  << ',' << row.cheats << ',' << row.dispatch << ',' << row.frame << ",0x" << std::hex
+                  << row.host_keys << ",0x" << row.host_pressed << std::dec << '\n';
+        }
+        const auto input_bytes = input.str();
+        std::string error;
+        if (!gba::replace_file(state_path, checkpoint.state.data(), checkpoint.state.size(), &error) ||
+            !gba::replace_file(inputs_path,
+                               reinterpret_cast<const uint8_t*>(input_bytes.data()),
+                               input_bytes.size(), &error)) {
+            std::error_code ec;
+            std::filesystem::remove(state_path, ec);
+            std::fprintf(stderr, "[F12] could not write report replay: %s\n", error.c_str());
+        }
+        report_party_stats_sample();
+        bool stats_written = false;
+        if (std::FILE* stats = std::fopen(stats_path.string().c_str(), "wb")) {
+            stats_written = report_party_stats_write(stats, checkpoint.vblank);
+            stats_written = std::fclose(stats) == 0 && stats_written;
+        }
+        if (!stats_written) {
+            std::error_code ec;
+            std::filesystem::remove(stats_path, ec);
+            std::fprintf(stderr, "[F12] could not write report party stats\n");
+        }
+    };
+
+    // A present-in-place capture can run inside guest code or an IRQ.
+    // Only the outer run loop can turn its request into a loadable state.
+    auto finish_report_savestates = [&]() {
+        for (const auto& request : take_report_savestate_requests()) {
+            const auto frame = runtime_current_frame();
+            std::string error;
+            bool saved = false;
+            if (request.state_epoch == g_runtime_state_epoch) {
+                saved = do_savestate_save(request.folder + "/report.state", error);
+                if (detailed_reports) write_report_history(request.folder);
+            } else {
+                error = "another savestate was loaded before the dispatch boundary";
+            }
+            const std::string info_path = request.folder + "/report_state.txt";
+            bool info_written = false;
+            if (std::FILE* info = std::fopen(info_path.c_str(), "wb")) {
+                const int written = saved
+                    ? std::fprintf(info, "status=saved\nfile=report.state\nguest_frame=%llu\n", frame)
+                    : std::fprintf(info, "status=failed\nreason=%s\n", error.c_str());
+                info_written = std::fclose(info) == 0 && written >= 0;
+            }
+            if (!saved)
+                std::fprintf(stderr, "[F12] savestate failed for %s: %s\n",
+                             request.folder.c_str(), error.c_str());
+            if (!info_written)
+                std::fprintf(stderr, "[F12] could not write %s\n", info_path.c_str());
+        }
+    };
     auto do_savestate_load = [&](const std::string& path,
                                  std::string& e) -> bool {
         if (!debug::load_state(path.c_str(), make_snapshot_ctx(), &e)) {
@@ -1909,6 +2048,12 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         g_runtime_cycles = 0;
         runtime_fp_reset();
         ++g_runtime_state_epoch;
+        if (detailed_reports) {
+            report_checkpoints.clear();
+            report_inputs.clear();
+            report_host_keys = 0x03FFu;
+            report_party_stats_reset(true);
+        }
         // Re-arm the diagnostic pool-LDM provenance window before any resumed
         // guest execution. This resets host-side evidence only; the restored
         // guest RAM is neither scrubbed nor rewritten.
@@ -2811,6 +2956,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
     struct InputTraceEvent {
         uint64_t frame = 0;
         uint16_t keyinput = 0x03FFu;
+        unsigned cheats = 0;
     };
     const char* input_record_env = std::getenv("GBARECOMP_INPUT_RECORD");
     const char* input_replay_env = std::getenv("GBARECOMP_INPUT_REPLAY");
@@ -2858,6 +3004,11 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
     // frame indices are only meaningful relative to the same starting
     // savestate the recording began from.
     std::string input_replay_state_path;
+    bool cycle_input_replay = false;
+    unsigned long long replay_start_dispatch = 0;
+    unsigned long long replay_end_dispatch = 0;
+    bool replay_event_applied = false;
+    unsigned report_replay_late_events = 0;
     if (input_replay_requested) {
         std::ifstream replay(input_replay_env);
         if (!replay) {
@@ -2873,15 +3024,23 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         while (std::getline(replay, line)) {
             if (line.empty()) continue;
             if (line[0] == '#') {
+                if (line == "# gbarecomp-cycle-keyinput-v2" && !have_previous)
+                    cycle_input_replay = true;
                 constexpr const char kStateTag[] = "# state=";
                 constexpr std::size_t kStateTagLen = sizeof(kStateTag) - 1;
                 if (line.rfind(kStateTag, 0) == 0)
                     input_replay_state_path = line.substr(kStateTagLen);
+                if (cycle_input_replay && line.rfind("# start_dispatch=", 0) == 0)
+                    std::sscanf(line.c_str(), "# start_dispatch=%llu", &replay_start_dispatch);
+                if (cycle_input_replay && line.rfind("# end_dispatch=", 0) == 0)
+                    std::sscanf(line.c_str(), "# end_dispatch=%llu", &replay_end_dispatch);
                 continue;
             }
             unsigned long long frame = 0;
             unsigned keyinput = 0;
-            if (std::sscanf(line.c_str(), "%llu,0x%x", &frame, &keyinput) != 2 ||
+            unsigned cheats = 0;
+            const int fields = std::sscanf(line.c_str(), "%llu,0x%x,%u", &frame, &keyinput, &cheats);
+            if (fields < 2 || (cycle_input_replay && (fields != 3 || cheats > 3)) ||
                 keyinput > 0x03FFu ||
                 (have_previous && frame < previous_frame)) {
                 std::fprintf(stderr,
@@ -2891,14 +3050,26 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                 return 1;
             }
             input_replay_events.push_back(
-                {static_cast<uint64_t>(frame), static_cast<uint16_t>(keyinput)});
+                {static_cast<uint64_t>(frame), static_cast<uint16_t>(keyinput), cheats});
             previous_frame = static_cast<uint64_t>(frame);
             have_previous = true;
         }
-        if (input_replay_events.empty()) {
+        if (cycle_input_replay && !input_replay_state_path.empty()) {
+            input_replay_state_path = (std::filesystem::path(input_replay_env).parent_path() /
+                                       input_replay_state_path).string();
+        }
+        if (input_replay_events.empty() ||
+            (cycle_input_replay && (input_replay_state_path.empty() ||
+                replay_end_dispatch < replay_start_dispatch ||
+                input_replay_events.front().frame != 0))) {
             std::fprintf(stderr,
-                         "[gbarecomp:runtime] input trace has no events: %s\n",
+                         "[gbarecomp:runtime] input trace is empty or incomplete: %s\n",
                          input_replay_env);
+            runtime_shutdown();
+            return 1;
+        }
+        if (cycle_input_replay && !args.window) {
+            std::fprintf(stderr, "[gbarecomp:runtime] report replay requires a game window\n");
             runtime_shutdown();
             return 1;
         }
@@ -2911,14 +3082,24 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
 
     auto apply_input_replay = [&]() {
         if (!input_replay_requested) return;
-        const uint64_t frame = ppu.frame_count();
+        const uint64_t frame = cycle_input_replay ? g_runtime_cycles : ppu.frame_count();
+        const auto previous_index = input_replay_index;
         while (input_replay_index + 1 < input_replay_events.size() &&
                input_replay_events[input_replay_index + 1].frame <= frame) {
             ++input_replay_index;
         }
         if (input_replay_events[input_replay_index].frame <= frame) {
-            bus.io().set_keyinput(
-                input_replay_events[input_replay_index].keyinput);
+            const auto& event = input_replay_events[input_replay_index];
+            if (cycle_input_replay) {
+                if (replay_event_applied && previous_index == input_replay_index) return;
+                const auto first = previous_index + (replay_event_applied ? 1 : 0);
+                for (auto index = first; index <= input_replay_index; ++index)
+                    if (input_replay_events[index].frame < frame) ++report_replay_late_events;
+                runtime_set_infinite_hp(event.cheats & 1u);
+                runtime_set_infinite_pp(event.cheats & 2u);
+                replay_event_applied = true;
+            }
+            bus.io().set_keyinput(event.keyinput);
         }
     };
 
@@ -2947,6 +3128,12 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         last_host_events = ev;
         host_pump_valid = true;
         if (!input_replay_requested) bus.io().set_keyinput(ev.keyinput);
+        if (cycle_input_replay) apply_input_replay();
+        if (detailed_reports) {
+            const auto pressed = static_cast<uint16_t>(report_host_keys & ~ev.host_keyinput);
+            report_host_keys = ev.host_keyinput;
+            record_report_input(false, pressed);
+        }
         if (ev.view_mode_changed || ev.widescreen_changed) {
             const int requested_view_mode = ev.view_mode_changed
                 ? ev.view_mode : (ev.widescreen ? 1 : 0);
@@ -3459,7 +3646,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         });
     }
 
-    const bool open_ended = (args.window || args.frames >= 0);
+    const bool open_ended = args.window || args.frames >= 0 || cycle_input_replay;
     const int step_budget = open_ended
         ? (args.steps > 16 ? args.steps : std::numeric_limits<int>::max() / 2)
         : args.steps;
@@ -3608,6 +3795,12 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
     // Battery-save auto-flush debounce (see the loop body). ~1 s at 59.7 Hz.
     constexpr uint64_t kSaveFlushIntervalFrames = 60;
     uint64_t save_last_flush_frame = ppu.frame_count();
+    if (cycle_input_replay && taken != replay_start_dispatch) {
+        std::fprintf(stderr, "[gbarecomp:runtime] report replay checkpoint does not match input history\n");
+        gbarecomp::overlay_loader_shutdown();
+        runtime_shutdown();
+        return 1;
+    }
     if (input_replay_requested) apply_input_replay();
     if (args.window) pump_host_input();
 
@@ -3627,6 +3820,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                            bus.pal_ptr());
                 gbarecomp::invoke_frame_present_override_hook(
                     live_fb.data(), ppu.render_width(), ppu.render_height());
+                finish_report_savestates();
                 view_redraw_pending = false;
             }
             if (opts.paused_overlay && live_fb.size() >= ppu.render_bytes()) {
@@ -3652,7 +3846,15 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         }
         if (g_requested_exit_code.load() >= 0) host_quit = true;
         if (host_quit) break;
+        if (cycle_input_replay && taken >= replay_end_dispatch) {
+            std::printf("report_replay_finished dispatch=%llu late_input_rows=%u unused_input_rows=%zu\n",
+                        replay_end_dispatch, report_replay_late_events,
+                        input_replay_events.size() - input_replay_index - (replay_event_applied ? 1 : 0));
+            break;
+        }
+        if (detailed_reports) maintain_report_checkpoints();
         if (!step_once()) break;
+        finish_report_savestates();
         audio_service_pending = false;
         service_audio();
         // GBARECOMP_MEM_DUMP=<frame>:<path>: once the guest reaches that
@@ -3730,6 +3932,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                 const bool two_x = present_paced(frame, view_changed,
                                                  turbo_do_present,
                                                  frames_to_pace(frame));
+                finish_report_savestates();
                 const uint32_t pre_pacer_us = present_pace_waited_us;
                 if (fast_forward_active) {
                     if (turbo_do_present) ++turbo_presented_frames;

@@ -94,6 +94,7 @@
 #include "runtime_bus_bridge.h"
 #include "temporal_blend.h"
 #include "runtime_arm.h"
+#include "report_party_stats.h"
 #include "arm_cpu_bridge.h"
 #include "dry_run.h"
 #include "arm_decode.h"
@@ -8878,6 +8879,7 @@ int main(int argc, char** argv) {
         // Party for the Infinite HP/PP cheats (USA/EU image): four slots at
         // 0x02000534, 0x14C bytes apart.
         runtime_set_party_layout(0x02000534u, 0x14Cu, 4u);
+        report_party_stats_set_slots(8u);  // Includes the measured guest character records.
     }
     // F1 "Crash log": a crash report also gets the game's last instructions
     // (freezes get the same trail from the hang watchdog, hang_fp_tail.csv).

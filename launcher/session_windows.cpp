@@ -1158,7 +1158,7 @@ void offer_bug_report(const std::vector<fs::path>& reports, bool crashed, bool u
     };
 
     std::wstring heading = report_heading(crashed, unpacker);
-    heading += L"\nWhat happened, and where in the game? A few words help a lot:";
+    heading += L"\nWhat happened, and where in the game? (Optional)";
     add(L"STATIC", heading, 0, 0, 20, 16, 480, 44 + dy);
     state.edit = add(L"EDIT", L"",
                      ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL | WS_TABSTOP,
@@ -1177,8 +1177,8 @@ void offer_bug_report(const std::vector<fs::path>& reports, bool crashed, bool u
             std::wstring(reports.size() > 1 ? std::to_wstring(reports.size()) + L" zips"
                                             : std::wstring(L"the zip")) +
             L" (" + std::to_wstring(std::max<std::uint64_t>(1, bytes / (1024 * 1024))) +
-            L" MB) to the developer: the game's log and screen captures, your save "
-            L"file, your settings and your Windows version, plus the Reddit username above "
+            L" MB) to the developer: logs, captures, saves, settings and Windows version. "
+            L"Detailed captures include recent game buttons and HP/PP changes. The Reddit username is included "
             L"only if you typed one. Your Windows user name is taken out. Nothing is "
             L"sent unless you press Send report.";
     add(L"STATIC", files, 0, 0, 20, 266 + dy, 480, 100);
@@ -1358,6 +1358,8 @@ int run_game(const fs::path& root, const std::wstring& selected_rom, HWND window
                             g_audio_settings.gpu_field_only;
     common.developer = !kReleaseLauncher;
     gsr::add_common_environment(plan, common);
+    const auto report_settings = gsr_collection::load_settings(g_collection_root);
+    plan.put("GSR_REPORT_HISTORY", report_settings[session_game_index].detailed_reports ? "1" : "0");
 
     // Replay and recording are mutually exclusive in the runner. Reject an
     // explicit conflict before spawning, rather than allow a partial,

@@ -9,6 +9,7 @@
 // folder. link_shipped_files() maps them to the paths the PC layout expects.
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <utility>
@@ -75,6 +76,9 @@ void build_progress(const std::string& step, int done, int total);
 
 // Opens a web page in the phone's browser.
 void open_url(const std::string& url);
+std::string download_update(const std::string& url, std::uint64_t size,
+                            const std::string& digest, int timeout_ms);
+void install_update();
 
 // One HTTPS request. `body_file` empty: GET, else POST of that file. Returns
 // the HTTP status (0: no connection) and the reply in *reply.

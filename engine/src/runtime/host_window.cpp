@@ -3991,6 +3991,7 @@ HostWindow::Events HostWindow::pump() {
             keys &= static_cast<uint16_t>(~(1u << 1));
     }
     // In particular, closing with controller B must not also cancel in-game.
+    ev.host_keyinput = keys;
     const uint16_t held = static_cast<uint16_t>(~keys & 0x03FFu);
     b->menu_held_keys &= held;
     if (quit_owns_input || menu_was_visible || config_ui_visible() || extra_wants_keyboard) {

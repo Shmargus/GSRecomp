@@ -223,3 +223,9 @@ evidence = "Djinni name base (Random Djinn spoiler sheet): USA names text 0x45F 
 usa = 0x53A
 spain = 0x631
 evidence = "Psynergy description base (Enemy skills' written lines): USA 0x53A + id; decoded with this ROM's own text tables, 0x631 + 3 / + 0x8C / + 0x95 are Quake's, Move's and Retreat's descriptions ('Ataque con un terremoto.', 'Mueve un objeto del suelo.', 'Te devuelve a la entrada.'), as USA 0x53A + the same; the literal-pool scan pairs 0x53A with 0x631 (FACTS 'Localized ROMs') (22 November 2026)."
+
+[[overlay]]
+overlay = "rom_7ac2d8"
+usa = 0x0200CBE2
+spain = 0x0200CCAA
+evidence = "SHA-1-verified Mercury Lighthouse overlay: return from the rescue scene giving Mia Fizz after setting its flag; the matching set call returns ten bytes later."

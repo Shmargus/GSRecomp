@@ -2041,8 +2041,15 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
     // The radial first: it notes every dispatcher entry, Retreat's included.
     if (gsr::radial_psynergy::on_entry(entry_pc)) return;
     if (gsr::retreat_travel::tbs::on_entry(entry_pc)) return;
-    // Random Djinn: a Djinni joining from the field is swapped.
-    gsr::random_djinn::tbs::on_entry(entry_pc, g_cpu.R);
+    gsr::random_djinn::tbs::on_entry(entry_pc, g_cpu.R, [](const gba::GbaBus& bus, std::string_view name) {
+        const auto& images = kTransientCodeImages;
+        const auto image = std::find_if(images.begin(), images.end(), [name](const auto& entry) {
+            return entry.name && std::string_view(entry.name) == name;
+        });
+        return image != images.end() &&
+            gba::sha1(bus.ewram_ptr() + (image->start - 0x02000000u),
+                      image->end - image->start).hex() == image->sha1;
+    });
     // Scrolling names: a long name in a Psynergy list prints cut to width.
     gsr::random_psynergy::tbs::scroll_on_entry(entry_pc, g_cpu.R);
     // Random Psynergy: the Psynergy list rebuild 0x08078BF0(id) is ours.

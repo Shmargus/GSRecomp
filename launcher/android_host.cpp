@@ -341,6 +341,27 @@ void open_url(const std::string& url) {
     jni.env->DeleteLocalRef(u);
 }
 
+std::string download_update(const std::string& url, std::uint64_t size,
+                            const std::string& digest, int timeout_ms) {
+    Jni jni;
+    const auto method = jni.method(
+        "downloadUpdate", "(Ljava/lang/String;JLjava/lang/String;I)Ljava/lang/String;");
+    if (!method) return "Could not open the Android downloader.";
+    const auto address = jni.string(url);
+    const auto hash = jni.string(digest);
+    auto result = static_cast<jstring>(jni.env->CallObjectMethod(
+        jni.activity, method, address, static_cast<jlong>(size), hash, static_cast<jint>(timeout_ms)));
+    jni.env->DeleteLocalRef(hash);
+    jni.env->DeleteLocalRef(address);
+    return result ? jni.text(result) : "Could not prepare the Android update.";
+}
+
+void install_update() {
+    Jni jni;
+    if (const auto method = jni.method("installUpdate", "()V"))
+        jni.env->CallVoidMethod(jni.activity, method);
+}
+
 int http_request(const std::string& url, const std::vector<std::string>& headers,
                  const std::string& body_file, std::string* reply) {
     // Any thread: attach it to Java for the call (SDL does on first use).

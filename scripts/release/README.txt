@@ -10,7 +10,10 @@ Start GoldenSunLauncher (GoldenSunLauncher.exe on Windows) and click The
 Broken Seal or The Lost Age. On first play, accept the preparation prompt and
 choose your own matching USA/Europe ROM. Preparation happens once; later
 selections start the game directly. New releases are offered before starting
-either game.
+either game. Choose Install update to download, verify and install the new
+version, or Open GitHub to get it yourself. The launcher reopens when the
+update finishes. Your ROMs, saves, controls, settings and music are kept.
+Automatic updates on Linux use curl, sha256sum and unzip.
 
 On Linux you need a 64-bit system with SDL2 and OpenGL (both come with
 SteamOS and most desktop distributions). If the launcher does not open,

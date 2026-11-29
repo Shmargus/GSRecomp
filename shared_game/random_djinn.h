@@ -17,9 +17,9 @@
 // the spot's own Djinni again. That way the flags stay "this spot is taken",
 // and ownership lives in the party records (+0xF8) as always.
 //
-// The lesson's Djinni (Flint in The Broken Seal) is left out. A target
-// already owned (a Djinni some other way gave) passes on to its own target,
-// so nobody gets a Djinni twice.
+// The lessons use their scripted Djinni during the demonstration and
+// award the shuffled Djinni at the end. An already owned target passes on
+// to its own target so old saves and other grants cannot create duplicates.
 //
 // The look follows:
 // - On the map, a Djinni is the actor whose map object record's halfword +2
@@ -49,6 +49,7 @@
 namespace gsr::random_djinn {
 
 struct Djinni { std::uint8_t element, index; };
+inline bool operator==(Djinni a, Djinni b) { return a.element == b.element && a.index == b.index; }
 
 struct Game {
     const random_psynergy::Game* run;  // the seed and the tick
@@ -67,9 +68,11 @@ struct Game {
     std::uint32_t sprite_records;      // 20-byte field sprite records
     std::uint16_t sprites[4];          // the Djinni sprite of each element
     std::uint32_t fight_pc, fight_ret; // fight(n) and the room code's call to it, + 4
+    std::uint32_t field_index_table = 0; // optional one-based ids for field index 0x13
+    bool appended_lesson = false;      // insert a new lesson reward into the existing permutation
 };
 
-constexpr std::uint32_t kLessonFlag = 0x16Eu, kDjinnFlags = 0x30u, kOwned = 0xF8u;
+constexpr std::uint32_t kLessonFlag = 0x16Eu, kDjinnFlags = 0x30u, kOwned = 0xF8u, kCount = 0x118u;
 
 inline std::uint32_t flag_of(Djinni d) { return kDjinnFlags + d.element * 20u + d.index; }
 
@@ -84,8 +87,13 @@ inline std::vector<int> plan(const Game& g, std::uint32_t seed) {
     std::vector<int> target(static_cast<std::size_t>(g.count));
     for (int i = 0; i < g.count; ++i) target[static_cast<std::size_t>(i)] = i;
     random_psynergy::Rng rng(seed, 5, 0);
-    for (int i = g.count - 1; i > 0; --i)
+    const int old_count = g.count - g.appended_lesson;
+    for (int i = old_count - 1; i > 0; --i)
         std::swap(target[static_cast<std::size_t>(i)], target[rng.below(static_cast<unsigned>(i + 1))]);
+    // Keep the old seed's field assignments except for the spot that now
+    // gives the tutorial Djinni. The lesson gives that spot's old reward.
+    if (g.appended_lesson)
+        std::swap(target.back(), target[rng.below(static_cast<unsigned>(old_count))]);
     return target;
 }
 
@@ -95,11 +103,13 @@ inline bool enabled(const Game& g, random_psynergy::Config* out = nullptr) {
     return c.seed != 0 && c.djinn;
 }
 
-inline bool owned(const Game& g, gba::GbaBus& b, Djinni d) {
+inline int owner_of(const Game& g, gba::GbaBus& b, Djinni d) {
     for (int h = 0; h < g.heroes; ++h)
-        if (b.read32(g.records + h * g.record_size + kOwned + d.element * 4u) >> d.index & 1u) return true;
-    return false;
+        if (b.read32(g.records + h * g.record_size + kOwned + d.element * 4u) >> d.index & 1u) return h;
+    return -1;
 }
+
+inline bool owned(const Game& g, gba::GbaBus& b, Djinni d) { return owner_of(g, b, d) >= 0; }
 
 struct State {
     std::uint32_t seed = 0;
@@ -124,13 +134,52 @@ inline bool lesson(const Game& g, gba::GbaBus& b) {
 }
 
 // The Djinni spot `spot` gives now (itself when it is not shuffled).
-inline Djinni given_for(const Game& g, gba::GbaBus& b, std::uint32_t seed, Djinni spot) {
+inline Djinni given_for(const Game& g, gba::GbaBus& b, std::uint32_t seed, Djinni spot,
+                        bool spot_is_temporary = false) {
     const int at = index_of(g, spot);
     if (at < 0) return spot;
     const std::vector<int>& target = targets(g, seed);
     int t = target[static_cast<std::size_t>(at)];
-    for (int step = 0; step < g.count && owned(g, b, g.djinn[t]); ++step) t = target[static_cast<std::size_t>(t)];
+    for (int step = 0; step < g.count; ++step) {
+        if ((spot_is_temporary && t == at) || !owned(g, b, g.djinn[t])) break;
+        t = target[static_cast<std::size_t>(t)];
+    }
     return g.djinn[t];
+}
+
+inline Djinni story_reward(const Game& g, gba::GbaBus& b, Djinni spot) {
+    random_psynergy::Config c;
+    return enabled(g, &c) ? given_for(g, b, c.seed, spot) : spot;
+}
+
+struct StoryRoutines {
+    std::uint32_t give, list, unset, unlist, recalculate;
+};
+
+inline bool award(const StoryRoutines& routines, unsigned hero, Djinni d) {
+    std::uint32_t result = 0;
+    return gbarecomp::guest_call(routines.give | 1u, hero, d.element, d.index, 0, &result) && result == 0;
+}
+
+inline void list(const StoryRoutines& routines, unsigned hero, Djinni d) {
+    gbarecomp::guest_call(routines.list | 1u, hero, d.element, d.index, 0, nullptr);
+}
+
+inline bool finish_lesson(const Game& g, const StoryRoutines& routines, gba::GbaBus& b,
+                          unsigned hero, Djinni demo, Djinni reward, bool temporary) {
+    if (owned(g, b, reward) || !award(routines, hero, reward)) return false;
+    if (temporary) {
+        gbarecomp::guest_call(routines.unset | 1u, hero, demo.element, demo.index, 0, nullptr);
+        const std::uint32_t record = g.records + hero * g.record_size;
+        const std::uint32_t bits = record + kOwned + demo.element * 4u;
+        const std::uint32_t count = record + kCount + demo.element;
+        b.write32(bits, b.read32(bits) & ~(1u << demo.index));
+        b.write8(count, static_cast<std::uint8_t>(b.read8(count) - 1u));
+        gbarecomp::guest_call(routines.unlist | 1u, hero, demo.element, demo.index, 0, nullptr);
+    }
+    list(routines, hero, reward);
+    gbarecomp::guest_call(routines.recalculate | 1u, hero, 0, 0, 0, nullptr);
+    return true;
 }
 
 // At every function entry the runner watches; r: the guest registers.
@@ -155,10 +204,14 @@ inline void on_entry(const Game& g, std::uint32_t pc, std::uint32_t* r) {
         if (!enabled(g, &c)) return;
         if (lesson(g, *b)) return;
         if (r[1] > 3u || r[2] > 19u) return;
-        const Djinni spot{static_cast<std::uint8_t>(r[1]), static_cast<std::uint8_t>(r[2])};
+        const std::uint32_t index = r[2] == 0x13u && g.field_index_table
+            ? static_cast<std::uint32_t>(b->read8(g.field_index_table + r[1])) - 1u
+            : r[2];
+        if (index > 19u) return;
+        const Djinni spot{static_cast<std::uint8_t>(r[1]), static_cast<std::uint8_t>(index)};
         if (index_of(g, spot) < 0) return;
         const Djinni given = given_for(g, *b, c.seed, spot);
-        if (given.element == spot.element && given.index == spot.index) return;
+        if (given == spot) return;
         r[1] = given.element;
         r[2] = given.index;
         state.active = true;

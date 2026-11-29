@@ -1,5 +1,7 @@
 #include "code_box.h"
 
+#include "android_text_box.h"
+
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -133,6 +135,21 @@ bool ask(const Text& text, run_code::Run* out) {
     State state{&text, out};
     return DialogBoxIndirectParamW(GetModuleHandleW(nullptr), reinterpret_cast<LPCDLGTEMPLATEW>(t.words.data()),
                                    owner, box_proc, reinterpret_cast<LPARAM>(&state)) == 1;
+}
+#elif defined(__ANDROID__)
+bool available() { return true; }
+
+bool ask(const Text& text, run_code::Run* out) {
+    std::string typed;
+    std::string prompt = text.prompt;
+    for (;;) {
+        auto entered = android_text_box::ask(text.title, prompt, typed, text.ok, text.cancel,
+                                             32, android_text_box::Input::Seed);
+        if (!entered) return false;
+        if (run_code::decode_typed(*entered, out)) return true;
+        typed = *entered;
+        prompt = text.invalid;
+    }
 }
 #else
 bool available() { return false; }

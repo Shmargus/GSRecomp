@@ -50,6 +50,7 @@
 #include "retreat_travel_tbs.h"
 #include "radial_psynergy_tbs.h"
 #include "random_psynergy_tbs.h"
+#include "random_djinn_tbs.h"
 #include "random_weapons_tbs.h"
 #include "treasure_randomizer_tbs.h"
 #include "../../shared_game/run_code.h"
@@ -393,17 +394,23 @@ void skip_opening_apply() {
     for (std::uint32_t i = 0; i < std::size(kSkipOpeningRooms); ++i)
         bus_write_u16(kRoom + i * 2u, kSkipOpeningRooms[i]);
 
-    // Flint (Venus Djinni 0) to the leader, then that hero's stats again
-    // (0x08077428, as the hero builder does) and Flint's owned flag.
-    constexpr std::uint32_t kPartyOrder = 0x02000438u, kFlintFlag = 0x30u;
+    // Award the same Djinni as finishing the lesson, and mark its spot.
+    namespace rd = gsr::random_djinn;
+    constexpr std::uint32_t kPartyOrder = 0x02000438u;
+    const std::uint32_t flint_flag = rd::flag_of(rd::tbs::kFlint);
     const gsr::challenge::Config challenge = gsr::challenge::current();
     const std::uint32_t leader = challenge.size > 0
         ? challenge.picks[0] : bus_read_u8(kPartyOrder);
-    gbarecomp::guest_call(GS_ROM(0x0807A1B4u) | 1u, leader, 0u, 0u, 0, &result);
-    gbarecomp::guest_call(GS_ROM(0x0807A458u) | 1u, leader, 0u, 0u, 0, &result);
-    gbarecomp::guest_call(GS_ROM(0x08077428u) | 1u, leader, 0, 0, 0, &result);
-    const std::uint32_t at = kFlags + (kFlintFlag >> 3);
-    bus_write_u8(at, static_cast<std::uint8_t>(bus_read_u8(at) | (1u << (kFlintFlag & 7u))));
+    if (auto* bus = gbarecomp::active_bus()) {
+        const auto reward = rd::story_reward(rd::tbs::game(), *bus, rd::tbs::kFlint);
+        const auto& routines = rd::tbs::story_routines();
+        if (rd::award(routines, leader, reward)) {
+            rd::list(routines, leader, reward);
+            gbarecomp::guest_call(routines.recalculate | 1u, leader, 0, 0, 0, &result);
+            const std::uint32_t at = kFlags + (flint_flag >> 3);
+            bus_write_u8(at, static_cast<std::uint8_t>(bus_read_u8(at) | (1u << (flint_flag & 7u))));
+        }
+    }
 
     // Catch Beads (item 0xCF), the Great Healer's gift on leaving Vale
     // (rom_784360 0x02009EA2..A6 -> gift helper 0x08091A58): its story flags

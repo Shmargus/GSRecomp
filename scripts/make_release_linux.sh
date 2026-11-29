@@ -216,6 +216,7 @@ if [ "$launcher_only" = 1 ]; then
     zipdir=$work/launcher-zip
     safe_remove "$zipdir"; mkdir -p "$zipdir" "$dest"
     copy_collection "$zipdir"
+    "$zipdir/GoldenSunLauncher" --check-update-package
     (cd "$zipdir" && zip -qr -9 "$name" GoldenSunLauncher assets)
     cp "$zipdir/$name" "$dest/"
     safe_remove "$zipdir"
@@ -552,6 +553,7 @@ if [ -n "$links" ]; then
     echo "$links" >&2
     exit 1
 fi
+"$collection/GoldenSunLauncher" --check-update-package
 (cd "$stage" && zip -qr -9 "$archive" "Golden Sun Recompiled")
 safe_remove "$release_root/Golden Sun Recompiled"
 cp -r "$collection" "$release_root/"

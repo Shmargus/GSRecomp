@@ -175,3 +175,9 @@ evidence = "The patch keeps the USA text numbering: all seven literal words 0x45
 usa = 0x0000053A
 portuguese = 0x0000053A
 evidence = "The patch keeps the USA text numbering: its Func_15570 indexes the plain offset table by the same line number; the Huffman copy still decodes 0x53A + 3 / + 0x8C as USA's Quake and Move lines (22 November 2026)."
+
+[[overlay]]
+overlay = "rom_7ac2d8"
+usa = 0x0200CBE2
+portuguese = 0x0200CBE2
+evidence = "SHA-1-verified Mercury Lighthouse overlay: return from the rescue scene giving Mia Fizz after setting its flag; the matching set call returns ten bytes later."

@@ -23,6 +23,7 @@
 #include "gba_ppu.h"
 #include "host_config_ui.h"
 #include "memory_snapshot.h"
+#include "runtime_arm.h"
 #include "runtime_bus_bridge.h"
 
 namespace gbarecomp {
@@ -31,6 +32,7 @@ namespace {
 constexpr std::size_t kRows = gba::GbaPpu::kScreenHeight;
 constexpr std::size_t kRowBytes = gba::GbaPpu::kLineIoBytes;
 constexpr unsigned long long kReportNoticeFrames = 180;  // 3 seconds at 60 Hz
+thread_local std::vector<ReportSavestateRequest> g_report_savestate_requests;
 
 double now_ms() {
     return std::chrono::duration<double, std::milli>(
@@ -175,15 +177,14 @@ void frame_trace_note_held_scene(unsigned long long shown,
 
 void frame_history_request_capture() { g_capture_requested = true; }
 
+std::vector<ReportSavestateRequest> take_report_savestate_requests() {
+    return std::exchange(g_report_savestate_requests, {});
+}
+
 FrameHistory::ReportNotice FrameHistory::update_report(
     const std::string* automatic_note, const char* note_file) {
     const auto frame = runtime_current_frame();
-    auto saved = ReportNotice::None;
-    if (automatic_note && !write(*automatic_note, note_file).empty())
-        saved = ReportNotice::Automatic;
-    if (g_capture_requested.exchange(false) && saved == ReportNotice::None &&
-        !write().empty())
-        saved = ReportNotice::Manual;
+    bool requested = g_capture_requested.exchange(false);
 #ifdef GBARECOMP_HAVE_SDL2
 #ifdef _WIN32
     const bool down = (GetAsyncKeyState(VK_F12) & 0x8000) != 0;
@@ -195,10 +196,14 @@ FrameHistory::ReportNotice FrameHistory::update_report(
     // Track the key even while the editor owns it, so leaving the editor
     // with F12 still held does not turn that press into a capture.
     f12_was_down_ = down;
-    if (pressed && SDL_GetKeyboardFocus() && !config_ui_text_input_active() &&
-        !write().empty())
-        saved = ReportNotice::Manual;
+    requested |= pressed && SDL_GetKeyboardFocus() && !config_ui_text_input_active();
 #endif
+    auto saved = ReportNotice::None;
+    if (automatic_note || requested) {
+        if (!write(automatic_note ? *automatic_note : std::string{}, note_file,
+                   requested).empty())
+            saved = requested ? ReportNotice::Manual : ReportNotice::Automatic;
+    }
     if (saved != ReportNotice::None) {
         report_notice_ = saved;
         report_notice_until_ = frame + kReportNoticeFrames;
@@ -207,7 +212,8 @@ FrameHistory::ReportNotice FrameHistory::update_report(
 }
 
 std::string FrameHistory::write(const std::string& note,
-                                const char* note_file) const {
+                                const char* note_file,
+                                bool request_savestate) const {
     std::error_code ec;
     std::string dir;
     for (unsigned n = 1; n <= 9999; ++n) {
@@ -361,6 +367,7 @@ std::string FrameHistory::write(const std::string& note,
                         "timing=host_presentation_intervals_not_cpu_cost\n"
                         "context_written=%d\ntrail_available=%d\ntrail_written=%d\n"
                         "frame_trace_covers_history=%d\n"
+                        "savestate_requested=%d\n"
                         "write_failures=%u\ncomplete=%d\n",
                      prefix_, trigger_frame, have_memory ? 1 : 0, count_,
                      count_ ? oldest_first(0).guest_frame : 0ull,
@@ -368,9 +375,12 @@ std::string FrameHistory::write(const std::string& note,
                      scene_frames, gpu_frames, held_frames, interval_sum, median,
                      largest_gap, largest_gap_order, context.context_written ? 1 : 0,
                      context.trail_available ? 1 : 0, context.trail_written ? 1 : 0,
-                     trace_covers ? 1 : 0, write_failures, write_failures ? 0 : 1);
+                     trace_covers ? 1 : 0, request_savestate ? 1 : 0,
+                     write_failures, write_failures ? 0 : 1);
         if (!close_file(f)) ++write_failures;
     } else ++write_failures;
+    if (request_savestate)
+        g_report_savestate_requests.push_back({dir, g_runtime_state_epoch});
     if (write_failures) {
         std::fprintf(stderr, "[F12] incomplete capture: %u file writes failed; evidence kept in %s\n",
                      write_failures, dir.c_str());
