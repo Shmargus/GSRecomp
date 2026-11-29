@@ -16,24 +16,29 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
+import java.util.ArrayList;
 import java.util.Arrays;
 
-// One visited chamber in the Unexplored picker. Each threshold is a real button
+// One visited chamber in the chest or exit picker. Each destination is a button
 // over its chart position so touch, controller focus and accessibility agree.
-final class ChamberExitView extends LinearLayout {
+final class ChamberPickerView extends LinearLayout {
     private final Picture picture;
     private final TextView heading, focus;
-    private View focusedExit;
+    private View focusedPin;
     private final LinearLayout caption;
     private final CompanionSkin skin;
     private final String name;
+    private final boolean chests;
+    private final ArrayList<TextView> chestLabels = new ArrayList<>();
     private static final int WIDTH = 128, HEIGHT = 96;
 
-    ChamberExitView(Context context, CompanionSkin skin, short[] pictures, int index, String name) {
+    ChamberPickerView(Context context, CompanionSkin skin, short[] pictures, int index, String name, boolean chests) {
         super(context);
         this.skin = skin;
         this.name = name;
+        this.chests = chests;
         setGravity(Gravity.CENTER_VERTICAL);
         int inset = CompanionSkin.dp(context, 8);
         setPadding(inset, inset / 2, inset, inset / 2);
@@ -71,27 +76,39 @@ final class ChamberExitView extends LinearLayout {
         super.onMeasure(w, h);
     }
 
-    View addExit(int x, int y, int ordinal, boolean current, String label, OnClickListener choose) {
+    View addDestination(int x, int y, int ordinal, boolean current, String label, OnClickListener choose) {
         String destination = current ? "→ " + label : label;
+        // Chest names can include the reward. Keep them visible and selectable beside the numbered pins.
+        TextView chestLabel = chests ? skin.label(getContext(), 16, true) : null;
+        if (chestLabel != null) {
+            skin.text(chestLabel, destination, false);
+            chestLabel.setOnClickListener(choose);
+            caption.addView(chestLabel);
+            chestLabels.add(chestLabel);
+        }
         Button button = new Button(getContext()) {
             @Override public void setSelected(boolean selected) {
                 if (selected == isSelected()) return;
                 super.setSelected(selected);
+                if (chestLabel != null) {
+                    skin.text(chestLabel, destination, selected);
+                    return;
+                }
                 if (current) skin.text(heading, selected ? name : name + "\n" + destination, false);
                 if (selected) {
-                    focusedExit = this;
+                    focusedPin = this;
                     skin.text(focus, picture.getChildCount() > 1 ? "◀ " + label + " ▶" : label, true);
                     focus.setVisibility(VISIBLE);
-                } else if (focusedExit == this) {
-                    focusedExit = null;
+                } else if (focusedPin == this) {
+                    focusedPin = null;
                     focus.setVisibility(GONE);
                 }
             }
         };
-        String tag = ordinal > 26 ? Integer.toString(ordinal) :
+        String tag = chests ? Integer.toString(Math.max(1, ordinal)) : ordinal > 26 ? Integer.toString(ordinal) :
                 ordinal > 0 ? Character.toString((char) ('A' + ordinal - 1)) : "◆";
         button.setText(tag);
-        if (current) skin.text(heading, name + "\n" + destination, false);
+        if (current && !chests) skin.text(heading, name + "\n" + destination, false);
         button.setContentDescription(name + ", " + destination);
         button.setFocusable(false);
         button.setStateListAnimator(null);
@@ -111,6 +128,27 @@ final class ChamberExitView extends LinearLayout {
         button.setTag(new Point(x, y));
         picture.addView(button);
         return button;
+    }
+
+    void revealDestination(View pin, ScrollView scroll) {
+        post(() -> {
+            Rect bounds = new Rect();
+            if (getHeight() <= scroll.getHeight()) {
+                getDrawingRect(bounds);
+            } else {
+                pin.getDrawingRect(bounds);
+                offsetDescendantRectToMyCoords(pin, bounds);
+                if (chests) {
+                    View label = chestLabels.get(picture.indexOfChild(pin));
+                    Rect text = new Rect();
+                    label.getDrawingRect(text);
+                    offsetDescendantRectToMyCoords(label, text);
+                    bounds.union(text);
+                    if (bounds.height() > scroll.getHeight()) bounds.set(text);
+                }
+            }
+            requestRectangleOnScreen(bounds, true);
+        });
     }
 
     private InsetDrawable badge(int fill, int edge) {
@@ -159,7 +197,7 @@ final class ChamberExitView extends LinearLayout {
             bounds.set(left, top, w - left, h - top);
 
             // Place each hit box as close as possible to its pin in a free cell.
-            // Crowded doors stay individually tappable. A leader shows any offset.
+            // Crowded pins stay individually tappable. A leader shows any offset.
             int cols = Math.max(1, w / hit), rows = h / hit;
             boolean[] used = new boolean[cols * rows];
             for (int i = 0; i < getChildCount(); ++i) {

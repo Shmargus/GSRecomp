@@ -219,11 +219,11 @@ bool android_set_map(const char* area, int location, int x, int y, int facing, i
             auto keys = caption ? integers(env, menu.actions) : nullptr;
             auto choices = keys ? strings(env, type, menu.labels) : nullptr;
             auto chambers = choices ? strings(env, type, menu.chambers) : nullptr;
-            auto exits = chambers ? integers(env, menu.exits) : nullptr;
-            auto pictures = exits && junction_pictures ? colors(env, junction_pictures->data(), junction_pictures->size()) : nullptr;
+            auto chamber_pins = chambers ? integers(env, menu.chamber_pins) : nullptr;
+            auto pictures = chamber_pins && junction_pictures ? colors(env, junction_pictures->data(), junction_pictures->size()) : nullptr;
             if (env->ExceptionCheck()) return;
-            if (exits) env->CallVoidMethod(activity, method, label, location, x, y, facing, width, height,
-                                              art, pins, labels, caption, keys, choices, chambers, exits, pictures);
+            if (chamber_pins) env->CallVoidMethod(activity, method, label, location, x, y, facing, width, height,
+                                              art, pins, labels, caption, keys, choices, chambers, chamber_pins, pictures);
         });
 }
 

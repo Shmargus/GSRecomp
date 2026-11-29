@@ -96,7 +96,7 @@ public class GameActivity extends CompanionActivity {
 
     public void setExplorationMap(String name, int location, int x, int y, int facing, int width, int height,
                                   short[] pixels, int[] pins, String[] labels, String caption, int[] actions,
-                                  String[] actionLabels, String[] chambers, int[] exits, short[] pictures) {
+                                  String[] actionLabels, String[] chambers, int[] destinations, short[] pictures) {
         runOnUiThread(() -> {
             // The terrain can be cropped or repainted as the camera moves within a room.
             if (location != chartLocation || width == 0) mapViewport.reset();
@@ -112,7 +112,7 @@ public class GameActivity extends CompanionActivity {
             markerFacing = facing;
             mapPins = pins;
             pinLabels = labels;
-            junctions = new CompanionMapView.JunctionMenu(caption, actions, actionLabels, chambers, exits,
+            junctions = new CompanionMapView.JunctionMenu(caption, actions, actionLabels, chambers, destinations,
                     pictures == null && CompanionMapView.isPicker(actions) ? junctions.pictures : pictures);
             if (companionView != null) companionView.map(area, chartLocation, chart, x, y, facing, pins, labels, junctions);
         });

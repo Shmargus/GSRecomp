@@ -78,7 +78,7 @@ class DungeonRoutes {
         }
     };
 
-    void add_picture(const MapImage& image, const Thumbnail& tile, Point pin = {}) {
+    void add_picture(const MapImage& image, const Thumbnail& tile) {
         const auto [w, h, width, height] = tile;
         auto start = pictures.size();
         pictures.resize(start + w * h, 0);
@@ -87,17 +87,11 @@ class DungeonRoutes {
             for (int x = 0; x < width; ++x)
                 pictures[dst + x] = image.pixels[(y * image.height / height) * image.width + x * image.width / width];
         }
-        if (pin.x >= 0) {
-            const auto [cx, cy] = tile.project(image, pin);
-            for (int y = std::max(0, cy - 2); y <= std::min(h - 1, cy + 2); ++y)
-                for (int x = std::max(0, cx - 2); x <= std::min(w - 1, cx + 2); ++x)
-                    pictures[start + y * w + x] = std::max(std::abs(y - cy), std::abs(x - cx)) == 2 ? 0x0863 : 0x273f;
-        }
     }
 
 
     void add_sightings(const ChamberPreview& chart, const DoorTrail& trail, const ChestCatalog& catalog,
-                       const Step& step) {
+                       const Step& step, int junction) {
         const unsigned room = unsigned(step.location) >> 16;
         std::vector<ChartChest> spotted;
         for (const auto& d : chart.doors) {
@@ -108,12 +102,12 @@ class DungeonRoutes {
                     spotted.push_back({id, {mark.x * chart.image.width / 256, mark.y * chart.image.height / 256}});
             }
         }
-        add_chests(spotted, chart.image, step.location, step.distance, step.first_door);
+        add_chests(spotted, chart.image, step.location, step.distance, step.first_door, junction);
     }
 
 public:
     std::vector<RouteDestination> choices;
-    std::vector<std::uint16_t> pictures; // 128 × 96 per unexplored chamber, 64 × 48 per chest or junction
+    std::vector<std::uint16_t> pictures; // 128 × 96 per chamber with pins, 64 × 48 per junction row
 
     void add_unexplored(const DoorTrail& trail, const std::vector<Doorway>& doors, const MapImage& image,
                         int key, int distance, Threshold first, std::map<Threshold, int>& numbers) {
@@ -136,14 +130,17 @@ public:
     }
 
     void add_chests(const std::vector<ChartChest>& chests, const MapImage& image, int key,
-                    int distance, Threshold first) {
+                    int distance, Threshold first, int junction) {
+        const Thumbnail tile(image, 128, 96);
+        const int picture = int(pictures.size()) / (tile.w * tile.h);
+        const auto begin = choices.size();
         for (std::size_t i = 0; i < chests.size(); ++i) {
             const auto& chest = chests[i];
-            if (found.insert(chest.number).second) {
-                choices.push_back({chest.number, key, distance, first, chests.size() > 1 ? int(i + 1) : 0});
-                add_picture(image, {image, 64, 48}, chest.pin);
-            }
+            if (!found.insert(chest.number).second) continue;
+            choices.push_back({chest.number, key, distance, first, chests.size() > 1 ? int(i + 1) : 0,
+                               {}, junction, picture, tile.project(image, chest.pin)});
         }
+        if (choices.size() != begin) add_picture(image, tile);
     }
 
     bool searching(int goal = 0) const { return head < frontier.size() && !found.contains(goal); }
@@ -178,7 +175,7 @@ public:
                 const bool live = std::any_of(chart.doors.begin(), chart.doors.end(), [&](const auto& d) {
                     return origin_doors.contains(trail.number({room, d.route, d.first_cell}));
                 });
-                if (!live && kind == RouteKind::Chest) add_sightings(chart, trail, chests, step);
+                if (!live && kind == RouteKind::Chest) add_sightings(chart, trail, chests, step, number);
                 if (!live && kind == RouteKind::Doorway)
                     add_unexplored(trail, chart.doors, chart.image, step.location, step.distance, step.first_door, door_numbers);
             } else if (number && number != origin && found.insert(number).second) {

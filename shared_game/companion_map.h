@@ -283,6 +283,12 @@ struct MapGuide {
         return "✓ " + name + " · " + gbarecomp::ui_text("Crossed");
     }
 
+    void route_actions(CompanionMapMenu& menu) const {
+        menu.add(Stop, gbarecomp::ui_text("End route"));
+        if (picker->kind == RouteKind::Chest) menu.add(Chests, gbarecomp::ui_text("Change chest"));
+        if (picker->kind == RouteKind::Doorway) menu.add(Unexplored, gbarecomp::ui_text("Change exit"));
+    }
+
     void update(gba::GbaBus& bus, const Game& game, int key, const std::vector<Doorway>& doors,
                 const DoorTrail& trail, MapPins& pins, const std::vector<ChartChest>& chests,
                 const MapImage& image, const ChestCatalog& catalog, const std::string& current_area) {
@@ -297,7 +303,7 @@ struct MapGuide {
                 selected = {};
             }
         }
-        // While comparing exits, keep searching beyond the current destination.
+        // While comparing destinations, keep searching beyond the active goal.
         const int goal = choosing ? 0 : selected.number;
         if (reached != here) reached = 0;
         auto& caption = pins.menu.caption;
@@ -313,10 +319,11 @@ struct MapGuide {
         if (kind == RouteKind::Chest && goal) {
             for (std::size_t i = 0; i < chests.size(); ++i) {
                 if (chests[i].number != goal) continue;
+                if (show_contents != contents) live_key = -1;
                 show_contents = contents;
                 pins.markers[4 * (doors.size() + i) + 2] |= MapPins::Guide | MapPins::ChestBearing;
                 caption = "→ " + destination_name(goal, chests.size() > 1 ? int(i + 1) : 0);
-                pins.menu.add(Stop, gbarecomp::ui_text("End route"));
+                route_actions(pins.menu);
                 return;
             }
         }
@@ -335,7 +342,7 @@ struct MapGuide {
                                  treasure_tracker::game->current_room, game.door_grid);
             if (restart) {
                 routes.start(reader, trail, key, doors);
-                if (kind == RouteKind::Chest) routes.add_chests(chests, image, key, 0, {});
+                if (kind == RouteKind::Chest) routes.add_chests(chests, image, key, 0, {}, here);
                 if (kind == RouteKind::Doorway) routes.add_unexplored(trail, doors, image, key, 0, {}, door_numbers);
                 names.clear();
                 chambers.clear();
@@ -351,9 +358,9 @@ struct MapGuide {
             while (names.size() < routes.choices.size()) {
                 const auto& dest = routes.choices[names.size()];
                 auto name = destination_name(dest.number, dest.ordinal);
-                if (kind != RouteKind::Doorway || dest.picture == int(chambers.size())) {
+                if (dest.picture < 0 || dest.picture == int(chambers.size())) {
                     auto area = area_name(bus, unsigned(dest.location) >> 16, dest.location & 0xffff, game.area_text);
-                    if (kind == RouteKind::Doorway) {
+                    if (dest.picture >= 0) {
                         if (dest.junction) {
                             if (area == current_area) area.clear();
                             if (!area.empty()) area += " · ";
@@ -368,15 +375,17 @@ struct MapGuide {
         }
         if (choosing) {
             pins.menu.add(Close, gbarecomp::ui_text("Back"));
-            caption = gbarecomp::ui_text(selected.number ? "Change exit" : picker->title);
+            caption = gbarecomp::ui_text(!selected.number ? picker->title :
+                                         kind == RouteKind::Chest ? "Change chest" : "Change exit");
             pins.menu.chambers = chambers;
             for (std::size_t i = 0; i < names.size(); ++i) {
                 const auto& dest = routes.choices[i];
-                if (kind == RouteKind::Doorway) {
+                if (dest.picture >= 0) {
                     pins.menu.add(Unexplored - dest.number, names[i]);
-                    const bool current = dest.number == selected.number;
-                    pins.menu.exits.insert(pins.menu.exits.end(),
-                        {dest.picture, dest.picture_pin.x, dest.picture_pin.y, dest.ordinal, current});
+                    int flags = dest.number == selected.number ? CompanionMapMenu::Current : 0;
+                    if (kind == RouteKind::Chest) flags |= CompanionMapMenu::Chest;
+                    pins.menu.chamber_pins.insert(pins.menu.chamber_pins.end(),
+                        {dest.picture, dest.picture_pin.x, dest.picture_pin.y, dest.ordinal, flags});
                 } else {
                     pins.menu.add(Unexplored - dest.number, names[i] + "\n" +
                                   gbarecomp::ui_text("Doorways left") + " " + std::to_string(dest.distance));
@@ -385,16 +394,14 @@ struct MapGuide {
             if (names.empty()) caption = gbarecomp::ui_text(routes.searching() ? picker->finding : picker->empty);
             return;
         }
-        pins.menu.add(Stop, gbarecomp::ui_text("End route"));
-        if (kind == RouteKind::Doorway) pins.menu.add(Unexplored, gbarecomp::ui_text("Change exit"));
+        route_actions(pins.menu);
         for (const auto& dest : routes.choices) {
             if (dest.number != goal) continue;
             caption = "→ " + destination_name(goal, dest.ordinal) + " · " + gbarecomp::ui_text("Doorways left") + " " + std::to_string(dest.distance);
             for (std::size_t i = 0; i < doors.size(); ++i) {
                 if (dest.first_door != Threshold{room, doors[i].route, doors[i].first_cell}) continue;
                 pins.markers[4 * i + 2] |= MapPins::Guide;
-                if (kind == RouteKind::Chest) pins.markers[4 * i + 2] |= MapPins::ChestBearing;
-                if (kind == RouteKind::Doorway) pins.markers[4 * i + 2] |= MapPins::GuidedExit;
+                if (kind != RouteKind::Junction) pins.markers[4 * i + 2] |= MapPins::GuidedExit;
                 pins.labels[i] = gbarecomp::ui_text(kind == RouteKind::Doorway && dest.distance == 1 ? "Cross doorway" : "Next doorway");
                 break;
             }

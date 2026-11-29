@@ -50,11 +50,11 @@ struct CompanionMapMenu {
     std::string caption;
     std::vector<int> actions;
     std::vector<std::string> labels;
-    // Unexplored uses one picture and caption per chamber. Each action after Back
-    // carries its picture index, x and y on the 128 × 96 tile, doorway ordinal
-    // and whether it is the current destination.
+    // Each chest or exit action after Back carries its chamber picture index,
+    // x and y on the 128 × 96 tile, ordinal, and these display flags.
+    enum { Current = 1, Chest = 2 };
     std::vector<std::string> chambers;
-    std::vector<int> exits;
+    std::vector<int> chamber_pins;
     bool operator==(const CompanionMapMenu&) const = default;
     void add(int id, std::string label) {
         actions.push_back(id);
