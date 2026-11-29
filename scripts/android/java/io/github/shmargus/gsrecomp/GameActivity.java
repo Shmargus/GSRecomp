@@ -112,7 +112,7 @@ public class GameActivity extends CompanionActivity {
             mapPins = pins;
             pinLabels = labels;
             junctions = new CompanionMapView.JunctionMenu(caption, actions, actionLabels,
-                    pictures == null && actions.length > 1 ? junctions.pictures : pictures);
+                    pictures == null && CompanionMapView.isPicker(actions) ? junctions.pictures : pictures);
             if (companionView != null) companionView.map(area, chartLocation, chart, x, y, pins, labels, junctions);
         });
     }

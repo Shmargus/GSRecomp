@@ -45,7 +45,7 @@ bool android_set_party(int field, const std::vector<std::string>& names, const s
                        const std::vector<int>& shortcut_words, const std::vector<std::string>& shortcut_names,
                        const std::vector<std::string>& recovery_text);
 void android_set_djinn_preview(int field, int ticket, const std::vector<std::string>& changes);
-// The first action opens or closes the junction list, or ends guidance.
+// The Map header offers destination pickers or ends guidance. A picker sends Back followed by its rows.
 struct CompanionMapMenu {
     std::string caption;
     std::vector<int> actions;

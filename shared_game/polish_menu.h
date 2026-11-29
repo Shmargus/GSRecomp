@@ -584,6 +584,8 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Browse doorways", "Przeglądaj przejścia"},
     {"Junction", "Rozwidlenie"},
     {"Junctions", "Rozwidlenia"},
+    {"Finding chests…", "Wyszukiwanie skrzyń…"},
+    {"No reachable unopened chests", "Brak dostępnych nieotwartych skrzyń"},
     {"Finding junctions…", "Szukanie rozwidleń…"},
     {"No reachable junctions", "Brak dostępnych rozwidleń"},
     {"End route", "Zakończ trasę"},

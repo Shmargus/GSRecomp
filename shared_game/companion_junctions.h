@@ -1,8 +1,9 @@
-// Locate visited junctions through the current field exits and the party's
+// Find destinations in visited chambers through the current field exits and the party's
 // saved marks. Advance the breadth-first search one preview per Map tick.
 #pragma once
 #include "companion_chamber_preview.h"
 #include "companion_door_trail.h"
+#include "treasure_tracker_types.h"
 #include <set>
 
 namespace gsr::companion_map {
@@ -16,12 +17,27 @@ inline int junction_number(unsigned room, const std::vector<Doorway>& doors, con
     return first;
 }
 
-struct Junction {
-    int number, location, distance;
-    Threshold first_door;
+struct ChartChest { int number; Point pin; };
+
+struct ChestCatalog {
+    std::span<const treasure_tracker::Treasure> treasures;
+    const std::uint8_t* ram;
+
+    int number(unsigned flag) const {
+        if (read_flag(ram, flag)) return 0;
+        for (std::size_t i = 0; i < treasures.size(); ++i)
+            if (treasures[i].flag == flag && treasures[i].sub == treasure_tracker::kChest) return int(i + 1);
+        return 0;
+    }
 };
 
-class JunctionRoutes {
+struct RouteDestination {
+    int number, location, distance;
+    Threshold first_door;
+    int ordinal = 0; // distinguish multiple unopened chests in one chamber
+};
+
+class DungeonRoutes {
     struct Step {
         int location, distance;
         Threshold first_door, departure;
@@ -30,6 +46,7 @@ class JunctionRoutes {
     std::size_t head = 0;
     std::set<int> expanded, found;
     int origin = 0;
+    std::set<int> origin_doors;
 
     void exits(ChamberReader& reader, const DoorTrail& trail, const std::vector<Doorway>& doors,
                int key, int distance, Threshold first) {
@@ -43,7 +60,7 @@ class JunctionRoutes {
         }
     }
 
-    void add_picture(const MapImage& image) {
+    void add_picture(const MapImage& image, Point chest = {}) {
         constexpr int w = 64, h = 48;
         const int width = std::clamp(image.width * h / image.height, 1, w);
         const int height = std::clamp(image.height * w / image.width, 1, h);
@@ -54,22 +71,63 @@ class JunctionRoutes {
             for (int x = 0; x < width; ++x)
                 pictures[dst + x] = image.pixels[(y * image.height / height) * image.width + x * image.width / width];
         }
+        if (chest.x >= 0) {
+            const int cx = (w - width) / 2 + chest.x * width / image.width;
+            const int cy = (h - height) / 2 + chest.y * height / image.height;
+            for (int y = std::max(0, cy - 2); y <= std::min(h - 1, cy + 2); ++y)
+                for (int x = std::max(0, cx - 2); x <= std::min(w - 1, cx + 2); ++x)
+                    pictures[start + y * w + x] = std::max(std::abs(y - cy), std::abs(x - cx)) == 2 ? 0x0863 : 0x273f;
+        }
+    }
+
+
+    void add_sightings(const ChamberPreview& chart, const DoorTrail& trail, const ChestCatalog& catalog,
+                       const Step& step) {
+        const unsigned room = unsigned(step.location) >> 16;
+        std::vector<ChartChest> spotted;
+        for (const auto& d : chart.doors) {
+            const int anchor = trail.number({room, d.route, d.first_cell});
+            // A second entrance can lead back to the live chamber.
+            // Its currently spawned chests were added at distance zero.
+            if (origin_doors.contains(anchor)) return;
+            for (const auto& mark : trail.chests(anchor)) {
+                const int id = catalog.number(mark.flag);
+                if (id && std::none_of(spotted.begin(), spotted.end(), [id](const auto& c) { return c.number == id; }))
+                    spotted.push_back({id, {mark.x * chart.image.width / 256, mark.y * chart.image.height / 256}});
+            }
+        }
+        add_chests(spotted, chart.image, step.location, step.distance, step.first_door);
     }
 
 public:
-    std::vector<Junction> choices;
+    std::vector<RouteDestination> choices;
     std::vector<std::uint16_t> pictures; // one 64 × 48 tile per destination row
+
+    void add_chests(const std::vector<ChartChest>& chests, const MapImage& image, int key,
+                    int distance, Threshold first) {
+        for (std::size_t i = 0; i < chests.size(); ++i) {
+            const auto& chest = chests[i];
+            if (found.insert(chest.number).second) {
+                choices.push_back({chest.number, key, distance, first, chests.size() > 1 ? int(i + 1) : 0});
+                add_picture(image, chest.pin);
+            }
+        }
+    }
 
     bool searching(int goal = 0) const { return head < frontier.size() && !found.contains(goal); }
 
     void start(ChamberReader& reader, const DoorTrail& trail, int key, const std::vector<Doorway>& doors) {
         *this = {};
         origin = junction_number(unsigned(key) >> 16, doors, trail);
+        for (const auto& d : doors) {
+            int anchor = trail.number({unsigned(key) >> 16, d.route, d.first_cell});
+            if (anchor) origin_doors.insert(anchor);
+        }
         expanded.insert(key);
         exits(reader, trail, doors, key, 0, {});
     }
 
-    void advance(ChamberReader& reader, const DoorTrail& trail) {
+    void advance(ChamberReader& reader, const DoorTrail& trail, const ChestCatalog* chests = nullptr) {
         while (searching()) {
             const auto step = frontier[head++];
             if (expanded.contains(step.location)) continue;
@@ -82,7 +140,9 @@ public:
                 return;
             expanded.insert(step.location);
             const int number = junction_number(room, chart.doors, trail);
-            if (number && number != origin && found.insert(number).second) {
+            if (chests) {
+                add_sightings(chart, trail, *chests, step);
+            } else if (number && number != origin && found.insert(number).second) {
                 choices.push_back({number, step.location, step.distance, step.first_door});
                 add_picture(chart.image);
             }
