@@ -16,7 +16,7 @@ final class CompanionJournalView extends LinearLayout {
     private final ScrollView treasure;
     private final LinearLayout rows;
 
-    CompanionJournalView(Context context, CompanionSkin skin, Consumer<Page> select, IntConsumer element) {
+    CompanionJournalView(Context context, CompanionSkin skin, Consumer<Page> select, IntConsumer slot) {
         super(context);
         this.skin = skin;
         setOrientation(VERTICAL);
@@ -28,7 +28,7 @@ final class CompanionJournalView extends LinearLayout {
         choices.addView(treasureButton, new LayoutParams(0, -2, 1));
         djinnButton.setOnClickListener(v -> select.accept(Page.Djinn));
         treasureButton.setOnClickListener(v -> select.accept(Page.Treasure));
-        djinn = new DjinnTrackerView(context, skin, element);
+        djinn = new DjinnTrackerView(context, skin, slot);
         addView(djinn, -1, -1);
         treasure = new ScrollView(context);
         addView(treasure, -1, -1);
@@ -58,8 +58,8 @@ final class CompanionJournalView extends LinearLayout {
         treasure.setVisibility(showDjinn ? GONE : VISIBLE);
     }
 
-    void djinn(DjinnTrackerView.Snapshot data, int element) {
-        djinn.show(data, element);
+    void djinn(DjinnTrackerView.Snapshot data, int slot) {
+        djinn.show(data, slot);
     }
 
     void treasure(String name, String count, String[] labels) {

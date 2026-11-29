@@ -3701,7 +3701,7 @@ HostWindow::Events HostWindow::pump() {
             }
         };
 #ifdef __ANDROID__
-        if (android_read_party_event(e) || android_read_battle_event(e) || android_read_map_event(e)) {
+        if (android_read_party_event(e) || android_read_battle_event(e) || android_read_map_event(e) || android_read_djinn_event(e)) {
             finish_event();
             continue;
         }

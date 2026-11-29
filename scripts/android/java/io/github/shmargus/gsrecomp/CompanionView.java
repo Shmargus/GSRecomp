@@ -18,7 +18,7 @@ final class CompanionView extends LinearLayout {
 
     private final Consumer<Tab> selectTab;
     private final IntConsumer selectMember;
-    private final IntConsumer selectElement;
+    private final IntConsumer selectDjinni;
     private final Consumer<CompanionJournalView.Page> selectJournal;
     private final Consumer<CompanionSettingsView.Page> selectPage;
     private final Runnable chooseScreen;
@@ -35,14 +35,14 @@ final class CompanionView extends LinearLayout {
     private boolean inBattle;
     private CompanionJournalView journal;
 
-    CompanionView(Context context, CompanionMapView.Viewport viewport, Consumer<Tab> tab, IntConsumer member, IntConsumer element,
+    CompanionView(Context context, CompanionMapView.Viewport viewport, Consumer<Tab> tab, IntConsumer member, IntConsumer slot,
                   Consumer<CompanionJournalView.Page> journalPage, Consumer<CompanionSettingsView.Page> page,
                   Runnable chooseScreen, Consumer<CompanionView> restore) {
         super(context);
         this.viewport = viewport;
         selectTab = tab;
         selectMember = member;
-        selectElement = element;
+        selectDjinni = slot;
         selectJournal = journalPage;
         selectPage = page;
         this.chooseScreen = chooseScreen;
@@ -92,7 +92,7 @@ final class CompanionView extends LinearLayout {
         addView(monsters, -1, -1);
         party = new CompanionPartyView(c, skin, selectMember);
         addView(party, -1, -1);
-        journal = new CompanionJournalView(c, skin, selectJournal, selectElement);
+        journal = new CompanionJournalView(c, skin, selectJournal, selectDjinni);
         addView(journal, -1, -1);
         settings = new CompanionSettingsView(c, skin, selectPage, chooseScreen);
         addView(settings, -1, -1);
@@ -172,8 +172,8 @@ final class CompanionView extends LinearLayout {
         if (exploration != null) exploration.show(name, location, art, x, y, facing, pins, labels, junctions);
     }
 
-    void djinn(DjinnTrackerView.Snapshot data, int element) {
-        if (journal != null) journal.djinn(data, element);
+    void djinn(DjinnTrackerView.Snapshot data, int slot) {
+        if (journal != null) journal.djinn(data, slot);
     }
 
     void journalPage(CompanionJournalView.Page page) {

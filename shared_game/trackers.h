@@ -28,6 +28,8 @@ inline void update_companion() {
     const auto now = Clock::now();
     if (now < next_check) return;
     next_check = now + std::chrono::milliseconds(250);
+    const int requested = android_take_djinn_show_all();
+    if (requested >= 0) gbarecomp::game_option_set(djinn_tracker::kShowAllKey, requested);
     const auto& game = *djinn_tracker::game;
     auto found = djinn_tracker::found_now(game);
     const bool show_all = gbarecomp::game_option_get(djinn_tracker::kShowAllKey, 0) != 0;
@@ -37,17 +39,28 @@ inline void update_companion() {
     if (found.have == last.have && found.shows == last.shows &&
         show_all == last_show_all && localized == last_localized) return;
 
-    std::vector<std::string> elements, names, locations;
+    std::vector<std::string> elements, choices, details, locations;
     for (int e = 0; e < djinn_tracker::kElements; ++e) {
         elements.push_back(tracker_text::format("%s  %d/%d",
             gbarecomp::ui_text(djinn_tracker::kElementNames[e]), found.found[e], game.per_element));
         for (int i = 0; i < game.per_element; ++i) {
             const int slot = e * game.per_element + i;
-            names.push_back(djinn_tracker::entry_name(game, found, slot, show_all));
+            const int reward = found.shows[slot];
+            const bool have = (found.have[e] & (1u << i)) != 0;
+            std::string detail = djinn_tracker::entry_name(game, found, slot, show_all);
+            if (have) detail = "✓ " + detail;
+            choices.push_back(have ? detail : show_all ? tracker_text::name(game.djinn[reward].name) : "?");
+            // A shuffled spot stays in its original element and keeps its route.
+            // Explain the reward's element only when the tracker reveals its name.
+            if ((have || show_all) && reward / game.per_element != e) {
+                detail += " · ";
+                detail += gbarecomp::ui_text(djinn_tracker::kElementNames[reward / game.per_element]);
+            }
+            details.push_back(std::move(detail));
             locations.push_back(djinn_tracker::entry_location(game, slot));
         }
     }
-    if (android_set_djinn_tracker(djinn_tracker::title(game, found), elements, names, locations)) {
+    if (android_set_djinn_tracker(djinn_tracker::title(game, found), elements, choices, details, locations, show_all)) {
         last = std::move(found);
         last_show_all = show_all;
         last_localized = localized;

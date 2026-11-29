@@ -73,30 +73,6 @@ jobjectArray strings(JNIEnv* env, jclass string_type, const std::vector<std::str
 }
 }
 
-bool android_set_djinn_tracker(const std::string& title, const std::vector<std::string>& elements,
-                              const std::vector<std::string>& names, const std::vector<std::string>& locations) {
-    auto* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
-    if (!env) return false;
-    if (env->PushLocalFrame(12) < 0) {
-        env->ExceptionClear();
-        return false;
-    }
-    jobject activity = static_cast<jobject>(SDL_AndroidGetActivity());
-    jclass type = activity ? env->GetObjectClass(activity) : nullptr;
-    jmethodID method = type ? env->GetMethodID(type, "setDjinnTracker",
-        "(Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;)V") : nullptr;
-    jclass string_type = method ? env->FindClass("java/lang/String") : nullptr;
-    jstring heading = string_type ? env->NewStringUTF(title.c_str()) : nullptr;
-    jobjectArray buttons = heading ? strings(env, string_type, elements) : nullptr;
-    jobjectArray entries = buttons ? strings(env, string_type, names) : nullptr;
-    jobjectArray routes = entries ? strings(env, string_type, locations) : nullptr;
-    if (routes) env->CallVoidMethod(activity, method, heading, buttons, entries, routes);
-    const bool delivered = routes && !env->ExceptionCheck();
-    if (env->ExceptionCheck()) env->ExceptionClear();
-    env->PopLocalFrame(nullptr);
-    return delivered;
-}
-
 namespace {
 // SDL returns a local activity reference. Release it and the arrays together
 // after Java has taken ownership of a complete update.
@@ -134,6 +110,21 @@ jintArray integers(JNIEnv* env, const std::vector<int>& values) {
     if (out && count) env->SetIntArrayRegion(out, 0, count, values.data());
     return out;
 }
+}
+
+bool android_set_djinn_tracker(const std::string& title, const std::vector<std::string>& elements,
+                               const std::vector<std::string>& choices, const std::vector<std::string>& details,
+                               const std::vector<std::string>& locations, bool show_all) {
+    return companion_call("setDjinnTracker", "(Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;Z)V",
+        [&](JNIEnv* env, jobject activity, jmethodID method) {
+            auto type = env->FindClass("java/lang/String");
+            auto heading = type ? env->NewStringUTF(title.c_str()) : nullptr;
+            auto buttons = heading ? strings(env, type, elements) : nullptr;
+            auto entries = buttons ? strings(env, type, choices) : nullptr;
+            auto captions = entries ? strings(env, type, details) : nullptr;
+            auto routes = captions ? strings(env, type, locations) : nullptr;
+            if (routes) env->CallVoidMethod(activity, method, heading, buttons, entries, captions, routes, show_all);
+        });
 }
 
 bool android_set_treasure(const std::string& area, const std::string& progress, const std::vector<std::string>& rows) {
@@ -244,7 +235,7 @@ namespace {
 // The launcher loads the game engine in the same process. Both use the
 // same SDL queue, even though Java calls into libmain and the game pumps
 // events in its own library. Other SDL_USEREVENT producers use code zero.
-enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleTarget, PartyGive, PartyDjinni, PartyTransfer, PartyReorder, BrowseMap };
+enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleTarget, PartyGive, PartyDjinni, PartyTransfer, PartyReorder, BrowseMap, SetDjinnShowAll };
 
 void push_command(CompanionCommand command, jint value = 0) {
     SDL_Event event{};
@@ -373,6 +364,24 @@ CompanionPartyRequest android_take_party_request() {
     const auto request = pending_party;
     pending_party = {};
     return request.field && SDL_GetTicks() - party_timestamp < 250 ? request : CompanionPartyRequest{};
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_shmargus_gsrecomp_DjinnTrackerView_requestShowAll(JNIEnv*, jclass, jboolean enabled) {
+    push_command(SetDjinnShowAll, enabled ? 1 : 0);
+}
+
+// JNI and the running title can be in different libraries. Use their shared
+// SDL queue, then apply the last requested value in the title's tracker poll.
+static int pending_djinn_show_all = -1;
+bool android_read_djinn_event(const SDL_Event& event) {
+    if (event.type != SDL_USEREVENT || event.user.code != SetDjinnShowAll) return false;
+    pending_djinn_show_all = event.user.data1 ? 1 : 0;
+    return true;
+}
+
+int android_take_djinn_show_all() {
+    return std::exchange(pending_djinn_show_all, -1);
 }
 
 extern "C" JNIEXPORT void JNICALL

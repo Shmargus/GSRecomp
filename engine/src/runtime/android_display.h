@@ -13,7 +13,8 @@ void android_set_frame_rate(double hz);
 
 // Copies one tracker update to the game activity. False if it could not be delivered.
 bool android_set_djinn_tracker(const std::string& title, const std::vector<std::string>& elements,
-                              const std::vector<std::string>& names, const std::vector<std::string>& locations);
+                              const std::vector<std::string>& choices, const std::vector<std::string>& details,
+                              const std::vector<std::string>& locations, bool show_all);
 bool android_set_treasure(const std::string& area, const std::string& progress, const std::vector<std::string>& rows);
 // Rows in formation order. A nonzero target identifies a row in the open picker.
 // For a ranged move, bit i of affected_rows marks row i. HP is empty when hidden.
@@ -86,6 +87,8 @@ struct CompanionPartyRequest {
     bool confirm = false;
 };
 struct CompanionMapRequest { int location = 0, route = -1; }; // route zero returns to the party
+bool android_read_djinn_event(const SDL_Event& event);
+int android_take_djinn_show_all();
 bool android_read_map_event(const SDL_Event& event);
 CompanionMapRequest android_take_map_request();
 bool android_read_party_event(const SDL_Event& event);

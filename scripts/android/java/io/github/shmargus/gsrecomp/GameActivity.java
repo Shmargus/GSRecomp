@@ -50,7 +50,7 @@ public class GameActivity extends CompanionActivity {
     private String[] shortcutNames = {};
     private int selectedMember = -1, fieldSession;
     private DjinnTrackerView.Snapshot djinn;
-    private int selectedElement = -1;
+    private int selectedDjinni; // Element-major tracker slot, retained with the game session.
     private CompanionJournalView.Page journalPage = CompanionJournalView.Page.Djinn;
     private String treasureArea = "", treasureProgress = "";
     private String[] treasureRows = {};
@@ -71,10 +71,11 @@ public class GameActivity extends CompanionActivity {
 
     // A game owns its snapshot and selection while displays come and go.
     // Native publishes copied, element-major rows using the same text as Menu > Trackers.
-    public void setDjinnTracker(String title, String[] elements, String[] names, String[] locations) {
+    public void setDjinnTracker(String title, String[] elements, String[] choices, String[] details,
+                                String[] locations, boolean showAll) {
         runOnUiThread(() -> {
-            djinn = new DjinnTrackerView.Snapshot(title, elements, names, locations);
-            if (companionView != null) companionView.djinn(djinn, selectedElement);
+            djinn = new DjinnTrackerView.Snapshot(title, elements, choices, details, locations, showAll);
+            if (companionView != null) companionView.djinn(djinn, selectedDjinni);
         });
     }
 
@@ -225,7 +226,7 @@ public class GameActivity extends CompanionActivity {
         view.audio(volume, mute, maxVolume);
         view.display(displayState);
         view.settingsPage(settingsPage);
-        view.djinn(djinn, selectedElement);
+        view.djinn(djinn, selectedDjinni);
         view.treasure(treasureArea, treasureProgress, treasureRows);
         view.journalPage(journalPage);
         view.map(area, chartLocation, chart, markerX, markerY, markerFacing, mapPins, pinLabels, junctions);
@@ -237,10 +238,10 @@ public class GameActivity extends CompanionActivity {
             selectedTab = tab;
             if (companionView != null) companionView.tab(tab);
             Log.d(TAG, "Companion selected " + tab);
-        }, this::selectMember, element -> {
-            selectedElement = element;
-            if (companionView != null) companionView.djinn(djinn, element);
-            Log.d(TAG, "Companion selected element=" + element);
+        }, this::selectMember, slot -> {
+            selectedDjinni = slot;
+            if (companionView != null) companionView.djinn(djinn, slot);
+            Log.d(TAG, "Companion selected Djinni slot=" + slot);
         }, page -> {
             journalPage = page;
             if (companionView != null) companionView.journalPage(page);
