@@ -32,6 +32,9 @@ final class CompanionView extends LinearLayout {
     private CompanionMapView exploration;
     private CompanionBattleView battle;
     private CompanionScrollView monsters;
+    private CompanionBattleChoices monsterChoices;
+    private CompanionPartyView.Member[] roster = {};
+    private int listActor = -1;
     private boolean inBattle;
     private CompanionJournalView journal;
 
@@ -85,10 +88,15 @@ final class CompanionView extends LinearLayout {
         exploration = new CompanionMapView(c, skin, viewport);
         addView(exploration, -1, -1);
         monsters = new CompanionScrollView(c);
+        LinearLayout encounter = new LinearLayout(c);
+        encounter.setOrientation(VERTICAL);
         battle = new CompanionBattleView(monsters, skin);
+        monsterChoices = new CompanionBattleChoices(monsters, skin);
         int pad = CompanionSkin.dp(c, 8);
-        battle.setPadding(pad, pad, pad, pad);
-        monsters.addView(battle);
+        encounter.setPadding(pad, pad, pad, pad);
+        encounter.addView(battle, -1, -2);
+        encounter.addView(monsterChoices, -1, -2);
+        monsters.addView(encounter);
         addView(monsters, -1, -1);
         party = new CompanionPartyView(c, skin, selectMember);
         addView(party, -1, -1);
@@ -137,10 +145,24 @@ final class CompanionView extends LinearLayout {
     }
 
     void setBattleList(int kind, int actor, int cursor, int firstKey, String[] names, int[] listMembers) {
+        listActor = actor;
+        if (monsterChoices != null) {
+            monsterChoices.show(kind, cursor, firstKey, names);
+            monsterChoices.heading(actorName());
+            if (cursor >= 0 && names.length > 0) monsterChoices.reveal(cursor);
+        }
         if (party != null) party.setBattleList(kind, actor, cursor, firstKey, names, listMembers);
     }
 
+    private String actorName() {
+        for (CompanionPartyView.Member member : roster)
+            if (member.id == listActor) return member.name;
+        return "";
+    }
+
     void party(CompanionPartyView.Member[] members, int selectedId, int field, int[] shortcutWords, String[] shortcutNames) {
+        roster = members;
+        if (monsterChoices != null) monsterChoices.heading(actorName());
         if (party != null) {
             party.setShortcuts(shortcutWords, shortcutNames);
             party.show(members, selectedId, field);

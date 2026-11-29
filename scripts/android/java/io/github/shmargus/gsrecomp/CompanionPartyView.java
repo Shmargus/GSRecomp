@@ -165,7 +165,7 @@ final class CompanionPartyView extends CompanionScrollView {
     private Member[] members = {};
     private int selectedId = -1, field;
     private Member targeting;
-    private final LinearLayout battleList;
+    private final CompanionBattleChoices battleList;
     private final CompanionBattleView enemies;
     private int listActor = -1, listCursor = -1, firstListKey;
     private int[] listMembers = {};
@@ -269,10 +269,7 @@ final class CompanionPartyView extends CompanionScrollView {
         skin.text((TextView) header.getChildAt(1), skin.hp, true);
         skin.text((TextView) header.getChildAt(2), skin.pp, true);
         header.setAccessibilityHeading(true);
-        battleList = new LinearLayout(context);
-        battleList.setOrientation(LinearLayout.VERTICAL);
-        battleList.setVisibility(GONE);
-        addListText(battleList, skin.psynergy);
+        battleList = new CompanionBattleChoices(this, skin);
         panel.addView(battleList);
     }
 
@@ -915,9 +912,6 @@ final class CompanionPartyView extends CompanionScrollView {
         list.addView(label);
     }
 
-    // Values from companion_battle_list::Kind.
-    private static final int BATTLE_ITEM = 2, BATTLE_DJINN = 3, BATTLE_SUMMON = 4, BATTLE_COMMAND = 5;
-
     private int memberListIndex(int id) {
         for (int i = 0; i < listMembers.length; i++)
             if (listMembers[i] == id) return i;
@@ -926,40 +920,17 @@ final class CompanionPartyView extends CompanionScrollView {
 
     void setBattleList(int kind, int actor, int cursor, int firstKey, String[] names, int[] listMembers) {
         if (firstKey != firstListKey) {
-            cancelTap();
             firstListKey = firstKey;
             // Put encounter-wide choices above the browsable roster. An actor's list follows their row.
-            if (kind == BATTLE_COMMAND && actor < 0) columns.bringToFront();
+            if (kind == CompanionBattleChoices.COMMAND && actor < 0) columns.bringToFront();
             else battleList.bringToFront();
-            String heading;
-            switch (kind) {
-                case BATTLE_ITEM: heading = skin.items; break;
-                case BATTLE_DJINN: heading = skin.djinn; break;
-                case BATTLE_SUMMON: heading = skin.summon; break;
-                default: heading = skin.psynergy;
-            }
-            TextView title = (TextView) battleList.getChildAt(0);
-            title.setVisibility(kind == BATTLE_COMMAND ? GONE : VISIBLE);
-            setText(title, heading, false);
-            battleList.removeViews(1, battleList.getChildCount() - 1);
-            for (int i = 0; i < names.length; i++) {
-                int key = firstKey - i;
-                TextView row = skin.label(getContext(), 18, true);
-                onTap(row, v -> {
-                    if (firstListKey == firstKey && v.isShown()) CompanionView.requestBattleTarget(key);
-                });
-                battleList.addView(row);
-            }
         }
+        battleList.show(kind, cursor, firstKey, names);
+        battleList.heading("");
         listActor = actor;
         listCursor = cursor;
         this.listMembers = listMembers;
         if (cursor >= 0) targeting = null;
-        for (int i = 0; i < names.length; i++) {
-            TextView row = (TextView) battleList.getChildAt(1 + i);
-            row.setSelected(i == cursor);
-            setText(row, names[i], i == cursor);
-        }
         show(members, selectedId, field);
         if (cursor >= 0) revealBattleTarget();
     }
@@ -1039,7 +1010,6 @@ final class CompanionPartyView extends CompanionScrollView {
         boolean fieldHeal = targeting != null && requiredTarget == HEAL_PARTY;
         if (fieldHeal) setText(cast, targetedSpell == 0 ? skin.use : skin.cast, true);
         cast.setVisibility(fieldHeal ? VISIBLE : GONE);
-        battleList.setVisibility(listCursor >= 0 && !choosingMember ? VISIBLE : GONE);
         boolean previewRecovery = aiming && (recovery == REVIVE || recovery == CURE_POISON);
         if (aiming && !previewRecovery) setText(prompt, skin.chooseHero, true);
         boolean recoveryList = recoveryOpen && targeting == null;
@@ -1128,8 +1098,10 @@ final class CompanionPartyView extends CompanionScrollView {
         if (table == null || !isShown()) return;
         View row;
         if (listMembers.length > 0) row = table.findViewWithTag(listMembers[listCursor]);
-        else if (listCursor >= 0) row = battleList.getChildAt(1 + listCursor);
-        else if (allyCursor >= 0) row = table.findViewWithTag(allyCursor);
+        else if (listCursor >= 0) {
+            battleList.reveal(listCursor);
+            return;
+        } else if (allyCursor >= 0) row = table.findViewWithTag(allyCursor);
         else return;
         if (row != null) row.post(() -> {
             if (row.isSelected() && row.isShown())

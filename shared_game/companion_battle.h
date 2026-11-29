@@ -27,7 +27,7 @@ using AllyTargets = std::array<int, hp::kPartyUnits>;
 enum class Recovery { None, CurePoison = 3, Revive = 5 };
 
 struct Battle {
-    std::array<Enemy, kSlots> enemies{};
+    std::array<Enemy, battle_retarget::kListMax> enemies{};
     unsigned count = 0;
     int selected = -1;
     int affected_rows = 0;
@@ -159,14 +159,17 @@ inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t e
             battle.ally_cursor = cursor;
             std::copy_n(targets.begin(), hp::kPartyUnits, battle.ally_targets.begin());
         }
-        for (int i = 0; i < battle_retarget::kListMax && battle.count < kSlots; ++i) {
+        for (int i = 0; i < battle_retarget::kListMax; ++i) {
             const auto unit = bus.read16(context + battle_retarget::kEnemyList + 2 * i);
             if (unit == 0xFF) break;
+            // Range counts formation positions, including the 0xFE left by a fallen enemy.
+            // Keep an empty name and an untappable slot until the game's end marker.
+            auto& enemy = battle.enemies[battle.count++];
+            if (show_hp) enemy.maximum = 0;
             if (unit < hp::kFirstEnemy || unit > hp::kLastEnemy) continue;
             const auto record = base + (unit - hp::kFirstEnemy) * hp::kUnitStride;
             const auto current = bus.read16(record + hp::kCurrentHpOffset);
             if (!current) continue;
-            auto& enemy = battle.enemies[battle.count];
             if (enemy_picker) enemy.target = targets[unit - hp::kFirstEnemy];
             for (unsigned j = 0; j + 1 < enemy.name.size(); ++j) {
                 enemy.name[j] = static_cast<char>(bus.read8(record + j));
@@ -176,10 +179,9 @@ inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t e
                 enemy.maximum = bus.read16(record + hp::kMaxHpOffset);
                 enemy.current = std::min<int>(current, enemy.maximum);
             }
-            if (unit == center) battle.selected = static_cast<int>(battle.count);
+            if (unit == center) battle.selected = i;
             if (enemy_picker && (preview.units & (1u << (unit - hp::kFirstEnemy))))
-                battle.affected_rows |= 1 << battle.count;
-            ++battle.count;
+                battle.affected_rows |= 1 << i;
         }
     }
 
