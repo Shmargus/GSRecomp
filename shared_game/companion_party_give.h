@@ -32,35 +32,42 @@ struct Bag {
     bool operator==(const Bag&) const = default;
 };
 
+// Seal shops interpret the price halfword as signed, Age shops as unsigned.
+inline int shop_price(gba::GbaBus& bus, std::uint32_t row) {
+    const auto price = bus.read16(row);
+    return radial::game->give.class_items ? int(price) : int(std::int16_t(price));
+}
+
+inline Item read_item(gba::GbaBus& bus, std::uint16_t word) {
+    Item item;
+    item.word = word;
+    const auto* game = save_editor::state.game;
+    if (!game || !game->items || !item.id() || item.id() > game->items->last_item) return item;
+    const auto row = game->items->item_table + item.id() * random_weapons::kRecordSize;
+    item.type = bus.read8(row + random_weapons::kType);
+    item.flags = bus.read8(row + 3);
+    item.use = bus.read8(row + random_weapons::kUse);
+    // Both merchants quote a quarter of the live item price. A worn
+    // cursed item has to be removed before the merchant accepts it.
+    if ((item.word & 0x400) && item.use == random_weapons::kUsable &&
+        !(item.equipped() && (item.flags & 2)))
+        item.repair_cost = shop_price(bus, row) / 4;
+    item.wearers = bus.read16(row + random_weapons::kMask);
+    if (item.wearers) {
+        item.attack = static_cast<std::int16_t>(bus.read16(row + random_weapons::kAttack));
+        item.defense = bus.read8(row + random_weapons::kDefense);
+    }
+    item.valid = true;
+    return item;
+}
+
 inline Bag read_bag(gba::GbaBus& bus, unsigned member) {
     Bag bag;
     const auto record = radial::record(member);
     // These are the character identity fields used by the stock Equip check.
     bag.wearer = radial::game->give.class_items ? bus.read16(record + 0x14A) : bus.read8(record + 0x128);
-    const auto* game = save_editor::state.game;
-    for (unsigned i = 0; i < kItemSlots; ++i) {
-        auto& item = bag.slots[i];
-        item.word = random_weapons::item_slot(bus, record, i);
-        if (!game || !game->items || !item.id() || item.id() > game->items->last_item) continue;
-        const auto row = game->items->item_table + item.id() * random_weapons::kRecordSize;
-        item.type = bus.read8(row + random_weapons::kType);
-        item.flags = bus.read8(row + 3);
-        item.use = bus.read8(row + random_weapons::kUse);
-        // Both merchants quote a quarter of the live item price. A worn
-        // cursed item has to be removed before the merchant accepts it.
-        if ((item.word & 0x400) && item.use == random_weapons::kUsable &&
-            !(item.equipped() && (item.flags & 2))) {
-            // Seal reads a signed price halfword here, Age an unsigned one.
-            const auto price = bus.read16(row);
-            item.repair_cost = (radial::game->give.class_items ? int(price) : int(std::int16_t(price))) / 4;
-        }
-        item.wearers = bus.read16(row + random_weapons::kMask);
-        if (item.wearers) {
-            item.attack = static_cast<std::int16_t>(bus.read16(row + random_weapons::kAttack));
-            item.defense = bus.read8(row + random_weapons::kDefense);
-        }
-        item.valid = true;
-    }
+    for (unsigned i = 0; i < kItemSlots; ++i)
+        bag.slots[i] = read_item(bus, random_weapons::item_slot(bus, record, i));
     return bag;
 }
 

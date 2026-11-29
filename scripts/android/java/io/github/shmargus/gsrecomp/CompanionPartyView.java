@@ -14,6 +14,17 @@ import java.util.Arrays;
 import java.util.function.IntConsumer;
 
 final class CompanionPartyView extends CompanionScrollView {
+    static final class ShopWeapon {
+        final int session, recipient;
+        final String[] rows;
+
+        ShopWeapon(int session, int recipient, String[] rows) {
+            this.session = session;
+            this.recipient = recipient;
+            this.rows = rows;
+        }
+    }
+
     static final class Member {
         static final int INVENTORY_SLOTS = 15;
         private static final int ITEMS_OFFSET = 6;
@@ -98,7 +109,8 @@ final class CompanionPartyView extends CompanionScrollView {
     private final IntConsumer selectMember;
     private final TextView empty, prompt, cast, cancel, changeOrder, recover, equipment, recentGear;
     private final LinearLayout targetBar, giveChoices;
-    private final LinearLayout shortcutPanel, repairs;
+    private final LinearLayout shortcutPanel, repairs, weaponChoices;
+    private ShopWeapon shopWeapon;
     private int repairSession, repairOwner = -1;
     private final TextView[] shoulderButtons = new TextView[2];
     private int[] shortcutWords = {};
@@ -176,6 +188,7 @@ final class CompanionPartyView extends CompanionScrollView {
     private static native void requestDjinnTransfer(int field, int member, int target, int offered, int returned,
                                                     int ticket, boolean confirm);
     private static native void requestDjinni(int field, int member, int djinni, boolean set);
+    private static native void requestBuyer(int session, int member);
     private static native void requestRepair(int session, int member, int slot, int word);
     private static native void requestGear(int field, int member, int slot, int word, int oldSlot, int oldWord);
     private static native void requestGive(int field, int member, int target, int slot, int word,
@@ -221,6 +234,9 @@ final class CompanionPartyView extends CompanionScrollView {
         enemies = new CompanionBattleView(this, skin);
         enemies.setVisibility(GONE);
         panel.addView(enemies);
+        weaponChoices = new LinearLayout(context);
+        weaponChoices.setOrientation(LinearLayout.VERTICAL);
+        panel.addView(weaponChoices);
         repairs = new LinearLayout(context);
         repairs.setOrientation(LinearLayout.VERTICAL);
         panel.addView(repairs);
@@ -656,6 +672,32 @@ final class CompanionPartyView extends CompanionScrollView {
         }
         repairSession = session;
         repairOwner = owner;
+    }
+
+    void setShopWeapon(ShopWeapon offer, Member[] party) {
+        if (shopWeapon == offer) return;
+        boolean entering = shopWeapon == null || shopWeapon.rows.length == 0;
+        boolean moved = entering || offer.session != shopWeapon.session || offer.recipient != shopWeapon.recipient;
+        shopWeapon = offer;
+        weaponChoices.removeAllViews();
+        if (offer.rows.length == 0) return;
+        cancelTap();
+        if (entering) scrollTo(0, 0);
+        addListText(weaponChoices, offer.rows[0]);
+        if (offer.session == 0) addListText(weaponChoices, "A · " + skin.chooseHero);
+        for (int i = 0; i < party.length; i++) {
+            String label = offer.rows[i + 1];
+            if (label.isEmpty()) continue;
+            if (offer.session == 0) {
+                addListText(weaponChoices, label);
+            } else {
+                int hero = party[i].id;
+                TextView row = choiceButton(label, () -> requestBuyer(offer.session, hero));
+                row.setSelected(hero == offer.recipient);
+                weaponChoices.addView(row);
+                if (moved && row.isSelected()) revealSelectedRow(row);
+            }
+        }
     }
 
     private void showRepairs(Member[] party) {
@@ -1203,8 +1245,9 @@ final class CompanionPartyView extends CompanionScrollView {
         setText(cancel, orderMembers != null || recoveryList ? skin.done : skin.cancel, false);
         cancel.setVisibility(aiming || switching || previewHeal ? GONE : VISIBLE);
         boolean fieldChoice = equipmentOpen || recoveryOpen || targeting != null || gift != null || transfer != null || orderMembers != null;
-        repairs.setVisibility(!inBattle && !battleChoice && !fieldChoice && shoulder < 0 ? VISIBLE : GONE);
-        shortcutPanel.setVisibility(members.length != 0 && !inBattle && !battleChoice && !fieldChoice ? VISIBLE : GONE);
+        boolean comparingWeapon = shopWeapon != null && shopWeapon.rows.length != 0;
+        repairs.setVisibility(!comparingWeapon && !inBattle && !battleChoice && !fieldChoice && shoulder < 0 ? VISIBLE : GONE);
+        shortcutPanel.setVisibility(!comparingWeapon && members.length != 0 && !inBattle && !battleChoice && !fieldChoice ? VISIBLE : GONE);
         boolean canAssign = field != 0 && shortcutWords.length > 2;
         for (int i = 0; i < shoulderButtons.length && i < shortcutNames.length; i++) {
             String name = shortcutNames[i].isEmpty() ? skin.none : shortcutNames[i];
@@ -1225,7 +1268,7 @@ final class CompanionPartyView extends CompanionScrollView {
         if (equipmentOpen && !givingToMember && shownEquipmentMembers != members) showEquipment();
         boolean choosingDetails = equipmentOpen || recoveryList || givingToMember || orderMembers != null || shoulder >= 0;
         giveChoices.setVisibility(choosingDetails ? VISIBLE : GONE);
-        table.setVisibility(members.length == 0 || choosingDetails ? GONE : VISIBLE);
+        table.setVisibility(comparingWeapon || members.length == 0 || choosingDetails ? GONE : VISIBLE);
         int childCount = 1 + 2 * members.length; // header, then a row and details for each member
         while (table.getChildCount() < childCount) addMember();
         if (table.getChildCount() > childCount)
@@ -1294,7 +1337,11 @@ final class CompanionPartyView extends CompanionScrollView {
             return;
         } else if (allyCursor >= 0) row = table.findViewWithTag(allyCursor);
         else return;
-        if (row != null) row.post(() -> {
+        if (row != null) revealSelectedRow(row);
+    }
+
+    private static void revealSelectedRow(View row) {
+        row.post(() -> {
             if (row.isSelected() && row.isShown())
                 row.requestRectangleOnScreen(new Rect(0, 0, row.getWidth(), row.getHeight()), true);
         });

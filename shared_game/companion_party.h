@@ -32,6 +32,9 @@ struct Member : Status {
 struct Party {
     std::array<Member, 8> members{};
     int field = 0, recent_slot = -1, repair_session = 0, repair_owner = -1;
+    companion_shop::WeaponOffer offer;
+    give::Item weapon;
+    int price = 0;
     std::array<std::uint16_t, 2> shortcuts{};
     std::array<int, kRevive - kAura + 1> recovery_costs{};
     unsigned count = 0;
@@ -122,6 +125,18 @@ inline std::string item_label(gba::GbaBus& bus, std::uint16_t word, bool show_co
     return label;
 }
 
+inline std::string compare_weapon(gba::GbaBus& bus, const give::Bag& bag, const give::Item& weapon) {
+    const int slot = give::replacement_slot(bag, weapon);
+    const give::Item worn = slot < 0 ? give::Item{} : bag.slots[slot];
+    std::string label = slot < 0 ? gbarecomp::ui_text("(none)") : item_label(bus, worn.word, false);
+    label += tracker_text::format("\n%s %d", gbarecomp::ui_text("Weapon Attack"), worn.attack);
+    if (!give::can_wear(bag, weapon)) label += std::string(" · ") + gbarecomp::ui_text("Cannot equip");
+    else if (slot >= 0 && !worn.movable()) label += std::string(" · ") + gbarecomp::ui_text("Locked");
+    else label += tracker_text::format(" → %d (%+d)", weapon.attack, weapon.attack - worn.attack);
+    if (give::capacity(bag, weapon) < 1) label += std::string(" · ") + gbarecomp::ui_text("Bag full");
+    return label;
+}
+
 inline void publish_battle_list(gba::GbaBus& bus) {
     const auto& picker = companion_battle_list::current;
     static companion_battle_list::Picker last;
@@ -170,6 +185,12 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     publish_battle_list(bus);
     Party party;
     party.field = field_session();
+    party.offer = companion_shop::weapon;
+    if (party.offer.id) {
+        party.weapon = give::read_item(bus, party.offer.id);
+        const auto* items = save_editor::state.game->items;
+        party.price = give::shop_price(bus, items->item_table + party.offer.id * random_weapons::kRecordSize);
+    }
     party.repair_session = companion_shop::session;
     party.repair_owner = party.repair_session ? companion_shop::owner : -1;
     if (const auto* profile = radial_psynergy::game)
@@ -217,6 +238,12 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     std::vector<std::string> names, bags, psynergy, status, djinn_names, recovery_text;
     std::vector<int> records;
     std::vector<int> shortcut_words(party.shortcuts.begin(), party.shortcuts.end());
+    CompanionShopWeapon shop{party.offer.session, party.offer.recipient, {}};
+    if (party.offer.id) {
+        auto& title = shop.rows.emplace_back(item_label(bus, party.offer.id, false) +
+            tracker_text::format(" · %d %s", party.price, gbarecomp::ui_text("Coins")));
+        if (party.weapon.flags & 2) title += std::string(" · ") + gbarecomp::ui_text("Locks when equipped");
+    }
     std::vector<std::string> shortcut_names;
     for (const unsigned word : party.shortcuts) {
         auto& label = shortcut_names.emplace_back();
@@ -228,6 +255,10 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     for (unsigned i = 0; i < party.count; ++i) {
         const auto& member = party.members[i];
         names.push_back(tracker_text::utf8(member.name.data()));
+        if (party.offer.id) {
+            shop.rows.push_back(party.offer.roster & (1u << member.id) ?
+                names.back() + " · " + compare_weapon(bus, member.bag, party.weapon) : "");
+        }
         auto& summary = status.emplace_back();
         if (const auto* sheet = run_sheet::state.game)
             summary = command_name(bus, sheet->class_name_text + member.character_class) + "   ";
@@ -322,7 +353,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         }
     }
     if (android_set_party(party.field, party.repair_session, party.repair_owner, names, records, bags, psynergy, status, djinn_names,
-                          shortcut_words, shortcut_names, recovery_text)) {
+                          shortcut_words, shortcut_names, recovery_text, shop)) {
         last = party;
         epoch = g_runtime_state_epoch;
     }
