@@ -127,14 +127,16 @@ bool android_set_djinn_tracker(const std::string& title, const std::vector<std::
         });
 }
 
-bool android_set_treasure(const std::string& area, const std::string& progress, const std::vector<std::string>& rows) {
-    return companion_call("setTreasure", "(Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;)V",
+bool android_set_treasure(int location, const std::string& area, const std::string& progress,
+                          const std::vector<std::string>& rows, const std::vector<int>& keys, int selected, bool open_map) {
+    return companion_call("setTreasure", "(ILjava/lang/String;Ljava/lang/String;[Ljava/lang/String;[IIZ)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto name = env->NewStringUTF(area.c_str());
             auto count = name ? env->NewStringUTF(progress.c_str()) : nullptr;
             auto type = count ? env->FindClass("java/lang/String") : nullptr;
             auto entries = type ? strings(env, type, rows) : nullptr;
-            if (entries) env->CallVoidMethod(activity, method, name, count, entries);
+            auto ids = entries ? integers(env, keys) : nullptr;
+            if (ids) env->CallVoidMethod(activity, method, location, name, count, entries, ids, selected, jboolean(open_map));
         });
 }
 
@@ -235,7 +237,7 @@ namespace {
 // The launcher loads the game engine in the same process. Both use the
 // same SDL queue, even though Java calls into libmain and the game pumps
 // events in its own library. Other SDL_USEREVENT producers use code zero.
-enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleTarget, PartyGive, PartyDjinni, PartyTransfer, PartyReorder, BrowseMap, SetDjinnShowAll };
+enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleTarget, PartyGive, PartyDjinni, PartyTransfer, PartyReorder, BrowseMap, SetDjinnShowAll, BrowseTreasure };
 
 void push_command(int command, jint value = 0) {
     SDL_Event event{};
@@ -394,9 +396,22 @@ Java_io_github_shmargus_gsrecomp_CompanionMapView_requestDoorway(JNIEnv*, jclass
     SDL_PushEvent(&event);
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_shmargus_gsrecomp_CompanionJournalView_browseTreasure(JNIEnv*, jclass, jboolean visible) {
+    push_command(BrowseTreasure, visible ? 1 : 0);
+}
+
+static bool browsing_treasure = false;
+bool android_browsing_treasure() { return browsing_treasure; }
+
 static CompanionMapRequest pending_map;
 bool android_read_map_event(const SDL_Event& event) {
-    if (event.type != SDL_USEREVENT || event.user.code != BrowseMap) return false;
+    if (event.type != SDL_USEREVENT) return false;
+    if (event.user.code == BrowseTreasure) {
+        browsing_treasure = event.user.data1 != nullptr;
+        return true;
+    }
+    if (event.user.code != BrowseMap) return false;
     pending_map = {static_cast<int>(event.user.windowID), static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data1))};
     return true;
 }

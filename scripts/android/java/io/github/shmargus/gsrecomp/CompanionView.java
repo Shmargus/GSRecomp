@@ -121,6 +121,7 @@ final class CompanionView extends LinearLayout {
         exploration.setVisibility(selected == Tab.Map && !inBattle ? VISIBLE : GONE);
         monsters.setVisibility(selected == Tab.Map && inBattle ? VISIBLE : GONE);
         party.setVisibility(selected == Tab.Party ? VISIBLE : GONE);
+        if (selected == Tab.Journal && journal.getVisibility() != VISIBLE) journal.revealTreasure();
         journal.setVisibility(selected == Tab.Journal ? VISIBLE : GONE);
         settings.setVisibility(selected == Tab.Settings ? VISIBLE : GONE);
     }
@@ -202,7 +203,7 @@ final class CompanionView extends LinearLayout {
         if (journal != null) journal.page(page);
     }
 
-    void treasure(String area, String progress, String[] rows) {
-        if (journal != null) journal.treasure(area, progress, rows);
+    void treasure(CompanionJournalView.Treasure data) {
+        if (journal != null) journal.treasure(data);
     }
 }

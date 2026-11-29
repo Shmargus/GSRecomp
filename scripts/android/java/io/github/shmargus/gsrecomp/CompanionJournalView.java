@@ -2,7 +2,7 @@ package io.github.shmargus.gsrecomp;
 
 import android.content.Context;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
+import android.view.Gravity;
 import android.widget.TextView;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
@@ -10,10 +10,28 @@ import java.util.function.IntConsumer;
 final class CompanionJournalView extends LinearLayout {
     enum Page { Djinn, Treasure }
 
+    static final class Treasure {
+        final int location, selected;
+        final String area, progress;
+        final String[] labels;
+        final int[] keys;
+
+        Treasure(int location, String area, String progress, String[] labels, int[] keys, int selected) {
+            this.location = location;
+            this.area = area;
+            this.progress = progress;
+            this.labels = labels;
+            this.keys = keys;
+            this.selected = selected;
+        }
+    }
+
+    private static native void browseTreasure(boolean visible);
+
     private final CompanionSkin skin;
     private final TextView djinnButton, treasureButton, area, progress;
     private final DjinnTrackerView djinn;
-    private final ScrollView treasure;
+    private final CompanionScrollView treasure;
     private final LinearLayout rows;
 
     CompanionJournalView(Context context, CompanionSkin skin, Consumer<Page> select, IntConsumer slot) {
@@ -30,7 +48,12 @@ final class CompanionJournalView extends LinearLayout {
         treasureButton.setOnClickListener(v -> select.accept(Page.Treasure));
         djinn = new DjinnTrackerView(context, skin, slot);
         addView(djinn, -1, -1);
-        treasure = new ScrollView(context);
+        treasure = new CompanionScrollView(context) {
+            @Override public void onVisibilityAggregated(boolean visible) {
+                super.onVisibilityAggregated(visible);
+                browseTreasure(visible);
+            }
+        };
         addView(treasure, -1, -1);
         LinearLayout list = new LinearLayout(context);
         list.setOrientation(VERTICAL);
@@ -62,16 +85,33 @@ final class CompanionJournalView extends LinearLayout {
         djinn.show(data, slot);
     }
 
-    void treasure(String name, String count, String[] labels) {
-        if (!name.contentEquals(area.getText())) treasure.scrollTo(0, 0);
-        skin.text(area, name, true);
-        skin.text(progress, count, false);
+    void treasure(Treasure data) {
+        if (data == null) return;
+        if (!data.area.contentEquals(area.getText())) treasure.scrollTo(0, 0);
+        skin.text(area, data.area, true);
+        skin.text(progress, data.progress, false);
         rows.removeAllViews();
-        for (String label : labels) {
-            TextView row = skin.label(getContext(), 16, false);
-            skin.text(row, label, false);
-            row.setPadding(0, 0, 0, CompanionSkin.dp(getContext(), 6));
+        for (int i = 0; i < data.keys.length; i++) {
+            int key = data.keys[i];
+            boolean chosen = key != 0 && Math.abs(key) == data.selected;
+            TextView row = skin.label(getContext(), 16, key > 0);
+            String label = data.labels[i];
+            if (key > 0) {
+                label += "  → " + skin.map;
+                row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                treasure.onTap(row, v -> CompanionMapView.requestDoorway(data.location, key));
+            } else {
+                int inset = CompanionSkin.dp(getContext(), 6);
+                row.setPadding(0, key == 0 ? inset : 0, 0, inset);
+                row.setAccessibilityHeading(key == 0);
+            }
+            row.setSelected(chosen);
+            skin.text(row, label, chosen || key > 0);
             rows.addView(row);
         }
+    }
+
+    void revealTreasure() {
+        treasure.scrollTo(0, 0);
     }
 }

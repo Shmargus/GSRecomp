@@ -52,8 +52,7 @@ public class GameActivity extends CompanionActivity {
     private DjinnTrackerView.Snapshot djinn;
     private int selectedDjinni; // Element-major tracker slot, retained with the game session.
     private CompanionJournalView.Page journalPage = CompanionJournalView.Page.Djinn;
-    private String treasureArea = "", treasureProgress = "";
-    private String[] treasureRows = {};
+    private CompanionJournalView.Treasure treasure;
 
     @Override
     protected String part() { return "game"; }
@@ -79,12 +78,12 @@ public class GameActivity extends CompanionActivity {
         });
     }
 
-    public void setTreasure(String area, String progress, String[] rows) {
+    public void setTreasure(int location, String area, String progress, String[] rows, int[] keys, int selected, boolean openMap) {
         runOnUiThread(() -> {
-            treasureArea = area;
-            treasureProgress = progress;
-            treasureRows = rows;
-            if (companionView != null) companionView.treasure(area, progress, rows);
+            treasure = new CompanionJournalView.Treasure(location, area, progress, rows, keys, selected);
+            if (companionView != null) companionView.treasure(treasure);
+            if (openMap && selectedTab == CompanionView.Tab.Journal && journalPage == CompanionJournalView.Page.Treasure)
+                selectTab(CompanionView.Tab.Map);
         });
     }
 
@@ -227,18 +226,20 @@ public class GameActivity extends CompanionActivity {
         view.display(displayState);
         view.settingsPage(settingsPage);
         view.djinn(djinn, selectedDjinni);
-        view.treasure(treasureArea, treasureProgress, treasureRows);
+        view.treasure(treasure);
         view.journalPage(journalPage);
         view.map(area, chartLocation, chart, markerX, markerY, markerFacing, mapPins, pinLabels, junctions);
     }
 
+    private void selectTab(CompanionView.Tab tab) {
+        selectedTab = tab;
+        if (companionView != null) companionView.tab(tab);
+        Log.d(TAG, "Companion selected " + tab);
+    }
+
     @Override
     protected View createCompanionContent(Context context) {
-        CompanionView view = new CompanionView(context, mapViewport, tab -> {
-            selectedTab = tab;
-            if (companionView != null) companionView.tab(tab);
-            Log.d(TAG, "Companion selected " + tab);
-        }, this::selectMember, slot -> {
+        CompanionView view = new CompanionView(context, mapViewport, this::selectTab, this::selectMember, slot -> {
             selectedDjinni = slot;
             if (companionView != null) companionView.djinn(djinn, slot);
             Log.d(TAG, "Companion selected Djinni slot=" + slot);

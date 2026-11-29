@@ -15,7 +15,10 @@ void android_set_frame_rate(double hz);
 bool android_set_djinn_tracker(const std::string& title, const std::vector<std::string>& elements,
                               const std::vector<std::string>& choices, const std::vector<std::string>& details,
                               const std::vector<std::string>& locations, bool show_all);
-bool android_set_treasure(const std::string& area, const std::string& progress, const std::vector<std::string>& rows);
+// Positive keys start chest routes. Passive rows keep the negated key, and chamber headings use zero.
+bool android_set_treasure(int location, const std::string& area, const std::string& progress,
+                          const std::vector<std::string>& rows, const std::vector<int>& keys, int selected, bool open_map);
+bool android_browsing_treasure();
 // Rows in formation order. A nonzero target identifies a row in the open picker.
 // For a ranged move, bit i of affected_rows marks row i. HP is empty when hidden.
 // Ally keys and the group heal mask are indexed by character ID.
