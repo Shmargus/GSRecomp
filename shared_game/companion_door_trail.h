@@ -8,7 +8,8 @@
 #include <algorithm>
 #include <array>
 #include <compare>
-#include <set>
+#include <map>
+#include <vector>
 
 namespace gsr::companion_map {
 struct Threshold {
@@ -26,11 +27,17 @@ class DoorTrail {
     using Node = std::array<std::uint8_t, save_files::kDoorTrailRecordBytes>;
     static constexpr Digest root{};
     Digest tip{}, loaded{};
-    std::set<Threshold> crossed;
+    // Discovery order gives each chamber a stable number across save/load.
+    std::map<Threshold, int> crossed;
 
     static unsigned half(const std::uint8_t* p) { return p[0] | unsigned(p[1]) << 8; }
 
 public:
+    int number(Threshold door) const {
+        const auto it = crossed.find(door);
+        return it == crossed.end() ? 0 : it->second;
+    }
+    int next_number() const { return int(crossed.size()) + 1; }
     bool contains(Threshold door) const { return crossed.contains(door); }
 
     bool restore(gba::GbaBus& bus, bool force) {
@@ -44,14 +51,16 @@ public:
         if (id == root) return true;
         // Predecessors are stored before their children, even after a state
         // import. Ignore an incomplete trail (for example a .sav copied alone).
+        std::vector<Threshold> chain;
         const auto& save = bus.save();
         for (auto end = save.extension_size(); end >= save.extension_base_size() + sizeof(Node); end -= sizeof(Node)) {
             const auto* node = save.extension_data() + end - sizeof(Node);
             if (gba::sha1(node, sizeof(Node)).bytes != id) continue;
             const auto* door = node + id.size();
-            crossed.insert({half(door), half(door + 2), int(half(door + 4))});
+            chain.push_back({half(door), half(door + 2), int(half(door + 4))});
             std::copy_n(node, id.size(), id.begin());
             if (id == root) {
+                for (auto it = chain.rbegin(); it != chain.rend(); ++it) crossed.emplace(*it, next_number());
                 tip = loaded;
                 return true;
             }
@@ -61,7 +70,7 @@ public:
     }
 
     void mark(gba::GbaBus& bus, Threshold door) {
-        if (!crossed.insert(door).second) return;
+        if (!crossed.emplace(door, next_number()).second) return;
         auto* ref = bus.ewram_ptr() + offset;
         // Leave another mod's data alone if it uses this padding.
         if (!std::equal(tag.begin(), tag.end(), ref) &&

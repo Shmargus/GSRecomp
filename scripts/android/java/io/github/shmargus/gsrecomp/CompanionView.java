@@ -159,8 +159,9 @@ final class CompanionView extends LinearLayout {
         return exploration != null && exploration.isShown() && exploration.controllerMotion(event);
     }
 
-    void map(String name, int location, Bitmap art, int x, int y, int[] pins, String[] labels) {
-        if (exploration != null) exploration.show(name, location, art, x, y, pins, labels);
+    void map(String name, int location, Bitmap art, int x, int y, int[] pins, String[] labels,
+             CompanionMapView.JunctionMenu junctions) {
+        if (exploration != null) exploration.show(name, location, art, x, y, pins, labels, junctions);
     }
 
     void djinn(DjinnTrackerView.Snapshot data, int element) {

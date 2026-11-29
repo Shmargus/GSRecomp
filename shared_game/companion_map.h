@@ -3,13 +3,12 @@
 #pragma once
 #include "android_display.h"
 #include "companion_treasure.h"
-#include "companion_chamber_preview.h"
+#include "companion_junctions.h"
 #include "gba_bus.h"
 #include "gba_ppu.h"
 #include "runtime_bus_bridge.h"
 #include "treasure_tracker.h"
 #include <chrono>
-#include "companion_door_trail.h"
 
 namespace gsr::companion_map {
 struct Chart {
@@ -75,10 +74,13 @@ struct DoorHistory {
     int source = -1, arrival = -1;
     bool unloaded = false;
     Threshold departure{};
-    unsigned long long epoch = 0;
+    unsigned long long epoch = 0, revision = 0;
 
     void sync(gba::GbaBus& bus, bool title = false) {
-        if (trail.restore(bus, title || epoch != g_runtime_state_epoch)) source = arrival = -1;
+        if (trail.restore(bus, title || epoch != g_runtime_state_epoch)) {
+            source = arrival = -1;
+            ++revision;
+        }
         epoch = g_runtime_state_epoch;
     }
 
@@ -120,17 +122,7 @@ struct DoorHistory {
     void entered(gba::GbaBus& bus, const Game& game, int key, const std::vector<Doorway>& doors) {
         if (arrival != key) return;
         const unsigned room = unsigned(key) >> 16, route = unsigned(key) & 0xffff;
-        const Doorway* back = nullptr;
-        bool ambiguous = false;
-        for (const auto& d : doors) {
-            if (d.route != route) continue;
-            // Prefer the component at the stock spawn. A raised floor or
-            // long walk-in can leave only the route number to identify it.
-            if (!back || (d.entrance && !back->entrance)) {
-                back = &d;
-                ambiguous = false;
-            } else if (d.entrance == back->entrance) ambiguous = true;
-        }
+        const auto [back, ambiguous] = return_door(doors, route);
         if (!back) return; // The new field may still be placing its actors.
         arrival = -1;
         if (ambiguous) return;
@@ -148,6 +140,7 @@ struct MapPins {
     // x, y, kind, route for each label (chest, doorway, entrance).
     std::vector<int> markers;
     std::vector<std::string> labels;
+    CompanionMapMenu menu;
     bool operator==(const MapPins&) const = default;
 
     void add_doors(const std::vector<Doorway>& doors, unsigned room, const DoorHistory& history) {
@@ -189,6 +182,101 @@ struct MapPins {
                 break;
             }
         }
+    }
+};
+
+// Negative action IDs share the chart-keyed doorway request queue. The first
+// action is the header button. The remaining actions are destination rows.
+struct JunctionGuide {
+    enum { Open = -2, Close = -3, Stop = -4 };
+    JunctionRoutes routes;
+    int goal = 0, reached = 0, live_key = -1, next_number = 0;
+    bool choosing = false;
+    std::vector<Threshold> live_doors;
+    std::array<std::uint8_t, 512> flags{};
+    std::vector<std::string> names;
+
+    void choose(int action) {
+        if (action == Open) {
+            choosing = true;
+            live_key = -1;
+        } else if (action == Close || action == Stop) {
+            *this = {};
+        } else if (action < Stop && choosing) {
+            goal = Stop - action;
+            choosing = false;
+            reached = 0;
+        }
+    }
+
+    static std::string junction(int number) {
+        return std::string(gbarecomp::ui_text("Junction")) + " " + std::to_string(number);
+    }
+
+    void update(gba::GbaBus& bus, const Game& game, int key, const std::vector<Doorway>& doors,
+                const DoorTrail& trail, MapPins& pins) {
+        const unsigned room = unsigned(key) >> 16;
+        const int here = junction_number(room, doors, trail);
+        if (goal && goal == here) {
+            reached = goal;
+            goal = 0;
+        }
+        if (reached != here) reached = 0;
+        auto& caption = pins.menu.caption;
+        caption = here ? (reached ? "✓ " : "") + junction(here) : "";
+        if (!choosing && !goal) {
+            if (!doors.empty()) pins.menu.add(Open, gbarecomp::ui_text("Junctions"));
+            return;
+        }
+
+        std::vector<Threshold> visible;
+        for (const auto& d : doors) visible.push_back({room, d.route, d.first_cell});
+        const auto* bank = bus.ewram_ptr() + kFlagBank;
+        const bool restart = key != live_key || visible != live_doors || next_number != trail.next_number() ||
+                             !std::equal(flags.begin(), flags.end(), bank);
+        if (restart || routes.searching(goal)) {
+            ChamberReader reader(bus, game.file_table, treasure_tracker::game->room_records,
+                                 treasure_tracker::game->current_room, game.door_grid);
+            if (restart) {
+                routes.start(reader, trail, key, doors);
+                names.clear();
+                live_key = key;
+                live_doors = std::move(visible);
+                next_number = trail.next_number();
+                std::copy_n(bank, flags.size(), flags.begin());
+            }
+            routes.advance(reader, trail);
+            while (names.size() < routes.choices.size()) {
+                const auto& dest = routes.choices[names.size()];
+                auto name = area_name(bus, unsigned(dest.location) >> 16, dest.location & 0xffff, game.area_text);
+                if (!name.empty()) name += " · ";
+                names.push_back(name + junction(dest.number));
+            }
+        }
+        if (choosing) {
+            pins.menu.add(Close, gbarecomp::ui_text("Back"));
+            caption = gbarecomp::ui_text("Junctions");
+            for (std::size_t i = 0; i < names.size(); ++i)
+                pins.menu.add(Stop - routes.choices[i].number, names[i] + "\n" +
+                              gbarecomp::ui_text("Doorways left") + " " + std::to_string(routes.choices[i].distance));
+            if (names.empty()) caption = gbarecomp::ui_text(routes.searching() ? "Finding junctions…" : "No reachable junctions");
+            return;
+        }
+        pins.menu.add(Stop, gbarecomp::ui_text("End route"));
+        caption = "→ " + junction(goal);
+        for (const auto& dest : routes.choices) {
+            if (dest.number != goal) continue;
+            caption += " · " + std::string(gbarecomp::ui_text("Doorways left")) + " " + std::to_string(dest.distance);
+            for (std::size_t i = 0; i < doors.size(); ++i) {
+                if (dest.first_door != Threshold{room, doors[i].route, doors[i].first_cell}) continue;
+                pins.markers[4 * i + 2] |= 8;
+                pins.labels[i] = gbarecomp::ui_text("Next doorway");
+                break;
+            }
+            return;
+        }
+        caption += " · ";
+        caption += gbarecomp::ui_text(routes.searching() ? "Finding junctions…" : "No crossed route");
     }
 };
 
@@ -241,7 +329,13 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
                          (room != 2 || world);
     const unsigned key = (room << 16) | door;
     const bool dungeon = located && room > 2 && room == map && bus.read8(field + game.scene_offset) == 2;
+    static JunctionGuide guide;
+    static unsigned long long trail_revision = 0;
     door_history.sync(bus, !room && !map);
+    if (trail_revision != door_history.revision || world) {
+        guide = {};
+        trail_revision = door_history.revision;
+    }
     const bool crossed = door_history.arrived(bus, int(key), field_ready, dungeon, world);
     if (now < next && !crossed) return;
     next = now + std::chrono::milliseconds(100);
@@ -255,6 +349,7 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     const bool moved = crossed || located != had_location || key != last_key || epoch != g_runtime_state_epoch;
     epoch = g_runtime_state_epoch;
     if (moved || room != map) browsing = -1;
+    if (moved) guide.choosing = false;
     if (located != had_location || (located && key != last_key)) {
         area = located ? area_name(bus, room, door, game.area_text) : "";
         last_key = key;
@@ -275,9 +370,11 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     // A negative published key identifies a preview, including a route that
     // circles back to the live chamber. Reject input from a replaced chart.
     const int source = browsing >= 0 ? ~browsing : int(key);
-    if (dungeon && !moved && request.route >= 0 && request.location == source && sent_key == source) {
+    if (dungeon && !moved && request.route != -1 && request.location == source && sent_key == source) {
         notice.clear();
-        if (request.route == 0) browsing = -1;
+        if (std::find(last_pins.menu.actions.begin(), last_pins.menu.actions.end(), request.route) != last_pins.menu.actions.end())
+            guide.choose(request.route);
+        else if (request.route == 0) browsing = -1;
         else if (last_pins.has_route(request.route)) {
             ChamberReader reader(bus, game.file_table, treasure_tracker::game->room_records,
                                  treasure_tracker::game->current_room, game.door_grid);
@@ -316,6 +413,7 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
             const auto doors = doorways(chamber, floor, game.door_grid, field, slot, door);
             door_history.entered(bus, game, int(key), doors);
             pins.add_doors(doors, room, door_history);
+            guide.update(bus, game, int(key), doors, door_history.trail, pins);
             pins.sample_chests(bus, game, field, room, chamber, floor);
         }
     } else if (world) {
@@ -330,10 +428,13 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     static std::string last_area;
     const auto& name = browsing >= 0 ? preview_area : area;
     const char* label = !notice.empty() ? notice.c_str() : name.empty() ? gbarecomp::ui_text("Unknown area") : name.c_str();
+    const bool send_pictures = guide.choosing && pins.menu.actions.size() > 1 &&
+                               pins.menu.actions != last_pins.menu.actions;
     if (!changed && sent == art && sent_key == shown_key && last.x == marker.x &&
         last.y == marker.y && last_area == label && last_pins == pins) return;
     if (android_set_map(label, shown_key, marker.x, marker.y, art ? art->width : 0, art ? art->height : 0,
-                        art && (changed || art != sent) ? art->pixels.data() : nullptr, pins.markers, pins.labels)) {
+                        art && (changed || art != sent) ? art->pixels.data() : nullptr, pins.markers, pins.labels,
+                        pins.menu, send_pictures ? &guide.routes.pictures : nullptr)) {
         last_pins = std::move(pins);
         changed = false;
         sent = art;

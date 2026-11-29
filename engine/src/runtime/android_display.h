@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 // Android only (android_display.cpp, built into gbarecomp_imgui on phones).
 
@@ -44,9 +45,21 @@ bool android_set_party(int field, const std::vector<std::string>& names, const s
                        const std::vector<int>& shortcut_words, const std::vector<std::string>& shortcut_names,
                        const std::vector<std::string>& recovery_text);
 void android_set_djinn_preview(int field, int ticket, const std::vector<std::string>& changes);
+// The first action opens or closes the junction list, or ends guidance.
+struct CompanionMapMenu {
+    std::string caption;
+    std::vector<int> actions;
+    std::vector<std::string> labels;
+    bool operator==(const CompanionMapMenu&) const = default;
+    void add(int id, std::string label) {
+        actions.push_back(id);
+        labels.push_back(std::move(label));
+    }
+};
 bool android_set_map(const char* area, int location, int x, int y, int width, int height,
                      const std::uint16_t* pixels, const std::vector<int>& markers,
-                     const std::vector<std::string>& marker_labels);
+                     const std::vector<std::string>& marker_labels, const CompanionMapMenu& menu,
+                     const std::vector<std::uint16_t>* junction_pictures);
 bool android_set_companion_skin(const std::uint8_t* tiles, const std::uint8_t* widths,
                                 const std::uint16_t* palette, const std::vector<std::string>& labels);
 

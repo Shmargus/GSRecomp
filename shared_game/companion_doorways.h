@@ -10,6 +10,21 @@ namespace gsr::companion_map {
 enum class DoorGrid { PackedHeight, SeparateHeight };
 struct Doorway { Point pin; bool entrance; unsigned route; int first_cell; };
 
+// Prefer the component at the stock spawn. A raised floor or long walk-in
+// can leave only the route number to identify the return threshold.
+inline std::pair<const Doorway*, bool> return_door(const std::vector<Doorway>& doors, unsigned route) {
+    const Doorway* back = nullptr;
+    bool ambiguous = false;
+    for (const auto& d : doors) {
+        if (d.route != route) continue;
+        if (!back || (d.entrance && !back->entrance)) {
+            back = &d;
+            ambiguous = false;
+        } else if (d.entrance == back->entrance) ambiguous = true;
+    }
+    return {back, ambiguous};
+}
+
 // Evaluate the ground at the tile center, where the stock slope/step shapes
 // reduce to these heights (Seal 08011F54, Age 0802D45C). For the diagonal
 // three-height ramp use (8,7), exactly on its middle contour.
