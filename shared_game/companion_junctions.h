@@ -39,6 +39,8 @@ struct RouteDestination {
     int ordinal = 0; // label on the chamber chart
     Threshold target_door{};
     int junction = 0;
+    int picture = -1;
+    Point picture_pin{};
 };
 
 class DungeonRoutes {
@@ -64,10 +66,20 @@ class DungeonRoutes {
         }
     }
 
-    void add_picture(const MapImage& image, Point pin = {}) {
-        constexpr int w = 64, h = 48;
-        const int width = std::clamp(image.width * h / image.height, 1, w);
-        const int height = std::clamp(image.height * w / image.width, 1, h);
+    struct Thumbnail {
+        int w, h, width, height;
+        Thumbnail(const MapImage& image, int w, int h) : w(w), h(h),
+            width(std::clamp(image.width * h / image.height, 1, w)),
+            height(std::clamp(image.height * w / image.width, 1, h)) {}
+
+        Point project(const MapImage& image, Point pin) const {
+            return {(w - width) / 2 + pin.x * width / image.width,
+                    (h - height) / 2 + pin.y * height / image.height};
+        }
+    };
+
+    void add_picture(const MapImage& image, const Thumbnail& tile, Point pin = {}) {
+        const auto [w, h, width, height] = tile;
         auto start = pictures.size();
         pictures.resize(start + w * h, 0);
         for (int y = 0; y < height; ++y) {
@@ -76,8 +88,7 @@ class DungeonRoutes {
                 pictures[dst + x] = image.pixels[(y * image.height / height) * image.width + x * image.width / width];
         }
         if (pin.x >= 0) {
-            const int cx = (w - width) / 2 + pin.x * width / image.width;
-            const int cy = (h - height) / 2 + pin.y * height / image.height;
+            const auto [cx, cy] = tile.project(image, pin);
             for (int y = std::max(0, cy - 2); y <= std::min(h - 1, cy + 2); ++y)
                 for (int x = std::max(0, cx - 2); x <= std::min(w - 1, cx + 2); ++x)
                     pictures[start + y * w + x] = std::max(std::abs(y - cy), std::abs(x - cx)) == 2 ? 0x0863 : 0x273f;
@@ -102,12 +113,15 @@ class DungeonRoutes {
 
 public:
     std::vector<RouteDestination> choices;
-    std::vector<std::uint16_t> pictures; // one 64 × 48 tile per destination row
+    std::vector<std::uint16_t> pictures; // 128 × 96 per unexplored chamber, 64 × 48 per chest or junction
 
     void add_unexplored(const DoorTrail& trail, const std::vector<Doorway>& doors, const MapImage& image,
                         int key, int distance, Threshold first, std::map<Threshold, int>& numbers) {
         const unsigned room = unsigned(key) >> 16;
         const int junction = junction_number(room, doors, trail);
+        const Thumbnail tile(image, 128, 96);
+        const int picture = int(pictures.size()) / (tile.w * tile.h);
+        const auto begin = choices.size();
         for (std::size_t i = 0; i < doors.size(); ++i) {
             const auto& d = doors[i];
             Threshold target{room, d.route, d.first_cell};
@@ -116,9 +130,9 @@ public:
             if (!found.insert(number).second) continue;
             // The final step crosses the chosen threshold itself.
             choices.push_back({number, key, distance + 1, distance ? first : target,
-                               doors.size() > 1 ? int(i + 1) : 0, target, junction});
-            add_picture(image, d.pin);
+                               doors.size() > 1 ? int(i + 1) : 0, target, junction, picture, tile.project(image, d.pin)});
         }
+        if (choices.size() != begin) add_picture(image, tile);
     }
 
     void add_chests(const std::vector<ChartChest>& chests, const MapImage& image, int key,
@@ -127,7 +141,7 @@ public:
             const auto& chest = chests[i];
             if (found.insert(chest.number).second) {
                 choices.push_back({chest.number, key, distance, first, chests.size() > 1 ? int(i + 1) : 0});
-                add_picture(image, chest.pin);
+                add_picture(image, {image, 64, 48}, chest.pin);
             }
         }
     }
@@ -169,7 +183,7 @@ public:
                     add_unexplored(trail, chart.doors, chart.image, step.location, step.distance, step.first_door, door_numbers);
             } else if (number && number != origin && found.insert(number).second) {
                 choices.push_back({number, step.location, step.distance, step.first_door});
-                add_picture(chart.image);
+                add_picture(chart.image, {chart.image, 64, 48});
             }
             exits(reader, trail, chart.doors, step.location, step.distance, step.first_door);
             return;

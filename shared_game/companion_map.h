@@ -227,11 +227,11 @@ struct MapGuide {
     // Keep picker action IDs stable as the search restarts from another entrance.
     std::map<Threshold, int> door_numbers;
     int reached = 0, live_key = -1, next_number = 0;
-    bool choosing = false, show_contents = false;
+    bool choosing = false, show_contents = false, refresh_pictures = false;
     std::vector<int> live_chests;
     std::vector<Threshold> live_doors;
     std::array<std::uint8_t, 512> flags{};
-    std::vector<std::string> names;
+    std::vector<std::string> names, chambers;
 
     void follow(const RouteDestination& dest) {
         selected = dest;
@@ -276,7 +276,7 @@ struct MapGuide {
 
     void update(gba::GbaBus& bus, const Game& game, int key, const std::vector<Doorway>& doors,
                 const DoorTrail& trail, MapPins& pins, const std::vector<ChartChest>& chests,
-                const MapImage& image, const ChestCatalog& catalog) {
+                const MapImage& image, const ChestCatalog& catalog, const std::string& current_area) {
         const unsigned room = unsigned(key) >> 16;
         const int here = junction_number(room, doors, trail);
         const auto kind = picker->kind;
@@ -328,6 +328,8 @@ struct MapGuide {
                 if (kind == RouteKind::Chest) routes.add_chests(chests, image, key, 0, {});
                 if (kind == RouteKind::Doorway) routes.add_unexplored(trail, doors, image, key, 0, {}, door_numbers);
                 names.clear();
+                chambers.clear();
+                refresh_pictures = choosing;
                 live_chests = std::move(visible_chests);
                 show_contents = contents;
                 live_key = key;
@@ -338,18 +340,37 @@ struct MapGuide {
             if (routes.searching(goal)) routes.advance(reader, trail, kind, catalog, door_numbers);
             while (names.size() < routes.choices.size()) {
                 const auto& dest = routes.choices[names.size()];
-                auto name = area_name(bus, unsigned(dest.location) >> 16, dest.location & 0xffff, game.area_text);
-                if (!name.empty()) name += " · ";
-                if (dest.junction) name += junction(dest.junction) + " · ";
-                names.push_back(name + destination_name(dest.number, dest.ordinal));
+                auto name = destination_name(dest.number, dest.ordinal);
+                if (kind != RouteKind::Doorway || dest.picture == int(chambers.size())) {
+                    auto area = area_name(bus, unsigned(dest.location) >> 16, dest.location & 0xffff, game.area_text);
+                    if (kind == RouteKind::Doorway) {
+                        if (dest.junction) {
+                            if (area == current_area) area.clear();
+                            if (!area.empty()) area += " · ";
+                            area += junction(dest.junction);
+                        }
+                        if (!area.empty()) area += "\n";
+                        chambers.push_back(area + gbarecomp::ui_text("Doorways left") + " " + std::to_string(dest.distance));
+                    } else if (!area.empty()) name = area + " · " + name;
+                }
+                names.push_back(std::move(name));
             }
         }
         if (choosing) {
             pins.menu.add(Close, gbarecomp::ui_text("Back"));
             caption = gbarecomp::ui_text(picker->title);
-            for (std::size_t i = 0; i < names.size(); ++i)
-                pins.menu.add(Unexplored - routes.choices[i].number, names[i] + "\n" +
-                              gbarecomp::ui_text("Doorways left") + " " + std::to_string(routes.choices[i].distance));
+            pins.menu.chambers = chambers;
+            for (std::size_t i = 0; i < names.size(); ++i) {
+                const auto& dest = routes.choices[i];
+                if (kind == RouteKind::Doorway) {
+                    pins.menu.add(Unexplored - dest.number, names[i]);
+                    pins.menu.exits.insert(pins.menu.exits.end(),
+                        {dest.picture, dest.picture_pin.x, dest.picture_pin.y, dest.ordinal});
+                } else {
+                    pins.menu.add(Unexplored - dest.number, names[i] + "\n" +
+                                  gbarecomp::ui_text("Doorways left") + " " + std::to_string(dest.distance));
+                }
+            }
             if (names.empty()) caption = gbarecomp::ui_text(routes.searching() ? picker->finding : picker->empty);
             return;
         }
@@ -514,7 +535,7 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
                 guide.follow({chest_action - MapPins::chest_action_base, int(key), 0, {}});
             }
             door_history.observe(int(key), chests, floor, catalog);
-            guide.update(bus, game, int(key), doors, door_history.trail, pins, chests, floor, catalog);
+            guide.update(bus, game, int(key), doors, door_history.trail, pins, chests, floor, catalog, area);
         }
     } else if (world) {
         marker = party_marker(bus, game, field);
@@ -529,12 +550,13 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     const auto& name = browsing >= 0 ? preview_area : area;
     const char* label = !notice.empty() ? notice.c_str() : name.empty() ? gbarecomp::ui_text("Unknown area") : name.c_str();
     const bool send_pictures = guide.choosing && pins.menu.actions.size() > 1 &&
-                               pins.menu.actions != last_pins.menu.actions;
-    if (!changed && sent == art && sent_key == shown_key && last.x == marker.x &&
+                               (guide.refresh_pictures || pins.menu.actions != last_pins.menu.actions);
+    if (!send_pictures && !changed && sent == art && sent_key == shown_key && last.x == marker.x &&
         last.y == marker.y && last_area == label && last_pins == pins) return;
     if (android_set_map(label, shown_key, marker.x, marker.y, art ? art->width : 0, art ? art->height : 0,
                         art && (changed || art != sent) ? art->pixels.data() : nullptr, pins.markers, pins.labels,
                         pins.menu, send_pictures ? &guide.routes.pictures : nullptr)) {
+        guide.refresh_pictures = false;
         last_pins = std::move(pins);
         changed = false;
         sent = art;

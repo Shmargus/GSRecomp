@@ -206,7 +206,7 @@ bool android_set_map(const char* area, int location, int x, int y, int width, in
                      const std::uint16_t* pixels, const std::vector<int>& markers,
                      const std::vector<std::string>& marker_labels, const CompanionMapMenu& menu,
                      const std::vector<std::uint16_t>* junction_pictures) {
-    return companion_call("setExplorationMap", "(Ljava/lang/String;IIIII[S[I[Ljava/lang/String;Ljava/lang/String;[I[Ljava/lang/String;[S)V",
+    return companion_call("setExplorationMap", "(Ljava/lang/String;IIIII[S[I[Ljava/lang/String;Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;[I[S)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto label = env->NewStringUTF(area);
             if (!label) return;
@@ -218,10 +218,12 @@ bool android_set_map(const char* area, int location, int x, int y, int width, in
             auto caption = labels ? env->NewStringUTF(menu.caption.c_str()) : nullptr;
             auto keys = caption ? integers(env, menu.actions) : nullptr;
             auto choices = keys ? strings(env, type, menu.labels) : nullptr;
-            auto pictures = choices && junction_pictures ? colors(env, junction_pictures->data(), junction_pictures->size()) : nullptr;
+            auto chambers = choices ? strings(env, type, menu.chambers) : nullptr;
+            auto exits = chambers ? integers(env, menu.exits) : nullptr;
+            auto pictures = exits && junction_pictures ? colors(env, junction_pictures->data(), junction_pictures->size()) : nullptr;
             if (env->ExceptionCheck()) return;
-            if (choices) env->CallVoidMethod(activity, method, label, location, x, y, width, height,
-                                              art, pins, labels, caption, keys, choices, pictures);
+            if (exits) env->CallVoidMethod(activity, method, label, location, x, y, width, height,
+                                              art, pins, labels, caption, keys, choices, chambers, exits, pictures);
         });
 }
 

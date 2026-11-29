@@ -1,0 +1,220 @@
+package io.github.shmargus.gsrecomp;
+
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Point;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.util.Arrays;
+
+// One visited chamber in the Unexplored picker. Each threshold is a real button
+// over its chart position so touch, controller focus and accessibility agree.
+final class ChamberExitView extends LinearLayout {
+    private final Picture picture;
+    private final TextView focus;
+    private View focusedExit;
+    private final LinearLayout caption;
+    private final CompanionSkin skin;
+    private final String name;
+    private static final int WIDTH = 128, HEIGHT = 96;
+
+    ChamberExitView(Context context, CompanionSkin skin, short[] pictures, int index, String name) {
+        super(context);
+        this.skin = skin;
+        this.name = name;
+        setGravity(Gravity.CENTER_VERTICAL);
+        int inset = CompanionSkin.dp(context, 8);
+        setPadding(inset, inset / 2, inset, inset / 2);
+        int start = index * WIDTH * HEIGHT;
+        Bitmap art = null;
+        if (pictures != null && start + WIDTH * HEIGHT <= pictures.length) {
+            short[] pixels = Arrays.copyOfRange(pictures, start, start + WIDTH * HEIGHT);
+            art = Bitmap.createBitmap(CompanionSkin.colors(pixels), WIDTH, HEIGHT, Bitmap.Config.ARGB_8888);
+        }
+        picture = new Picture(context, art);
+        addView(picture);
+        caption = new LinearLayout(context);
+        caption.setOrientation(VERTICAL);
+        caption.setPadding(inset, inset / 2, inset, inset / 2);
+        TextView heading = skin.label(context, 16, false);
+        skin.text(heading, name, false);
+        caption.addView(heading);
+        focus = skin.label(context, 16, false);
+        focus.setVisibility(GONE);
+        caption.addView(focus);
+        addView(caption);
+    }
+
+    @Override protected void onMeasure(int w, int h) {
+        boolean narrow = MeasureSpec.getSize(w) < CompanionSkin.dp(getContext(), 340);
+        setOrientation(narrow ? VERTICAL : HORIZONTAL);
+        LayoutParams art = (LayoutParams) picture.getLayoutParams();
+        art.width = narrow ? LayoutParams.MATCH_PARENT : 0;
+        art.height = LayoutParams.WRAP_CONTENT;
+        art.weight = narrow ? 0 : 1;
+        LayoutParams label = (LayoutParams) caption.getLayoutParams();
+        label.width = narrow ? LayoutParams.MATCH_PARENT : 0;
+        label.height = LayoutParams.WRAP_CONTENT;
+        label.weight = narrow ? 0 : 1;
+        super.onMeasure(w, h);
+    }
+
+    View addExit(int x, int y, int ordinal, String label, OnClickListener choose) {
+        Button button = new Button(getContext()) {
+            @Override public void setSelected(boolean selected) {
+                if (selected == isSelected()) return;
+                super.setSelected(selected);
+                if (selected) {
+                    focusedExit = this;
+                    skin.text(focus, picture.getChildCount() > 1 ? "◀ " + label + " ▶" : label, true);
+                    focus.setVisibility(VISIBLE);
+                } else if (focusedExit == this) {
+                    focusedExit = null;
+                    focus.setVisibility(GONE);
+                }
+            }
+        };
+        String tag = ordinal > 26 ? Integer.toString(ordinal) :
+                ordinal > 0 ? Character.toString((char) ('A' + ordinal - 1)) : "◆";
+        button.setText(tag);
+        button.setContentDescription(name + ", " + label);
+        button.setFocusable(false);
+        button.setStateListAnimator(null);
+        button.setPadding(0, 0, 0, 0);
+        button.setMinWidth(0);
+        button.setMinHeight(0);
+        button.setGravity(Gravity.CENTER);
+        button.setTextSize(14);
+        button.setTextColor(new ColorStateList(new int[][]{{android.R.attr.state_selected}, {}},
+                new int[]{0xff281b0c, 0xffffffff}));
+        StateListDrawable marker = new StateListDrawable();
+        marker.addState(new int[]{android.R.attr.state_selected}, badge(0xffffc650, 0xff402218));
+        marker.addState(new int[]{android.R.attr.state_pressed}, badge(0xff47788b, 0xffffffff));
+        marker.addState(new int[]{}, badge(0xff102632, 0xff83d9f3));
+        button.setBackground(marker);
+        button.setOnClickListener(choose);
+        button.setTag(new Point(x, y));
+        picture.addView(button);
+        return button;
+    }
+
+    private InsetDrawable badge(int fill, int edge) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setCornerRadius(CompanionSkin.dp(getContext(), 5));
+        shape.setStroke(CompanionSkin.dp(getContext(), 2), edge);
+        shape.setColor(fill);
+        return new InsetDrawable(shape, CompanionSkin.dp(getContext(), 11));
+    }
+
+    private static final class Picture extends ViewGroup {
+        private final Bitmap art;
+        private final int hit;
+        private final Paint paint = new Paint();
+        private final RectF bounds = new RectF();
+
+        Picture(Context context, Bitmap art) {
+            super(context);
+            this.art = art;
+            hit = CompanionSkin.dp(context, 48);
+            setBackgroundColor(0xff000000);
+            paint.setFilterBitmap(false);
+        }
+
+        @Override protected void onMeasure(int w, int h) {
+            int width = MeasureSpec.getSize(w);
+            int columns = Math.max(1, width / hit);
+            int rows = Math.max(3, (getChildCount() + columns - 1) / columns);
+            setMeasuredDimension(width, rows * hit);
+            int exact = MeasureSpec.makeMeasureSpec(hit, MeasureSpec.EXACTLY);
+            for (int i = 0; i < getChildCount(); ++i) getChildAt(i).measure(exact, exact);
+        }
+
+        private float pinX(View pin) {
+            return bounds.left + (((Point) pin.getTag()).x + .5f) * bounds.width() / WIDTH;
+        }
+
+        private float pinY(View pin) {
+            return bounds.top + (((Point) pin.getTag()).y + .5f) * bounds.height() / HEIGHT;
+        }
+
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            int w = r - l, h = b - t;
+            float scale = Math.min((float) w / WIDTH, (float) h / HEIGHT);
+            float left = (w - WIDTH * scale) / 2, top = (h - HEIGHT * scale) / 2;
+            bounds.set(left, top, w - left, h - top);
+
+            // Place each hit box as close as possible to its pin in a free cell.
+            // Crowded doors stay individually tappable. A leader shows any offset.
+            int cols = Math.max(1, w / hit), rows = h / hit;
+            boolean[] used = new boolean[cols * rows];
+            for (int i = 0; i < getChildCount(); ++i) {
+                View pin = getChildAt(i);
+                int x = Math.round(pinX(pin)) - hit / 2, y = Math.round(pinY(pin)) - hit / 2;
+                double best = Double.POSITIVE_INFINITY;
+                int cell = 0, px = 0, py = 0;
+                for (int j = 0; j < used.length; ++j) {
+                    if (used[j]) continue;
+                    int col = j % cols, row = j / cols;
+                    int cx = Math.max(col * w / cols, Math.min(x, (col + 1) * w / cols - hit));
+                    int cy = Math.max(row * h / rows, Math.min(y, (row + 1) * h / rows - hit));
+                    double distance = Math.hypot(cx - x, cy - y);
+                    if (distance < best) {
+                        best = distance;
+                        cell = j;
+                        px = cx;
+                        py = cy;
+                    }
+                }
+                used[cell] = true;
+                pin.layout(px, py, px + hit, py + hit);
+            }
+            // Release the grid alignment wherever the exact chart position fits.
+            Rect target = new Rect(), other = new Rect();
+            for (int i = 0; i < getChildCount(); ++i) {
+                View pin = getChildAt(i);
+                int x = Math.max(0, Math.min(Math.round(pinX(pin)) - hit / 2, w - hit));
+                int y = Math.max(0, Math.min(Math.round(pinY(pin)) - hit / 2, h - hit));
+                target.set(x, y, x + hit, y + hit);
+                boolean fits = true;
+                for (int j = 0; j < getChildCount() && fits; ++j) {
+                    if (j == i) continue;
+                    getChildAt(j).getHitRect(other);
+                    fits = !Rect.intersects(target, other);
+                }
+                if (fits) pin.layout(target.left, target.top, target.right, target.bottom);
+            }
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            paint.setColor(0xffffffff);
+            if (art != null) canvas.drawBitmap(art, null, bounds, paint);
+            int unit = CompanionSkin.dp(getContext(), 2);
+            for (int i = 0; i < getChildCount(); ++i) {
+                View pin = getChildAt(i);
+                float x = pinX(pin), y = pinY(pin);
+                float cx = pin.getLeft() + hit / 2f, cy = pin.getTop() + hit / 2f;
+                paint.setColor(0xff102632);
+                paint.setStrokeWidth(3 * unit);
+                canvas.drawLine(x, y, cx, cy, paint);
+                canvas.drawCircle(x, y, 2 * unit, paint);
+                paint.setColor(0xff83d9f3);
+                paint.setStrokeWidth(unit);
+                canvas.drawLine(x, y, cx, cy, paint);
+                canvas.drawCircle(x, y, unit, paint);
+            }
+        }
+    }
+}

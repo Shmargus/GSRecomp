@@ -18,6 +18,7 @@ import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import java.util.ArrayList;
 import java.util.Arrays;
 
 final class CompanionMapView extends LinearLayout {
@@ -37,13 +38,16 @@ final class CompanionMapView extends LinearLayout {
     static final class JunctionMenu {
         final String caption;
         final int[] actions;
-        final String[] labels;
+        final String[] labels, chambers;
+        final int[] exits;
         final short[] pictures;
 
-        JunctionMenu(String caption, int[] actions, String[] labels, short[] pictures) {
+        JunctionMenu(String caption, int[] actions, String[] labels, String[] chambers, int[] exits, short[] pictures) {
             this.caption = caption;
             this.actions = actions;
             this.labels = labels;
+            this.chambers = chambers;
+            this.exits = exits;
             this.pictures = pictures;
         }
     }
@@ -66,7 +70,10 @@ final class CompanionMapView extends LinearLayout {
     private final ScrollView junctionScroll;
     private final LinearLayout guidance, guideButtons, junctionChoices, routes;
     private int[] actionIds = {};
-    private String[] actionLabels = {};
+    private String[] actionLabels = {}, chambers = {};
+    private int[] exitPins = {};
+    private short[] pickerPictures;
+    private final ArrayList<View> pickerChoices = new ArrayList<>();
     private static final int OPEN_JUNCTIONS = -2, CLOSE_JUNCTIONS = -3, OPEN_CHESTS = -5, OPEN_UNEXPLORED = -6;
     static native void requestDoorway(int location, int route);
     private Bitmap image;
@@ -223,10 +230,17 @@ final class CompanionMapView extends LinearLayout {
         if (!menu.caption.contentEquals(caption.getText())) skin.text(caption, menu.caption, false);
         int[] actions = menu.actions;
         String[] choices = menu.labels;
-        if (!changedRoom && Arrays.equals(actions, actionIds) && Arrays.equals(choices, actionLabels)) return;
+        if (!changedRoom && Arrays.equals(actions, actionIds) && Arrays.equals(choices, actionLabels) &&
+                Arrays.equals(menu.chambers, chambers) && Arrays.equals(menu.exits, exitPins) &&
+                menu.pictures == pickerPictures) return;
         boolean wasChoosing = choosingJunction();
+        int focusedId = wasChoosing && selectedChoice >= 0 && selectedChoice + 1 < actionIds.length
+                ? actionIds[selectedChoice + 1] : 0;
         actionIds = actions;
         actionLabels = choices;
+        chambers = menu.chambers;
+        exitPins = menu.exits;
+        pickerPictures = menu.pictures;
         boolean choosing = choosingJunction();
         if (wasChoosing && !choosing) clearSelection();
         guidance.setVisibility(actions.length > 0 ? VISIBLE : GONE);
@@ -237,8 +251,22 @@ final class CompanionMapView extends LinearLayout {
         chestButton.setVisibility(hasChestButton() ? VISIBLE : GONE);
         unexploredButton.setVisibility(hasUnexploredButton() ? VISIBLE : GONE);
         junctionChoices.removeAllViews();
+        pickerChoices.clear();
+        ChamberExitView chamber = null;
         for (int i = 1; choosing && i < choices.length; ++i) {
             final int id = actions[i];
+            OnClickListener choose = v -> { clearSelection(); requestDoorway(location, id); };
+            if (exitPins.length > 0) {
+                int offset = (i - 1) * 4;
+                int picture = exitPins[offset];
+                if (chamber == null || picture != exitPins[offset - 4]) {
+                    chamber = new ChamberExitView(getContext(), skin, menu.pictures, picture, chambers[picture]);
+                    junctionChoices.addView(chamber, -1, -2);
+                }
+                pickerChoices.add(chamber.addExit(exitPins[offset + 1], exitPins[offset + 2],
+                        exitPins[offset + 3], choices[i], choose));
+                continue;
+            }
             TextView row = skin.label(getContext(), 18, true);
             skin.text(row, choices[i], false);
             final int w = 64, h = 48, start = (i - 1) * w * h;
@@ -252,12 +280,15 @@ final class CompanionMapView extends LinearLayout {
                 row.setCompoundDrawablePadding(CompanionSkin.dp(getContext(), 12));
                 row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             }
-            row.setOnClickListener(v -> { clearSelection(); requestDoorway(location, id); });
+            row.setOnClickListener(choose);
+            pickerChoices.add(row);
             junctionChoices.addView(row, -1, -2);
         }
         if (!wasChoosing) junctionScroll.scrollTo(0, 0);
         if (choosing && padBrowsing) {
-            selectedChoice = wasChoosing ? Math.min(selectedChoice, choiceCount() - 1) : -1;
+            selectedChoice = -1;
+            for (int i = 1; i < actions.length; ++i)
+                if (actions[i] == focusedId) selectedChoice = i - 1;
             if (choiceCount() > 0) selectChoice(Math.max(0, selectedChoice));
         }
         junctionScroll.setVisibility(choosing ? VISIBLE : GONE);
@@ -299,7 +330,7 @@ final class CompanionMapView extends LinearLayout {
         }
     }
 
-    private int choiceCount() { return choosingJunction() ? junctionChoices.getChildCount() : doorCount; }
+    private int choiceCount() { return choosingJunction() ? pickerChoices.size() : doorCount; }
 
     private boolean isPreview() { return location < 0 && image != null; }
 
@@ -318,7 +349,12 @@ final class CompanionMapView extends LinearLayout {
         padBrowsing = true;
         selectedChoice = index;
         updateSelection();
-        reveal((choosingJunction() ? junctionChoices : pinChoices).getChildAt(index));
+        View target = choosingJunction() ? pickerChoices.get(index) : pinChoices.getChildAt(index);
+        if (exitPins.length > 0) {
+            View room = junctionChoices.getChildAt(exitPins[index * 4]);
+            if (room.getHeight() <= junctionScroll.getHeight()) target = room;
+        }
+        reveal(target);
     }
 
     private void reveal(View row) {
@@ -336,11 +372,33 @@ final class CompanionMapView extends LinearLayout {
     private void updateSelection() {
         updateJunctionButton();
         browse.setSelected(padBrowsing);
-        for (int i = 0; i < junctionChoices.getChildCount(); ++i)
-            junctionChoices.getChildAt(i).setSelected(i == selectedChoice);
+        for (int i = 0; i < pickerChoices.size(); ++i)
+            pickerChoices.get(i).setSelected(i == selectedChoice);
         for (int i = 0; i < pinChoices.getChildCount(); ++i)
             pinChoices.getChildAt(i).setSelected(i == selectedChoice);
         chart.invalidate();
+    }
+
+    private void moveChoice(int direction, boolean vertical) {
+        int count = choiceCount();
+        if (count == 0) return;
+        if (exitPins.length == 0 || selectedChoice < 0) {
+            selectChoice((selectedChoice + direction + count) % count);
+            return;
+        }
+        int picture = exitPins[selectedChoice * 4];
+        int first = selectedChoice, end = first + 1;
+        while (first > 0 && exitPins[(first - 1) * 4] == picture) --first;
+        while (end < count && exitPins[end * 4] == picture) ++end;
+        if (vertical) {
+            if (chambers.length == 1) return;
+            int next = direction > 0 ? end % count : (first + count - 1) % count;
+            while (next > 0 && exitPins[(next - 1) * 4] == exitPins[next * 4]) --next;
+            selectChoice(next);
+        } else {
+            int size = end - first;
+            selectChoice(first + (selectedChoice - first + direction + size) % size);
+        }
     }
 
     boolean controllerKey(int key) {
@@ -366,10 +424,10 @@ final class CompanionMapView extends LinearLayout {
             if (!choosingJunction() && actionIds[0] != OPEN_JUNCTIONS) clearSelection();
             return true;
         case KeyEvent.KEYCODE_DPAD_LEFT: case KeyEvent.KEYCODE_DPAD_UP:
-            if (count > 0) selectChoice((selectedChoice + count - 1) % count);
+            moveChoice(-1, key == KeyEvent.KEYCODE_DPAD_UP);
             return true;
         case KeyEvent.KEYCODE_DPAD_RIGHT: case KeyEvent.KEYCODE_DPAD_DOWN:
-            if (count > 0) selectChoice((selectedChoice + 1) % count);
+            moveChoice(1, key == KeyEvent.KEYCODE_DPAD_DOWN);
             return true;
         case KeyEvent.KEYCODE_BUTTON_A: case KeyEvent.KEYCODE_DPAD_CENTER:
             if (choosingJunction() && selectedChoice >= 0) {
@@ -392,12 +450,12 @@ final class CompanionMapView extends LinearLayout {
             x = event.getAxisValue(MotionEvent.AXIS_X);
             y = event.getAxisValue(MotionEvent.AXIS_Y);
         }
-        float axis = Math.abs(x) >= Math.abs(y) ? x : y;
+        boolean vertical = Math.abs(y) > Math.abs(x);
+        float axis = vertical ? y : x;
         int direction = axis > .55f ? 1 : axis < -.55f ? -1 : 0;
-        int count = choiceCount();
-        if (count > 0 && direction != axisDirection && direction != 0)
-            selectChoice((selectedChoice + direction + count) % count);
-        axisDirection = direction;
+        int held = vertical && exitPins.length > 0 ? 2 * direction : direction;
+        if (held != axisDirection && direction != 0) moveChoice(direction, vertical);
+        axisDirection = held;
         // SDL may have received a held axis before the player pressed R3.
         // Let its release reach the game while the doorway list has focus.
         return x != 0 || y != 0;
