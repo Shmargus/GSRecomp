@@ -60,12 +60,12 @@ final class CompanionMapView extends LinearLayout {
     private boolean padBrowsing;
     private int selectedChoice = -1;
     private int axisDirection;
-    private final TextView browse, junctionButton, chestButton, caption;
+    private final TextView browse, junctionButton, chestButton, unexploredButton, caption;
     private final ScrollView junctionScroll;
-    private final LinearLayout guidance, junctionChoices, routes;
+    private final LinearLayout guidance, guideButtons, junctionChoices, routes;
     private int[] actionIds = {};
     private String[] actionLabels = {};
-    private static final int OPEN_JUNCTIONS = -2, CLOSE_JUNCTIONS = -3, OPEN_CHESTS = -5, GUIDE_PIN = 8;
+    private static final int OPEN_JUNCTIONS = -2, CLOSE_JUNCTIONS = -3, OPEN_CHESTS = -5, OPEN_UNEXPLORED = -6, GUIDE_PIN = 8;
     static native void requestDoorway(int location, int route);
     private Bitmap image;
     private int markerX, markerY;
@@ -87,24 +87,39 @@ final class CompanionMapView extends LinearLayout {
         names.addView(area);
         header.addView(names, new LayoutParams(0, -2, 1));
 
-        guidance = new LinearLayout(context);
+        guideButtons = new LinearLayout(context);
+        caption = skin.label(context, 16, false);
+        guidance = new LinearLayout(context) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                // Keep Back and End route beside their caption. Give the three picker
+                // buttons their own row when the translated labels or pad hints need it.
+                int natural = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+                guideButtons.measure(natural, heightSpec);
+                caption.measure(natural, heightSpec);
+                boolean stack = hasUnexploredButton() && caption.length() > 0 &&
+                        caption.getMeasuredWidth() + guideButtons.getMeasuredWidth() > MeasureSpec.getSize(widthSpec);
+                setOrientation(stack ? VERTICAL : HORIZONTAL);
+                LayoutParams label = (LayoutParams) caption.getLayoutParams();
+                label.width = stack ? LayoutParams.MATCH_PARENT : 0;
+                label.weight = stack ? 0 : 1;
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
         guidance.setGravity(Gravity.CENTER_VERTICAL);
         addView(guidance, -1, -2);
-        caption = skin.label(context, 16, false);
         caption.setPadding(inset, 0, 0, 0);
         guidance.addView(caption, new LayoutParams(0, -2, 1));
+        HorizontalScrollView guideScroll = new HorizontalScrollView(context);
+        guideScroll.addView(guideButtons);
+        guidance.addView(guideScroll, new LayoutParams(-2, -2));
         junctionButton = skin.label(context, 16, true);
         junctionButton.setOnClickListener(v -> {
             clearSelection();
             if (actionIds.length > 0) requestDoorway(location, actionIds[0]);
         });
-        guidance.addView(junctionButton);
-        chestButton = skin.label(context, 16, true);
-        chestButton.setOnClickListener(v -> {
-            clearSelection();
-            requestDoorway(location, OPEN_CHESTS);
-        });
-        guidance.addView(chestButton);
+        guideButtons.addView(junctionButton);
+        chestButton = pickerButton(OPEN_CHESTS);
+        unexploredButton = pickerButton(OPEN_UNEXPLORED);
         guidance.setVisibility(GONE);
         junctionChoices = new LinearLayout(context);
         junctionChoices.setOrientation(VERTICAL);
@@ -129,6 +144,13 @@ final class CompanionMapView extends LinearLayout {
         browse = mapButton(routes, "R3", skin.browseDoorways, v -> toggleSelection());
         routes.addView(pinScroll, new LayoutParams(0, -2, 1));
         addView(routes, -1, -2);
+    }
+
+    private TextView pickerButton(int action) {
+        TextView button = skin.label(getContext(), 16, true);
+        button.setOnClickListener(v -> { clearSelection(); requestDoorway(location, action); });
+        guideButtons.addView(button);
+        return button;
     }
 
     private TextView mapButton(LinearLayout header, String label, String description, OnClickListener action) {
@@ -211,7 +233,7 @@ final class CompanionMapView extends LinearLayout {
             junctionButton.setContentDescription(choices[0]);
         }
         chestButton.setVisibility(hasChestButton() ? VISIBLE : GONE);
-        if (hasChestButton()) chestButton.setContentDescription(choices[1]);
+        unexploredButton.setVisibility(hasUnexploredButton() ? VISIBLE : GONE);
         junctionChoices.removeAllViews();
         for (int i = 1; choosing && i < choices.length; ++i) {
             final int id = actions[i];
@@ -255,6 +277,10 @@ final class CompanionMapView extends LinearLayout {
         return actionIds.length > 1 && actionIds[1] == OPEN_CHESTS;
     }
 
+    private boolean hasUnexploredButton() {
+        return actionIds.length > 2 && actionIds[2] == OPEN_UNEXPLORED;
+    }
+
     private void updateJunctionButton() {
         if (actionLabels.length == 0) return;
         String text = (padBrowsing && !choosingJunction() ? "Y · " : "") + actionLabels[0];
@@ -262,6 +288,12 @@ final class CompanionMapView extends LinearLayout {
         if (hasChestButton()) {
             String chests = (padBrowsing ? "X · " : "") + actionLabels[1];
             if (!chests.contentEquals(chestButton.getText())) skin.text(chestButton, chests, false);
+            chestButton.setContentDescription(actionLabels[1]);
+        }
+        if (hasUnexploredButton()) {
+            String doors = (padBrowsing ? "L1 · " : "") + actionLabels[2];
+            if (!doors.contentEquals(unexploredButton.getText())) skin.text(unexploredButton, doors, false);
+            unexploredButton.setContentDescription(actionLabels[2]);
         }
     }
 
@@ -318,6 +350,10 @@ final class CompanionMapView extends LinearLayout {
         }
         if (!padBrowsing) return false;
         switch (key) {
+        case KeyEvent.KEYCODE_BUTTON_L1:
+            if (!hasUnexploredButton()) return false;
+            requestDoorway(location, OPEN_UNEXPLORED);
+            return true;
         case KeyEvent.KEYCODE_BUTTON_X:
             if (!hasChestButton()) return false;
             requestDoorway(location, OPEN_CHESTS);
