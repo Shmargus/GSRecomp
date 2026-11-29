@@ -31,6 +31,7 @@ final class CompanionView extends LinearLayout {
     private CompanionSettingsView settings;
     private CompanionMapView exploration;
     private CompanionBattleView battle;
+    private CompanionScrollView monsters;
     private boolean inBattle;
     private CompanionJournalView journal;
 
@@ -83,8 +84,12 @@ final class CompanionView extends LinearLayout {
         }
         exploration = new CompanionMapView(c, skin, viewport);
         addView(exploration, -1, -1);
-        battle = new CompanionBattleView(c, skin);
-        addView(battle, -1, -1);
+        monsters = new CompanionScrollView(c);
+        battle = new CompanionBattleView(monsters, skin);
+        int pad = CompanionSkin.dp(c, 8);
+        battle.setPadding(pad, pad, pad, pad);
+        monsters.addView(battle);
+        addView(monsters, -1, -1);
         party = new CompanionPartyView(c, skin, selectMember);
         addView(party, -1, -1);
         journal = new CompanionJournalView(c, skin, selectJournal, selectElement);
@@ -106,7 +111,7 @@ final class CompanionView extends LinearLayout {
                 new Rect(0, 0, active.getWidth(), active.getHeight()), true));
         if (selected != Tab.Map || inBattle) exploration.clearSelection();
         exploration.setVisibility(selected == Tab.Map && !inBattle ? VISIBLE : GONE);
-        battle.setVisibility(selected == Tab.Map && inBattle ? VISIBLE : GONE);
+        monsters.setVisibility(selected == Tab.Map && inBattle ? VISIBLE : GONE);
         party.setVisibility(selected == Tab.Party ? VISIBLE : GONE);
         journal.setVisibility(selected == Tab.Journal ? VISIBLE : GONE);
         settings.setVisibility(selected == Tab.Settings ? VISIBLE : GONE);
@@ -121,7 +126,10 @@ final class CompanionView extends LinearLayout {
             tab(selected);
         }
         if (battle != null) battle.show(names, cursor, affected, targets, hp);
-        if (party != null) party.battleTargets(active, allyCursor, allyTargets, healTargets, recovery);
+        if (party != null) {
+            party.enemyTargets(active, names, cursor, affected, targets, hp);
+            party.battleTargets(active, allyCursor, allyTargets, healTargets, recovery);
+        }
     }
 
     void setDjinnPreview(int field, int ticket, String[] changes) {

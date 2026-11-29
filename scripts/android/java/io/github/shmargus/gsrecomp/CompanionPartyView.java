@@ -166,6 +166,7 @@ final class CompanionPartyView extends CompanionScrollView {
     private int selectedId = -1, field;
     private Member targeting;
     private final LinearLayout battleList;
+    private final CompanionBattleView enemies;
     private int listActor = -1, listCursor = -1, firstListKey;
     private int[] listMembers = {};
     private int allyCursor = -1, healTargets;
@@ -199,6 +200,9 @@ final class CompanionPartyView extends CompanionScrollView {
         empty = skin.label(context, 18, false);
         skin.text(empty, skin.noParty, false);
         panel.addView(empty);
+        enemies = new CompanionBattleView(this, skin);
+        enemies.setVisibility(GONE);
+        panel.addView(enemies);
         recover = choiceButton(skin.recover, () -> {
             recoveryOpen = true;
             recoveryFilter = 0;
@@ -416,12 +420,17 @@ final class CompanionPartyView extends CompanionScrollView {
         cancelTap();
         setText(prompt, skin.recover, true);
         giveChoices.removeAllViews();
-        int supplied = 0;
+        int supplied = 0, woundedCount = 0;
         StringBuilder wounds = new StringBuilder(), poison = new StringBuilder(), down = new StringBuilder();
+        StringBuilder lowPp = new StringBuilder();
         for (Member member : members) {
-            if (member.accepts(HEAL_TARGET)) appendName(wounds, member.name + " " + member.hp);
+            if (member.accepts(HEAL_TARGET)) {
+                appendName(wounds, member.name + " " + member.hp);
+                woundedCount++;
+            }
             if (member.accepts(POISON_TARGET)) appendName(poison, member.name);
             if (member.down) appendName(down, member.name);
+            if (member.accepts(PP_TARGET)) appendName(lowPp, member.name + " " + member.pp);
             for (int i = 0; i < member.bag.length; i++) supplied |= member.itemTarget(i);
             for (int i = 0; i < member.shortcuts.length; i++)
                 if (member.shortcuts[i] > 0) supplied |= member.spellTarget(i);
@@ -429,11 +438,17 @@ final class CompanionPartyView extends CompanionScrollView {
         if (down.length() > 0) addListText(giveChoices, skin.downed + "   " + down);
         if (poison.length() > 0) addListText(giveChoices, skin.poisoned + "   " + poison);
         if (wounds.length() > 0) addListText(giveChoices, skin.wounded + "   " + wounds);
+        boolean healthy = down.length() == 0 && poison.length() == 0 && wounds.length() == 0;
+        if (healthy && lowPp.length() == 0) {
+            addListText(giveChoices, "✓ " + skin.hp + "     ✓ " + skin.pp);
+            return;
+        }
 
-        if ((supplied & HEAL_PARTY) != 0) supplied |= HEAL_TARGET;
         int available = availableTargets & supplied;
-        int[] effects = {REVIVE_TARGET, POISON_TARGET, HEAL_TARGET, PP_TARGET};
-        String[] labels = {skin.revive, skin.curePoison, skin.hpRecovery, skin.ppRecovery};
+        boolean bothRanges = (available & HEAL_TARGET) != 0 && (available & HEAL_PARTY) != 0;
+        int[] effects = {REVIVE_TARGET, POISON_TARGET, HEAL_TARGET, HEAL_PARTY, PP_TARGET};
+        String[] labels = {skin.revive, skin.curePoison, bothRanges ? skin.hp + " · " + skin.oneAlly : skin.hpRecovery,
+                bothRanges ? skin.hp + " · " + skin.party : skin.hpRecovery, skin.ppRecovery};
         if ((available & recoveryFilter) == 0) {
             recoveryFilter = 0;
             for (int effect : effects) {
@@ -442,7 +457,10 @@ final class CompanionPartyView extends CompanionScrollView {
                     break;
                 }
             }
+            if (recoveryFilter == HEAL_TARGET && bothRanges && woundedCount > 1) recoveryFilter = HEAL_PARTY;
         }
+        if (lowPp.length() > 0 && (healthy || recoveryFilter == PP_TARGET))
+            addListText(giveChoices, skin.pp + "   " + lowPp);
         // Show only relevant effects. Within each effect compare the entire roster's supplies and PP.
         int width = getWidth();
         int columns = width >= CompanionSkin.dp(getContext(), 420) ? 2 : 1;
@@ -461,15 +479,14 @@ final class CompanionPartyView extends CompanionScrollView {
         }
 
         ArrayList<TextView> spells = new ArrayList<>(), items = new ArrayList<>();
-        int targets = recoveryFilter == HEAL_TARGET ? HEAL_TARGET | HEAL_PARTY : recoveryFilter;
         for (Member member : members) {
             String[] names = member.psynergy.split("\n");
             for (int slot = 0; slot < names.length; slot++) {
-                if (member.shortcuts[slot] > 0 && (member.spellTarget(slot) & targets) != 0)
+                if (member.shortcuts[slot] > 0 && (member.spellTarget(slot) & recoveryFilter) != 0)
                     spells.add(recoveryButton(member, names[slot], slot, member.spellId(slot)));
             }
             for (int slot = 0; slot < member.bag.length; slot++) {
-                if ((member.itemTarget(slot) & targets) != 0)
+                if ((member.itemTarget(slot) & recoveryFilter) != 0)
                     items.add(recoveryButton(member, member.bag[slot] + " (−1)", slot, 0));
             }
         }
@@ -950,6 +967,7 @@ final class CompanionPartyView extends CompanionScrollView {
     void battleTargets(boolean active, int cursor, int[] targets, int healTargets, int recovery) {
         boolean changedPicker = this.recovery != recovery || this.healTargets != healTargets || !Arrays.equals(allyTargets, targets);
         if (cursor == allyCursor && !changedPicker && active == inBattle) return;
+        if (inBattle && !active) scrollTo(0, 0); // Bring Recover back into reach after victory.
         inBattle = active;
         if (changedPicker) cancelTap();
         allyCursor = cursor;
@@ -959,6 +977,17 @@ final class CompanionPartyView extends CompanionScrollView {
         if (cursor >= 0 || healTargets != 0) targeting = null;
         show(members, selectedId, field);
         if (healTargets != 0) scrollTo(0, 0);
+    }
+
+    void enemyTargets(boolean active, String[] names, int cursor, int affected, int[] targets, int[] hp) {
+        // A whole-formation spell has range markers without a movable center.
+        boolean picking = active && (cursor >= 0 || affected != 0);
+        if (picking != (enemies.getVisibility() == VISIBLE)) {
+            cancelTap();
+            enemies.setVisibility(picking ? VISIBLE : GONE);
+            if (picking) scrollTo(0, 0);
+        }
+        if (picking) enemies.show(names, cursor, affected, targets, hp);
     }
 
     void show(Member[] members, int selectedId, int field) {
@@ -1028,7 +1057,8 @@ final class CompanionPartyView extends CompanionScrollView {
         fieldChoice |= shoulder >= 0;
         recover.setVisibility(field != 0 && members.length > 0 && !inBattle && !battleChoice && !fieldChoice ? VISIBLE : GONE);
         targetBar.setVisibility(aiming || switching || previewHeal || fieldChoice ? VISIBLE : GONE);
-        changeOrder.setVisibility(field != 0 && members.length >= 2 && !battleChoice && !fieldChoice ? VISIBLE : GONE);
+        // Keep the first header cell so HP and PP stay over their values when order is locked.
+        changeOrder.setVisibility(field != 0 && members.length >= 2 && !battleChoice && !fieldChoice ? VISIBLE : INVISIBLE);
         empty.setVisibility(members.length == 0 ? VISIBLE : GONE);
         boolean givingToMember = (gift != null && gift.recipient != null) || (transfer != null && transfer.recipient != null);
         if (recoveryList && shownRecoveryMembers != members) showRecovery(availableTargets);
@@ -1053,6 +1083,7 @@ final class CompanionPartyView extends CompanionScrollView {
             boolean listed = !choosingMember || memberListIndex(member.id) >= 0;
             // Keep the swap preview and its waiting list together, including the last reserve.
             boolean visible = choosingAction ? member.id == listActor : !switching || listed;
+            if (recoveryOpen && targeting != null) visible = member.accepts(requiredTarget);
             row.setVisibility(visible ? VISIBLE : GONE);
             if (row.getMinimumHeight() != rowHeight) row.setMinimumHeight(rowHeight);
             row.setClickable(!choosingAction && !previewHeal && !fieldHeal);

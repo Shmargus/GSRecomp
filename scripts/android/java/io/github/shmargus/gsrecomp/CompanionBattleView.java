@@ -9,28 +9,25 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 // The game owns targeting. These rows follow its cursor without taking input focus.
-final class CompanionBattleView extends CompanionScrollView {
+final class CompanionBattleView extends LinearLayout {
     private final CompanionSkin skin;
-    private final LinearLayout rows;
+    private final CompanionScrollView scroll;
 
-    CompanionBattleView(Context context, CompanionSkin skin) {
-        super(context);
+    CompanionBattleView(CompanionScrollView scroll, CompanionSkin skin) {
+        super(scroll.getContext());
         this.skin = skin;
-        rows = new LinearLayout(context);
-        rows.setOrientation(LinearLayout.VERTICAL);
-        int inset = CompanionSkin.dp(context, 8);
-        rows.setPadding(inset, inset, inset, inset);
-        addView(rows);
+        this.scroll = scroll;
+        setOrientation(VERTICAL);
     }
 
     void show(String[] names, int cursor, int affected, int[] targets, int[] hp) {
         Context c = getContext();
         int pad = CompanionSkin.dp(c, 8);
-        rows.removeAllViews();
+        removeAllViews();
         if (names.length == 0) {
             TextView empty = skin.label(c, 18, false);
             skin.text(empty, skin.none, false);
-            rows.addView(empty);
+            addView(empty);
         }
         for (int i = 0; i < names.length; i++) {
             boolean selected = i == cursor;
@@ -42,8 +39,8 @@ final class CompanionBattleView extends CompanionScrollView {
             row.setBackground(skin.frame(c, true));
             row.setSelected(selected);
             int target = targets[i];
-            if (target != 0) onTap(row, v -> CompanionView.requestBattleTarget(target));
-            rows.addView(row);
+            if (target != 0) scroll.onTap(row, v -> CompanionView.requestBattleTarget(target));
+            addView(row);
 
             LinearLayout line = new LinearLayout(c);
             line.setGravity(Gravity.CENTER_VERTICAL);

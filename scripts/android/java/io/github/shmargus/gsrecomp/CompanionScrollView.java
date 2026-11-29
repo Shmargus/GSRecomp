@@ -6,7 +6,7 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.widget.ScrollView;
 
-abstract class CompanionScrollView extends ScrollView {
+class CompanionScrollView extends ScrollView {
     private final int touchSlop;
     private float downX, downY;
     private boolean dragged;
