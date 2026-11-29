@@ -13,7 +13,7 @@ constexpr int stack_limit = 30;
 
 struct Item {
     std::uint16_t word{}, wearers{};
-    std::uint8_t type{}, flags{};
+    std::uint8_t type{}, flags{}, use{};
     std::int16_t attack{};
     std::uint8_t defense{};
     bool valid = false;
@@ -44,6 +44,7 @@ inline Bag read_bag(gba::GbaBus& bus, unsigned member) {
         const auto row = game->items->item_table + item.id() * random_weapons::kRecordSize;
         item.type = bus.read8(row + random_weapons::kType);
         item.flags = bus.read8(row + 3);
+        item.use = bus.read8(row + random_weapons::kUse);
         item.wearers = bus.read16(row + random_weapons::kMask);
         if (item.wearers) {
             item.attack = static_cast<std::int16_t>(bus.read16(row + random_weapons::kAttack));

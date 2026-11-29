@@ -683,6 +683,14 @@ final class CompanionPartyView extends CompanionScrollView {
         cancelTap();
         if (gift == null) {
             setText(prompt, skin.equipment, true);
+            // Worn battle items can break during the fight. Show their condition
+            // together above the loose pieces the player can compare and equip.
+            for (Member owner : members) {
+                for (int i = 0; i < owner.bag.length; i++) {
+                    if ((owner.ratings[i] & (1 << 27)) != 0)
+                        addListText(giveChoices, owner.name + " · " + owner.bag[i]);
+                }
+            }
             for (Member owner : members) {
                 for (int i = 0; i < owner.bag.length; i++) {
                     if (!owner.looseGear(i)) continue;

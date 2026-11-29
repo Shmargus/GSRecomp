@@ -67,18 +67,6 @@ inline int recently_acquired(const Party& before, const Party& now) {
     return retained;
 }
 
-inline std::string item_label(std::uint16_t word, bool show_count) {
-    const auto item = word & random_weapons::kItemMask;
-    if (!item) return {};
-    const char* name = tracker_text::decoded_reward_name(item, false);
-    std::string label = name ? name : "#" + std::to_string(item);
-    const auto count = random_weapons::item_count(word);
-    if (count > 1 || show_count) label += " x" + std::to_string(count);
-    if (word & 0x400) label += std::string(" [") + gbarecomp::ui_text("Broken") + "]";
-    if (word & random_weapons::kEquipped) label += " [E]";
-    return label;
-}
-
 inline std::string summon_label(gba::GbaBus& bus, std::uint32_t record) {
     auto label = ability_name(bus, bus.read16(record));
     std::string costs;
@@ -103,6 +91,37 @@ inline const std::string& recovery_description(gba::GbaBus& bus, unsigned base, 
     return it->second;
 }
 
+inline std::string item_label(gba::GbaBus& bus, std::uint16_t word, bool show_count, bool battle = false) {
+    const unsigned item = word & random_weapons::kItemMask;
+    if (!item) return {};
+    const char* name = tracker_text::decoded_reward_name(item, false);
+    std::string label = name ? name : "#" + std::to_string(item);
+    const auto count = random_weapons::item_count(word);
+    if (count > 1 || show_count) label += " x" + std::to_string(count);
+    const auto* sheet = run_sheet::state.game;
+    const auto* equipment = sheet ? sheet->equipment : nullptr;
+    const auto record = equipment && item <= equipment->last_item ?
+        equipment->item_table + item * random_weapons::kRecordSize : 0;
+    const unsigned use = record ? bus.read8(record + random_weapons::kUse) : 0;
+    if (word & 0x400) label += std::string(" [") + gbarecomp::ui_text("Broken") + "]";
+    else if (use == random_weapons::kUsable) label += std::string(" [") + gbarecomp::ui_text("Intact") + "]";
+    if (word & random_weapons::kEquipped) label += " [E]";
+    // The battle list includes the entire bag. Only reusable battle effects
+    // get a second line. Kind zero can also cast without wearing out (Trident).
+    if (!battle || !record || (use != random_weapons::kUsable && use != 0)) return label;
+    const unsigned ability = bus.read16(record + random_psynergy::kItemAbility);
+    if (!radial_psynergy::game || !ability || ability >= radial_psynergy::game->ability_count ||
+        !(bus.read8(radial_psynergy::ability(ability) + 1) & 0x80)) return label;
+
+    label += "\n" + ability_name(bus, ability);
+    const auto& effect = recovery_description(bus, sheet->psynergy ? sheet->psynergy->description_text : 0, ability);
+    // Some item-only abilities have a question mark for their description.
+    const auto& detail = effect.empty() || effect == "?" ?
+        recovery_description(bus, equipment->description_text, item) : effect;
+    if (!detail.empty() && detail != "?") label += " · " + detail;
+    return label;
+}
+
 inline void publish_battle_list(gba::GbaBus& bus) {
     const auto& picker = companion_battle_list::current;
     static companion_battle_list::Picker last;
@@ -121,7 +140,7 @@ inline void publish_battle_list(gba::GbaBus& bus) {
             continue;
         }
         if (picker.list.kind == companion_battle_list::Kind::Item) {
-            names.push_back(item_label(id, field_item_target(bus, id) != 0));
+            names.push_back(item_label(bus, id, field_item_target(bus, id) != 0, true));
             continue;
         }
         if (picker.list.kind == companion_battle_list::Kind::Summon) {
@@ -225,7 +244,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         for (unsigned slot = 0; slot < member.bag.slots.size(); ++slot) {
             const auto word = member.bag.slots[slot].word;
             const int target = member.field_items[slot] >> 16;
-            bags.push_back(item_label(word, target != 0));
+            bags.push_back(item_label(bus, word, target != 0));
             const bool remedy = target & (HealTarget | HealParty | ReviveTarget | PoisonTarget | PpTarget);
             if (party.field && sheet && sheet->equipment && (remedy || member.bag.slots[slot].wearers)) {
                 const auto& equipment = *sheet->equipment;
@@ -282,7 +301,8 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
             const auto& item = member.bag.slots[slot];
             const bool recent = int(i * random_weapons::kItemSlots + slot) == party.recent_slot;
             records.push_back(item.wearers ? (1 << 24) | (int(bool(item.flags & 2)) << 25) |
-                (int(recent) << 26) | (int(item.defense) << 16) | std::uint16_t(item.attack) : 0);
+                (int(recent) << 26) | (int(item.use == random_weapons::kUsable && item.equipped()) << 27) |
+                (int(item.defense) << 16) | std::uint16_t(item.attack) : 0);
         }
         const auto count_at = records.size();
         records.push_back(0);
