@@ -1447,7 +1447,7 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
     }
     // Battery extension (gba_save.h): a companion file beside the .sav.
     if (opts.save_extension_bytes > 0 && !args.save_path.empty()) {
-        bus.save().configure_extension(opts.save_extension_bytes);
+        bus.save().configure_extension(opts.save_extension_bytes, opts.save_extension_record_bytes);
         const std::string ext_path = gba::save_extension_path(args.save_path);
         std::error_code ext_ec;
         if (std::filesystem::exists(ext_path, ext_ec)) {
@@ -1456,12 +1456,12 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                 std::fprintf(stderr, "[gbarecomp:runtime] %s\n", err.c_str());
                 return 1;
             }
-            if (ext_bytes.size() > bus.save().extension_size()) {
+            if (ext_bytes.size() > bus.save().extension_limit()) {
                 std::fprintf(stderr,
                              "[gbarecomp:runtime] save extension too large: %s "
                              "(%zu bytes, limit is %zu bytes)\n",
                              ext_path.c_str(), ext_bytes.size(),
-                             bus.save().extension_size());
+                             bus.save().extension_limit());
                 return 1;
             }
             if (!bus.save().load_extension_bytes(ext_bytes.data(),
@@ -1500,25 +1500,26 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
     auto flush_save = [&]() -> bool {
         if (args.save_path.empty()) return true;
         bool all_ok = true;
+        // Commit shared records before any cartridge slot can refer to them.
+        if (bus.save().extension_dirty()) {
+            if (write_save(gba::save_extension_path(args.save_path),
+                           bus.save().extension_data(),
+                           bus.save().extension_size(), "save_extension"))
+                bus.save().clear_extension_dirty();
+            else
+                all_ok = false;
+        }
         const bool has_save =
             bus.save().sram_enabled() || bus.save().eeprom_enabled() ||
             bus.save().flash_enabled();
-        if (has_save && bus.save().dirty()) {
+        const bool records_ready = all_ok || bus.save().extension_size() == bus.save().extension_base_size();
+        if (records_ready && has_save && bus.save().dirty()) {
             const std::vector<uint8_t> save_bytes = bus.save().sram_enabled()
                 ? bus.save().sram_bytes()
                 : (bus.save().flash_enabled() ? bus.save().flash_bytes()
                                               : bus.save().eeprom_bytes());
             if (write_save(args.save_path, save_bytes.data(), save_bytes.size(), "save"))
                 bus.save().clear_dirty();
-            else
-                all_ok = false;
-        }
-        // The battery extension goes to its own companion file.
-        if (bus.save().extension_dirty()) {
-            if (write_save(gba::save_extension_path(args.save_path),
-                           bus.save().extension_data(),
-                           bus.save().extension_size(), "save_extension"))
-                bus.save().clear_extension_dirty();
             else
                 all_ok = false;
         }

@@ -246,20 +246,19 @@ bool apply_state(const std::vector<uint8_t>& blob, const SectionMap& sections,
     std::uint8_t* extra = ctx.bus->vram_ptr() + gba::GbaBus::kNativeVram;
     std::memset(extra, 0, gba::GbaBus::kObjExtraVram);
     apply(TAG_OBJX,  [&](SnapshotReader& r) { r.bytes(extra, gba::GbaBus::kObjExtraVram); });
-    // Optional. A state rolls the battery extension back like the chip. A
-    // state from before the extension (or of another size) leaves it
-    // untouched.
-    apply(TAG_SAVX, [&](SnapshotReader& r) {
+    // Older states can omit the extension. Its fixed prefix rolls back with
+    // the chip. Shared immutable records also serve other on-disk files.
+    if (ok) apply(TAG_SAVX, [&](SnapshotReader& r) {
         gba::GbaSave& sv = ctx.bus->save();
         const uint32_t len = r.u32();
         if (!r.ok()) return;
-        if (len != sv.extension_size()) {
-            std::fprintf(stderr, "[snapshot] SAVX length %u != extension size "
-                                 "%zu, skipped\n", len, sv.extension_size());
+        if (len < sv.extension_base_size() || len > sv.extension_limit()) {
+            std::fprintf(stderr, "[snapshot] unsupported SAVX length %u, skipped\n", len);
             return;
         }
-        if (len > 0) r.bytes(sv.extension_data(), len);
-        if (r.ok()) sv.mark_extension_dirty();
+        if (!r.has(len, 1)) return;
+        const auto& span = sections.at(TAG_SAVX);
+        if (!sv.restore_extension_bytes(blob.data() + span.off + 4, len)) r.fail();
     });
     return ok;
 }

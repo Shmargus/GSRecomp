@@ -37,6 +37,7 @@ struct RunOptions {
     // bytes (Golden Sun files 4-9). 0 = none. Persisted next to the .sav and
     // carried in save states; see gba/save_extension.h.
     std::size_t save_extension_bytes = 0;
+    std::size_t save_extension_record_bytes = 0; // optional immutable records after the fixed bytes
 
     // Optional read-only game observer for exact, hash-gated function-entry
     // research. Installed only when the loaded ROM SHA-1 equals

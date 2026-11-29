@@ -9,8 +9,7 @@
 #include "runtime_bus_bridge.h"
 #include "treasure_tracker.h"
 #include <chrono>
-#include <set>
-#include <compare>
+#include "companion_door_trail.h"
 
 namespace gsr::companion_map {
 struct Chart {
@@ -71,22 +70,15 @@ inline Point party_position(gba::GbaBus& bus, const Game& game, unsigned field, 
 
 // Room and ground-grid component stay the same when the party returns to
 // the junction by a different entrance. Keep routes distinct on scripted tiles.
-struct Threshold {
-    unsigned room, route;
-    int first_cell;
-    auto operator<=>(const Threshold&) const = default;
-};
-
 struct DoorHistory {
-    std::set<Threshold> crossed;
+    DoorTrail trail;
     int source = -1, arrival = -1;
     bool unloaded = false;
     Threshold departure{};
     unsigned long long epoch = 0;
 
-    void reset() {
-        crossed.clear();
-        source = arrival = -1;
+    void sync(gba::GbaBus& bus, bool title = false) {
+        if (trail.restore(bus, title || epoch != g_runtime_state_epoch)) source = arrival = -1;
         epoch = g_runtime_state_epoch;
     }
 
@@ -94,7 +86,7 @@ struct DoorHistory {
     // VBlank. Capture the accepted event here and confirm the live arrival
     // before marking either side.
     void departing(gba::GbaBus& bus, const Game& game, unsigned event) {
-        if (epoch != g_runtime_state_epoch) reset();
+        sync(bus);
         if (!ram_record(event, 12) || (bus.read32(event) & 15) != 1 || !treasure_tracker::game) return;
         const unsigned field = bus.read32(game.field_slot);
         if (!ram_record(field, 0x314) || bus.read8(field + game.scene_offset) != 2) return;
@@ -114,12 +106,12 @@ struct DoorHistory {
         departure = {room, bus.read16(event + 8), first};
     }
 
-    bool arrived(int key, bool field_ready, bool dungeon, bool world) {
+    bool arrived(gba::GbaBus& bus, int key, bool field_ready, bool dungeon, bool world) {
         if (arrival != key) arrival = -1;
         if (source < 0) return false;
         if (!field_ready) unloaded = true;
         if ((!dungeon && !world) || (key == source && !unloaded)) return false;
-        if (departure.first_cell >= 0) crossed.insert(departure);
+        if (departure.first_cell >= 0) trail.mark(bus, departure);
         source = -1;
         arrival = dungeon ? key : -1;
         return true;
@@ -146,7 +138,7 @@ struct DoorHistory {
         ChamberReader reader(bus, game.file_table, treasure_tracker::game->room_records,
                              treasure_tracker::game->current_room, game.door_grid);
         if (reader.destination(room, route, route) == int((departure.room << 16) | departure.route))
-            crossed.emplace(room, route, back->first_cell);
+            trail.mark(bus, {room, route, back->first_cell});
     }
 };
 
@@ -160,7 +152,7 @@ struct MapPins {
 
     void add_doors(const std::vector<Doorway>& doors, unsigned room, const DoorHistory& history) {
         for (const auto& d : doors) {
-            const bool used = history.crossed.contains({room, d.route, d.first_cell});
+            const bool used = history.trail.contains({room, d.route, d.first_cell});
             const int kind = (d.entrance ? 2 : 1) + (used ? 2 : 0);
             markers.insert(markers.end(), {d.pin.x, d.pin.y, kind, int(d.route)});
             const char* name = d.entrance ? "Entrance" : used ? "Crossed" : "Unexplored";
@@ -249,8 +241,8 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
                          (room != 2 || world);
     const unsigned key = (room << 16) | door;
     const bool dungeon = located && room > 2 && room == map && bus.read8(field + game.scene_offset) == 2;
-    if (door_history.epoch != g_runtime_state_epoch || (!room && !map)) door_history.reset();
-    const bool crossed = door_history.arrived(int(key), field_ready, dungeon, world);
+    door_history.sync(bus, !room && !map);
+    const bool crossed = door_history.arrived(bus, int(key), field_ready, dungeon, world);
     if (now < next && !crossed) return;
     next = now + std::chrono::milliseconds(100);
     static unsigned last_key = 0;
