@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.view.GestureDetector;
@@ -56,6 +57,7 @@ final class CompanionMapView extends LinearLayout {
     private int[] pins = {};
     private String[] pinLabels = {};
     private static final int CHEST = 0, ENTRANCE = 2, CROSSED = 3, CROSSED_ENTRANCE = 4;
+    private static final int GUIDE_PIN = 8, CHEST_BEARING = 16, PIN_KIND_MASK = GUIDE_PIN - 1;
     private int doorCount, location, guidePin = -1;
     private boolean padBrowsing;
     private int selectedChoice = -1;
@@ -65,7 +67,7 @@ final class CompanionMapView extends LinearLayout {
     private final LinearLayout guidance, guideButtons, junctionChoices, routes;
     private int[] actionIds = {};
     private String[] actionLabels = {};
-    private static final int OPEN_JUNCTIONS = -2, CLOSE_JUNCTIONS = -3, OPEN_CHESTS = -5, OPEN_UNEXPLORED = -6, GUIDE_PIN = 8;
+    private static final int OPEN_JUNCTIONS = -2, CLOSE_JUNCTIONS = -3, OPEN_CHESTS = -5, OPEN_UNEXPLORED = -6;
     static native void requestDoorway(int location, int route);
     private Bitmap image;
     private int markerX, markerY;
@@ -174,7 +176,7 @@ final class CompanionMapView extends LinearLayout {
         markerY = y;
         pins = markers;
         int doors = 0;
-        while (doors < labels.length && (kind(doors) & ~GUIDE_PIN) != CHEST) ++doors;
+        while (doors < labels.length && (kind(doors) & PIN_KIND_MASK) != CHEST) ++doors;
         boolean newChoices = changedRoom || doorCount != doors || !Arrays.equals(labels, pinLabels);
         if (newChoices) {
             doorCount = doors;
@@ -413,15 +415,9 @@ final class CompanionMapView extends LinearLayout {
 
     private void activatePin(int index) {
         if (image == null || index >= pinLabels.length) return;
-        if (index < doorCount) {
-            requestDoorway(location, pins[4 * index + 3]);
-            return;
-        }
-        viewport.zoom = Math.max(2, viewport.zoom);
-        viewport.offsetX = pins[4 * index] + .5f - image.getWidth() / 2f;
-        viewport.offsetY = pins[4 * index + 1] + .5f - image.getHeight() / 2f;
-        chart.updateBounds();
-        updateButtons();
+        requestDoorway(location, pins[4 * index + 3]);
+        if (index < doorCount) return;
+        chart.focusChest(index);
     }
 
     private boolean hasPartyMarker() {
@@ -448,6 +444,7 @@ final class CompanionMapView extends LinearLayout {
     private final class Chart extends View {
         private final RectF bounds = new RectF();
         private final Paint paint = new Paint();
+        private final Path arrow = new Path();
         private final GestureDetector drag;
         private final ScaleGestureDetector pinch;
         private float fit, scale;
@@ -455,6 +452,11 @@ final class CompanionMapView extends LinearLayout {
         Chart(Context context) {
             super(context);
             paint.setFilterBitmap(false);
+            arrow.moveTo(7, 0);
+            arrow.lineTo(0, -3.5f);
+            arrow.lineTo(1, 0);
+            arrow.lineTo(0, 3.5f);
+            arrow.close();
             drag = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
                 @Override public boolean onDown(MotionEvent event) { return true; }
 
@@ -503,6 +505,24 @@ final class CompanionMapView extends LinearLayout {
             if (scale <= 0) return;
             if (viewport.zoom == 1) centerViewportOnParty();
             zoom(factor, getWidth() / 2f, getHeight() / 2f);
+        }
+
+        void focusChest(int index) {
+            viewport.zoom = Math.max(2, viewport.zoom);
+            float x = pins[4 * index], y = pins[4 * index + 1];
+            if (hasPartyMarker() && fit > 0) {
+                // Center on the chest as far as the zoomed view allows while keeping the arrow visible.
+                float margin = 3 * Math.max(1, fit) + 8 * CompanionSkin.dp(getContext(), 2);
+                float zoomScale = fit * viewport.zoom;
+                float halfW = Math.max(0, getWidth() / 2f - margin) / zoomScale;
+                float halfH = Math.max(0, getHeight() / 2f - margin) / zoomScale;
+                x = Math.max(markerX - halfW, Math.min(x, markerX + halfW));
+                y = Math.max(markerY - halfH, Math.min(y, markerY + halfH));
+            }
+            viewport.offsetX = x + .5f - image.getWidth() / 2f;
+            viewport.offsetY = y + .5f - image.getHeight() / 2f;
+            updateBounds();
+            updateButtons();
         }
 
         private void zoom(float factor, float focusX, float focusY) {
@@ -603,7 +623,7 @@ final class CompanionMapView extends LinearLayout {
                     paint.setColor(0xffffdd74);
                     canvas.drawRect(x - 6 * u, y - 9 * u, x + 6 * u, y + 3 * u, paint);
                 }
-                int kind = kind(i) & ~GUIDE_PIN;
+                int kind = kind(i) & PIN_KIND_MASK;
                 boolean entry = kind == ENTRANCE || kind == CROSSED_ENTRANCE;
                 boolean crossed = kind == CROSSED || kind == CROSSED_ENTRANCE;
                 // A lintel and two jambs, with the threshold on the event tile.
@@ -631,6 +651,28 @@ final class CompanionMapView extends LinearLayout {
             }
         }
 
+        private void drawChestBearing(Canvas canvas, float x, float y, float radius) {
+            if (guidePin < 0 || (kind(guidePin) & CHEST_BEARING) == 0) return;
+            // Use the chart positions even when zoom clips the target or its icon is inset.
+            int dx = pins[4 * guidePin] - markerX, dy = pins[4 * guidePin + 1] - markerY;
+            if (dx == 0 && dy == 0) return;
+            float u = CompanionSkin.dp(getContext(), 2);
+            canvas.save();
+            canvas.translate(x, y);
+            canvas.rotate((float) Math.toDegrees(Math.atan2(dy, dx)));
+            canvas.translate(radius - u, 0);
+            canvas.scale(u, u);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(1.5f);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            paint.setColor(0xff402218);
+            canvas.drawPath(arrow, paint);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0xffffbf47);
+            canvas.drawPath(arrow, paint);
+            canvas.restore();
+        }
+
         @Override protected void onDraw(Canvas canvas) {
             if (bounds.isEmpty()) return;
             paint.setColor(0xffffffff);
@@ -641,6 +683,7 @@ final class CompanionMapView extends LinearLayout {
             float x = bounds.left + (markerX + .5f) * scale;
             float y = bounds.top + (markerY + .5f) * scale;
             float unit = Math.max(1, fit);
+            drawChestBearing(canvas, x, y, 3 * unit);
             paint.setColor(0xff000000);
             canvas.drawCircle(x, y, 3 * unit, paint);
             paint.setColor(0xffffdf80);

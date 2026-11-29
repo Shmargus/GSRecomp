@@ -159,7 +159,9 @@ struct DoorHistory {
 inline DoorHistory door_history;
 
 struct MapPins {
-    // x, y, kind, route for each label (chest, doorway, entrance).
+    // x, y, kind and action for each label. Doorway actions are 16-bit routes.
+    static constexpr int chest_action_base = 1 << 16;
+    enum { Guide = 8, ChestBearing = 16 };
     std::vector<int> markers;
     std::vector<std::string> labels;
     CompanionMapMenu menu;
@@ -176,9 +178,9 @@ struct MapPins {
         }
     }
 
-    bool has_route(int route) const {
+    bool has_action(int action) const {
         for (std::size_t i = 3; i < markers.size(); i += 4)
-            if (markers[i] == route) return true;
+            if (markers[i] == action) return true;
         return false;
     }
 
@@ -198,7 +200,7 @@ struct MapPins {
             if (!number || tt::all[number - 1].place != unsigned(place)) continue;
             const auto row = tt::entry(number - 1, contents);
             chests.push_back({number, pin});
-            markers.insert(markers.end(), {pin.x, pin.y, 0, 0});
+            markers.insert(markers.end(), {pin.x, pin.y, 0, chest_action_base + number});
             labels.push_back(tt::entry_description(*tt::game, row, contents));
         }
         return chests;
@@ -231,6 +233,12 @@ struct MapGuide {
     std::array<std::uint8_t, 512> flags{};
     std::vector<std::string> names;
 
+    void follow(const RouteDestination& dest) {
+        selected = dest;
+        choosing = false;
+        reached = 0;
+    }
+
     void choose(int action) {
         for (const auto& menu : pickers) {
             if (action != menu.action) continue;
@@ -244,9 +252,7 @@ struct MapGuide {
         } else if (action < Unexplored && choosing) {
             for (const auto& dest : routes.choices) {
                 if (action != Unexplored - dest.number) continue;
-                selected = dest;
-                choosing = false;
-                reached = 0;
+                follow(dest);
                 break;
             }
         }
@@ -298,7 +304,7 @@ struct MapGuide {
             for (std::size_t i = 0; i < chests.size(); ++i) {
                 if (chests[i].number != goal) continue;
                 show_contents = contents;
-                pins.markers[4 * (doors.size() + i) + 2] |= 8;
+                pins.markers[4 * (doors.size() + i) + 2] |= MapPins::Guide | MapPins::ChestBearing;
                 caption = "→ " + destination_name(goal, chests.size() > 1 ? int(i + 1) : 0);
                 pins.menu.add(Stop, gbarecomp::ui_text("End route"));
                 return;
@@ -353,7 +359,8 @@ struct MapGuide {
             caption = "→ " + destination_name(goal, dest.ordinal) + " · " + gbarecomp::ui_text("Doorways left") + " " + std::to_string(dest.distance);
             for (std::size_t i = 0; i < doors.size(); ++i) {
                 if (dest.first_door != Threshold{room, doors[i].route, doors[i].first_cell}) continue;
-                pins.markers[4 * i + 2] |= 8;
+                pins.markers[4 * i + 2] |= MapPins::Guide;
+                if (kind == RouteKind::Chest) pins.markers[4 * i + 2] |= MapPins::ChestBearing;
                 pins.labels[i] = gbarecomp::ui_text(kind == RouteKind::Doorway && dest.distance == 1 ? "Cross doorway" : "Next doorway");
                 break;
             }
@@ -454,12 +461,15 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     // A negative published key identifies a preview, including a route that
     // circles back to the live chamber. Reject input from a replaced chart.
     const int source = browsing >= 0 ? ~browsing : int(key);
+    int chest_action = 0;
     if (dungeon && !moved && request.route != -1 && request.location == source && sent_key == source) {
         notice.clear();
         if (std::find(last_pins.menu.actions.begin(), last_pins.menu.actions.end(), request.route) != last_pins.menu.actions.end())
             guide.choose(request.route);
         else if (request.route == 0) browsing = -1;
-        else if (last_pins.has_route(request.route)) {
+        else if (request.route > MapPins::chest_action_base)
+            chest_action = request.route;
+        else if (last_pins.has_action(request.route)) {
             ChamberReader reader(bus, game.file_table, treasure_tracker::game->room_records,
                                  treasure_tracker::game->current_room, game.door_grid);
             const int from = browsing >= 0 ? browsing : int(key);
@@ -499,6 +509,10 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
             pins.add_doors(doors, room, door_history);
             const ChestCatalog catalog{treasure_tracker::all, bus.ewram_ptr()};
             const auto chests = pins.sample_chests(bus, game, field, room, chamber, floor, catalog);
+            if (chest_action && pins.has_action(chest_action)) {
+                guide.choose(MapGuide::Chests);
+                guide.follow({chest_action - MapPins::chest_action_base, int(key), 0, {}});
+            }
             door_history.observe(int(key), chests, floor, catalog);
             guide.update(bus, game, int(key), doors, door_history.trail, pins, chests, floor, catalog);
         }
