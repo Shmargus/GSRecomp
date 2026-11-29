@@ -34,11 +34,12 @@ bool android_set_battle_list(int kind, int actor, int cursor, int first_key, con
 
 // Records contain hero ID, current/max HP, current/max PP, field recovery target flags,
 // 15 bag slots (use target mode << 16 | word), 32 field spell words (recovery target mode << 16 | ID),
-// Give choices for each bag slot and recipient ID (quantity | equip << 5 | exchange slot mask << 6),
+// Give choices for each slot and recipient (quantity | equip << 5 | exchange mask << 6 | (worn slot + 1) << 21),
 // then 15 own-bag GearChoice values (action | (replacement + 1) << 4 | locks_on_equip << 8).
+// Then 15 equipment ratings (signed Attack in low 16 bits, Defense in next 8, wearable, curse and recent pickup in bits 24-26).
 // Each record ends with the owned Djinn count and that many (element * 20 + index) << 2 | state
 // entries. States are standby (0), set (1), recovering (2). djinn_names follows the same order.
-// recovery_text holds each member's cartridge descriptions in bag-slot then spell-slot order.
+// recovery_text includes gear and remedy descriptions in bag-slot then spell-slot order.
 // A negative spell word means the member lacks PP, zero means no field shortcut.
 // shortcut_words and shortcut_names start with the saved L and R assignments, followed
 // by eligible caster/spell pairs in party order. A shortcut word is spell | caster << 10.
@@ -83,6 +84,7 @@ struct CompanionPartyRequest {
     int spell = 0;
     int quantity = 0, swap_slot = -1, swap_word = 0; // positive quantity requests Give
     bool equip = false;
+    int worn_item = 0; // expected displaced item ID and broken bit for Give + Equip
     int djinni = -1;
     bool set_djinni = false;
     // Transfers carry each selected (id << 2 | state) word. -1 means a one-way gift.

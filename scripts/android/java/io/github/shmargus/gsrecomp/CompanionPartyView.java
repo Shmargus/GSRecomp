@@ -21,11 +21,12 @@ final class CompanionPartyView extends CompanionScrollView {
         private static final int GIVE_OFFSET = SPELLS_OFFSET + 32;
         private static final int RECIPIENTS = 8;
         private static final int GEAR_OFFSET = GIVE_OFFSET + INVENTORY_SLOTS * RECIPIENTS;
-        static final int FIXED_WORDS = GEAR_OFFSET + INVENTORY_SLOTS + 1; // includes the Djinn count
+        private static final int RATINGS_OFFSET = GEAR_OFFSET + INVENTORY_SLOTS;
+        static final int FIXED_WORDS = RATINGS_OFFSET + INVENTORY_SLOTS + 1; // includes the Djinn count
         final int id;
         final int fieldTargets;
         final boolean down;
-        final int[] fieldItems, shortcuts, giveOptions, gear, djinn;
+        final int[] fieldItems, shortcuts, giveOptions, gear, ratings, djinn;
         final String[] bag, djinnNames, recoveryText;
         final String name, hp, pp, psynergy, status;
 
@@ -35,7 +36,8 @@ final class CompanionPartyView extends CompanionScrollView {
             this.fieldItems = Arrays.copyOfRange(records, at + ITEMS_OFFSET, at + SPELLS_OFFSET);
             this.shortcuts = Arrays.copyOfRange(records, at + SPELLS_OFFSET, at + GIVE_OFFSET);
             giveOptions = Arrays.copyOfRange(records, at + GIVE_OFFSET, at + GEAR_OFFSET);
-            gear = Arrays.copyOfRange(records, at + GEAR_OFFSET, at + GEAR_OFFSET + INVENTORY_SLOTS);
+            gear = Arrays.copyOfRange(records, at + GEAR_OFFSET, at + RATINGS_OFFSET);
+            ratings = Arrays.copyOfRange(records, at + RATINGS_OFFSET, at + RATINGS_OFFSET + INVENTORY_SLOTS);
             int count = records[at + FIXED_WORDS - 1];
             djinn = Arrays.copyOfRange(records, at + FIXED_WORDS, at + FIXED_WORDS + count);
             djinnNames = Arrays.copyOfRange(names, firstDjinn, firstDjinn + count);
@@ -68,7 +70,15 @@ final class CompanionPartyView extends CompanionScrollView {
         }
 
         int giveOptions(int slot, int recipient) {
-            return giveOptions[slot * RECIPIENTS + recipient];
+            return giveOptions[slot * RECIPIENTS + recipient] & ((1 << 21) - 1);
+        }
+
+        int wornSlot(int slot, int recipient) {
+            return (giveOptions[slot * RECIPIENTS + recipient] >>> 21) - 1;
+        }
+
+        boolean looseGear(int slot) {
+            return ratings[slot] != 0 && (itemWord(slot) & 0x200) == 0;
         }
 
         boolean canGive(int slot) {
@@ -84,7 +94,7 @@ final class CompanionPartyView extends CompanionScrollView {
 
     private final CompanionSkin skin;
     private final IntConsumer selectMember;
-    private final TextView empty, prompt, cast, cancel, changeOrder, recover;
+    private final TextView empty, prompt, cast, cancel, changeOrder, recover, equipment, recentGear;
     private final LinearLayout targetBar, giveChoices;
     private final LinearLayout shortcutPanel;
     private final TextView[] shoulderButtons = new TextView[2];
@@ -93,7 +103,10 @@ final class CompanionPartyView extends CompanionScrollView {
     private int shoulder = -1;
     private boolean inBattle, recoveryOpen;
     private int recoveryFilter;
-    private Member[] shownRecoveryMembers;
+    private Member[] shownRecoveryMembers, shownEquipmentMembers;
+    private boolean equipmentOpen;
+    private Member recentOwner;
+    private int recentSlot;
     private Gift gift;
     private DjinnTransfer transfer;
     private Member[] orderMembers; // Roster shown in the position picker, null when closed.
@@ -147,7 +160,8 @@ final class CompanionPartyView extends CompanionScrollView {
             for (Member member : members) {
                 if (member.id == sender.id) {
                     foundSender = member.itemWord(slot) == sender.itemWord(slot) &&
-                            Arrays.equals(member.giveOptions, sender.giveOptions);
+                            Arrays.equals(member.giveOptions, sender.giveOptions) &&
+                            member.ratings[slot] == sender.ratings[slot] && member.gear[slot] == sender.gear[slot];
                 }
                 if (recipient != null && member.id == recipient.id)
                     foundRecipient = Arrays.equals(member.fieldItems, recipient.fieldItems);
@@ -161,7 +175,7 @@ final class CompanionPartyView extends CompanionScrollView {
     private static native void requestDjinni(int field, int member, int djinni, boolean set);
     private static native void requestGear(int field, int member, int slot, int word, int oldSlot, int oldWord);
     private static native void requestGive(int field, int member, int target, int slot, int word,
-                                           int quantity, int swapSlot, int swapWord, boolean equip);
+                                           int quantity, int swapSlot, int swapWord, boolean equip, int wornWord);
     private Member[] members = {};
     private int selectedId = -1, field;
     private Member targeting;
@@ -210,7 +224,26 @@ final class CompanionPartyView extends CompanionScrollView {
             show(members, selectedId, field);
             scrollTo(0, 0);
         });
-        panel.addView(recover);
+        recentGear = choiceButton("", () -> {
+            if (recentOwner != null) {
+                gift = new Gift(recentOwner, recentSlot);
+                equipmentOpen = true;
+                shownEquipmentMembers = null;
+                show(members, selectedId, field);
+                scrollTo(0, 0);
+            }
+        });
+        panel.addView(recentGear);
+        equipment = choiceButton(skin.equipment, () -> {
+            equipmentOpen = true;
+            shownEquipmentMembers = null;
+            show(members, selectedId, field);
+            scrollTo(0, 0);
+        });
+        LinearLayout fieldActions = new LinearLayout(context);
+        panel.addView(fieldActions);
+        fieldActions.addView(recover, new LinearLayout.LayoutParams(0, -2, 1));
+        fieldActions.addView(equipment, new LinearLayout.LayoutParams(0, -2, 1));
         shortcutPanel = new LinearLayout(context);
         shortcutPanel.setOrientation(LinearLayout.VERTICAL);
         addListText(shortcutPanel, skin.psynergyShortcuts);
@@ -308,14 +341,7 @@ final class CompanionPartyView extends CompanionScrollView {
                     if (member.id == id) chooseRecipient(member);
             } else if (targeting == null) {
                 selectMember.accept(id);
-                // Collapsing the previous bag can move the new owner's HP and PP above the viewport.
-                if (field != 0 && selectedId == id) row.post(() -> {
-                    if (selectedId != id || !row.isShown()) return;
-                    Rect bounds = new Rect();
-                    row.getDrawingRect(bounds);
-                    offsetDescendantRectToMyCoords(row, bounds);
-                    scrollTo(getScrollX(), bounds.top);
-                });
+                if (field != 0 && selectedId == id) revealMember(id);
             } else {
                 if (targetedSpell != 0) requestFieldSpell(field, targeting.id, targetedSpell, id);
                 else requestFieldItem(field, targeting.id, id, actionSlot, targeting.itemWord(actionSlot));
@@ -363,6 +389,8 @@ final class CompanionPartyView extends CompanionScrollView {
 
     private void endTargeting() {
         if (targeting == null) recoveryOpen = false;
+        equipmentOpen = false;
+        shownEquipmentMembers = null;
         shownRecoveryMembers = null;
         shoulder = -1;
         orderMembers = null;
@@ -375,7 +403,7 @@ final class CompanionPartyView extends CompanionScrollView {
     @Override protected void onVisibilityChanged(View changed, int visibility) {
         super.onVisibilityChanged(changed, visibility);
         if (visibility != VISIBLE && targetBar != null &&
-                (recoveryOpen || targeting != null || gift != null || transfer != null || orderMembers != null || shoulder >= 0)) {
+                (equipmentOpen || recoveryOpen || targeting != null || gift != null || transfer != null || orderMembers != null || shoulder >= 0)) {
             recoveryOpen = false;
             endTargeting();
         }
@@ -614,11 +642,117 @@ final class CompanionPartyView extends CompanionScrollView {
         }
     }
 
+    private void updateRecentGear(Member[] members) {
+        Member pickedUpBy = null;
+        int pickedUpSlot = -1;
+        for (Member member : members) {
+            for (int slot = 0; slot < member.ratings.length; slot++)
+                if ((member.ratings[slot] & (1 << 26)) != 0) {
+                    pickedUpBy = member;
+                    pickedUpSlot = slot;
+                }
+        }
+        if (pickedUpBy != null) {
+            if (recentOwner == null || pickedUpBy.id != recentOwner.id || pickedUpSlot != recentSlot ||
+                    pickedUpBy.itemWord(pickedUpSlot) != recentOwner.itemWord(recentSlot)) {
+                cancelTap();
+                if (!isShown()) scrollTo(0, 0);
+            }
+            setText(recentGear, skin.equip + " " + pickedUpBy.bag[pickedUpSlot], true);
+        }
+        recentOwner = pickedUpBy;
+        recentSlot = pickedUpSlot;
+    }
+
+    private String ratedItem(Member owner, int slot) {
+        int rating = owner.ratings[slot];
+        int attack = (short) rating, defense = (rating >>> 16) & 255;
+        String label = owner.bag[slot];
+        if (attack != 0) label += " · " + skin.attack + " " + attack;
+        if (defense != 0) label += " · " + skin.defense + " " + defense;
+        return label;
+    }
+
+    private String ratingChange(String stat, int worn, int incoming) {
+        return worn == incoming ? "" : " · " + stat + " " + worn + " → " + incoming;
+    }
+
+    private void showEquipment() {
+        shownEquipmentMembers = members;
+        giveChoices.removeAllViews();
+        cancelTap();
+        if (gift == null) {
+            setText(prompt, skin.equipment, true);
+            for (Member owner : members) {
+                for (int i = 0; i < owner.bag.length; i++) {
+                    if (!owner.looseGear(i)) continue;
+                    int slot = i;
+                    giveChoices.addView(choiceButton(owner.bag[i] + " · " + owner.name, () -> {
+                        gift = new Gift(owner, slot);
+                        showEquipment();
+                        scrollTo(0, 0);
+                    }));
+                }
+            }
+            if (giveChoices.getChildCount() == 0) addListText(giveChoices, skin.none);
+            return;
+        }
+        Member owner = gift.sender;
+        int slot = gift.slot;
+        String label = ratedItem(owner, slot);
+        String effect = owner.recoveryText[slot];
+        if (!effect.isEmpty()) label += "\n" + effect;
+        if ((owner.ratings[slot] & (1 << 25)) != 0) label += "\n" + skin.locksWhenEquipped;
+        setText(prompt, label, true);
+        for (Member hero : members) {
+            boolean own = hero.id == owner.id;
+            int old = owner.wornSlot(slot, hero.id);
+            boolean canEquip = own ? (owner.gear[slot] & 15) == GEAR_EQUIP :
+                    (owner.giveOptions(slot, hero.id) & 32) != 0;
+            String title = hero.name + " · " + (old < 0 ? skin.none : hero.bag[old]);
+            if (canEquip) {
+                int current = old < 0 ? 0 : hero.ratings[old], incoming = owner.ratings[slot];
+                title += "\n" + skin.equip + ratingChange(skin.attack, (short) current, (short) incoming) +
+                        ratingChange(skin.defense, (current >>> 16) & 255, (incoming >>> 16) & 255);
+            } else if (old >= 0 && (hero.gear[old] & 15) == GEAR_LOCKED) title += "\n" + skin.locked;
+            TextView button = choiceButton(title, () -> {
+                if (own) {
+                    requestGear(field, owner.id, slot, owner.itemWord(slot), old, old < 0 ? 0 : hero.itemWord(old));
+                    showWearer(hero.id);
+                } else {
+                    chooseRecipient(hero);
+                }
+            });
+            setAvailable(button, canEquip);
+            giveChoices.addView(button);
+        }
+    }
+
+    private void showWearer(int id) {
+        endTargeting();
+        if (selectedId != id) selectMember.accept(id);
+        revealMember(id);
+    }
+
+    private void revealMember(int id) {
+        View row = table.findViewWithTag(id);
+        if (row != null) row.post(() -> {
+            if (selectedId != id || !row.isShown()) return;
+            Rect bounds = new Rect();
+            row.getDrawingRect(bounds);
+            offsetDescendantRectToMyCoords(row, bounds);
+            scrollTo(getScrollX(), bounds.top);
+        });
+    }
+
     private void finishGive(boolean equip) {
         int back = gift.swap < 0 ? 0 : gift.recipient.itemWord(gift.swap);
-        requestGive(field, gift.sender.id, gift.recipient.id, gift.slot, gift.sender.itemWord(gift.slot),
-                gift.quantity, gift.swap, back, equip);
-        endTargeting();
+        int id = gift.recipient.id;
+        int worn = gift.sender.wornSlot(gift.slot, id);
+        requestGive(field, gift.sender.id, id, gift.slot, gift.sender.itemWord(gift.slot),
+                gift.quantity, gift.swap, back, equip, worn < 0 ? 0 : gift.recipient.itemWord(worn));
+        if (equipmentOpen) showWearer(id);
+        else endTargeting();
     }
 
     private void givePrompt(String question) {
@@ -632,6 +766,10 @@ final class CompanionPartyView extends CompanionScrollView {
 
     private void chooseQuantity(int quantity) {
         gift.quantity = quantity;
+        if (equipmentOpen) {
+            finishGive(true);
+            return;
+        }
         if ((gift.sender.giveOptions(gift.slot, gift.recipient.id) & 32) == 0) {
             finishGive(false);
             return;
@@ -964,19 +1102,22 @@ final class CompanionPartyView extends CompanionScrollView {
     void show(Member[] members, int selectedId, int field) {
         boolean battleChoice = listCursor >= 0 || allyCursor >= 0 || healTargets != 0;
         if (this.field != field || this.selectedId != selectedId ||
-                ((shoulder >= 0 || recoveryOpen) && (inBattle || battleChoice)) ||
+                ((shoulder >= 0 || recoveryOpen || equipmentOpen) && (inBattle || battleChoice)) ||
                 (orderMembers != null && (battleChoice || members.length < 2)) ||
                 (transfer != null && (battleChoice || !transfer.current(members))) ||
                 (gift != null && (battleChoice || !gift.current(members)))) {
             gift = null;
             transfer = null;
             orderMembers = null;
+            equipmentOpen = false;
+            shownEquipmentMembers = null;
             shoulder = -1;
             recoveryOpen = false;
             shownRecoveryMembers = null;
             cancelTap();
             targeting = null;
         }
+        if (this.members != members) updateRecentGear(members);
         this.members = members;
         this.selectedId = selectedId;
         this.field = field;
@@ -1015,7 +1156,7 @@ final class CompanionPartyView extends CompanionScrollView {
         boolean recoveryList = recoveryOpen && targeting == null;
         setText(cancel, orderMembers != null || recoveryList ? skin.done : skin.cancel, false);
         cancel.setVisibility(aiming || switching || previewHeal ? GONE : VISIBLE);
-        boolean fieldChoice = recoveryOpen || targeting != null || gift != null || transfer != null || orderMembers != null;
+        boolean fieldChoice = equipmentOpen || recoveryOpen || targeting != null || gift != null || transfer != null || orderMembers != null;
         shortcutPanel.setVisibility(members.length != 0 && !inBattle && !battleChoice && !fieldChoice ? VISIBLE : GONE);
         boolean canAssign = field != 0 && shortcutWords.length > 2;
         for (int i = 0; i < shoulderButtons.length && i < shortcutNames.length; i++) {
@@ -1026,13 +1167,16 @@ final class CompanionPartyView extends CompanionScrollView {
         }
         fieldChoice |= shoulder >= 0;
         recover.setVisibility(field != 0 && members.length > 0 && !inBattle && !battleChoice && !fieldChoice ? VISIBLE : GONE);
+        equipment.setVisibility(recover.getVisibility());
+        recentGear.setVisibility(recentOwner == null ? GONE : recover.getVisibility());
         targetBar.setVisibility(aiming || switching || previewHeal || fieldChoice ? VISIBLE : GONE);
         // Keep the first header cell so HP and PP stay over their values when order is locked.
         changeOrder.setVisibility(field != 0 && members.length >= 2 && !battleChoice && !fieldChoice ? VISIBLE : INVISIBLE);
         empty.setVisibility(members.length == 0 ? VISIBLE : GONE);
         boolean givingToMember = (gift != null && gift.recipient != null) || (transfer != null && transfer.recipient != null);
         if (recoveryList && shownRecoveryMembers != members) showRecovery(availableTargets);
-        boolean choosingDetails = recoveryList || givingToMember || orderMembers != null || shoulder >= 0;
+        if (equipmentOpen && !givingToMember && shownEquipmentMembers != members) showEquipment();
+        boolean choosingDetails = equipmentOpen || recoveryList || givingToMember || orderMembers != null || shoulder >= 0;
         giveChoices.setVisibility(choosingDetails ? VISIBLE : GONE);
         table.setVisibility(members.length == 0 || choosingDetails ? GONE : VISIBLE);
         int childCount = 1 + 2 * members.length; // header, then a row and details for each member

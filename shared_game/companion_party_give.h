@@ -14,6 +14,8 @@ constexpr int stack_limit = 30;
 struct Item {
     std::uint16_t word{}, wearers{};
     std::uint8_t type{}, flags{};
+    std::int16_t attack{};
+    std::uint8_t defense{};
     bool valid = false;
     bool operator==(const Item&) const = default;
 
@@ -43,6 +45,10 @@ inline Bag read_bag(gba::GbaBus& bus, unsigned member) {
         item.type = bus.read8(row + random_weapons::kType);
         item.flags = bus.read8(row + 3);
         item.wearers = bus.read16(row + random_weapons::kMask);
+        if (item.wearers) {
+            item.attack = static_cast<std::int16_t>(bus.read16(row + random_weapons::kAttack));
+            item.defense = bus.read8(row + random_weapons::kDefense);
+        }
         item.valid = true;
     }
     return bag;
@@ -137,6 +143,11 @@ inline bool apply(gba::GbaBus& bus, const CompanionPartyRequest& request) {
     const auto& item = from.slots[slot];
     const auto choices = options(from, slot, to);
     if (item.word != request.item_word || (request.equip && !choices.equip)) return false;
+    if (request.equip) {
+        const int old = replacement_slot(to, item);
+        const int worn = old < 0 ? 0 : to.slots[old].word & 0x5FF; // identity and broken bit
+        if (worn != request.worn_item) return false;
+    }
     if (swap >= 0) {
         if (!(choices.swaps & (1 << swap)) || request.swap_word != to.slots[swap].word ||
             request.quantity != item.count()) return false;

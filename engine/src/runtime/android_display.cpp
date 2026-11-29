@@ -247,16 +247,19 @@ void push_command(int command, jint value = 0) {
     SDL_PushEvent(&event);
 }
 
-void push_party_command(CompanionCommand command, jint field, jint member, jint target, std::uint32_t action_data,
-                        std::uint32_t exchange = 0) {
+void push_party_data(CompanionCommand command, jint field, std::uint32_t heroes, std::uint32_t action_data) {
     SDL_Event event{};
     event.type = SDL_USEREVENT;
     event.user.code = command;
     event.user.windowID = field;
-    const auto heroes = member | ((target + 1) << 8) | (exchange << 12);
     event.user.data1 = reinterpret_cast<void*>(static_cast<std::intptr_t>(heroes));
     event.user.data2 = reinterpret_cast<void*>(static_cast<std::intptr_t>(action_data));
     SDL_PushEvent(&event);
+}
+
+void push_party_command(CompanionCommand command, jint field, jint member, jint target, std::uint32_t action_data,
+                       std::uint32_t exchange = 0) {
+    push_party_data(command, field, member | ((target + 1) << 8) | (exchange << 12), action_data);
 }
 }
 
@@ -305,13 +308,15 @@ Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestGear(
 extern "C" JNIEXPORT void JNICALL
 Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestGive(
         JNIEnv*, jclass, jint field, jint member, jint target, jint slot, jint word,
-        jint quantity, jint swap_slot, jint swap_word, jboolean equip) {
+        jint quantity, jint swap_slot, jint swap_word, jboolean equip, jint worn_word) {
     if (field <= 0 || member < 0 || member > 7 || target < 0 || target > 7 || member == target ||
         slot < 0 || slot >= 15 || word <= 0 || word > 0xFFFF || quantity < 1 || quantity > 30 ||
         swap_slot < -1 || swap_slot >= 15 || swap_word < 0 || swap_word > 0xFFFF) return;
-    const unsigned exchange = (swap_slot + 1) | (swap_word << 4);
-    push_party_command(PartyGive, field, member, target,
-                       slot | (word << 8) | (quantity << 24) | (unsigned(equip) << 29), exchange);
+    // Two 32-bit payloads keep the offered, exchanged and displaced items bound to the tap.
+    const unsigned bags = member | (target << 3) | (slot << 6) | ((swap_slot + 1) << 10) |
+                          (unsigned(equip) << 14) | (unsigned(swap_word) << 16);
+    const unsigned items = quantity | ((worn_word & 0x5FF) << 5) | (unsigned(word) << 16);
+    push_party_data(PartyGive, field, bags, items);
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -343,17 +348,23 @@ bool android_read_party_event(const SDL_Event& event) {
         pending_party.returned = ((action >> 9) & 511) - 1;
         pending_party.confirm = (action >> 18) & 1;
         pending_party.ticket = heroes >> 12;
+    } else if (event.user.code == PartyGive) {
+        pending_party.member = heroes & 7;
+        pending_party.target = (heroes >> 3) & 7;
+        pending_party.item_slot = (heroes >> 6) & 15;
+        pending_party.swap_slot = int((heroes >> 10) & 15) - 1;
+        pending_party.equip = (heroes >> 14) & 1;
+        pending_party.swap_word = heroes >> 16;
+        pending_party.quantity = action & 31;
+        pending_party.worn_item = (action >> 5) & 0x5FF;
+        pending_party.item_word = static_cast<unsigned>(action) >> 16;
     } else if (event.user.code == PartyDjinni) {
         pending_party.djinni = action >> 1;
         pending_party.set_djinni = action & 1;
     } else {
         pending_party.item_slot = action & 255;
         pending_party.item_word = (action >> 8) & 0xFFFF;
-        if (event.user.code == PartyGive) {
-            pending_party.quantity = (action >> 24) & 31;
-            pending_party.equip = (action >> 29) & 1;
-        }
-        if (event.user.code == PartyGive || pending_party.target == CompanionPartyRequest::OwnGear) {
+        if (pending_party.target == CompanionPartyRequest::OwnGear) {
             pending_party.swap_slot = int((heroes >> 12) & 15) - 1;
             pending_party.swap_word = heroes >> 16;
         }

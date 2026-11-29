@@ -31,12 +31,41 @@ struct Member : Status {
 
 struct Party {
     std::array<Member, 8> members{};
-    int field = 0;
+    int field = 0, recent_slot = -1;
     std::array<std::uint16_t, 2> shortcuts{};
     std::array<int, kRevive - kAura + 1> recovery_costs{};
     unsigned count = 0;
     bool operator==(const Party&) const = default;
 };
+
+// A newly carried piece gets a direct comparison on Party. Count across all bags so
+// Give, Remove and stock inventory compaction do not announce another pickup.
+inline int recently_acquired(const Party& before, const Party& now) {
+    if (!now.count || now.count != before.count) return -1;
+    constexpr int slots = random_weapons::kItemSlots;
+    std::array<int, random_weapons::kItemMask + 1> gained{};
+    for (unsigned i = 0; i < now.count; ++i) {
+        if (now.members[i].id != before.members[i].id) return -1;
+        for (int j = 0; j < slots; ++j) {
+            const auto& old = before.members[i].bag.slots[j];
+            const auto& item = now.members[i].bag.slots[j];
+            gained[old.id()] -= old.count();
+            gained[item.id()] += item.count();
+        }
+    }
+    int retained = -1;
+    for (unsigned i = 0; i < now.count; ++i) {
+        for (int j = 0; j < slots; ++j) {
+            const auto& item = now.members[i].bag.slots[j];
+            if (!item.wearers || item.equipped()) continue;
+            const int slot = int(i) * slots + j;
+            if (item.word != before.members[i].bag.slots[j].word) {
+                if (gained[item.id()] > 0) return slot;
+            } else if (slot == before.recent_slot) retained = slot;
+        }
+    }
+    return retained;
+}
 
 inline std::string item_label(std::uint16_t word, bool show_count) {
     const auto item = word & random_weapons::kItemMask;
@@ -159,7 +188,11 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     }
 
     static Party last;
-    if (party == last) return;
+    static unsigned long long epoch = 0;
+    const bool same_save = epoch == g_runtime_state_epoch;
+    party.recent_slot = same_save ? last.recent_slot : -1;
+    if (same_save && party == last) return;
+    if (same_save) party.recent_slot = recently_acquired(last, party);
     std::vector<std::string> names, bags, psynergy, status, djinn_names, recovery_text;
     std::vector<int> records;
     std::vector<int> shortcut_words(party.shortcuts.begin(), party.shortcuts.end());
@@ -193,8 +226,15 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
             const auto word = member.bag.slots[slot].word;
             const int target = member.field_items[slot] >> 16;
             bags.push_back(item_label(word, target != 0));
-            if (party.field && sheet && sheet->equipment && (target & (HealTarget | HealParty | ReviveTarget | PoisonTarget | PpTarget)))
-                descriptions += recovery_description(bus, sheet->equipment->description_text, word & random_weapons::kItemMask);
+            const bool remedy = target & (HealTarget | HealParty | ReviveTarget | PoisonTarget | PpTarget);
+            if (party.field && sheet && sheet->equipment && (remedy || member.bag.slots[slot].wearers)) {
+                const auto& equipment = *sheet->equipment;
+                const unsigned id = word & random_weapons::kItemMask;
+                std::string shuffled;
+                if (random_weapons::line_text(equipment, equipment.description_text + id, shuffled))
+                    descriptions += tracker_text::utf8(shuffled);
+                else descriptions += recovery_description(bus, equipment.description_text, id);
+            }
             descriptions += '\n';
         }
         auto& spells = psynergy.emplace_back();
@@ -224,16 +264,26 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         records.insert(records.end(), shortcuts.begin(), shortcuts.end());
         for (unsigned slot = 0; slot < member.bag.slots.size(); ++slot) {
             std::array<int, 8> choices{};
-            if (party.field && member.bag.slots[slot].movable()) {
+            const auto& item = member.bag.slots[slot];
+            if (party.field && item.movable()) {
                 for (unsigned j = 0; j < party.count; ++j) {
                     const auto& recipient = party.members[j];
-                    if (i != j) choices[recipient.id] = give::options(member.bag, slot, recipient.bag).packed();
+                    auto& choice = choices[recipient.id];
+                    if (i != j) choice = give::options(member.bag, slot, recipient.bag).packed();
+                    if (item.wearers)
+                        choice |= (give::replacement_slot(recipient.bag, item) + 1) << 21;
                 }
             }
             records.insert(records.end(), choices.begin(), choices.end());
         }
         for (unsigned slot = 0; slot < member.bag.slots.size(); ++slot)
             records.push_back(party.field ? give::gear_choice(member.bag, slot).packed() : 0);
+        for (unsigned slot = 0; slot < member.bag.slots.size(); ++slot) {
+            const auto& item = member.bag.slots[slot];
+            const bool recent = int(i * random_weapons::kItemSlots + slot) == party.recent_slot;
+            records.push_back(item.wearers ? (1 << 24) | (int(bool(item.flags & 2)) << 25) |
+                (int(recent) << 26) | (int(item.defense) << 16) | std::uint16_t(item.attack) : 0);
+        }
         const auto count_at = records.size();
         records.push_back(0);
         for (unsigned e = 0; e < member.djinn.size(); ++e) {
@@ -249,6 +299,9 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         }
     }
     if (android_set_party(party.field, names, records, bags, psynergy, status, djinn_names,
-                          shortcut_words, shortcut_names, recovery_text)) last = party;
+                          shortcut_words, shortcut_names, recovery_text)) {
+        last = party;
+        epoch = g_runtime_state_epoch;
+    }
 }
 } // namespace gsr::companion_party
