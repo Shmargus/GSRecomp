@@ -23,7 +23,7 @@ import java.util.Arrays;
 // over its chart position so touch, controller focus and accessibility agree.
 final class ChamberExitView extends LinearLayout {
     private final Picture picture;
-    private final TextView focus;
+    private final TextView heading, focus;
     private View focusedExit;
     private final LinearLayout caption;
     private final CompanionSkin skin;
@@ -48,7 +48,7 @@ final class ChamberExitView extends LinearLayout {
         caption = new LinearLayout(context);
         caption.setOrientation(VERTICAL);
         caption.setPadding(inset, inset / 2, inset, inset / 2);
-        TextView heading = skin.label(context, 16, false);
+        heading = skin.label(context, 16, false);
         skin.text(heading, name, false);
         caption.addView(heading);
         focus = skin.label(context, 16, false);
@@ -71,11 +71,13 @@ final class ChamberExitView extends LinearLayout {
         super.onMeasure(w, h);
     }
 
-    View addExit(int x, int y, int ordinal, String label, OnClickListener choose) {
+    View addExit(int x, int y, int ordinal, boolean current, String label, OnClickListener choose) {
+        String destination = current ? "→ " + label : label;
         Button button = new Button(getContext()) {
             @Override public void setSelected(boolean selected) {
                 if (selected == isSelected()) return;
                 super.setSelected(selected);
+                if (current) skin.text(heading, selected ? name : name + "\n" + destination, false);
                 if (selected) {
                     focusedExit = this;
                     skin.text(focus, picture.getChildCount() > 1 ? "◀ " + label + " ▶" : label, true);
@@ -89,7 +91,8 @@ final class ChamberExitView extends LinearLayout {
         String tag = ordinal > 26 ? Integer.toString(ordinal) :
                 ordinal > 0 ? Character.toString((char) ('A' + ordinal - 1)) : "◆";
         button.setText(tag);
-        button.setContentDescription(name + ", " + label);
+        if (current) skin.text(heading, name + "\n" + destination, false);
+        button.setContentDescription(name + ", " + destination);
         button.setFocusable(false);
         button.setStateListAnimator(null);
         button.setPadding(0, 0, 0, 0);
@@ -102,7 +105,7 @@ final class ChamberExitView extends LinearLayout {
         StateListDrawable marker = new StateListDrawable();
         marker.addState(new int[]{android.R.attr.state_selected}, badge(0xffffc650, 0xff402218));
         marker.addState(new int[]{android.R.attr.state_pressed}, badge(0xff47788b, 0xffffffff));
-        marker.addState(new int[]{}, badge(0xff102632, 0xff83d9f3));
+        marker.addState(new int[]{}, badge(0xff102632, current ? 0xffffbf47 : 0xff83d9f3));
         button.setBackground(marker);
         button.setOnClickListener(choose);
         button.setTag(new Point(x, y));

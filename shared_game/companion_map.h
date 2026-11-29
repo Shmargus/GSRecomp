@@ -242,12 +242,14 @@ struct MapGuide {
     void choose(int action) {
         for (const auto& menu : pickers) {
             if (action != menu.action) continue;
+            if (picker != &menu) live_key = -1;
             picker = &menu;
             choosing = true;
-            live_key = -1;
             return;
         }
-        if (action == Close || action == Stop) {
+        if (action == Close && selected.number) {
+            choosing = false;
+        } else if (action == Close || action == Stop) {
             *this = {};
         } else if (action < Unexplored && choosing) {
             for (const auto& dest : routes.choices) {
@@ -288,7 +290,8 @@ struct MapGuide {
                 selected = {};
             }
         }
-        const int goal = selected.number;
+        // While comparing exits, keep searching beyond the current destination.
+        const int goal = choosing ? 0 : selected.number;
         if (reached != here) reached = 0;
         auto& caption = pins.menu.caption;
         caption = here ? (reached ? "✓ " : "") + junction(here) : "";
@@ -358,14 +361,15 @@ struct MapGuide {
         }
         if (choosing) {
             pins.menu.add(Close, gbarecomp::ui_text("Back"));
-            caption = gbarecomp::ui_text(picker->title);
+            caption = gbarecomp::ui_text(selected.number ? "Change exit" : picker->title);
             pins.menu.chambers = chambers;
             for (std::size_t i = 0; i < names.size(); ++i) {
                 const auto& dest = routes.choices[i];
                 if (kind == RouteKind::Doorway) {
                     pins.menu.add(Unexplored - dest.number, names[i]);
+                    const bool current = dest.number == selected.number;
                     pins.menu.exits.insert(pins.menu.exits.end(),
-                        {dest.picture, dest.picture_pin.x, dest.picture_pin.y, dest.ordinal});
+                        {dest.picture, dest.picture_pin.x, dest.picture_pin.y, dest.ordinal, current});
                 } else {
                     pins.menu.add(Unexplored - dest.number, names[i] + "\n" +
                                   gbarecomp::ui_text("Doorways left") + " " + std::to_string(dest.distance));
@@ -375,6 +379,7 @@ struct MapGuide {
             return;
         }
         pins.menu.add(Stop, gbarecomp::ui_text("End route"));
+        if (kind == RouteKind::Doorway) pins.menu.add(Unexplored, gbarecomp::ui_text("Change exit"));
         for (const auto& dest : routes.choices) {
             if (dest.number != goal) continue;
             caption = "→ " + destination_name(goal, dest.ordinal) + " · " + gbarecomp::ui_text("Doorways left") + " " + std::to_string(dest.distance);
