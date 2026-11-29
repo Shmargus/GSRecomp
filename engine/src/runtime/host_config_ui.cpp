@@ -285,7 +285,7 @@ void apply_pending_menu_art() {
         android_set_companion_skin(tiles.data(), widths.data(), palette.data(),
             {ui_text("Map"), ui_text("Journal"), ui_text("Settings"), ui_text("Volume"), ui_text("Mute"),
              ui_text("Party"), ui_text("HP"), ui_text("PP"), ui_text("No party members"),
-             ui_text("Video"), ui_text("Display"), ui_text("< Back"), ui_text("Companion screen"),
+             ui_text("Settings Menu"), ui_text("Display"), ui_text("< Back"), ui_text("Companion screen"),
              ui_text("Show FPS"), ui_text("Sharp pixels"), ui_text("V-Sync"), ui_text("View size"),
              ui_text("Aspect ratio"), ui_text("Djinn"), ui_text("Treasure"),
              std::string(ui_text("Items")) + "   [E] " + ui_text("equipped"),
@@ -2057,6 +2057,10 @@ bool config_ui_handle_event(const SDL_Event* e, bool quit_modal) {
     if (!g_ready || !e) return false;
 
 #ifdef __ANDROID__
+    if (e->type == SDL_USEREVENT && e->user.code == android_menu::kOpenSettingsEvent) {
+        if (!quit_modal) config_ui_set_visible(true);
+        return true;
+    }
     if (android_menu::handle_event(*e)) return true;
     if (android_menu::active() && (e->type == SDL_MOUSEMOTION ||
         e->type == SDL_MOUSEBUTTONDOWN || e->type == SDL_MOUSEBUTTONUP || e->type == SDL_MOUSEWHEEL))

@@ -5,6 +5,7 @@
 
 namespace android_menu {
 inline constexpr int kSurfaceEvent = 0x47534d00;
+inline constexpr int kOpenSettingsEvent = kSurfaceEvent - 1;
 bool handle_event(const SDL_Event& event);
 bool begin(bool requested, SDL_Renderer* software_renderer);
 void finish();

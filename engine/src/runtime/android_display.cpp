@@ -237,7 +237,7 @@ namespace {
 // events in its own library. Other SDL_USEREVENT producers use code zero.
 enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleTarget, PartyGive, PartyDjinni, PartyTransfer, PartyReorder, BrowseMap, SetDjinnShowAll };
 
-void push_command(CompanionCommand command, jint value = 0) {
+void push_command(int command, jint value = 0) {
     SDL_Event event{};
     event.type = SDL_USEREVENT;
     event.user.code = command;
@@ -425,6 +425,11 @@ int android_take_battle_target() {
     const int target = pending_target;
     pending_target = 0;
     return target && SDL_GetTicks() - target_timestamp < 250 ? target : 0;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_shmargus_gsrecomp_CompanionSettingsView_openSettingsMenu(JNIEnv*, jclass) {
+    push_command(android_menu::kOpenSettingsEvent);
 }
 
 extern "C" JNIEXPORT void JNICALL

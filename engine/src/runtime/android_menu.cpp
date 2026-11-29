@@ -121,6 +121,10 @@ bool handle_event(const SDL_Event& e) {
                                 static_cast<float>(reinterpret_cast<intptr_t>(e.user.data2)));
             if (action != AMOTION_EVENT_ACTION_MOVE)
                 io.AddMouseButtonEvent(ImGuiMouseButton_Left, action == AMOTION_EVENT_ACTION_DOWN);
+            // Deliver the release at the button, then clear hover. The next
+            // page can put a different control under the lifted finger.
+            if (action == AMOTION_EVENT_ACTION_UP)
+                io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
         }
     }
     return true;

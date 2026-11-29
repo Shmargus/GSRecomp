@@ -21,7 +21,7 @@ import android.widget.TextView;
 final class CompanionSkin {
     final int[] palette;
     final String map, journal, settings, volume, mute, party, hp, pp, noParty;
-    final String video, display, back, companionScreen, showFps, sharpPixels, vsync, viewSize, aspectRatio;
+    final String settingsMenu, display, back, companionScreen, showFps, sharpPixels, vsync, viewSize, aspectRatio;
     final String djinn, treasure, items, none, psynergy, chooseTarget, cancel, monsters, summon, chooseHero, hpRecovery, revive, curePoison, poisoned;
     final String give, howMany, swapFor, equipItem, yes, no, equip, remove, replaces, locked, locksWhenEquipped;
     final String set, standby, recovering, trade;
@@ -56,7 +56,7 @@ final class CompanionSkin {
         hp = labels[6];
         pp = labels[7];
         noParty = labels[8];
-        video = labels[9];
+        settingsMenu = labels[9];
         display = labels[10];
         back = labels[11];
         companionScreen = labels[12];
