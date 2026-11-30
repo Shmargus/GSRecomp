@@ -15,13 +15,17 @@ import java.util.function.IntConsumer;
 
 final class CompanionPartyView extends CompanionScrollView {
     static final class ShopOffer {
-        final int session, recipient;
+        final int session, recipient, inventorySession, owner, saleHero, slot;
         final String[] rows;
 
-        ShopOffer(int session, int recipient, String[] rows) {
+        ShopOffer(int session, int recipient, String[] rows, int inventorySession, int owner, int saleHero, int slot) {
             this.session = session;
             this.recipient = recipient;
             this.rows = rows;
+            this.inventorySession = inventorySession;
+            this.owner = owner;
+            this.saleHero = saleHero;
+            this.slot = slot;
         }
     }
 
@@ -33,12 +37,12 @@ final class CompanionPartyView extends CompanionScrollView {
         private static final int RECIPIENTS = 8;
         private static final int GEAR_OFFSET = GIVE_OFFSET + INVENTORY_SLOTS * RECIPIENTS;
         private static final int RATINGS_OFFSET = GEAR_OFFSET + INVENTORY_SLOTS;
-        private static final int REPAIRS_OFFSET = RATINGS_OFFSET + INVENTORY_SLOTS;
-        static final int FIXED_WORDS = REPAIRS_OFFSET + INVENTORY_SLOTS + 1; // includes the Djinn count
+        private static final int SHOP_COSTS_OFFSET = RATINGS_OFFSET + INVENTORY_SLOTS;
+        static final int FIXED_WORDS = SHOP_COSTS_OFFSET + INVENTORY_SLOTS + 1; // includes the Djinn count
         final int id;
         final int fieldTargets;
         final boolean down;
-        final int[] fieldItems, shortcuts, giveOptions, gear, ratings, repairCosts, djinn;
+        final int[] fieldItems, shortcuts, giveOptions, gear, ratings, shopCosts, djinn;
         final String[] bag, djinnNames, recoveryText;
         final String name, hp, pp, psynergy, status;
 
@@ -49,8 +53,8 @@ final class CompanionPartyView extends CompanionScrollView {
             this.shortcuts = Arrays.copyOfRange(records, at + SPELLS_OFFSET, at + GIVE_OFFSET);
             giveOptions = Arrays.copyOfRange(records, at + GIVE_OFFSET, at + GEAR_OFFSET);
             gear = Arrays.copyOfRange(records, at + GEAR_OFFSET, at + RATINGS_OFFSET);
-            ratings = Arrays.copyOfRange(records, at + RATINGS_OFFSET, at + REPAIRS_OFFSET);
-            repairCosts = Arrays.copyOfRange(records, at + REPAIRS_OFFSET, at + REPAIRS_OFFSET + INVENTORY_SLOTS);
+            ratings = Arrays.copyOfRange(records, at + RATINGS_OFFSET, at + SHOP_COSTS_OFFSET);
+            shopCosts = Arrays.copyOfRange(records, at + SHOP_COSTS_OFFSET, at + SHOP_COSTS_OFFSET + INVENTORY_SLOTS);
             int count = records[at + FIXED_WORDS - 1];
             djinn = Arrays.copyOfRange(records, at + FIXED_WORDS, at + FIXED_WORDS + count);
             djinnNames = Arrays.copyOfRange(names, firstDjinn, firstDjinn + count);
@@ -111,7 +115,6 @@ final class CompanionPartyView extends CompanionScrollView {
     private final LinearLayout targetBar, giveChoices;
     private final LinearLayout shortcutPanel, repairs, shopChoices;
     private ShopOffer shopOffer;
-    private int repairSession, repairOwner = -1;
     private final TextView[] shoulderButtons = new TextView[2];
     private int[] shortcutWords = {};
     private String[] shortcutNames = {};
@@ -189,7 +192,7 @@ final class CompanionPartyView extends CompanionScrollView {
                                                     int ticket, boolean confirm);
     private static native void requestDjinni(int field, int member, int djinni, boolean set);
     private static native void requestBuyer(int session, int member);
-    private static native void requestRepair(int session, int member, int slot, int word);
+    private static native void requestShopItem(int session, int member, int slot, int word);
     private static native void requestGear(int field, int member, int slot, int word, int oldSlot, int oldWord);
     private static native void requestGive(int field, int member, int target, int slot, int word,
                                            int quantity, int swapSlot, int swapWord, boolean equip, int wornWord);
@@ -665,25 +668,38 @@ final class CompanionPartyView extends CompanionScrollView {
         }
     }
 
-    void setRepairPicker(int session, int owner) {
-        if (session != 0 && repairSession == 0 && owner < 0) {
-            cancelTap();
-            scrollTo(0, 0);
-        }
-        repairSession = session;
-        repairOwner = owner;
-    }
-
     void setShopOffer(ShopOffer offer, Member[] party) {
         if (shopOffer == offer) return;
         boolean entering = shopOffer == null || shopOffer.rows.length == 0;
-        boolean moved = entering || offer.session != shopOffer.session || offer.recipient != shopOffer.recipient;
+        boolean moved = entering || offer.session != shopOffer.session || offer.recipient != shopOffer.recipient ||
+                offer.saleHero != shopOffer.saleHero || offer.slot != shopOffer.slot || offer.owner != shopOffer.owner;
+        if (offer.inventorySession != 0 && (shopOffer == null || shopOffer.inventorySession == 0) && offer.owner < 0) {
+            cancelTap();
+            scrollTo(0, 0);
+        }
         shopOffer = offer;
         shopChoices.removeAllViews();
         if (offer.rows.length == 0) return;
         cancelTap();
         if (entering) scrollTo(0, 0);
         addListText(shopChoices, offer.rows[0]);
+        if (offer.saleHero >= 0) {
+            for (Member member : party) {
+                if (offer.owner >= 0 && offer.owner != member.id) continue;
+                for (int i = 0; i < member.bag.length; i++) {
+                    int slot = i, word = member.itemWord(i), price = member.shopCosts[i];
+                    if (word == 0) continue;
+                    String label = member.name + " · #" + (slot + 1) + " · " + member.bag[i] + "\n" +
+                            (price == 0 ? skin.locked : price + " " + skin.coins + ((word >>> 11) != 0 ? " / 1" : ""));
+                    TextView row = choiceButton(label, () -> requestShopItem(offer.inventorySession, member.id, slot, word));
+                    setAvailable(row, price != 0);
+                    row.setSelected(offer.saleHero == member.id && offer.slot == slot);
+                    shopChoices.addView(row);
+                    if (moved && row.isSelected()) revealSelectedRow(row);
+                }
+            }
+            return;
+        }
         if (offer.session == 0) addListText(shopChoices, "A · " + skin.chooseHero);
         for (int i = 0; i < party.length; i++) {
             String label = offer.rows[i + 1];
@@ -706,12 +722,12 @@ final class CompanionPartyView extends CompanionScrollView {
             for (int i = 0; i < member.bag.length; i++) {
                 int word = member.itemWord(i);
                 if ((word & 0x400) == 0) continue;
-                int slot = i, cost = member.repairCosts[i];
+                int slot = i, cost = member.shopCosts[i];
                 String label = member.name + " · " + member.bag[i] + "\n" + skin.repair + " · " +
                         (cost < 0 ? skin.locked : cost + " " + skin.coins);
-                if (cost >= 0 && repairSession != 0 && (repairOwner < 0 || repairOwner == member.id)) {
-                    int session = repairSession;
-                    repairs.addView(choiceButton(label, () -> requestRepair(session, member.id, slot, word)));
+                if (cost >= 0 && shopOffer != null && shopOffer.inventorySession != 0 && (shopOffer.owner < 0 || shopOffer.owner == member.id)) {
+                    int session = shopOffer.inventorySession;
+                    repairs.addView(choiceButton(label, () -> requestShopItem(session, member.id, slot, word)));
                 } else {
                     addListText(repairs, label);
                 }
@@ -1204,7 +1220,7 @@ final class CompanionPartyView extends CompanionScrollView {
         }
         if (this.members != members) {
             updateRecentGear(members);
-            showRepairs(members);
+            if (shopOffer == null || shopOffer.saleHero < 0) showRepairs(members);
         }
         this.members = members;
         this.selectedId = selectedId;
@@ -1245,9 +1261,9 @@ final class CompanionPartyView extends CompanionScrollView {
         setText(cancel, orderMembers != null || recoveryList ? skin.done : skin.cancel, false);
         cancel.setVisibility(aiming || switching || previewHeal ? GONE : VISIBLE);
         boolean fieldChoice = equipmentOpen || recoveryOpen || targeting != null || gift != null || transfer != null || orderMembers != null;
-        boolean comparingEquipment = shopOffer != null && shopOffer.rows.length != 0;
-        repairs.setVisibility(!comparingEquipment && !inBattle && !battleChoice && !fieldChoice && shoulder < 0 ? VISIBLE : GONE);
-        shortcutPanel.setVisibility(!comparingEquipment && members.length != 0 && !inBattle && !battleChoice && !fieldChoice ? VISIBLE : GONE);
+        boolean shopping = shopOffer != null && shopOffer.rows.length != 0;
+        repairs.setVisibility(!shopping && !inBattle && !battleChoice && !fieldChoice && shoulder < 0 ? VISIBLE : GONE);
+        shortcutPanel.setVisibility(!shopping && members.length != 0 && !inBattle && !battleChoice && !fieldChoice ? VISIBLE : GONE);
         boolean canAssign = field != 0 && shortcutWords.length > 2;
         for (int i = 0; i < shoulderButtons.length && i < shortcutNames.length; i++) {
             String name = shortcutNames[i].isEmpty() ? skin.none : shortcutNames[i];
@@ -1268,7 +1284,7 @@ final class CompanionPartyView extends CompanionScrollView {
         if (equipmentOpen && !givingToMember && shownEquipmentMembers != members) showEquipment();
         boolean choosingDetails = equipmentOpen || recoveryList || givingToMember || orderMembers != null || shoulder >= 0;
         giveChoices.setVisibility(choosingDetails ? VISIBLE : GONE);
-        table.setVisibility(comparingEquipment || members.length == 0 || choosingDetails ? GONE : VISIBLE);
+        table.setVisibility(shopping || members.length == 0 || choosingDetails ? GONE : VISIBLE);
         int childCount = 1 + 2 * members.length; // header, then a row and details for each member
         while (table.getChildCount() < childCount) addMember();
         if (table.getChildCount() > childCount)

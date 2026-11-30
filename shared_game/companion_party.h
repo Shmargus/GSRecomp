@@ -31,8 +31,9 @@ struct Member : Status {
 
 struct Party {
     std::array<Member, 8> members{};
-    int field = 0, recent_slot = -1, repair_session = 0, repair_owner = -1;
-    companion_shop::EquipmentOffer offer;
+    int field = 0, recent_slot = -1;
+    CompanionShopInventory inventory;
+    companion_shop::BuyOffer offer;
     give::Item merchandise;
     int price = 0;
     std::array<std::uint16_t, 2> shortcuts{};
@@ -194,8 +195,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         const auto* items = save_editor::state.game->items;
         party.price = give::shop_price(bus, items->item_table + party.offer.id * random_weapons::kRecordSize);
     }
-    party.repair_session = companion_shop::session;
-    party.repair_owner = party.repair_session ? companion_shop::owner : -1;
+    party.inventory = companion_shop::inventory;
     if (const auto* profile = radial_psynergy::game)
         party.shortcuts = {bus.read16(profile->shortcut_l), bus.read16(profile->shortcut_r)};
     for (unsigned id = kAura; id <= kRevive; ++id)
@@ -242,12 +242,16 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     std::vector<int> records;
     std::vector<int> shortcut_words(party.shortcuts.begin(), party.shortcuts.end());
     CompanionShopOffer shop{party.offer.session, party.offer.recipient, {}};
-    if (party.offer.id) {
+    const bool equipment = party.merchandise.type == random_weapons::kWeapon || random_weapons::armour_type(party.merchandise.type);
+    if (party.inventory.sale_hero >= 0) {
+        shop.rows.emplace_back(gbarecomp::ui_text(party.inventory.owner < 0 ?
+            "Choose a copy, then press A to open its bag." : "Press A to review the sale."));
+    } else if (party.offer.id) {
         auto& title = shop.rows.emplace_back(item_label(bus, party.offer.id, false));
-        if (party.merchandise.type != random_weapons::kWeapon)
+        if (random_weapons::armour_type(party.merchandise.type))
             title += tracker_text::format(" · %s %d", gbarecomp::ui_text("Defense"), party.merchandise.defense);
         title += tracker_text::format(" · %d %s", party.price, gbarecomp::ui_text("Coins"));
-        if (party.merchandise.flags & 2) title += std::string(" · ") + gbarecomp::ui_text("Locks when equipped");
+        if (equipment && (party.merchandise.flags & 2)) title += std::string(" · ") + gbarecomp::ui_text("Locks when equipped");
     }
     std::vector<std::string> shortcut_names;
     for (const unsigned word : party.shortcuts) {
@@ -261,8 +265,19 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         const auto& member = party.members[i];
         names.push_back(tracker_text::utf8(member.name.data()));
         if (party.offer.id) {
-            shop.rows.push_back(party.offer.roster & (1u << member.id) ?
-                names.back() + " · " + compare_equipment(bus, member.bag, party.merchandise) : "");
+            auto& label = shop.rows.emplace_back();
+            if (party.offer.roster & (1u << member.id)) {
+                label = names.back() + " · ";
+                if (equipment) label += compare_equipment(bus, member.bag, party.merchandise);
+                else {
+                    int count = 0;
+                    for (const auto& held : member.bag.slots)
+                        if (held.id() == party.offer.id) count += held.count();
+                    label += item_label(bus, party.offer.id, false) + " x" + std::to_string(count);
+                    if (give::capacity(member.bag, party.merchandise) < 1)
+                        label += std::string(" · ") + gbarecomp::ui_text("Bag full");
+                }
+            }
         }
         auto& summary = status.emplace_back();
         if (const auto* sheet = run_sheet::state.game)
@@ -342,7 +357,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
                 (int(recent) << 26) | (int(item.use == random_weapons::kUsable && item.equipped()) << 27) |
                 (int(item.defense) << 16) | std::uint16_t(item.attack) : 0);
         }
-        for (const auto& item : member.bag.slots) records.push_back(item.repair_cost);
+        for (const auto& item : member.bag.slots) records.push_back(party.inventory.sale_hero >= 0 ? item.sale_price : item.repair_cost);
         const auto count_at = records.size();
         records.push_back(0);
         for (unsigned e = 0; e < member.djinn.size(); ++e) {
@@ -357,7 +372,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
             }
         }
     }
-    if (android_set_party(party.field, party.repair_session, party.repair_owner, names, records, bags, psynergy, status, djinn_names,
+    if (android_set_party(party.field, party.inventory, names, records, bags, psynergy, status, djinn_names,
                           shortcut_words, shortcut_names, recovery_text, shop)) {
         last = party;
         epoch = g_runtime_state_epoch;

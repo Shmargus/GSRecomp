@@ -81,6 +81,8 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Broken", "Defekt"},
     {"Weapon Attack", "Waffenangriff"},
     {"Cannot equip", "Nicht ausrüstbar"},
+    {"Choose a copy, then press A to open its bag.", "Exemplar wählen und mit A den Beutel öffnen."},
+    {"Press A to review the sale.", "Mit A das Angebot prüfen."},
     {"Bag full", "Beutel voll"},
     {"Repair", "Reparieren"},
     {"Intact", "Intakt"},

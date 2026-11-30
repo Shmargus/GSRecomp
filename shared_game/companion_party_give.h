@@ -14,7 +14,7 @@ constexpr int stack_limit = 30;
 struct Item {
     std::uint16_t word{}, wearers{};
     std::uint8_t type{}, flags{}, use{};
-    int repair_cost = -1;
+    int repair_cost = -1, sale_price = 0;
     std::int16_t attack{};
     std::uint8_t defense{};
     bool valid = false;
@@ -47,17 +47,19 @@ inline Item read_item(gba::GbaBus& bus, std::uint16_t word) {
     item.type = bus.read8(row + random_weapons::kType);
     item.flags = bus.read8(row + 3);
     item.use = bus.read8(row + random_weapons::kUse);
+    item.valid = true;
+    const int price = shop_price(bus, row);
+    if (!(item.flags & 8) && item.movable()) item.sale_price = (word & 0x400) ? price / 2 : price * 3 / 4;
     // Both merchants quote a quarter of the live item price. A worn
     // cursed item has to be removed before the merchant accepts it.
     if ((item.word & 0x400) && item.use == random_weapons::kUsable &&
         !(item.equipped() && (item.flags & 2)))
-        item.repair_cost = shop_price(bus, row) / 4;
+        item.repair_cost = price / 4;
     item.wearers = bus.read16(row + random_weapons::kMask);
     if (item.wearers) {
         item.attack = static_cast<std::int16_t>(bus.read16(row + random_weapons::kAttack));
         item.defense = bus.read8(row + random_weapons::kDefense);
     }
-    item.valid = true;
     return item;
 }
 

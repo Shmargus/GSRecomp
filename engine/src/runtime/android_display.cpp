@@ -166,12 +166,12 @@ bool android_set_battle_list(int kind, int actor, int cursor, int first_key, con
         });
 }
 
-bool android_set_party(int field, int repair_session, int repair_owner, const std::vector<std::string>& names, const std::vector<int>& records,
+bool android_set_party(int field, const CompanionShopInventory& inventory, const std::vector<std::string>& names, const std::vector<int>& records,
                        const std::vector<std::string>& bags, const std::vector<std::string>& psynergy,
                        const std::vector<std::string>& status, const std::vector<std::string>& djinn_names,
                        const std::vector<int>& shortcut_words, const std::vector<std::string>& shortcut_names,
                        const std::vector<std::string>& recovery_text, const CompanionShopOffer& offer) {
-    return companion_call("setParty", "(III[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;II[Ljava/lang/String;)V",
+    return companion_call("setParty", "(IIIII[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;II[Ljava/lang/String;)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto type = env->FindClass("java/lang/String");
             auto members = type ? strings(env, type, names) : nullptr;
@@ -184,7 +184,7 @@ bool android_set_party(int field, int repair_session, int repair_owner, const st
             auto labels = words ? strings(env, type, shortcut_names) : nullptr;
             auto effects = labels ? strings(env, type, recovery_text) : nullptr;
             auto comparisons = effects ? strings(env, type, offer.rows) : nullptr;
-            if (comparisons) env->CallVoidMethod(activity, method, field, repair_session, repair_owner, members, values, items,
+            if (comparisons) env->CallVoidMethod(activity, method, field, inventory.session, inventory.owner, inventory.sale_hero, inventory.slot, members, values, items,
                 spells, summaries, djinn, words, labels, effects, offer.session, offer.recipient, comparisons);
         });
 }
@@ -299,16 +299,16 @@ Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestDjinnTransfer(
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestRepair(
+Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestShopItem(
         JNIEnv*, jclass, jint session, jint member, jint slot, jint word) {
     if (session <= 0 || unsigned(member) >= 8 || unsigned(slot) >= 15 || unsigned(word) > 0xffff) return;
-    push_party_command(PartyAction, -session, member, CompanionPartyRequest::Repair, slot | (word << 8));
+    push_party_command(PartyAction, -session, member, CompanionPartyRequest::ShopItem, slot | (word << 8));
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestBuyer(JNIEnv*, jclass, jint session, jint member) {
     if (session > 0 && unsigned(member) < 8)
-        push_party_command(PartyAction, -session, member, CompanionPartyRequest::BuyEquipment, 0);
+        push_party_command(PartyAction, -session, member, CompanionPartyRequest::BuyItem, 0);
 }
 
 extern "C" JNIEXPORT void JNICALL
