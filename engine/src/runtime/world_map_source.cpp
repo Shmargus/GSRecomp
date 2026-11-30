@@ -186,6 +186,7 @@ bool WorldMapSource::update(const std::uint8_t* ewram, std::size_t ewram_bytes,
     const int side_cells = side_tiles / 2;
     std::vector<std::uint8_t> attributes(
         static_cast<std::size_t>(side_cells) * side_cells, 0);
+    std::vector<std::uint8_t> events(attributes.size());
     for (int layer = 0; layer < 2; ++layer) {
         for (int gi = 0; gi < grid_cells; ++gi) {
             const unsigned id = (grid[gi * 2] | (grid[gi * 2 + 1] << 8)) +
@@ -207,18 +208,22 @@ bool WorldMapSource::update(const std::uint8_t* ewram, std::size_t ewram_bytes,
                     std::uint8_t* row1 = row0 + side_tiles;
                     row0[tx] = e[0]; row0[tx + 1] = e[1];
                     row1[tx] = e[2]; row1[tx + 1] = e[3];
-                    if (layer == 0)
-                        attributes[static_cast<std::size_t>(ty / 2) * side_cells + tx / 2] =
-                            cell[3];
+                    if (layer == 0) {
+                        const auto at = static_cast<std::size_t>(ty / 2) * side_cells + tx / 2;
+                        events[at] = cell[2];
+                        attributes[at] = cell[3];
+                    }
                 }
             }
         }
     }
     previous_tiles_.swap(tiles_);
     previous_attributes_.swap(attributes_);
+    previous_events_.swap(events_);
     previous_key_ = built_key_;
     tiles_.swap(tiles);
     attributes_.swap(attributes);
+    events_.swap(events);
     built_key_ = key;
     ++generation_;
     valid_ = true;
@@ -229,8 +234,10 @@ bool WorldMapSource::restore_previous() {
     if (previous_tiles_.empty()) return false;
     tiles_.swap(previous_tiles_);
     attributes_.swap(previous_attributes_);
+    events_.swap(previous_events_);
     previous_tiles_.clear();
     previous_attributes_.clear();
+    previous_events_.clear();
     rejected_key_ = built_key_;
     built_key_ = previous_key_;
     ++generation_;

@@ -1,6 +1,8 @@
 #pragma once
+#include "world_map_source.h"
 #include "../../shared_game/companion_map.h"
 #include "tla_flat_map.h"
+#include "tla_world_climates.h"
 
 namespace gsr::companion_map::tla {
 // The stock chart offsets the two northern travel regions before scaling
@@ -27,6 +29,26 @@ inline bool load(const gba::GbaBus& bus, Chart& chart) {
         offset > size - at || !chart.set_palette(rom, size, at + offset, 240)) return false;
     chart.tiles = tla_flat_map::unpack_rows(rom, size);
     return !chart.tiles.empty();
+}
+// Asset 2 in each climate record supplies the two 2 KiB foot-collision
+// masks. The field only holds the climate currently around Felix.
+inline const std::uint8_t* foot_masks(const gba::GbaBus& bus) {
+    static const auto masks = [&] {
+        std::vector<std::uint8_t> result, decoded;
+        for (unsigned set = 0; set < TlaWorldClimates::kSets; ++set) {
+            std::uint32_t file;
+            std::size_t offset;
+            const auto* rom = bus.rom_ptr();
+            const auto bytes = bus.rom_size();
+            if (!tla_rom::word(rom, bytes, TLA_ROM(0x0802ED34u) + set * 36 + 8, &file) ||
+                !tla_rom::asset_offset(rom, bytes, file, &offset) ||
+                !rom_unpack(rom + offset, bytes - offset, &decoded, 4096) || decoded.size() != 4096)
+                return std::vector<std::uint8_t>{};
+            result.insert(result.end(), decoded.begin(), decoded.end());
+        }
+        return result;
+    }();
+    return masks.empty() ? nullptr : masks.data();
 }
 // The pickup addresses the matching room block's rows by actor slot 0x40 + row
 // (080CCEC8). The field loader creates at most sixteen of these actors (080CEC34).
@@ -77,16 +99,14 @@ inline const Game& profile() {
         {9844, 8838}, {9844, 8826}, {9957, 8713}, {10003, 8713}, {10070, 8646}, {10097, 8646},
         {10126, 8618}, {10137, 8618}, {10137, 8589}};
     static constexpr WorldEntrance entrances[] = {{21, 1, 4, temple}, {23, 3, 90, shrine}};
-    // The shrine's lower and upper landings in rooms 27 and 30 return
-    // through the door the party used. The other floors converge on room 23.
-    static constexpr InnReturn::Exit exits[] = {{23, 3}, {24, 1}, {25, 5}, {26, 1},
-        {27, 0}, {28, 2}, {29, 2}, {30, 0}};
+    static constexpr PuzzleCrossing puzzles[] = {{23, 3}, {25, 5}, {28, 2}, {29, 2}};
     static const Game game{tla_flat_map::kWidth, tla_flat_map::kHeight,
         0x0300006Cu, 0x18A, 0x02000454u,
         tla_rom::version() == tla_rom::Version::English ? 0xE58u : 0x1025u,
         0x8682, project, load, chest_actors, TLA_ROM(0x08680000u), DoorGrid::SeparateHeight, daila, entrances,
-        {exits, {10147, 8304}, InnReturn::Left},
-        0x020004B6u, 0x02000000u + tla_flat_map::kFileSwitch};
+        {10147, 8304}, true, []() -> gbarecomp::WorldMapSource& { static WorldMapSource source; return source; },
+        TLA_ROM(0x080F1140u), puzzles,
+        0x020004B6u, 0x02000000u + tla_flat_map::kFileSwitch, foot_masks, TlaWorldClimates::set_of};
     return game;
 }
 inline void update(gba::GbaBus& bus) {

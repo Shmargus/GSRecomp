@@ -65,6 +65,10 @@ public:
     // attributes in (The Lost Age reads its climate there). Follows tiles().
     const std::vector<std::uint8_t>& cell_attributes() const { return attributes_; }
 
+    // Byte 2 of each ground cell identifies its field event. Age also uses
+    // event 255 to block the foot party at the collision test.
+    const std::vector<std::uint8_t>& cell_events() const { return events_; }
+
     // Go back to the map built before the latest rebuild, and keep it while
     // the game's memory stays as it is now. For a rebuild that disagrees
     // with the screen: cutscenes and the pause menu reuse part of the tile
@@ -86,10 +90,10 @@ private:
     std::uint64_t previous_key_ = 0;
     std::uint64_t rejected_key_ = 0;
     std::vector<std::uint8_t> previous_tiles_;
-    std::vector<std::uint8_t> previous_attributes_;
+    std::vector<std::uint8_t> previous_attributes_, previous_events_;
     std::uint32_t cached_directory_ = 0;
     std::vector<std::uint8_t> tiles_;
-    std::vector<std::uint8_t> attributes_;
+    std::vector<std::uint8_t> attributes_, events_;
     // Decoded pieces, 1024 bytes each (16x16 cells of 4 bytes), by id.
     std::unordered_map<unsigned, std::vector<std::uint8_t>> pieces_;
     bool reported_mismatch_ = false;

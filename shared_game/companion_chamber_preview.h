@@ -6,11 +6,19 @@
 #include "dry_run.h"
 #include "rom_unpack.h"
 #include <span>
+#include <map>
+#include <set>
 
 namespace gsr::companion_map {
 struct ChamberPreview {
     MapImage image;
     std::vector<Doorway> doors;
+};
+
+struct WorldConnection {
+    int event, landing;
+    Point trigger;
+    Point spawn;
 };
 
 class ChamberReader {
@@ -81,7 +89,7 @@ class ChamberReader {
     // Both field constructors try a flagged, 24-byte entrance row. Age
     // also has six-byte arrivals and four-byte camera boxes in its map file.
     bool placement(unsigned entry, Bytes spots, const std::uint8_t* heights, unsigned ground,
-                   Point& arrival, Chamber::Rect& rect) const {
+                   Point& arrival, Chamber::Rect& rect, Point& ground_spawn) const {
         const unsigned first = table(1);
         const auto* start = row_at(first, 24);
         if (!start) return false;
@@ -104,6 +112,7 @@ class ChamberReader {
                 const unsigned cell = (z / 16) * 128 + x / 16;
                 const unsigned height = heights[(cell + ground) % cells];
                 const auto surface = doorway_position(cell, ram.data() + 0x2c000 + 4 * height, DoorGrid::SeparateHeight);
+                ground_spawn = {x, z};
                 arrival = {x, z + surface.y - ((z / 16) * 16 + 8)};
                 if (!(spots[at + 5] & 0x20)) {
                     for (unsigned box = Chamber::half(spots.data() + 4); box + 4 <= spots.size() && spots[box] != 255; box += 4) {
@@ -121,6 +130,7 @@ class ChamberReader {
             }
         }
         auto coord = [&](int at) { return int(std::int16_t(Chamber::half(selected + at))); };
+        if (matched) ground_spawn = {coord(4), coord(8)};
         arrival = {coord(4), coord(8) - coord(6)};
         if (coord(14) != -1) rect.left = coord(14);
         if (coord(16) != -1) rect.top = coord(16);
@@ -164,20 +174,12 @@ class ChamberReader {
         return true;
     }
 
-public:
-    ChamberReader(const gba::GbaBus& bus, unsigned file_table, unsigned room_table, unsigned room_at, DoorGrid layout)
-        : rom(bus.rom_ptr(), bus.rom_size()), iwram(bus.iwram_ptr()), files(file_table - 0x08000000u),
-          rooms(room_table), location(room_at), live_room(Chamber::half(bus.ewram_ptr() + room_at)),
-          age(layout == DoorGrid::SeparateHeight),
-          ram(bus.ewram_ptr(), bus.ewram_ptr() + 0x40000) {}
-
     // The exit list groups packed destinations by source room. The first
     // matching trigger (or wildcard) whose optional flag is clear wins.
-    int destination(unsigned room, unsigned entry, unsigned trigger) {
-        if (!load_overlay(room, entry)) return -1;
+    int exit_from_table(unsigned exits, unsigned room, unsigned trigger, bool preview_fallback) const {
         bool here = false;
         int fallback = -1;
-        for (unsigned at = table(2); const auto* row = row_at(at, 4); at += 4) {
+        for (unsigned at = exits; const auto* row = row_at(at, 4); at += 4) {
             const unsigned value = Chamber::word(row);
             if (value < 0x1000) {
                 if (here || value == 0x1ff) break;
@@ -198,10 +200,76 @@ public:
                 (!flag || (age && flag == 0xffffffffu) || !read_flag(ram.data(), flag)))
                 return (target << 16) | ((value >> 12) & 255);
         }
-        return fallback;
+        return preview_fallback ? fallback : -1;
     }
 
-    bool draw(unsigned room, unsigned entry, ChamberPreview& preview) {
+public:
+    ChamberReader(const gba::GbaBus& bus, unsigned file_table, unsigned room_table, unsigned room_at, DoorGrid layout)
+        : rom(bus.rom_ptr(), bus.rom_size()), iwram(bus.iwram_ptr()), files(file_table - 0x08000000u),
+          rooms(room_table), location(room_at), live_room(Chamber::half(bus.ewram_ptr() + room_at)),
+          age(layout == DoorGrid::SeparateHeight),
+          ram(bus.ewram_ptr(), bus.ewram_ptr() + 0x40000) {}
+
+    int destination(unsigned room, unsigned entry, unsigned trigger, bool preview_fallback = true) {
+        if (!load_overlay(room, entry)) return -1;
+        return exit_from_table(table(2), room, trigger, preview_fallback);
+    }
+
+    // Called with the world overlay loaded. The same source entrance can
+    // have several placements. The first story-enabled row wins.
+    std::map<int, Point> world_placements() const {
+        std::map<int, Point> result;
+        for (unsigned at = table(1); const auto* row = row_at(at, 24); at += 24) {
+            const int id = Chamber::half(row), flag = Chamber::half(row + 2);
+            if (id == 0xffff) break;
+            if (flag == 0xffff || read_flag(ram.data(), flag))
+                result.try_emplace(id, Point{Chamber::half(row + 4), Chamber::half(row + 8)});
+        }
+        return result;
+    }
+
+    // A world icon is an actor. Contact dispatches its event number, which
+    // selects the exit row. The placement used on leaving town is independent.
+    std::vector<WorldConnection> world_connections(unsigned icons, unsigned entry, std::map<int, Point>& spawns) {
+        std::vector<WorldConnection> result;
+        spawns.clear();
+        if (!load_overlay(2, entry)) return result;
+        const unsigned exits = table(2), objects = age ? icons : table(3);
+        const unsigned stride = age ? 20 : 24;
+        const unsigned events = table(4);
+        std::map<int, Point> actors;
+        for (unsigned i = 0; i < 128; ++i) {
+            const auto* row = row_at(objects + i * stride, stride);
+            if (!row || (age ? !row[0] : Chamber::half(row) == 0xffff)) break;
+            const unsigned flag = Chamber::half(row + (age ? 10 : 2));
+            if ((age && row[1] == 15) ||
+                (flag != 0xffff && read_flag(ram.data(), flag) != bool(flag & 0x1000))) continue;
+            const Point center = age ? Point{Chamber::half(row + 4), Chamber::half(row + 6)}
+                                     : Point{Chamber::integer(row + 8), Chamber::integer(row + 16)};
+            if (center.x > 0 && center.y > 0) actors.emplace(i + (age ? 100 : 108), center);
+        }
+        spawns = world_placements();
+        std::set<int> seen;
+        for (unsigned at = events; const auto* event = row_at(at, 12); at += 12) {
+            const unsigned type = Chamber::word(event);
+            if (type == 0xffffffff) break;
+            const int id = Chamber::half(event + 4);
+            const unsigned gate = Chamber::half(event + 6), route = Chamber::half(event + 8);
+            if ((type & 15) != 1 || (gate != 0xffff && read_flag(ram.data(), gate) != bool(gate & 0x1000)) ||
+                !seen.insert(id).second) continue;
+            const int landing = exit_from_table(exits, 2, route, false);
+            if (landing < (3 << 16)) continue;
+            const auto actor = actors.find(id);
+            const auto spawn = spawns.find(route);
+            if (actor != actors.end() || spawn != spawns.end())
+                result.push_back({id, landing, actor == actors.end() ? Point{} : actor->second,
+                                  spawn == spawns.end() ? Point{} : spawn->second});
+        }
+        return result;
+    }
+
+    bool draw(unsigned room, unsigned entry, ChamberPreview& preview, bool routing = false, unsigned puzzle_route = 0,
+              std::span<const std::pair<unsigned, int>> observed = {}) {
         if (!load_overlay(room, entry)) return false;
         // Asset 3 exports the field loader. Its literal pool names the
         // map-file bundles and their base index in this cartridge revision.
@@ -256,9 +324,9 @@ public:
         chamber.use_stream = false;
         auto& rect = chamber.rect;
         rect = {0, 0, 8 * header[2], 8 * header[3]};
-        Point arrival;
+        Point arrival, spawn;
         const unsigned height_offset = resident ? 0 : ground;
-        if (!placement(entry, spots, heights.data(), height_offset, arrival, rect)) return false;
+        if (!placement(entry, spots, heights.data(), height_offset, arrival, rect, spawn)) return false;
         rect.left = std::max(0, std::min(rect.left, rect.right - 240));
         rect.top = std::max(0, std::min(rect.top, rect.bottom - 160));
         if (rect.right <= rect.left || rect.bottom <= rect.top || rect.right > 2048 || rect.bottom > 2048) return false;
@@ -284,6 +352,11 @@ public:
         }
         preview.doors = doorways(chamber, preview.image, age ? DoorGrid::SeparateHeight : DoorGrid::PackedHeight,
                                  table(4), grid, age ? heights.data() : nullptr, arrival, entry);
+        if (routing) {
+            retain_walkable(preview.doors, grid, age ? heights.data() : nullptr,
+                            ram.data() + 0x2c000, age ? DoorGrid::SeparateHeight : DoorGrid::PackedHeight,
+                            spawn, rect, puzzle_route, observed);
+        }
         return true;
     }
 };

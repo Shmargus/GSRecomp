@@ -5,10 +5,11 @@
 #include "flag_bank.h"
 #include <bitset>
 #include <cstdlib>
+#include <span>
 
 namespace gsr::companion_map {
 enum class DoorGrid { PackedHeight, SeparateHeight };
-struct Doorway { Point pin; bool entrance; unsigned route; int first_cell; };
+struct Doorway { Point pin; bool entrance; unsigned route; int first_cell; bool puzzle = false; };
 
 // Prefer the component at the stock spawn. A raised floor or long walk-in
 // can leave only the route number to identify the return threshold.
@@ -73,6 +74,84 @@ inline void threshold_cells(const std::uint8_t* grid, int start, std::bitset<128
         visit(cell - 128);
         visit(cell + 128);
     }
+}
+
+// Compare both sides of a terrain seam. A ramp can span a full storey
+// even when its lip is level with the platform next to it.
+inline int floor_height(const std::uint8_t* surface, int x, int z, DoorGrid layout) {
+    const int a = std::int8_t(surface[1]) * 8, b = std::int8_t(surface[2]) * 8;
+    const int c = std::int8_t(surface[3]) * 8;
+    switch (surface[0] & 15) {
+    case 0: return a;
+    case 1: return a + (b - a) * x / 16;
+    case 2: return a + (b - a) * z / 16;
+    case 3: return x + z == 15 ? std::max(a, b) : x + z < 15 ? a : b;
+    case 4: return z == x ? std::max(a, b) : z < x ? a : b;
+    case 5: return x + z <= 15 ? a + (b - a) * (x + z) / 15 : b + (c - b) * (x + z - 15) / 15;
+    case 6: return z <= x ? a + (b - a) * (15 + z - x) / 15 : b + (c - b) * (z - x) / 16;
+    case 8: return x < 8 ? a : b;
+    case 9: return z < 8 ? a : b;
+    default: return 8 - doorway_position(0, surface, layout).y;
+    }
+}
+
+// Follow the party's ground, in raw x/z. A 16px tile can contain two
+// separate ledges. Sampling its four quadrants keeps those sides distinct.
+inline void retain_walkable(std::vector<Doorway>& doors, const std::uint8_t* grid, const std::uint8_t* heights,
+                            const std::uint8_t* terrain, DoorGrid layout, Point party, Chamber::Rect bounds,
+                            unsigned puzzle_route, std::span<const std::pair<unsigned, int>> observed = {}) {
+    if (party.x < 0 || party.y < 0 || party.x >= 2048 || party.y >= 2048) {
+        doors.clear();
+        return;
+    }
+    constexpr int side = 256, count = side * side;
+    const int start = party.y / 8 * side + party.x / 8;
+    std::bitset<count> reached;
+    std::vector<int> open{start};
+    reached.set(start);
+    auto tile = [](int x, int z) { return z / 16 * 128 + x / 16; };
+    auto height = [&](int x, int z) {
+        const int cell = tile(x, z);
+        const unsigned index = heights ? heights[cell] : grid[4 * cell + 3];
+        return floor_height(terrain + 4 * index, x % 16, z % 16, layout);
+    };
+    for (std::size_t i = 0; i < open.size(); ++i) {
+        const int from = open[i];
+        const int x = from % side * 8 + 4, z = from / side * 8 + 4;
+        const int level = height(x, z);
+        for (Point d : {Point{-8, 0}, {8, 0}, {0, -8}, {0, 8}}) {
+            const int nx = x + d.x, nz = z + d.y;
+            if (nx < 0 || nz < 0 || nx >= 2048 || nz >= 2048) continue;
+            const int next = nz / 8 * side + nx / 8;
+            if (reached[next] || grid[4 * tile(nx, nz) + 2] == 255) continue;
+            const int h = height(nx, nz);
+            if (nx < bounds.left - 16 || nx >= bounds.right + 16 ||
+                nz - h < bounds.top - 16 || nz - h >= bounds.bottom + 16) continue;
+            const int middle = height(x + d.x / 2, z + d.y / 2);
+            if (std::abs(level - middle) > 8 || std::abs(middle - h) > 8) continue;
+            reached.set(next);
+            open.push_back(next);
+        }
+    }
+    std::erase_if(doors, [&](Doorway& door) {
+        std::vector<int> group;
+        std::bitset<128 * 128> checked;
+        threshold_cells(grid, door.first_cell, checked, group);
+        for (int cell : group) {
+            const int x = (cell % 128) * 2, z = (cell / 128) * 2;
+            // Walk-ons probe just ahead of the actor, including stairs
+            // whose event tile is part of the wall beyond the landing.
+            for (int j = -1; j <= 2; ++j) for (int i = -1; i <= 2; ++i) {
+                if ((i < 0 || i > 1) && (j < 0 || j > 1)) continue;
+                if (x + i >= 0 && x + i < side && z + j >= 0 && z + j < side && reached[(z + j) * side + x + i])
+                    return false;
+            }
+        }
+        const auto edge = std::pair{door.route, door.first_cell};
+        door.puzzle = (puzzle_route && door.route == puzzle_route) ||
+                      std::find(observed.begin(), observed.end(), edge) != observed.end();
+        return !door.puzzle;
+    });
 }
 
 // The field probes just ahead of the party. Prefer the occupied tile. If

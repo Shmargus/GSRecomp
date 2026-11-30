@@ -85,7 +85,6 @@ final class CompanionMapView extends LinearLayout {
     private short[] pickerPictures;
     private final ArrayList<View> pickerChoices = new ArrayList<>();
     private static final int OPEN_JUNCTIONS = -2, CLOSE_JUNCTIONS = -3, OPEN_CHESTS = -5, OPEN_UNEXPLORED = -6, OPEN_SERVICES = 3 << 16;
-    private static final int INN = OPEN_SERVICES + 2;
     static native void requestDoorway(int location, int route);
     private Bitmap image;
     private int markerX, markerY, markerFacing;
@@ -333,7 +332,7 @@ final class CompanionMapView extends LinearLayout {
     private void updatePickerButton(TextView button, int action, String shortcut) {
         for (int i = 1; i < actionIds.length && !choosingJunction(); ++i) {
             int id = actionIds[i];
-            if (id != action && !(action == OPEN_SERVICES && id == INN)) continue;
+            if (id != action) continue;
             button.setTag(id);
             String label = actionLabels[i];
             String text = padBrowsing ? shortcut + " · " + label : label;
@@ -442,10 +441,14 @@ final class CompanionMapView extends LinearLayout {
         if (!padBrowsing) return false;
         switch (key) {
         case KeyEvent.KEYCODE_BUTTON_R1:
-            if (!serviceButton.isShown()) return false;
-            if ((int) serviceButton.getTag() == INN) clearSelection();
-            requestDoorway(location, (int) serviceButton.getTag());
-            return true;
+            if (choosingJunction()) return false;
+            for (int action : actionIds) {
+                if (action == OPEN_SERVICES) {
+                    requestDoorway(location, action);
+                    return true;
+                }
+            }
+            return false;
         case KeyEvent.KEYCODE_BUTTON_L1:
             if (!unexploredButton.isShown()) return false;
             requestDoorway(location, OPEN_UNEXPLORED);
