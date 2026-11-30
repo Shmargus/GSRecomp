@@ -60,6 +60,9 @@ struct Game {
     const std::uint8_t* (*foot_masks)(const gba::GbaBus&) = nullptr;
     int (*mask_set)(std::uint8_t) = nullptr;
     unsigned sailing_sine = 0, travel_mode = 0;
+    int (*icon_radius)(const gba::GbaBus&, unsigned sprite) = nullptr;
+    Point (*mooring)(gba::GbaBus&) = nullptr; // saved 16.16 world coordinates
+    bool (*can_board)(gba::GbaBus&, Point, Point, int) = nullptr;
 };
 
 inline std::string area_name(const gba::GbaBus& bus, unsigned room, unsigned door, unsigned base) {

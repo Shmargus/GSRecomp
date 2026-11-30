@@ -53,7 +53,7 @@ struct CoastalSearch {
     std::vector<Point> path;
     Point origin, shore;
     std::vector<Point> inland;
-    int heading = -1;
+    int heading = -1, distance = 0;
     int side = 0;
     bool finished = false;
     // Four-by-four blocks of search nodes, with a whole block of clearance.
@@ -143,6 +143,7 @@ struct CoastalSearch {
             const bool afloat = n.cell >= water;
             const Point p = center(afloat ? n.cell - water : n.cell);
             if (afloat && goal == n.cell - water) {
+                distance = n.distance;
                 int id = n.cell;
                 for (; id >= water; id = visited.at(id).next) {
                     const auto helm = center(id - water);

@@ -4,6 +4,7 @@
 #pragma once
 #include "companion_field_map.h"
 #include "../engine/src/runtime/world_map_source.h"
+#include <limits>
 #include <queue>
 #include <unordered_map>
 
@@ -65,16 +66,28 @@ struct WorldSearch {
 
     int cell_at(Point p) const { return p.y / 8 * side + p.x / 8; }
     Point center(int cell) const { return {(cell % side) * 8 + 4, (cell / side) * 8 + 4}; }
-    int estimate(Point p) const {
-        const int x = std::abs(p.x - end.x) / 8, z = std::abs(p.y - end.y) / 8;
+    // A confirmed onward voyage offers a second way to finish the trip.
+    // Queue its full cost so a short walk along the same coast still wins.
+    static constexpr int voyage_end = std::numeric_limits<int>::min();
+    Point ship;
+    int voyage_cost = 0;
+    bool board = false;
+    static int distance_to(Point p, Point to) {
+        const int x = std::abs(p.x - to.x) / 8, z = std::abs(p.y - to.y) / 8;
         return 10 * std::max(x, z) + 4 * std::min(x, z);
     }
-    void start(int tiles, Point from, Point target, Point other = {}) {
+    int estimate(Point p) const {
+        const int direct = distance_to(p, end);
+        return ship.x < 0 ? direct : std::min(direct, std::max(0, distance_to(p, ship) - 56) + voyage_cost);
+    }
+    void start(int tiles, Point from, Point target, Point other = {}, Point moored = {}, int sailing_cost = 0) {
         *this = {};
         side = tiles * 2;
         end = target;
         origin = from;
         alternate = other;
+        ship = moored;
+        voyage_cost = sailing_cost;
         seed();
     }
     void seed() {
@@ -85,14 +98,15 @@ struct WorldSearch {
             frontier.push({cell, 0, estimate(p)});
         }
     }
-    void entrance(Point point, int landing) {
+    void entrance(Point point, int landing, int radius = 12) {
         if (point.x < 0 || point.y < 0) return;
         const int x = point.x / 8, z = point.y / 8;
-        for (int row = std::max(0, z - 2); row <= std::min(side - 1, z + 2); ++row)
-            for (int col = std::max(0, x - 2); col <= std::min(side - 1, x + 2); ++col) {
+        const int cells = (radius + 7) / 8;
+        for (int row = std::max(0, z - cells); row <= std::min(side - 1, z + cells); ++row)
+            for (int col = std::max(0, x - cells); col <= std::min(side - 1, x + cells); ++col) {
                 const int cell = row * side + col;
                 const auto p = center(cell);
-                if (std::abs(p.x - point.x) + std::abs(p.y - point.y) <= 12)
+                if (std::abs(p.x - point.x) + std::abs(p.y - point.y) <= radius)
                     entrances.emplace(cell, landing);
             }
     }
@@ -109,11 +123,11 @@ struct WorldSearch {
         }
         start_cell = after;
         std::reverse(path.begin(), path.end());
-        if (through < 0) path.push_back(end);
+        if (through < 0 && !board) path.push_back(end);
         finished = true;
     }
-    template<class ExpandRoom>
-    void advance(const WorldFootpath& ground, ExpandRoom expand_room) {
+    template<class ExpandRoom, class CanBoard>
+    void advance(const WorldFootpath& ground, ExpandRoom expand_room, CanBoard can_board) {
         auto relax = [&](int from, int cell, int distance, int remaining, int exit = -1) {
             auto [it, fresh] = visited.try_emplace(cell, Back{from, distance, exit});
             if (!fresh && distance >= it->second.distance) return;
@@ -124,6 +138,11 @@ struct WorldSearch {
             const auto n = frontier.top();
             frontier.pop();
             if (visited.at(n.cell).distance != n.distance) continue;
+            if (n.cell == voyage_end) {
+                board = true;
+                finish(visited.at(n.cell).cell);
+                return;
+            }
             if (n.cell < 0) {
                 expand_room(~n.cell, [&](int key, Point arrival) {
                     if ((key >> 16) == 2) {
@@ -152,6 +171,9 @@ struct WorldSearch {
             if ((crossing || first != last) && visited.at(n.cell).exit < 0 &&
                 (std::abs(p.x - origin.x) + std::abs(p.y - origin.y) > 12) &&
                 (alternate.x < 0 || std::abs(p.x - alternate.x) + std::abs(p.y - alternate.y) > 12)) continue;
+            if (ship.x >= 0 && std::abs(p.x - ship.x) <= 44 && std::abs(p.y - ship.y) <= 44 &&
+                ground.passable(p.x, p.y) && can_board(p))
+                relax(n.cell, voyage_end, n.distance + voyage_cost, 0);
             for (int dz : {-8, 0, 8}) for (int dx : {-8, 0, 8}) {
                 if (!dx && !dz) continue;
                 const Point next{p.x + dx, p.y + dz};

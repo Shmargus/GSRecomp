@@ -238,7 +238,8 @@ final class CompanionMapView extends LinearLayout {
         guidePin = guided;
         updateButtons();
         chart.updateBounds();
-        if (walked && guided >= 0 && (kind(guided) & PIN_KIND_MASK) == WORLD_ENTRANCE)
+        boolean worldRoute = (location >>> 16) == 2 && walk.length >= 2;
+        if (walked && (worldRoute || (guided >= 0 && (kind(guided) & PIN_KIND_MASK) == WORLD_ENTRANCE)))
             chart.keepPartyInView();
     }
 

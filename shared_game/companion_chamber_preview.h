@@ -19,6 +19,7 @@ struct WorldConnection {
     int event, landing;
     Point trigger;
     Point spawn;
+    int sprite = -1;
 };
 
 class ChamberReader {
@@ -237,7 +238,8 @@ public:
         const unsigned exits = table(2), objects = age ? icons : table(3);
         const unsigned stride = age ? 20 : 24;
         const unsigned events = table(4);
-        std::map<int, Point> actors;
+        struct Icon { Point at; int sprite; };
+        std::map<int, Icon> actors;
         for (unsigned i = 0; i < 128; ++i) {
             const auto* row = row_at(objects + i * stride, stride);
             if (!row || (age ? !row[0] : Chamber::half(row) == 0xffff)) break;
@@ -246,7 +248,8 @@ public:
                 (flag != 0xffff && read_flag(ram.data(), flag) != bool(flag & 0x1000))) continue;
             const Point center = age ? Point{Chamber::half(row + 4), Chamber::half(row + 6)}
                                      : Point{Chamber::integer(row + 8), Chamber::integer(row + 16)};
-            if (center.x > 0 && center.y > 0) actors.emplace(i + (age ? 100 : 108), center);
+            if (center.x > 0 && center.y > 0) actors.emplace(i + (age ? 100 : 108),
+                Icon{center, age ? int(Chamber::half(row + 2)) : -1});
         }
         spawns = world_placements();
         std::set<int> seen;
@@ -262,8 +265,9 @@ public:
             const auto actor = actors.find(id);
             const auto spawn = spawns.find(route);
             if (actor != actors.end() || spawn != spawns.end())
-                result.push_back({id, landing, actor == actors.end() ? Point{} : actor->second,
-                                  spawn == spawns.end() ? Point{} : spawn->second});
+                result.push_back({id, landing, actor == actors.end() ? Point{} : actor->second.at,
+                                  spawn == spawns.end() ? Point{} : spawn->second,
+                                  actor == actors.end() ? -1 : actor->second.sprite});
         }
         return result;
     }

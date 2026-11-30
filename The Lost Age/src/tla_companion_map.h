@@ -51,6 +51,61 @@ inline const std::uint8_t* foot_masks(const gba::GbaBus& bus) {
     }();
     return masks.empty() ? nullptr : masks.data();
 }
+// The world icon handler (0200B81A) compares Manhattan distance with
+// the scaled radii of both sprites. The walking party contributes 6 units.
+// Icon creation scales its sprite by 3/4 and takes its radius from byte 9
+// of the sprite record (08023282). Round up for the integer route grid.
+inline int icon_radius(const gba::GbaBus& bus, unsigned sprite) {
+    const unsigned id = sprite & 0xfff;
+    const unsigned offset = TLA_ROM(0x08300000u) - 0x08000000u + (id < 0x2cc ? id : 0) * 20 + 9;
+    return offset < bus.rom_size() ? 6 + ((bus.rom_ptr()[offset] >> 1) * 3 + 3) / 4 : 12;
+}
+// World entry restores slot 8 from the save (02008DCA..02008E22).
+inline Point mooring(gba::GbaBus& bus) {
+    if (!read_flag(bus.ewram_ptr(), 0x8de) || read_flag(bus.ewram_ptr(), 0x109) ||
+        bus.read16(0x020004b6u)) return {};
+    const int x = std::int32_t(bus.read32(0x020004b8u));
+    const int z = std::int32_t(bus.read32(0x020004bcu));
+    return x > 0 && z >= 0 ? Point{x, z} : Point{};
+}
+// A queues world event FB. It accepts the ship as the talk target, or a
+// squared horizontal distance <= 255 with the fixed-point delta shifted
+// before squaring. Replay the target picker so nearby actors, facing, and
+// height are resolved just as they are on the player's next A press.
+inline bool can_board(gba::GbaBus& bus, Point ship, Point from, int facing) {
+    const int dx = (from.x - ship.x) >> 16, dz = (from.y - ship.y) >> 16;
+    if (std::abs(dx) > 44 || std::abs(dz) > 44) return false;
+    const bool alongside = dx * dx + dz * dz <= 255;
+    if (bus.read16(0x02000420u) != 2) {
+        // While choosing a passage exit indoors, the world actors are unloaded.
+        // Plan a face-on approach on level ground within the picker's 32 units.
+        const int x = (from.x - ship.x) / 65536, z = (from.y - ship.y) / 65536;
+        return alongside || x * x + z * z < 32 * 32;
+    }
+    if (bus.read8(0x02000452u) != 1) return false;
+    const unsigned field = bus.read32(0x0300006cu);
+    if (!ram_record(field, 0x314)) return false;
+    const unsigned hull = bus.read32(field + 0x14 + 8 * 4);
+    if (!ram_record(hull, 0x5a) || int(bus.read32(hull + 8)) != ship.x ||
+        int(bus.read32(hull + 16)) != ship.y) return false;
+    if (alongside) return true;
+    const unsigned slot = bus.read32(0x02000454u);
+    if (slot >= 192) return false;
+    const unsigned actor = bus.read32(field + 0x14 + 4 * slot);
+    if (!ram_record(actor, 0x14)) return false;
+    gbarecomp::DryRunBus scratch(&bus, 8192, false);
+    scratch.write32(actor + 8, from.x);
+    scratch.write32(actor + 16, from.y);
+    scratch.write16(actor + 6, facing);
+    armv4t::CPUState cpu{};
+    cpu.cpsr.mode = unsigned(armv4t::Mode::System);
+    cpu.thumb = cpu.cpsr.t = true;
+    cpu.R[0] = slot;
+    cpu.R[13] = 0x03007d00;
+    cpu.R[14] = 1;
+    cpu.R[15] = TLA_ROM(0x080CD91Cu);
+    return gbarecomp::dry_run(cpu, scratch, 16384, [](const auto& c) { return c.R[15] == 0; }) && cpu.R[0] == 8;
+}
 // The pickup addresses the matching room block's rows by actor slot 0x40 + row
 // (080CCEC8). The field loader creates at most sixteen of these actors (080CEC34).
 inline void chest_actors(gba::GbaBus& bus, unsigned field, unsigned room, std::vector<ChestActor>& out) {
@@ -113,7 +168,7 @@ inline const Game& profile() {
         {10147, 8304}, true, []() -> gbarecomp::WorldMapSource& { static WorldMapSource source; return source; },
         {0x197, changes}, TLA_ROM(0x080F1140u), puzzles,
         0x020004B6u, 0x02000000u + tla_flat_map::kFileSwitch, foot_masks, TlaWorldClimates::set_of,
-        0x20a8, 0x02000452u}; // Sine asset and field travel mode (7 at the helm, 8 airborne).
+        0x20a8, 0x02000452u, icon_radius, mooring, can_board}; // Sine asset and field travel mode (7 at the helm, 8 airborne).
     return game;
 }
 inline void update(gba::GbaBus& bus) {

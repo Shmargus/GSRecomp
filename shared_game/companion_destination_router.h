@@ -14,6 +14,7 @@ struct DestinationRouter {
         Point trigger, spawn, actor;
         TownMap::Walk surveyed{};
         bool named_area = false;
+        int contact_radius = 12;
     };
     struct Step { int key, first, distance; };
     std::map<int, Point> world_spawns;
@@ -35,6 +36,11 @@ struct DestinationRouter {
     WalkNetwork lanes;
     WorldSearch road;
     CoastalSearch coast;
+    struct ReturnVoyage {
+        Point fixed, end;
+        std::uint32_t generation = 0;
+        CoastalSearch course;
+    } voyage;
     const PuzzlePassage* searching_passage = nullptr;
     // Seal replaces its world foot masks with local floor heights on entry.
     std::vector<std::uint8_t> world_masks;
@@ -66,6 +72,7 @@ struct DestinationRouter {
         lanes = {};
         road = {};
         coast = {};
+        voyage = {};
         queue.clear();
         seen.clear();
     }
@@ -94,6 +101,7 @@ struct DestinationRouter {
             auto name = area_name(bus, room, door, game.area_text);
             if (name.empty()) name = gbarecomp::ui_text("Unexplored");
             Place p{first_place + c.event, c.landing, name, c.trigger, c.spawn, c.trigger};
+            if (c.sprite >= 0 && game.icon_radius) p.contact_radius = game.icon_radius(bus, c.sprite);
             for (const auto& e : game.entrances) {
                 if (e.room != room || e.door != door) continue;
                 p.surveyed = e.approach;
@@ -111,6 +119,7 @@ struct DestinationRouter {
                 (!i || places[i - 1].name != p.name) && (i + 1 == places.size() || places[i + 1].name != p.name);
         }
         floor_key = -1;
+        voyage = {};
         if (world || searching_passage) {
             if (searching_passage) via_exit = -1;
             road = {};
@@ -202,15 +211,30 @@ struct DestinationRouter {
     void road_entrances(const Game& game) {
         road.entrance(game.town_trigger, -1);
         for (const auto& p : places) {
-            if (p.actor.x >= 0) road.entrance(p.actor, p.landing);
-            else if (unsigned(p.action - first_place) < road.terrain_exits.size())
+            if (p.actor.x >= 0) {
+                // Keep one half-step clear of other walk-ons when skirting
+                // them. At the selected entrance the search aims for contact.
+                const int radius = game.icon_radius && p.action != target ? p.contact_radius + 4 : 12;
+                road.entrance(p.actor, p.landing, radius);
+            } else if (unsigned(p.action - first_place) < road.terrain_exits.size())
                 road.terrain_exits[p.action - first_place] = p.landing;
         }
     }
-    void advance_road(const gba::GbaBus& bus, const Game& game, const gbarecomp::WorldMapSource& map) {
+    void advance_road(gba::GbaBus& bus, const Game& game, const gbarecomp::WorldMapSource& map) {
         const auto* masks = game.foot_masks ? game.foot_masks(bus) :
             searching_passage ? world_masks.data() : bus.ewram_ptr() + 0x2c000;
-        if (masks) road.advance({map, masks, game.door_grid == DoorGrid::SeparateHeight, game.mask_set},
+        if (!masks) return;
+        const WorldFootpath ground{map, masks, game.door_grid == DoorGrid::SeparateHeight, game.mask_set};
+        if (game.mooring && (road.path.empty() || road.board)) {
+            return_voyage(bus, game, ground, road.end);
+            const Point hull = voyage.course.path.empty() ? Point{} : voyage.course.origin;
+            if (road.ship.x != hull.x || road.ship.y != hull.y) {
+                road.start(map.side_tiles(), road.origin, road.end, road.alternate, hull, voyage.course.distance);
+                road_entrances(game);
+            }
+        }
+        if (road.finished) return;
+        road.advance(ground,
             [&](int key, auto visit) {
                 if (searching_passage && std::any_of(game.puzzles.begin(), game.puzzles.end(), [&](const auto& c) {
                     return c.room == unsigned(key >> 16) && c.passage == searching_passage;
@@ -223,7 +247,10 @@ struct DestinationRouter {
                     const auto spawn = world_spawns.find(to & 65535);
                     visit(to, spawn == world_spawns.end() ? Point{} : spawn->second);
                 });
+            }, [&](Point p) {
+                return game.can_board(bus, voyage.fixed, ShipCourse::fixed(p), facing_ship(p));
             });
+        if (!road.path.empty() && !road.board) voyage = {};
     }
     // Indoors the world ring has been reused for field objects. Recreate the
     // world loader's piece indices so a selection after loading a dungeon
@@ -261,7 +288,7 @@ struct DestinationRouter {
     // With a new selection inside a pass, search the road from both mouths.
     // The winning predecessor chain establishes which side serves the goal,
     // including destinations reached through another pass.
-    void passage_direction(const gba::GbaBus& bus, const Game& game, const PuzzlePassage& passage, const Place* goal) {
+    void passage_direction(gba::GbaBus& bus, const Game& game, const PuzzlePassage& passage, const Place* goal) {
         const auto& map = game.world_source();
         const auto back = world_spawns.find(passage.back & 65535);
         const auto onward = world_spawns.find(passage.onward & 65535);
@@ -274,7 +301,7 @@ struct DestinationRouter {
             road.start(map.side_tiles(), back->second, end, onward->second);
             road_entrances(game);
         }
-        if (road.side && !road.finished) advance_road(bus, game, map);
+        if (road.side && via_exit < 0) advance_road(bus, game, map);
         if (road.start_cell >= 0) {
             via_exit = road.start_cell == road.cell_at(onward->second) ? passage.onward : passage.back;
             floor_key = -1;
@@ -371,10 +398,35 @@ struct DestinationRouter {
         button(pins);
     }
 
+    static int octant(Point from, Point to) {
+        const double angle = std::atan2(to.y - from.y, to.x - from.x);
+        return (int(std::lround(angle / (std::numbers::pi / 4))) + 8) % 8;
+    }
+    int facing_ship(Point from) const { return octant(from, road.ship) * 0x2000; }
     static void bearing(Point party, Point toward, MapPins& pins) {
         static constexpr const char* bearings[] = {"→ ", "↘ ", "↓ ", "↙ ", "← ", "↖ ", "↑ ", "↗ "};
-        const double angle = std::atan2(toward.y - party.y, toward.x - party.x);
-        pins.menu.caption.insert(0, bearings[(int(std::lround(angle / (std::numbers::pi / 4))) + 8) % 8]);
+        pins.menu.caption.insert(0, bearings[octant(party, toward)]);
+    }
+
+    // Price the sea leg from the saved hull before offering it as a road
+    // connection. A destination with no accessible landing stays a foot trip.
+    void return_voyage(gba::GbaBus& bus, const Game& game, const WorldFootpath& ground, Point end) {
+        const Point fixed = game.mooring(bus);
+        const auto& map = ground.map;
+        const int extent = map.side_tiles() * 16;
+        const Point hull{fixed.x >> 16, fixed.y >> 16};
+        if (hull.x < 0 || hull.y < 0 || hull.x >= extent || hull.y >= extent ||
+            game.sailing_sine + 2048u > bus.rom_size()) {
+            voyage = {};
+            return;
+        }
+        const ShipCourse ship{ground, bus.rom_ptr() + game.sailing_sine};
+        if (fixed.x != voyage.fixed.x || fixed.y != voyage.fixed.y || map.generation() != voyage.generation ||
+            end.x != voyage.end.x || end.y != voyage.end.y) {
+            voyage = {fixed, end, map.generation(), {}};
+            if (ship.water(hull)) voyage.course.start(ground, hull, end);
+        }
+        if (voyage.course.side && !voyage.course.finished) voyage.course.advance(ship, road, end);
     }
 
     void sail(const gba::GbaBus& bus, const Game& game, Point fixed, int heading, Point end, MapPins& pins) {
@@ -480,6 +532,7 @@ struct DestinationRouter {
         button(pins);
         pins.menu.caption = label(target);
         if (sailing) {
+            if (voyage.fixed.x >= 0) voyage = {};
             approach = {};
             if (bus.read8(game.travel_mode) != 7)
                 pins.menu.caption += " · " + std::string(gbarecomp::ui_text("Resume sailing"));
@@ -500,7 +553,7 @@ struct DestinationRouter {
             if (toward.x < 0 && std::max(std::abs(at.x - party.x), std::abs(at.y - party.y)) > 5) toward = at;
             append_walk_point(pins.menu.walk, game.project(at.x, at.y));
         };
-        if (end.x >= 0 && (service() || !selected->surveyed.empty())) {
+        if (end.x >= 0 && (town_goal || (selected && !selected->surveyed.empty()))) {
             if (lanes.lanes.empty()) {
                 for (const auto& e : game.entrances) lanes.add(e.approach);
                 lanes.add(std::array{game.entrances.front().approach.front(), game.town_trigger});
@@ -528,12 +581,26 @@ struct DestinationRouter {
                 road.start(map.side_tiles(), party, end);
                 road_entrances(game);
             }
-            if (!road.finished) advance_road(bus, game, map);
+            advance_road(bus, game, map);
             if (!road.path.empty()) {
                 approach = {road.through, road.leave_at, road.explore};
                 nearest = std::min_element(road.path.begin(), road.path.end(), [&](Point a, Point b) { return dist(a) < dist(b); });
                 add(party);
                 for (auto it = nearest; it != road.path.end(); ++it) add(*it);
+                if (road.board && road.through < 0) {
+                    // While walking, the ring belongs to the mooring; the
+                    // destination stays selected for the sea and inland legs.
+                    for (std::size_t i = 2; i < pins.markers.size(); i += 4)
+                        pins.markers[i] &= ~(MapPins::Guide | MapPins::GuidedExit);
+                    const unsigned actor = party_actor(bus, game, bus.read32(game.field_slot));
+                    const bool ready = ram_record(actor, 0x14) &&
+                        game.can_board(bus, voyage.fixed, fixed, bus.read16(actor + 6));
+                    const bool turn = !ready && game.can_board(bus, voyage.fixed, fixed, facing_ship(party));
+                    add(road.ship);
+                    if (ready || turn || toward.x < 0) toward = road.ship;
+                    pins.menu.caption += " · " + std::string(gbarecomp::ui_text(ready ? "Press A to board" :
+                        turn ? "Face the ship" : "Walk to the ship"));
+                }
                 if (road.through >= 0) {
                     const auto via = std::find_if(places.begin(), places.end(), [&](const auto& p) {
                         return p.landing == road.through;
@@ -558,7 +625,8 @@ struct DestinationRouter {
         }
         if (pins.menu.walk.empty()) {
             pins.menu.caption += " · ";
-            pins.menu.caption += gbarecomp::ui_text(terrain && road.side && !road.finished ? "Finding route…" : "Map unavailable");
+            const bool searching = (road.side && !road.finished) || (voyage.course.side && !voyage.course.finished);
+            pins.menu.caption += gbarecomp::ui_text(terrain && searching ? "Finding route…" : "Map unavailable");
             return;
         }
         if (toward.x < 0) toward = end;
