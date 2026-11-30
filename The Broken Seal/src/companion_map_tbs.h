@@ -64,9 +64,11 @@ inline const Game& profile() {
         {6268, 1548}, {6280, 1536}, {6280, 1416}, {6296, 1399}, {6296, 1378}, {6310, 1364},
         {6310, 1324}, {6408, 1325}, {6424, 1325}, {6424, 1311}};
     static constexpr WorldEntrance entrances[] = {{106, 1, 35, lunpa}, {25, 1, 6, goma}};
+    static constexpr InnReturn::Exit exits[] = {{106, 1}};
     static const Game game{240, 160, gs::ram(0x03001EBCu), 0x19E, 0x02000434u,
         gs::rom_version() == gs::RomVersion::Usa ? 0x99Bu : 0xBDFu, 0x0682,
-        project, load, chest_actors, gs::rom(0x08320000u), DoorGrid::PackedHeight, vault, entrances};
+        project, load, chest_actors, gs::rom(0x08320000u), DoorGrid::PackedHeight, vault, entrances,
+        {exits, {5848, 1596}, InnReturn::Up}};
     return game;
 }
 inline void update(gba::GbaBus& bus) {

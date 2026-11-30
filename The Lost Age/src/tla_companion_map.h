@@ -77,10 +77,15 @@ inline const Game& profile() {
         {9844, 8838}, {9844, 8826}, {9957, 8713}, {10003, 8713}, {10070, 8646}, {10097, 8646},
         {10126, 8618}, {10137, 8618}, {10137, 8589}};
     static constexpr WorldEntrance entrances[] = {{21, 1, 4, temple}, {23, 3, 90, shrine}};
+    // The shrine's lower and upper landings in rooms 27 and 30 return
+    // through the door the party used. The other floors converge on room 23.
+    static constexpr InnReturn::Exit exits[] = {{23, 3}, {24, 1}, {25, 5}, {26, 1},
+        {27, 0}, {28, 2}, {29, 2}, {30, 0}};
     static const Game game{tla_flat_map::kWidth, tla_flat_map::kHeight,
         0x0300006Cu, 0x18A, 0x02000454u,
         tla_rom::version() == tla_rom::Version::English ? 0xE58u : 0x1025u,
         0x8682, project, load, chest_actors, TLA_ROM(0x08680000u), DoorGrid::SeparateHeight, daila, entrances,
+        {exits, {10147, 8304}, InnReturn::Left},
         0x020004B6u, 0x02000000u + tla_flat_map::kFileSwitch};
     return game;
 }

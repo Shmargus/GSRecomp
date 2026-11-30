@@ -85,6 +85,7 @@ final class CompanionMapView extends LinearLayout {
     private short[] pickerPictures;
     private final ArrayList<View> pickerChoices = new ArrayList<>();
     private static final int OPEN_JUNCTIONS = -2, CLOSE_JUNCTIONS = -3, OPEN_CHESTS = -5, OPEN_UNEXPLORED = -6, OPEN_SERVICES = 3 << 16;
+    private static final int INN = OPEN_SERVICES + 2;
     static native void requestDoorway(int location, int route);
     private Bitmap image;
     private int markerX, markerY, markerFacing;
@@ -136,10 +137,10 @@ final class CompanionMapView extends LinearLayout {
             clearSelection();
             if (actionIds.length > 0) requestDoorway(location, actionIds[0]);
         });
-        serviceButton = pickerButton(OPEN_SERVICES);
+        serviceButton = pickerButton();
         guideButtons.addView(junctionButton);
-        chestButton = pickerButton(OPEN_CHESTS);
-        unexploredButton = pickerButton(OPEN_UNEXPLORED);
+        chestButton = pickerButton();
+        unexploredButton = pickerButton();
         guidance.setVisibility(GONE);
         junctionChoices = new LinearLayout(context);
         junctionChoices.setOrientation(VERTICAL);
@@ -166,9 +167,9 @@ final class CompanionMapView extends LinearLayout {
         addView(routes, -1, -2);
     }
 
-    private TextView pickerButton(int action) {
+    private TextView pickerButton() {
         TextView button = skin.label(getContext(), 16, true);
-        button.setOnClickListener(v -> { clearSelection(); requestDoorway(location, action); });
+        button.setOnClickListener(v -> { clearSelection(); requestDoorway(location, (int) button.getTag()); });
         guideButtons.addView(button);
         return button;
     }
@@ -331,7 +332,9 @@ final class CompanionMapView extends LinearLayout {
 
     private void updatePickerButton(TextView button, int action, String shortcut) {
         for (int i = 1; i < actionIds.length && !choosingJunction(); ++i) {
-            if (actionIds[i] != action) continue;
+            int id = actionIds[i];
+            if (id != action && !(action == OPEN_SERVICES && id == INN)) continue;
+            button.setTag(id);
             String label = actionLabels[i];
             String text = padBrowsing ? shortcut + " · " + label : label;
             if (!text.contentEquals(button.getText())) skin.text(button, text, false);
@@ -440,7 +443,8 @@ final class CompanionMapView extends LinearLayout {
         switch (key) {
         case KeyEvent.KEYCODE_BUTTON_R1:
             if (!serviceButton.isShown()) return false;
-            requestDoorway(location, OPEN_SERVICES);
+            if ((int) serviceButton.getTag() == INN) clearSelection();
+            requestDoorway(location, (int) serviceButton.getTag());
             return true;
         case KeyEvent.KEYCODE_BUTTON_L1:
             if (!unexploredButton.isShown()) return false;
@@ -656,7 +660,7 @@ final class CompanionMapView extends LinearLayout {
             updateBounds();
         }
 
-        // Start with the party and both nearby entrances in view. Leave
+        // Start with the party and nearby destinations in view. Leave
         // subsequent zooming and panning to the player, including after battle.
         private void frameEntrances(int width, int height) {
             if (viewport.framedEntrances || !hasPartyMarker() || doorCount == 0 ||
