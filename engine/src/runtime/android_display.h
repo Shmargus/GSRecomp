@@ -45,6 +45,7 @@ struct CompanionShopOffer {
     int session = 0, recipient = -1, artifact = 0;
     std::vector<std::string> rows;
     std::vector<int> artifact_ids;
+    std::vector<int> town_choices; // one per row after the heading, -1 for information
 };
 
 // Records contain hero ID, current/max HP, current/max PP, field recovery target flags,
@@ -92,7 +93,7 @@ bool android_set_companion_skin(const std::uint8_t* tiles, const std::uint8_t* w
 union SDL_Event;
 // Companion gestures travel on SDL's event queue to the owning game pump.
 struct CompanionPartyRequest {
-    enum { WholeParty = 8, Field = 9, OwnGear = 10, ShortcutL = 11, ShortcutR = 12, ShopItem = 13, BuyItem = 14 };
+    enum { WholeParty = 8, Field = 9, OwnGear = 10, ShortcutL = 11, ShortcutR = 12, ShopItem = 13, BuyItem = 14, Town = 15 };
     static bool shortcut_target(int target) { return target == ShortcutL || target == ShortcutR; }
     int field = 0, member = -1, target = -1;
     int order_slot = -1, target_order_slot = -1;

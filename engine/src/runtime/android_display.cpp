@@ -171,7 +171,7 @@ bool android_set_party(int field, const CompanionShopInventory& inventory, const
                        const std::vector<std::string>& status, const std::vector<std::string>& djinn_names,
                        const std::vector<int>& shortcut_words, const std::vector<std::string>& shortcut_names,
                        const std::vector<std::string>& recovery_text, const CompanionShopOffer& offer) {
-    return companion_call("setParty", "(IIIII[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;II[Ljava/lang/String;I[I)V",
+    return companion_call("setParty", "(IIIII[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;II[Ljava/lang/String;I[I[I)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto type = env->FindClass("java/lang/String");
             auto members = type ? strings(env, type, names) : nullptr;
@@ -185,8 +185,9 @@ bool android_set_party(int field, const CompanionShopInventory& inventory, const
             auto effects = labels ? strings(env, type, recovery_text) : nullptr;
             auto comparisons = effects ? strings(env, type, offer.rows) : nullptr;
             auto artifacts = comparisons ? integers(env, offer.artifact_ids) : nullptr;
-            if (artifacts) env->CallVoidMethod(activity, method, field, inventory.session, inventory.owner, inventory.sale_hero, inventory.slot, members, values, items,
-                spells, summaries, djinn, words, labels, effects, offer.session, offer.recipient, comparisons, offer.artifact, artifacts);
+            auto town = artifacts ? integers(env, offer.town_choices) : nullptr;
+            if (town) env->CallVoidMethod(activity, method, field, inventory.session, inventory.owner, inventory.sale_hero, inventory.slot, members, values, items,
+                spells, summaries, djinn, words, labels, effects, offer.session, offer.recipient, comparisons, offer.artifact, artifacts, town);
         });
 }
 
@@ -240,7 +241,7 @@ namespace {
 // The launcher loads the game engine in the same process. Both use the
 // same SDL queue, even though Java calls into libmain and the game pumps
 // events in its own library. Other SDL_USEREVENT producers use code zero.
-enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleTarget, PartyGive, PartyDjinni, PartyTransfer, PartyReorder, BrowseMap, SetDjinnShowAll, BrowseTreasure };
+enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleTarget, PartyGive, PartyDjinni, PartyTransfer, PartyReorder, BrowseMap, SetDjinnShowAll, BrowseTreasure, TownChoice };
 
 void push_command(int command, jint value = 0) {
     SDL_Event event{};
@@ -313,6 +314,12 @@ Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestArtifact(JNIEnv*, jcl
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestTownChoice(JNIEnv*, jclass, jint session, jint choice) {
+    if (session > 0 && unsigned(choice) < 8)
+        push_party_data(TownChoice, -session, choice, 0);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestBuyer(JNIEnv*, jclass, jint session, jint member) {
     if (session > 0 && unsigned(member) < 8)
         push_party_command(PartyAction, -session, member, CompanionPartyRequest::BuyItem, 0);
@@ -356,12 +363,14 @@ static Uint32 party_timestamp;
 bool android_read_party_event(const SDL_Event& event) {
     if (event.type != SDL_USEREVENT) return false;
     if (event.user.code != PartyAction && event.user.code != PartySpell && event.user.code != PartyGive &&
-        event.user.code != PartyDjinni && event.user.code != PartyTransfer && event.user.code != PartyReorder) return false;
+        event.user.code != PartyDjinni && event.user.code != PartyTransfer && event.user.code != PartyReorder &&
+        event.user.code != TownChoice) return false;
     const int field = static_cast<int>(event.user.windowID);
     const auto heroes = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(event.user.data1));
     const int action = static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data2));
     pending_party = {.field = field, .member = int(heroes & 255), .target = int((heroes >> 8) & 15) - 1};
-    if (event.user.code == PartySpell) pending_party.spell = action;
+    if (event.user.code == TownChoice) pending_party.target = CompanionPartyRequest::Town;
+    else if (event.user.code == PartySpell) pending_party.spell = action;
     else if (event.user.code == PartyReorder) {
         pending_party.order_slot = action & 7;
         pending_party.target_order_slot = (action >> 3) & 7;

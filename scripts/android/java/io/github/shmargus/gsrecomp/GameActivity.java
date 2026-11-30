@@ -48,7 +48,7 @@ public class GameActivity extends CompanionActivity {
     private CompanionPartyView.Member[] party = {};
     private int[] shortcutWords = {};
     private String[] shortcutNames = {};
-    private CompanionPartyView.ShopOffer shopOffer = new CompanionPartyView.ShopOffer(0, -1, new String[0], 0, new int[0], 0, -1, -1, -1);
+    private CompanionPartyView.ShopOffer shopOffer = new CompanionPartyView.ShopOffer(0, -1, new String[0], 0, new int[0], new int[0], 0, -1, -1, -1);
     private int selectedMember = -1, fieldSession;
     private DjinnTrackerView.Snapshot djinn;
     private int selectedDjinni; // Element-major tracker slot, retained with the game session.
@@ -150,10 +150,10 @@ public class GameActivity extends CompanionActivity {
 
     public void setParty(int field, int inventorySession, int owner, int saleHero, int slot, String[] names, int[] records, String[] bags, String[] psynergy, String[] status,
                          String[] djinnNames, int[] shortcutWords, String[] shortcutNames, String[] recoveryText,
-                         int buySession, int buyer, String[] offerRows, int artifact, int[] artifactIds) {
+                         int buySession, int buyer, String[] offerRows, int artifact, int[] artifactIds, int[] townChoices) {
         runOnUiThread(() -> {
             boolean enteringShop = (shopOffer.inventorySession == 0 && inventorySession != 0) || (shopOffer.rows.length == 0 && offerRows.length != 0);
-            shopOffer = new CompanionPartyView.ShopOffer(buySession, buyer, offerRows, artifact, artifactIds, inventorySession, owner, saleHero, slot);
+            shopOffer = new CompanionPartyView.ShopOffer(buySession, buyer, offerRows, artifact, artifactIds, townChoices, inventorySession, owner, saleHero, slot);
             fieldSession = field;
             this.shortcutWords = shortcutWords;
             this.shortcutNames = shortcutNames;

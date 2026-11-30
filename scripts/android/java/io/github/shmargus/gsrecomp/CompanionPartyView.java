@@ -18,15 +18,16 @@ final class CompanionPartyView extends CompanionScrollView {
         final int session, recipient, inventorySession, owner, saleHero, slot;
         final String[] rows;
         final int artifact;
-        final int[] artifactIds;
+        final int[] artifactIds, townChoices;
 
-        ShopOffer(int session, int recipient, String[] rows, int artifact, int[] artifactIds,
+        ShopOffer(int session, int recipient, String[] rows, int artifact, int[] artifactIds, int[] townChoices,
                   int inventorySession, int owner, int saleHero, int slot) {
             this.session = session;
             this.recipient = recipient;
             this.rows = rows;
             this.artifact = artifact;
             this.artifactIds = artifactIds;
+            this.townChoices = townChoices;
             this.inventorySession = inventorySession;
             this.owner = owner;
             this.saleHero = saleHero;
@@ -196,6 +197,7 @@ final class CompanionPartyView extends CompanionScrollView {
     private static native void requestDjinnTransfer(int field, int member, int target, int offered, int returned,
                                                     int ticket, boolean confirm);
     private static native void requestDjinni(int field, int member, int djinni, boolean set);
+    private static native void requestTownChoice(int session, int choice);
     private static native void requestBuyer(int session, int member);
     private static native void requestArtifact(int session, int item);
     private static native void requestShopItem(int session, int member, int slot, int word);
@@ -690,6 +692,21 @@ final class CompanionPartyView extends CompanionScrollView {
         cancelTap();
         if (entering) scrollTo(0, 0);
         addListText(shopChoices, offer.rows[0]);
+        if (offer.townChoices.length != 0) {
+            for (int i = 0; i < offer.townChoices.length; i++) {
+                int choice = offer.townChoices[i];
+                String label = offer.rows[i + 1];
+                if (choice < 0) {
+                    addListText(shopChoices, label);
+                    continue;
+                }
+                TextView row = choiceButton(label, () -> requestTownChoice(offer.session, choice));
+                row.setSelected(choice == offer.recipient);
+                shopChoices.addView(row);
+                if (moved && row.isSelected()) revealSelectedRow(row);
+            }
+            return;
+        }
         if (offer.artifact != 0) {
             addListText(shopChoices, "A · " + skin.chooseHero);
             for (int i = 0; i < offer.artifactIds.length; i++) {
