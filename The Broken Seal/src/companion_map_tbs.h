@@ -56,9 +56,17 @@ inline const Game& profile() {
     static constexpr TownMap vault{20, {{(9 << 16) | 10, 11, sanctum, aisle},
         {(21 << 16) | 7, 7, inn, lobby}, {(21 << 16) | 9, 9, gear, weapons},
         {(21 << 16) | 9, 9, gear, armor}, {(21 << 16) | 8, 8, items, supplies}, {-1, 0, gate, {}}}, shop_lane};
+    // Both walks start at Vault's south gate. The eastern road crosses the
+    // river below the mountains and the narrow bridge west of Goma.
+    static constexpr Point lunpa[] = {{5848, 1612}, {5912, 1612}, {5912, 1424}, {5998, 1338},
+        {5998, 1304}, {5914, 1220}, {5860, 1220}, {5861, 1185}};
+    static constexpr Point goma[] = {{5848, 1612}, {5912, 1612}, {6100, 1612}, {6164, 1548},
+        {6268, 1548}, {6280, 1536}, {6280, 1416}, {6296, 1399}, {6296, 1378}, {6310, 1364},
+        {6310, 1324}, {6408, 1325}, {6424, 1325}, {6424, 1311}};
+    static constexpr WorldEntrance entrances[] = {{106, 1, 35, lunpa}, {25, 1, 6, goma}};
     static const Game game{240, 160, gs::ram(0x03001EBCu), 0x19E, 0x02000434u,
         gs::rom_version() == gs::RomVersion::Usa ? 0x99Bu : 0xBDFu, 0x0682,
-        project, load, chest_actors, gs::rom(0x08320000u), DoorGrid::PackedHeight, vault};
+        project, load, chest_actors, gs::rom(0x08320000u), DoorGrid::PackedHeight, vault, entrances};
     return game;
 }
 inline void update(gba::GbaBus& bus) {

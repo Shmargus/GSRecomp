@@ -10,6 +10,7 @@
 #include "runtime_bus_bridge.h"
 #include "treasure_tracker.h"
 #include <chrono>
+#include <numbers>
 #include <optional>
 
 namespace gsr::companion_map {
@@ -26,6 +27,10 @@ struct Chart {
     }
 };
 struct ChestActor { unsigned flag, actor; };
+struct WorldEntrance {
+    unsigned room, door, visit_id; // native world-chart location, which can differ from the room key
+    std::span<const Point> approach; // from the town gate to the walk-on trigger, in world units
+};
 struct Game {
     int width, height;
     unsigned field_slot, scene_offset, actor_slot, area_text;
@@ -36,6 +41,7 @@ struct Game {
     unsigned file_table;
     DoorGrid door_grid;
     const TownMap& town;
+    std::span<const WorldEntrance> entrances;
     unsigned ship_flag = 0;
     unsigned alternate_chart = 0; // only meaningful while the stock chart is open
 };
@@ -164,7 +170,7 @@ inline DoorHistory door_history;
 struct MapPins {
     // x, y, kind and action for each label. Doorway actions are 16-bit routes.
     static constexpr int chest_action_base = 1 << 16;
-    enum { Guide = 8, ChestBearing = 16, GuidedExit = 32 };
+    enum { WorldEntrancePin = 5, Guide = 8, ChestBearing = 16, GuidedExit = 32 };
     std::vector<int> markers;
     std::vector<std::string> labels;
     CompanionMapMenu menu;
@@ -539,6 +545,69 @@ inline MapImage world_image(const gba::GbaBus& bus, const Game& game) {
     return image;
 }
 
+// Overworld pins select a walk directly. Their actions live outside the local
+// doorway and chest ranges. Only a loaded field can confirm an arrival.
+struct WorldGuide {
+    static constexpr int first_action = 4 << 16;
+    const WorldEntrance* target = nullptr;
+    WalkNetwork walk;
+
+    void choose(const Game& game, int action, const MapPins& published) {
+        if (action == MapGuide::Stop) {
+            *this = {};
+            return;
+        }
+        if (action < first_action || !published.has_action(action)) return;
+        const auto i = unsigned(action - first_action);
+        if (i >= game.entrances.size() || target == &game.entrances[i]) return;
+        target = &game.entrances[i];
+        walk = {};
+        for (const auto& e : game.entrances) walk.add(e.approach);
+        walk.lead_to(target->approach.back());
+    }
+
+    void update(const gba::GbaBus& bus, const Game& game, Point party, Point marker, MapPins& pins) const {
+        // Offer the local walks within a few overworld tiles of the approaches.
+        if (!target && std::none_of(game.entrances.begin(), game.entrances.end(), [&](const WorldEntrance& e) {
+            return std::any_of(e.approach.begin(), e.approach.end(), [&](Point p) {
+                return std::abs(p.x - party.x) <= 160 && std::abs(p.y - party.y) <= 160;
+            });
+        })) return;
+        static const auto names = [&] {
+            std::vector<std::string> names;
+            for (const auto& e : game.entrances) names.push_back(area_name(bus, e.room, e.door, game.area_text));
+            return names;
+        }();
+        pins.menu.caption = gbarecomp::ui_text("Dungeon entrances");
+        for (std::size_t i = 0; i < game.entrances.size(); ++i) {
+            const auto& e = game.entrances[i];
+            const bool visited = read_flag(bus.ewram_ptr(), 0x180 + e.visit_id);
+            const std::string label = visited && !names[i].empty() ? names[i] : gbarecomp::ui_text("Unexplored");
+            const Point end = e.approach.back(), pin = game.project(end.x, end.y);
+            const int kind = MapPins::WorldEntrancePin | (&e == target ? MapPins::Guide | MapPins::GuidedExit : 0);
+            pins.markers.insert(pins.markers.end(), {pin.x, pin.y, kind, first_action + int(i)});
+            pins.labels.push_back(label);
+            if (&e == target) pins.menu.caption = std::string(1, char('A' + i)) + ". " + label;
+        }
+        if (target) {
+            pins.menu.add(MapGuide::Stop, gbarecomp::ui_text("End route"));
+            pins.menu.walk = {marker.x, marker.y};
+            Point toward;
+            walk.trace(party, [&](Point p) {
+                if (toward.x < 0 && (std::abs(p.x - party.x) > 5 || std::abs(p.y - party.y) > 5))
+                    toward = p;
+                append_walk_point(pins.menu.walk, game.project(p.x, p.y));
+            });
+            // One chart pixel spans several steps. Keep a bearing to the next
+            // bend even when the entrance and party project to the same pixel.
+            if (toward.x < 0) toward = target->approach.back();
+            static constexpr const char* bearings[] = {"→ ", "↘ ", "↓ ", "↙ ", "← ", "↖ ", "↑ ", "↗ "};
+            const double angle = std::atan2(toward.y - party.y, toward.x - party.x);
+            pins.menu.caption.insert(0, bearings[(int(std::lround(angle / (std::numbers::pi / 4))) + 8) % 8]);
+        }
+    }
+};
+
 inline void sample(gba::GbaBus& bus, const Game& game) {
     using Clock = std::chrono::steady_clock;
     static Clock::time_point next{};
@@ -557,6 +626,7 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     const unsigned key = (room << 16) | door;
     const bool dungeon = located && room > 2 && room == map && bus.read8(field + game.scene_offset) == 2;
     static MapGuide guide;
+    static WorldGuide overworld;
     // Journal browses reachable chests without replacing the player's active Map route.
     static std::optional<MapGuide> journal;
     static RouteDestination journal_chest{};
@@ -566,6 +636,7 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     door_history.sync(bus, !room && !map);
     if (trail_revision != door_history.revision) {
         guide = {};
+        overworld = {};
         journal.reset();
         journal_chest = {};
         open_chest_map = false;
@@ -590,11 +661,16 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
         guide.choosing_service = false;
         crossed_exit = crossed ? guide.finish_exit(door_history.departure) : "";
     }
-    if (world || (dungeon && guide.service && !game.town.contains(int(key)))) guide = {};
+    if ((world && moved) || (dungeon && guide.service && !game.town.contains(int(key)))) guide = {};
     if (located != had_location || (located && key != last_key)) {
         area = located ? area_name(bus, room, door, game.area_text) : "";
         last_key = key;
         had_location = located;
+    }
+    if (dungeon && overworld.target) {
+        if (room == overworld.target->room && door == overworld.target->door)
+            crossed_exit = "✓ " + area;
+        overworld = {};
     }
     const bool browse_treasure = dungeon && android_browsing_treasure();
     if (!browse_treasure) journal.reset();
@@ -705,12 +781,18 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
         if (marker.x >= 0) {
             static const MapImage chart = world_image(bus, game);
             if (!chart.pixels.empty()) art = &chart;
+            if (game.ship_flag && bus.read16(game.ship_flag)) overworld = {};
+            else if (art) {
+                if (!moved && sent_key == int(key) && request.location == int(key))
+                    overworld.choose(game, request.route, last_pins);
+                overworld.update(bus, game, actor_position(bus, actor, false), marker, pins);
+            }
         }
     }
     if (companion_treasure::publish(located && map != 1, int(key), destinations, journal_chest, open_chest_map))
         open_chest_map = false;
     if (browse_treasure && browsing >= 0) return; // Keep the Map preview until Journal starts a route.
-    if (guide.selected.number || guide.service || guide.choosing_service) crossed_exit.clear();
+    if (overworld.target || guide.selected.number || guide.service || guide.choosing_service) crossed_exit.clear();
     else if (!crossed_exit.empty() && browsing < 0 && !guide.choosing) {
         auto& caption = pins.menu.caption;
         caption = caption.empty() ? crossed_exit : crossed_exit + "\n" + caption;

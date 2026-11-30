@@ -68,10 +68,19 @@ inline const Game& profile() {
     static constexpr TownMap daila{10, {{(12 << 16) | 1, 7, sanctum, aisle},
         {(11 << 16) | 5, 5, inn, lobby}, {(11 << 16) | 6, 6, gear, weapons},
         {(11 << 16) | 6, 6, gear, armor}, {-1, 0, stall, {}}, {-1, 0, gate, {}}}};
+    static constexpr Point shrine[] = {{10144, 8330}, {10168, 8354}, {10200, 8354}, {10213, 8341},
+        {10324, 8341}, {10332, 8333}, {10360, 8333}, {10381, 8354}, {10423, 8354}, {10423, 8349}};
+    // The southern road circles the mountain wall and crosses the river west of the temple.
+    static constexpr Point temple[] = {{10144, 8330}, {10144, 8354}, {10112, 8386}, {10112, 8454},
+        {10070, 8496}, {9936, 8496}, {9894, 8538}, {9816, 8538}, {9729, 8623}, {9729, 8632},
+        {9724, 8739}, {9716, 8747}, {9716, 8784}, {9760, 8828}, {9760, 8859}, {9823, 8859},
+        {9844, 8838}, {9844, 8826}, {9957, 8713}, {10003, 8713}, {10070, 8646}, {10097, 8646},
+        {10126, 8618}, {10137, 8618}, {10137, 8589}};
+    static constexpr WorldEntrance entrances[] = {{21, 1, 4, temple}, {23, 3, 90, shrine}};
     static const Game game{tla_flat_map::kWidth, tla_flat_map::kHeight,
         0x0300006Cu, 0x18A, 0x02000454u,
         tla_rom::version() == tla_rom::Version::English ? 0xE58u : 0x1025u,
-        0x8682, project, load, chest_actors, TLA_ROM(0x08680000u), DoorGrid::SeparateHeight, daila,
+        0x8682, project, load, chest_actors, TLA_ROM(0x08680000u), DoorGrid::SeparateHeight, daila, entrances,
         0x020004B6u, 0x02000000u + tla_flat_map::kFileSwitch};
     return game;
 }

@@ -29,7 +29,13 @@ final class CompanionMapView extends LinearLayout {
         float zoom = 1;
         float offsetX, offsetY;
 
-        void reset() {
+        int location;
+        boolean framedEntrances;
+
+        void enter(int key) {
+            if (location == key) return;
+            location = key;
+            framedEntrances = false;
             zoom = 1;
             offsetX = offsetY = 0;
         }
@@ -61,7 +67,7 @@ final class CompanionMapView extends LinearLayout {
     private final LinearLayout pinChoices;
     private int[] pins = {};
     private String[] pinLabels = {};
-    private static final int CHEST = 0, ENTRANCE = 2, CROSSED = 3, CROSSED_ENTRANCE = 4;
+    private static final int CHEST = 0, ENTRANCE = 2, CROSSED = 3, CROSSED_ENTRANCE = 4, WORLD_ENTRANCE = 5;
     private static final int GUIDE_PIN = 8, CHEST_BEARING = 16, GUIDED_EXIT = 32, PIN_KIND_MASK = GUIDE_PIN - 1;
     private int doorCount, location, guidePin = -1;
     private boolean padBrowsing;
@@ -180,6 +186,7 @@ final class CompanionMapView extends LinearLayout {
               JunctionMenu menu) {
         if (!name.contentEquals(area.getText())) skin.text(area, name, false);
         boolean changedRoom = key != location;
+        boolean walked = !changedRoom && x >= 0 && markerX >= 0 && (x != markerX || y != markerY);
         boolean wasSelecting = padBrowsing;
         if (changedRoom || art == null) clearSelection();
         location = key;
@@ -231,6 +238,8 @@ final class CompanionMapView extends LinearLayout {
         guidePin = guided;
         updateButtons();
         chart.updateBounds();
+        if (walked && guided >= 0 && (kind(guided) & PIN_KIND_MASK) == WORLD_ENTRANCE)
+            chart.keepPartyInView();
     }
 
     private void showJunctions(JunctionMenu menu, boolean changedRoom) {
@@ -496,6 +505,7 @@ final class CompanionMapView extends LinearLayout {
 
     private void activatePin(int index) {
         if (image == null || index >= pinLabels.length) return;
+        if ((kind(index) & PIN_KIND_MASK) == WORLD_ENTRANCE) clearSelection();
         requestDoorway(location, pins[4 * index + 3]);
         if (index < doorCount) return;
         chart.focusChest(index);
@@ -626,6 +636,17 @@ final class CompanionMapView extends LinearLayout {
             updateButtons();
         }
 
+        private void keepPartyInView() {
+            if (scale <= 0 || viewport.zoom <= 1) return;
+            float x = chartX(markerX), y = chartY(markerY);
+            float dx = x - Math.max(getWidth() * .15f, Math.min(x, getWidth() * .85f));
+            float dy = y - Math.max(getHeight() * .15f, Math.min(y, getHeight() * .85f));
+            if (dx == 0 && dy == 0) return;
+            viewport.offsetX += dx / scale;
+            viewport.offsetY += dy / scale;
+            updateBounds();
+        }
+
         private float clampOffset(float offset, float size, int available) {
             float limit = Math.max(0, (size - available) / (2 * scale));
             return Math.max(-limit, Math.min(limit, offset));
@@ -635,6 +656,27 @@ final class CompanionMapView extends LinearLayout {
             updateBounds();
         }
 
+        // Start with the party and both nearby entrances in view. Leave
+        // subsequent zooming and panning to the player, including after battle.
+        private void frameEntrances(int width, int height) {
+            if (viewport.framedEntrances || !hasPartyMarker() || doorCount == 0 ||
+                    (kind(0) & PIN_KIND_MASK) != WORLD_ENTRANCE) return;
+            int left = markerX, right = markerX, top = markerY, bottom = markerY;
+            for (int i = 0; i < doorCount; ++i) {
+                left = Math.min(left, pins[4 * i]);
+                right = Math.max(right, pins[4 * i]);
+                top = Math.min(top, pins[4 * i + 1]);
+                bottom = Math.max(bottom, pins[4 * i + 1]);
+            }
+            float spanX = width / ((right - left + 1) * fit);
+            float spanY = height / ((bottom - top + 1) * fit);
+            viewport.zoom = Math.max(1, Math.min(MAX_ZOOM, .7f * Math.min(spanX, spanY)));
+            viewport.offsetX = (left + right + 1 - image.getWidth()) / 2f;
+            viewport.offsetY = (top + bottom + 1 - image.getHeight()) / 2f;
+            viewport.framedEntrances = true;
+            updateButtons();
+        }
+
         void updateBounds() {
             int w = getWidth(), h = getHeight();
             if (image == null || w == 0 || h == 0) {
@@ -642,6 +684,7 @@ final class CompanionMapView extends LinearLayout {
                 bounds.setEmpty();
             } else {
                 fit = Math.min((float) w / image.getWidth(), (float) h / image.getHeight());
+                frameEntrances(w, h);
                 scale = fit * viewport.zoom;
                 float width = image.getWidth() * scale, height = image.getHeight() * scale;
                 viewport.offsetX = clampOffset(viewport.offsetX, width, w);

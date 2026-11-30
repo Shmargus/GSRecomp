@@ -100,7 +100,7 @@ public class GameActivity extends CompanionActivity {
                                   String[] actionLabels, String[] chambers, int[] destinations, short[] pictures, int[] walk) {
         runOnUiThread(() -> {
             // The terrain can be cropped or repainted as the camera moves within a room.
-            if (location != chartLocation || width == 0) mapViewport.reset();
+            if (width > 0) mapViewport.enter(location);
             chartLocation = location;
             if (width == 0) {
                 chart = null;
