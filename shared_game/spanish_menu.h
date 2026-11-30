@@ -368,6 +368,8 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
      "Los PV y PP del grupo se recuperan a medida que se consumen."},
     {"Not available in Challenge Mode.", "No disponible en el modo desafío."},
     {"Experience", "Experiencia"},
+    {"Services", "Servicios"},
+    {"Change destination", "Cambiar destino"},
     {"Sanctum", "Santuario"},
     {"Inn", "Posada"},
     {"Your Coins", "Tus monedas"},

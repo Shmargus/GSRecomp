@@ -22,7 +22,7 @@ public class GameActivity extends CompanionActivity {
     private int chartLocation;
     private int[] mapPins = {};
     private String[] pinLabels = {};
-    private CompanionMapView.JunctionMenu junctions = new CompanionMapView.JunctionMenu("", new int[0], new String[0], new String[0], new int[0], null);
+    private CompanionMapView.JunctionMenu junctions = new CompanionMapView.JunctionMenu("", new int[0], new String[0], new String[0], new int[0], null, new int[0]);
     private final SparseBooleanArray heldMapKeys = new SparseBooleanArray();
     private final CompanionMapView.Viewport mapViewport = new CompanionMapView.Viewport();
     private String area = "";
@@ -97,7 +97,7 @@ public class GameActivity extends CompanionActivity {
 
     public void setExplorationMap(String name, int location, int x, int y, int facing, int width, int height,
                                   short[] pixels, int[] pins, String[] labels, String caption, int[] actions,
-                                  String[] actionLabels, String[] chambers, int[] destinations, short[] pictures) {
+                                  String[] actionLabels, String[] chambers, int[] destinations, short[] pictures, int[] walk) {
         runOnUiThread(() -> {
             // The terrain can be cropped or repainted as the camera moves within a room.
             if (location != chartLocation || width == 0) mapViewport.reset();
@@ -114,7 +114,7 @@ public class GameActivity extends CompanionActivity {
             mapPins = pins;
             pinLabels = labels;
             junctions = new CompanionMapView.JunctionMenu(caption, actions, actionLabels, chambers, destinations,
-                    pictures == null && CompanionMapView.isPicker(actions) ? junctions.pictures : pictures);
+                    pictures == null && CompanionMapView.isPicker(actions) ? junctions.pictures : pictures, walk);
             if (companionView != null) companionView.map(area, chartLocation, chart, x, y, facing, pins, labels, junctions);
         });
     }

@@ -53,10 +53,20 @@ inline void chest_actors(gba::GbaBus& bus, unsigned field, unsigned room, std::v
     }
 }
 inline const Game& profile() {
+    // Daila's main road goes around the flooded ground east of the shop.
+    static constexpr Point gate[] = {{256, 489}, {256, 510}};
+    static constexpr Point sanctum[] = {{256, 489}, {406, 489}, {406, 470}, {438, 466}, {438, 374},
+        {342, 374}, {342, 343}, {290, 343}, {290, 294}, {278, 294}, {278, 280}, {250, 280},
+        {250, 169}, {256, 167}, {256, 125}};
+    static constexpr Point inn[] = {{256, 489}, {216, 489}, {216, 448}};
+    static constexpr Point aisle[] = {{230, 327}, {230, 373}};
+    static constexpr Point lobby[] = {{487, 467}, {503, 469}, {503, 487}, {557, 487}, {557, 500}};
+    static constexpr TownMap daila{10, gate, {{(12 << 16) | 1, 7, sanctum, aisle},
+                                               {(11 << 16) | 5, 5, inn, lobby}}};
     static const Game game{tla_flat_map::kWidth, tla_flat_map::kHeight,
         0x0300006Cu, 0x18A, 0x02000454u,
         tla_rom::version() == tla_rom::Version::English ? 0xE58u : 0x1025u,
-        0x8682, project, load, chest_actors, TLA_ROM(0x08680000u), DoorGrid::SeparateHeight,
+        0x8682, project, load, chest_actors, TLA_ROM(0x08680000u), DoorGrid::SeparateHeight, daila,
         0x020004B6u, 0x02000000u + tla_flat_map::kFileSwitch};
     return game;
 }

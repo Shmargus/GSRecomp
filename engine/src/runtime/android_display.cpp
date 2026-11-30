@@ -203,7 +203,7 @@ bool android_set_map(const char* area, int location, int x, int y, int facing, i
                      const std::uint16_t* pixels, const std::vector<int>& markers,
                      const std::vector<std::string>& marker_labels, const CompanionMapMenu& menu,
                      const std::vector<std::uint16_t>* junction_pictures) {
-    return companion_call("setExplorationMap", "(Ljava/lang/String;IIIIII[S[I[Ljava/lang/String;Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;[I[S)V",
+    return companion_call("setExplorationMap", "(Ljava/lang/String;IIIIII[S[I[Ljava/lang/String;Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;[I[S[I)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto label = env->NewStringUTF(area);
             if (!label) return;
@@ -219,8 +219,9 @@ bool android_set_map(const char* area, int location, int x, int y, int facing, i
             auto chamber_pins = chambers ? integers(env, menu.chamber_pins) : nullptr;
             auto pictures = chamber_pins && junction_pictures ? colors(env, junction_pictures->data(), junction_pictures->size()) : nullptr;
             if (env->ExceptionCheck()) return;
-            if (chamber_pins) env->CallVoidMethod(activity, method, label, location, x, y, facing, width, height,
-                                              art, pins, labels, caption, keys, choices, chambers, chamber_pins, pictures);
+            auto walk = chamber_pins ? integers(env, menu.walk) : nullptr;
+            if (walk) env->CallVoidMethod(activity, method, label, location, x, y, facing, width, height,
+                                              art, pins, labels, caption, keys, choices, chambers, chamber_pins, pictures, walk);
         });
 }
 

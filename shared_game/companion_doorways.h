@@ -102,7 +102,7 @@ inline int crossed_threshold(const std::uint8_t* grid, Point party, unsigned id)
 
 inline std::vector<Doorway> doorways(const Chamber& chamber, const MapImage& image, DoorGrid layout,
                                      unsigned events, const std::uint8_t* grid, const std::uint8_t* heights,
-                                     Point arrival, unsigned entrance) {
+                                     Point arrival, unsigned entrance, unsigned scripted_route = 0) {
     std::array<unsigned, 256> transitions{};
     bool any = false;
     for (unsigned at = events; ; at += 12) {
@@ -111,10 +111,13 @@ inline std::vector<Doorway> doorways(const Chamber& chamber, const MapImage& ima
         const unsigned type = Chamber::word(event);
         if (type == 0xffffffffu) break;
         if (!ram_record(at, 12)) return {};
-        if ((type & 15) == 1 && !transitions[event[4]]) {
+        // Some town doors run an opening script. Only the named town threshold
+        // supplied by its profile has a known transition for that script.
+        const bool scripted = scripted_route && (type & 15) == 2 && event[4] == scripted_route;
+        if (((type & 15) == 1 || scripted) && !transitions[event[4]]) {
             const int flag = Chamber::half(event + 6);
             if (flag == 0xffff || read_flag(chamber.ram, flag) == bool(flag & 0x1000)) {
-                transitions[event[4]] = Chamber::half(event + 8);
+                transitions[event[4]] = scripted ? scripted_route : Chamber::half(event + 8);
                 any = true;
             }
         }
@@ -160,7 +163,7 @@ inline std::vector<Doorway> doorways(const Chamber& chamber, const MapImage& ima
     return pins;
 }
 inline std::vector<Doorway> doorways(const Chamber& chamber, const MapImage& image, DoorGrid layout,
-                                     unsigned field, unsigned actor_slot, unsigned entrance) {
+                                     unsigned field, unsigned actor_slot, unsigned entrance, unsigned scripted_route = 0) {
     const auto* state = chamber.record(field);
     const auto* layer = chamber.record(chamber.profile.layer_record_addr);
     const bool separate = layout == DoorGrid::SeparateHeight;
@@ -175,6 +178,6 @@ inline std::vector<Doorway> doorways(const Chamber& chamber, const MapImage& ima
             arrival = {Chamber::integer(rec + 8), Chamber::integer(rec + 16) - Chamber::integer(rec + 12)};
     }
     return doorways(chamber, image, layout, Chamber::word(state + 0x10), chamber.record(grid),
-                    separate ? chamber.record(heights) : nullptr, arrival, entrance);
+                    separate ? chamber.record(heights) : nullptr, arrival, entrance, scripted_route);
 }
 } // namespace gsr::companion_map

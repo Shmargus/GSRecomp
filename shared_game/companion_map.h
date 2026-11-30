@@ -4,6 +4,7 @@
 #include "android_display.h"
 #include "companion_treasure.h"
 #include "companion_junctions.h"
+#include "companion_town_map.h"
 #include "gba_bus.h"
 #include "gba_ppu.h"
 #include "runtime_bus_bridge.h"
@@ -34,6 +35,7 @@ struct Game {
     void (*chest_actors)(gba::GbaBus&, unsigned field, unsigned room, std::vector<ChestActor>&);
     unsigned file_table;
     DoorGrid door_grid;
+    const TownMap& town;
     unsigned ship_flag = 0;
     unsigned alternate_chart = 0; // only meaningful while the stock chart is open
 };
@@ -211,7 +213,9 @@ struct MapPins {
 // The live header offers route pickers. An open picker publishes Back followed
 // by destination rows. All actions use the chart-keyed doorway request queue.
 struct MapGuide {
-    enum { Open = -2, Close = -3, Stop = -4, Chests = -5, Unexplored = -6 };
+    enum { Open = -2, Close = -3, Stop = -4, Chests = -5, Unexplored = -6, Services = 3 << 16, Sanctum, Inn };
+    int service = 0;
+    bool choosing_service = false;
     struct Picker {
         int action;
         RouteKind kind;
@@ -241,8 +245,23 @@ struct MapGuide {
     }
 
     void choose(int action) {
+        if (action == Services) {
+            choosing_service = true;
+            return;
+        }
+        if (choosing_service && action == Close) {
+            choosing_service = false;
+            return;
+        }
+        if (choosing_service && (action == Sanctum || action == Inn)) {
+            *this = {};
+            service = action;
+            return;
+        }
         for (const auto& menu : pickers) {
             if (action != menu.action) continue;
+            service = 0;
+            choosing_service = false;
             if (picker != &menu) live_key = -1;
             picker = &menu;
             choosing = true;
@@ -324,6 +343,59 @@ struct MapGuide {
             std::copy_n(bank, flags.size(), flags.begin());
         }
         if (routes.searching(goal)) routes.advance(reader, trail, kind, catalog, door_numbers);
+    }
+
+    void town_route(const Game& game, int key, unsigned field, unsigned slot, Point party,
+                    const Chamber& chamber, const MapImage& floor, const std::vector<Doorway>& doors, MapPins& pins) {
+        auto& menu = pins.menu;
+        const auto name = [](int action) { return gbarecomp::ui_text(action == Sanctum ? "Sanctum" : "Inn"); };
+        if (choosing_service) {
+            menu.caption = gbarecomp::ui_text("Services");
+            menu.add(Close, gbarecomp::ui_text("Back"));
+            for (int action : {Sanctum, Inn})
+                menu.add(action, (action == service ? "✓ " : std::string{}) + name(action));
+            return;
+        }
+        const auto& town = game.town;
+        const auto& target = town.services[service - Sanctum];
+        const bool street = (unsigned(key) >> 16) == town.room;
+        const bool arrived = key == target.interior;
+        menu.caption = (arrived ? std::string("✓ ") : std::string("→ ")) + name(service);
+        menu.add(Stop, gbarecomp::ui_text("End route"));
+        menu.add(Services, gbarecomp::ui_text("Change destination"));
+        if (arrived) {
+            town.walking_line(key, service - Sanctum, party, {}, chamber, floor, menu.walk);
+            return;
+        }
+
+        const unsigned route = street ? target.street_route : (key & 0xffff);
+        // The service interior's return transition uses its own entrance ID.
+        // Scripted street entrances stay out of dungeon history and route searches.
+        auto [door, ambiguous] = return_door(doors, route);
+        std::vector<Doorway> with_script;
+        int index = 0;
+        if (door && !ambiguous) {
+            index = int(door - doors.data());
+            pins.markers[4 * index + 2] |= MapPins::Guide | MapPins::GuidedExit;
+        } else if (street && !door) {
+            with_script = doorways(chamber, floor, game.door_grid, field, slot, key & 0xffff, route);
+            std::tie(door, ambiguous) = return_door(with_script, route);
+            if (door && !ambiguous) {
+                pins.markers.insert(pins.markers.begin(), {door->pin.x, door->pin.y,
+                                    1 | MapPins::Guide | MapPins::GuidedExit, int(route)});
+                pins.labels.insert(pins.labels.begin(), std::string{});
+            }
+        }
+        if (!door || ambiguous) {
+            menu.caption += " · ";
+            menu.caption += gbarecomp::ui_text("Map unavailable");
+            return;
+        }
+        pins.labels[index] = street ? name(service) : gbarecomp::ui_text("Next doorway");
+        menu.caption += " · ";
+        menu.caption += gbarecomp::ui_text("Doorways left");
+        menu.caption += street ? " 1" : " 2";
+        town.walking_line(key, service - Sanctum, party, door->pin, chamber, floor, menu.walk);
     }
 
     void update(gba::GbaBus& bus, const Game& game, int key, const std::vector<Doorway>& doors,
@@ -501,9 +573,10 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     if (moved || room != map) browsing = -1;
     if (moved) {
         guide.choosing = false;
+        guide.choosing_service = false;
         crossed_exit = crossed ? guide.finish_exit(door_history.departure) : "";
     }
-    if (world) guide = {};
+    if (world || (dungeon && guide.service && !game.town.contains(int(key)))) guide = {};
     if (located != had_location || (located && key != last_key)) {
         area = located ? area_name(bus, room, door, game.area_text) : "";
         last_key = key;
@@ -538,7 +611,10 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
             ChamberReader reader(bus, game.file_table, treasure_tracker::game->room_records,
                                  treasure_tracker::game->current_room, game.door_grid);
             const int from = browsing >= 0 ? browsing : int(key);
-            const int to = reader.destination(from >> 16, from & 0xffff, request.route);
+            int to = reader.destination(from >> 16, from & 0xffff, request.route);
+            if ((unsigned(from) >> 16) == game.town.room)
+                for (const auto& service : game.town.services)
+                    if (int(service.street_route) == request.route) to = service.interior;
             ChamberPreview next_chamber;
             if (to >= 0 && (to >> 16) == 2) next_chamber.image = world_image(bus, game);
             else if (to >= 0 && !reader.draw(to >> 16, to & 0xffff, next_chamber)) next_chamber = {};
@@ -602,7 +678,13 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
                     }
                 }
             }
-            guide.update(bus, game, int(key), doors, door_history.trail, pins, chests, floor, catalog, area);
+            if (guide.service || guide.choosing_service) {
+                guide.town_route(game, int(key), field, slot, actor_position(bus, actor, true), chamber, floor, doors, pins);
+            } else {
+                guide.update(bus, game, int(key), doors, door_history.trail, pins, chests, floor, catalog, area);
+                if (game.town.contains(int(key)) && !guide.choosing)
+                    pins.menu.add(MapGuide::Services, gbarecomp::ui_text("Services"));
+            }
         }
     } else if (world) {
         marker = party_marker(bus, game, actor);
@@ -614,7 +696,7 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     if (companion_treasure::publish(located && map != 1, int(key), destinations, journal_chest, open_chest_map))
         open_chest_map = false;
     if (browse_treasure && browsing >= 0) return; // Keep the Map preview until Journal starts a route.
-    if (guide.selected.number) crossed_exit.clear();
+    if (guide.selected.number || guide.service || guide.choosing_service) crossed_exit.clear();
     else if (!crossed_exit.empty() && browsing < 0 && !guide.choosing) {
         auto& caption = pins.menu.caption;
         caption = caption.empty() ? crossed_exit : crossed_exit + "\n" + caption;
@@ -627,7 +709,7 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     static std::string last_area;
     const auto& name = browsing >= 0 ? preview_area : area;
     const char* label = !notice.empty() ? notice.c_str() : name.empty() ? gbarecomp::ui_text("Unknown area") : name.c_str();
-    const bool send_pictures = guide.choosing && pins.menu.actions.size() > 1 &&
+    const bool send_pictures = guide.choosing && !guide.choosing_service && pins.menu.actions.size() > 1 &&
                                (guide.refresh_pictures || pins.menu.actions != last_pins.menu.actions);
     if (!send_pictures && !changed && sent == art && sent_key == shown_key && last.x == marker.x &&
         last.y == marker.y && last_facing == facing && last_area == label && last_pins == pins) return;

@@ -39,16 +39,17 @@ final class CompanionMapView extends LinearLayout {
         final String caption;
         final int[] actions;
         final String[] labels, chambers;
-        final int[] destinations;
+        final int[] destinations, walk;
         final short[] pictures;
 
-        JunctionMenu(String caption, int[] actions, String[] labels, String[] chambers, int[] destinations, short[] pictures) {
+        JunctionMenu(String caption, int[] actions, String[] labels, String[] chambers, int[] destinations, short[] pictures, int[] walk) {
             this.caption = caption;
             this.actions = actions;
             this.labels = labels;
             this.chambers = chambers;
             this.destinations = destinations;
             this.pictures = pictures;
+            this.walk = walk;
         }
     }
 
@@ -66,10 +67,10 @@ final class CompanionMapView extends LinearLayout {
     private boolean padBrowsing;
     private int selectedChoice = -1;
     private int axisDirection;
-    private final TextView browse, junctionButton, chestButton, unexploredButton, caption;
+    private final TextView browse, junctionButton, chestButton, unexploredButton, serviceButton, caption;
     private final ScrollView junctionScroll;
     private final LinearLayout guidance, guideButtons, junctionChoices, routes;
-    private int[] actionIds = {};
+    private int[] actionIds = {}, walk = {};
     private String[] actionLabels = {}, chambers = {};
     private int[] chamberPins = {};
     private static final int PIN_FIELDS = 5;
@@ -77,7 +78,7 @@ final class CompanionMapView extends LinearLayout {
     private int currentDestination = -1;
     private short[] pickerPictures;
     private final ArrayList<View> pickerChoices = new ArrayList<>();
-    private static final int OPEN_JUNCTIONS = -2, CLOSE_JUNCTIONS = -3, OPEN_CHESTS = -5, OPEN_UNEXPLORED = -6;
+    private static final int OPEN_JUNCTIONS = -2, CLOSE_JUNCTIONS = -3, OPEN_CHESTS = -5, OPEN_UNEXPLORED = -6, OPEN_SERVICES = 3 << 16;
     static native void requestDoorway(int location, int route);
     private Bitmap image;
     private int markerX, markerY, markerFacing;
@@ -107,7 +108,7 @@ final class CompanionMapView extends LinearLayout {
                 int natural = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
                 guideButtons.measure(natural, heightSpec);
                 caption.measure(natural, heightSpec);
-                boolean stack = (unexploredButton.getVisibility() == VISIBLE || chestButton.getVisibility() == VISIBLE) &&
+                boolean stack = (unexploredButton.getVisibility() == VISIBLE || chestButton.getVisibility() == VISIBLE || serviceButton.getVisibility() == VISIBLE) &&
                         caption.length() > 0 &&
                         caption.getMeasuredWidth() + guideButtons.getMeasuredWidth() > MeasureSpec.getSize(widthSpec);
                 setOrientation(stack ? VERTICAL : HORIZONTAL);
@@ -129,6 +130,7 @@ final class CompanionMapView extends LinearLayout {
             clearSelection();
             if (actionIds.length > 0) requestDoorway(location, actionIds[0]);
         });
+        serviceButton = pickerButton(OPEN_SERVICES);
         guideButtons.addView(junctionButton);
         chestButton = pickerButton(OPEN_CHESTS);
         unexploredButton = pickerButton(OPEN_UNEXPLORED);
@@ -204,7 +206,8 @@ final class CompanionMapView extends LinearLayout {
             pinScroll.scrollTo(0, 0);
             pinScroll.setVisibility(labels.length == 0 ? GONE : VISIBLE);
         }
-        browse.setVisibility(doorCount > 0 ? VISIBLE : GONE);
+        walk = menu.walk;
+        browse.setVisibility(doorCount > 0 || menu.actions.length > 0 ? VISIBLE : GONE);
         if (!choosingJunction() && selectedChoice >= doorCount) clearSelection();
         if (changedRoom && isPreview() && wasSelecting) {
             padBrowsing = true;
@@ -334,6 +337,7 @@ final class CompanionMapView extends LinearLayout {
         if (actionLabels.length == 0) return;
         String text = (padBrowsing && !choosingJunction() ? "Y · " : "") + actionLabels[0];
         if (!text.contentEquals(junctionButton.getText())) skin.text(junctionButton, text, false);
+        updatePickerButton(serviceButton, OPEN_SERVICES, "R1");
         updatePickerButton(chestButton, OPEN_CHESTS, "X");
         updatePickerButton(unexploredButton, OPEN_UNEXPLORED, "L1");
     }
@@ -351,6 +355,10 @@ final class CompanionMapView extends LinearLayout {
     private void toggleSelection() {
         if (padBrowsing) returnToParty();
         else if (choiceCount() > 0) selectChoice(Math.max(0, currentDestination));
+        else if (actionIds.length > 0) {
+            padBrowsing = true;
+            updateSelection();
+        }
     }
 
     private void selectChoice(int index) {
@@ -414,13 +422,17 @@ final class CompanionMapView extends LinearLayout {
 
     boolean controllerKey(int key) {
         int count = choiceCount();
-        if (key == KeyEvent.KEYCODE_BUTTON_THUMBR && (count > 0 || isPreview() || choosingJunction())) {
-            if (count == 0) returnToParty();
+        if (key == KeyEvent.KEYCODE_BUTTON_THUMBR && (count > 0 || actionIds.length > 0 || isPreview())) {
+            if (count == 0 && (isPreview() || choosingJunction())) returnToParty();
             else toggleSelection();
             return true;
         }
         if (!padBrowsing) return false;
         switch (key) {
+        case KeyEvent.KEYCODE_BUTTON_R1:
+            if (!serviceButton.isShown()) return false;
+            requestDoorway(location, OPEN_SERVICES);
+            return true;
         case KeyEvent.KEYCODE_BUTTON_L1:
             if (!unexploredButton.isShown()) return false;
             requestDoorway(location, OPEN_UNEXPLORED);
@@ -432,7 +444,7 @@ final class CompanionMapView extends LinearLayout {
         case KeyEvent.KEYCODE_BUTTON_Y:
             if (actionIds.length == 0) return false;
             requestDoorway(location, actionIds[0]);
-            if (!choosingJunction() && actionIds[0] != OPEN_JUNCTIONS) clearSelection();
+            if (!choosingJunction() && actionIds[0] != OPEN_JUNCTIONS && actionIds[0] != OPEN_SERVICES) clearSelection();
             return true;
         case KeyEvent.KEYCODE_DPAD_LEFT: case KeyEvent.KEYCODE_DPAD_UP:
             moveChoice(-1, key == KeyEvent.KEYCODE_DPAD_UP);
@@ -516,7 +528,7 @@ final class CompanionMapView extends LinearLayout {
         private final RectF visibleMap = new RectF();
         private final Paint paint = new Paint();
         private final Path heading = new Path();
-        private final Path routeTick = new Path();
+        private final Path routeTick = new Path(), street = new Path();
         private final GestureDetector drag;
         private final ScaleGestureDetector pinch;
         private float fit, scale;
@@ -785,6 +797,20 @@ final class CompanionMapView extends LinearLayout {
             if (bounds.isEmpty()) return;
             paint.setColor(0xffffffff);
             canvas.drawBitmap(image, null, bounds, paint);
+            if (walk.length >= 4) {
+                street.rewind();
+                street.moveTo(chartX(walk[0]), chartY(walk[1]));
+                for (int i = 2; i < walk.length; i += 2) street.lineTo(chartX(walk[i]), chartY(walk[i + 1]));
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeJoin(Paint.Join.ROUND);
+                paint.setStrokeWidth(CompanionSkin.dp(getContext(), 5));
+                paint.setColor(0xff402218);
+                canvas.drawPath(street, paint);
+                paint.setStrokeWidth(CompanionSkin.dp(getContext(), 3));
+                paint.setColor(0xffffc15a);
+                canvas.drawPath(street, paint);
+                paint.setStyle(Paint.Style.FILL);
+            }
             int hiddenExit = offscreenExit();
             drawDoorways(canvas, hiddenExit);
             drawChests(canvas);

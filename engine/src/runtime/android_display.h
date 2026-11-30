@@ -77,6 +77,7 @@ struct CompanionMapMenu {
     enum { Current = 1, Chest = 2 };
     std::vector<std::string> chambers;
     std::vector<int> chamber_pins;
+    std::vector<int> walk; // remaining street or aisle, in pairs of chart coordinates
     bool operator==(const CompanionMapMenu&) const = default;
     void add(int id, std::string label) {
         actions.push_back(id);

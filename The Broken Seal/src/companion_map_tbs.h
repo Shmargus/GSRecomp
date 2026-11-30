@@ -41,9 +41,17 @@ inline void chest_actors(gba::GbaBus& bus, unsigned field, unsigned, std::vector
     }
 }
 inline const Game& profile() {
+    // Vault's southern road joins the lane between the inn and the hillside Sanctum.
+    static constexpr Point gate[] = {{216, 322}, {267, 322}, {267, 359}, {400, 359}, {400, 472}};
+    static constexpr Point sanctum[] = {{216, 322}, {64, 322}, {64, 294}};
+    static constexpr Point inn[] = {{216, 322}, {216, 312}};
+    static constexpr Point aisle[] = {{199, 158}, {225, 158}, {225, 234}, {199, 234}, {199, 246}};
+    static constexpr Point lobby[] = {{696, 727}, {695, 751}, {720, 751}, {720, 782}};
+    static constexpr TownMap vault{20, gate, {{(9 << 16) | 10, 11, sanctum, aisle},
+                                               {(21 << 16) | 7, 7, inn, lobby}}};
     static const Game game{240, 160, gs::ram(0x03001EBCu), 0x19E, 0x02000434u,
         gs::rom_version() == gs::RomVersion::Usa ? 0x99Bu : 0xBDFu, 0x0682,
-        project, load, chest_actors, gs::rom(0x08320000u), DoorGrid::PackedHeight};
+        project, load, chest_actors, gs::rom(0x08320000u), DoorGrid::PackedHeight, vault};
     return game;
 }
 inline void update(gba::GbaBus& bus) {

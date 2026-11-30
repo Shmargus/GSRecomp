@@ -488,6 +488,8 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Party HP and PP are restored as the game uses them.", "KP und PP der Gruppe werden bei Verbrauch wiederhergestellt."},
     {"Not available in Challenge Mode.", "In der Herausforderung nicht verfügbar."},
     {"Experience", "Erfahrung"},
+    {"Services", "Dienste"},
+    {"Change destination", "Ziel wechseln"},
     {"Sanctum", "Heiligtum"},
     {"Inn", "Gasthaus"},
     {"Your Coins", "Deine Münzen"},

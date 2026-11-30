@@ -379,6 +379,8 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
      "HP i PP drużyny wracają w miarę zużycia."},
     {"Not available in Challenge Mode.", "Niedostępne w Trybie wyzwania."},
     {"Experience", "Doświadczenie"},
+    {"Services", "Usługi"},
+    {"Change destination", "Zmień cel"},
     {"Sanctum", "Sanktuarium"},
     {"Inn", "Gospoda"},
     {"Your Coins", "Twoje monety"},
