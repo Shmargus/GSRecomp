@@ -34,6 +34,7 @@ struct DestinationRouter {
     TownWalk town;
     WalkNetwork lanes;
     WorldSearch road;
+    CoastalSearch coast;
     const PuzzlePassage* searching_passage = nullptr;
     // Seal replaces its world foot masks with local floor heights on entry.
     std::vector<std::uint8_t> world_masks;
@@ -64,6 +65,7 @@ struct DestinationRouter {
         town = {};
         lanes = {};
         road = {};
+        coast = {};
         queue.clear();
         seen.clear();
     }
@@ -112,6 +114,7 @@ struct DestinationRouter {
         if (world || searching_passage) {
             if (searching_passage) via_exit = -1;
             road = {};
+            coast = {};
             searching_passage = nullptr;
         }
         lanes = {};
@@ -288,6 +291,7 @@ struct DestinationRouter {
         }
         approach = {};
         if (!searching_passage && road.side) road = {};
+        if (coast.side) coast = {};
         if (p && (p->landing == key || (p->named_area && p->name == area))) {
             pins.menu.caption = "✓ " + area;
             pins.menu.add(MapGuide::Stop, gbarecomp::ui_text("End route"));
@@ -367,11 +371,72 @@ struct DestinationRouter {
         button(pins);
     }
 
-    void world(const gba::GbaBus& bus, const Game& game, Point party, MapPins& pins) {
+    static void bearing(Point party, Point toward, MapPins& pins) {
+        static constexpr const char* bearings[] = {"→ ", "↘ ", "↓ ", "↙ ", "← ", "↖ ", "↑ ", "↗ "};
+        const double angle = std::atan2(toward.y - party.y, toward.x - party.x);
+        pins.menu.caption.insert(0, bearings[(int(std::lround(angle / (std::numbers::pi / 4))) + 8) % 8]);
+    }
+
+    void sail(const gba::GbaBus& bus, const Game& game, Point fixed, int heading, Point end, MapPins& pins) {
+        auto& map = game.world_source();
+        const auto* masks = game.foot_masks(bus);
+        if (!masks || game.sailing_sine + 2048u > bus.rom_size()) {
+            pins.menu.caption += " · " + std::string(gbarecomp::ui_text("Map unavailable"));
+            return;
+        }
+        const WorldFootpath ground{map, masks, true, game.mask_set};
+        const ShipCourse ship{ground, bus.rom_ptr() + game.sailing_sine};
+        const Point party{fixed.x >> 16, fixed.y >> 16};
+        auto dist = [&](Point p) { return std::hypot(party.x - p.x, party.y - p.y); };
+        auto nearest = [&] {
+            return std::min_element(coast.path.begin(), coast.path.end(), [&](Point a, Point b) { return dist(a) < dist(b); });
+        };
+        auto next = nearest();
+        if (!coast.side || generation != map.generation() ||
+            (next != coast.path.end() ? dist(*next) > 20 : coast.finished && dist(coast.origin) > 24)) {
+            generation = map.generation();
+            coast.start(ground, party, end);
+            road.start(map.side_tiles(), party, end);
+            road_entrances(game);
+        }
+        if (!coast.finished) coast.advance(ship, road, end);
+        if (coast.path.empty()) {
+            pins.menu.caption += " · " + std::string(gbarecomp::ui_text(coast.finished ? "No reachable landing" : "Finding route…"));
+            return;
+        }
+        next = nearest();
+        auto add = [&](Point p) { append_walk_point(pins.menu.walk, game.project(p.x, p.y)); };
+        add(party);
+        Point toward;
+        const Point actual = ship.landing(fixed, heading);
+        const bool ready = coast.joins_walk(ground, actual);
+        const bool turn = !ready && coast.joins_walk(ground, ship.landing(fixed, coast.heading));
+        if (ready || turn) {
+            toward = ready ? actual : ship.ahead(fixed, coast.heading, 24);
+            add(toward);
+        } else {
+            for (auto it = next; it != coast.path.end(); ++it) {
+                if (toward.x < 0 && dist(*it) > 6) toward = *it;
+                add(*it);
+            }
+            add(coast.shore);
+            if (toward.x < 0) toward = coast.shore;
+        }
+        pins.menu.caption += " · " + std::string(gbarecomp::ui_text(ready ? "Press A to land" :
+            turn ? "Face the marked shore" : "Sail to the marked shore"));
+        bearing(party, toward, pins);
+    }
+
+    void world(gba::GbaBus& bus, const Game& game, Point fixed, int heading, MapPins& pins) {
+        const Point party{fixed.x >> 16, fixed.y >> 16};
+        const bool sailing = heading >= 0;
         auto& map = game.world_source();
         const int extent = map.side_tiles() * 16;
         if (party.x < 0 || party.y < 0 || party.x >= extent || party.y >= extent) return;
-        if (floor_key >= 0 || via_exit >= 0 || searching_passage) road = {};
+        if (floor_key >= 0 || via_exit >= 0 || searching_passage) {
+            road = {};
+            coast = {};
+        }
         searching_passage = nullptr;
         floor_key = via_exit = -1;
         explore_floor = false;
@@ -379,7 +444,7 @@ struct DestinationRouter {
         auto pin = [&](Point at, int action) {
             const Point pos = game.project(at.x, at.y);
             if (pos.x < 0 || pos.x >= game.width || pos.y < 0 || pos.y >= game.height) return;
-            const bool guided = action == target;
+            const bool guided = action == target && !sailing;
             const int kind = MapPins::WorldEntrancePin | (guided ? MapPins::Guide | MapPins::GuidedExit : 0);
             pins.markers.insert(pins.markers.end(), {pos.x, pos.y, kind, action});
             pins.labels.push_back(label(action));
@@ -393,22 +458,44 @@ struct DestinationRouter {
             if (p.landing == int(e.room << 16 | e.door) && (nearby(game.town_trigger) || nearby(p.trigger) || p.action == target))
                 pin(p.trigger, p.action);
         }
-        if (nearby(game.town_trigger) || service()) pin(game.town_trigger, service() ? target : int(MapGuide::Inn));
         const bool need_ground = target || std::any_of(places.begin(), places.end(), [&](const auto& p) {
             return p.trigger.x < 0 && nearby(p.spawn);
         });
         const bool terrain = need_ground && map.update(bus.ewram_ptr(), 0x40000, bus.iwram_ptr(), 0x8000, bus.rom_ptr(), bus.rom_size());
-        for (auto& p : places) {
-            if (terrain && p.trigger.x < 0) p.trigger = world_trigger(p, map);
+        if (terrain)
+            for (auto& p : places) if (p.trigger.x < 0) p.trigger = world_trigger(p, map);
+        // A named town with a scripted approach may lack a walk-on cell.
+        // Its existing town gate serves both the place and its services.
+        const bool town_goal = service() || (selected && selected->trigger.x < 0 &&
+            selected->named_area && selected->name == town_name);
+        if (nearby(game.town_trigger) || town_goal) pin(game.town_trigger, town_goal ? target : int(MapGuide::Inn));
+        for (const auto& p : places) {
             if (p.surveyed.empty() && p.trigger.x >= 0 && (nearby(p.trigger) || target == p.action))
                 pin(p.trigger, p.action);
         }
         if (!target) { button(pins); return; }
-        const Point end = service() ? game.town_trigger : selected ? selected->trigger : Point{};
+        const Point end = town_goal ? game.town_trigger : selected ? selected->trigger : Point{};
         Point toward;
         pins.menu.add(MapGuide::Stop, gbarecomp::ui_text("End route"));
         button(pins);
         pins.menu.caption = label(target);
+        if (sailing) {
+            approach = {};
+            if (bus.read8(game.travel_mode) != 7)
+                pins.menu.caption += " · " + std::string(gbarecomp::ui_text("Resume sailing"));
+            else if (terrain && end.x >= 0) sail(bus, game, fixed, heading, end, pins);
+            else pins.menu.caption += " · " + std::string(gbarecomp::ui_text("Map unavailable"));
+            return;
+        }
+        if (coast.side) {
+            if (terrain && generation == map.generation() && !coast.inland.empty()) {
+                road.origin = party;
+                road.path = std::move(coast.inland);
+                road.path.push_back(end);
+                road.finished = true;
+            } else road = {};
+            coast = {};
+        }
         auto add = [&](Point at) {
             if (toward.x < 0 && std::max(std::abs(at.x - party.x), std::abs(at.y - party.y)) > 5) toward = at;
             append_walk_point(pins.menu.walk, game.project(at.x, at.y));
@@ -475,9 +562,7 @@ struct DestinationRouter {
             return;
         }
         if (toward.x < 0) toward = end;
-        static constexpr const char* bearings[] = {"→ ", "↘ ", "↓ ", "↙ ", "← ", "↖ ", "↑ ", "↗ "};
-        const double angle = std::atan2(toward.y - party.y, toward.x - party.x);
-        pins.menu.caption.insert(0, bearings[(int(std::lround(angle / (std::numbers::pi / 4))) + 8) % 8]);
+        bearing(party, toward, pins);
     }
 };
 } // namespace gsr::companion_map

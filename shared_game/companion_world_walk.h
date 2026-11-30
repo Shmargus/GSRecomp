@@ -14,20 +14,28 @@ struct WorldFootpath {
     bool event_walls;
     int (*mask_set)(std::uint8_t) = nullptr;
 
-    bool passable(int x, int z) const {
+    int surface(int x, int z) const {
         const int side = map.side_tiles();
-        if (x < 0 || z < 0 || x >= side * 16 || z >= side * 16) return false;
+        if (x < 0 || z < 0 || x >= side * 16 || z >= side * 16) return -1;
         const int cell = z / 32 * (side / 2) + x / 32;
-        if (event_walls && map.cell_events()[cell] == 255) return false;
+        if (event_walls && map.cell_events()[cell] == 255) return -1;
         const int at = (z / 16) * side + x / 16;
         const auto* local_masks = masks + (mask_set ? mask_set(map.cell_attributes()[cell]) * 4096 : 0);
         for (int layer : {1, 0}) {
             const unsigned tile = map.tiles()[layer * side * side + at];
             const unsigned byte = local_masks[layer * 2048 + tile * 8 + ((z / 4) & 3) * 2 + ((x / 8) & 1)];
             const unsigned surface = (byte >> (x & 4 ? 4 : 0)) & 15;
-            if (surface) return surface >= 5 && surface <= 12;
+            if (surface) return surface;
         }
-        return true;
+        return 7;
+    }
+    bool passable(int x, int z) const {
+        const int kind = surface(x, z);
+        return kind >= 5 && kind <= 12;
+    }
+    bool step(Point from, Point to) const {
+        return passable(to.x, to.y) && passable((from.x + to.x) / 2, (from.y + to.y) / 2) &&
+            (from.x == to.x || from.y == to.y || (passable(to.x, from.y) && passable(from.x, to.y)));
     }
 };
 
@@ -147,8 +155,7 @@ struct WorldSearch {
             for (int dz : {-8, 0, 8}) for (int dx : {-8, 0, 8}) {
                 if (!dx && !dz) continue;
                 const Point next{p.x + dx, p.y + dz};
-                if (!ground.passable(next.x, next.y) || !ground.passable(p.x + dx / 2, p.y + dz / 2) ||
-                    (dx && dz && (!ground.passable(next.x, p.y) || !ground.passable(p.x, next.y)))) continue;
+                if (!ground.step(p, next)) continue;
                 const int cell = n.cell + dx / 8 + side * (dz / 8);
                 const int distance = n.distance + (dx && dz ? 14 : 10);
                 relax(n.cell, cell, distance, estimate(next));

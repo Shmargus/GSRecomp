@@ -112,7 +112,8 @@ inline const Game& profile() {
         0x8682, project, load, chest_actors, TLA_ROM(0x08680000u), DoorGrid::SeparateHeight, daila, entrances,
         {10147, 8304}, true, []() -> gbarecomp::WorldMapSource& { static WorldMapSource source; return source; },
         {0x197, changes}, TLA_ROM(0x080F1140u), puzzles,
-        0x020004B6u, 0x02000000u + tla_flat_map::kFileSwitch, foot_masks, TlaWorldClimates::set_of};
+        0x020004B6u, 0x02000000u + tla_flat_map::kFileSwitch, foot_masks, TlaWorldClimates::set_of,
+        0x20a8, 0x02000452u}; // Sine asset and field travel mode (7 at the helm, 8 airborne).
     return game;
 }
 inline void update(gba::GbaBus& bus) {

@@ -6,7 +6,7 @@
 #include "companion_junctions.h"
 #include "companion_field_puzzle.h"
 #include "companion_town_map.h"
-#include "companion_world_walk.h"
+#include "companion_world_sailing.h"
 #include "gba_bus.h"
 #include "gba_ppu.h"
 #include "runtime_bus_bridge.h"
@@ -59,6 +59,7 @@ struct Game {
     unsigned alternate_chart = 0; // only meaningful while the stock chart is open
     const std::uint8_t* (*foot_masks)(const gba::GbaBus&) = nullptr;
     int (*mask_set)(std::uint8_t) = nullptr;
+    unsigned sailing_sine = 0, travel_mode = 0;
 };
 
 inline std::string area_name(const gba::GbaBus& bus, unsigned room, unsigned door, unsigned base) {
@@ -747,8 +748,11 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
             static const MapImage chart = world_image(bus, game);
             if (!chart.pixels.empty()) art = &chart;
             if (art && router.picker) router.choices(pins, false);
-            else if (art && !(game.ship_flag && bus.read16(game.ship_flag)))
-                router.world(bus, game, actor_position(bus, actor, false), pins);
+            else if (art) {
+                const Point fixed{std::int32_t(bus.read32(actor + 8)), std::int32_t(bus.read32(actor + 16))};
+                const bool aboard = game.ship_flag && bus.read16(game.ship_flag);
+                router.world(bus, game, fixed, aboard ? int(bus.read16(actor + 6)) : -1, pins);
+            }
         }
     }
     if (companion_treasure::publish(located && map != 1, int(key), destinations, journal_chest, open_chest_map))
