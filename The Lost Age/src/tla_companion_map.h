@@ -4,6 +4,7 @@
 #include "tla_flat_map.h"
 #include "tla_companion_dehkan.h"
 #include "tla_world_climates.h"
+#include "../../shared_game/radial_psynergy.h"
 
 namespace gsr::companion_map::tla {
 // The stock chart offsets the two northern travel regions before scaling
@@ -67,6 +68,18 @@ inline Point mooring(gba::GbaBus& bus) {
     const int x = std::int32_t(bus.read32(0x020004b8u));
     const int z = std::int32_t(bus.read32(0x020004bcu));
     return x > 0 && z >= 0 ? Point{x, z} : Point{};
+}
+// World setup (080CB05C) enables the wings with flag 08DF and a
+// joined Hover caster. The flight handler (0802907E) also needs party PP
+// to gain altitude. Use the saved party so this works inside a passage.
+inline bool can_fly(gba::GbaBus& bus) {
+    if (!read_flag(bus.ewram_ptr(), 0x8df) || !radial_psynergy::game) return false;
+    bool hover = false, power = false;
+    for (const auto who : radial_psynergy::party(bus)) {
+        hover |= radial_psynergy::knows(bus, who, 0x99);
+        power |= bus.read16(radial_psynergy::record(who) + radial_psynergy::kPp) != 0;
+    }
+    return hover && power;
 }
 // A queues world event FB. It accepts the ship as the talk target, or a
 // squared horizontal distance <= 255 with the fixed-point delta shifted
@@ -168,7 +181,7 @@ inline const Game& profile() {
         {10147, 8304}, true, []() -> gbarecomp::WorldMapSource& { static WorldMapSource source; return source; },
         {0x197, changes}, TLA_ROM(0x080F1140u), puzzles,
         0x020004B6u, 0x02000000u + tla_flat_map::kFileSwitch, foot_masks, TlaWorldClimates::set_of,
-        0x20a8, 0x02000452u, icon_radius, mooring, can_board}; // Sine asset and field travel mode (7 at the helm, 8 airborne).
+        0x20a8, 0x02000452u, icon_radius, mooring, can_board, can_fly}; // Sine asset and field travel mode (7 at the helm, 8 airborne).
     return game;
 }
 inline void update(gba::GbaBus& bus) {

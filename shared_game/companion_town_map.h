@@ -73,7 +73,7 @@ struct WalkNetwork {
     }
 
     template<class Visit>
-    bool trace(Point party, Visit visit) const {
+    bool trace(Point party, Visit visit, double max_join = std::numeric_limits<double>::infinity()) const {
         if (party.x < 0 || lanes.empty()) return false;
         Point join;
         int next = -1;
@@ -96,6 +96,7 @@ struct WalkNetwork {
                 join = spot;
             }
         }
+        if (nearest > max_join * max_join) return false;
         visit(join);
         for (; next >= 0; next = corners[next].next) visit(corners[next].point);
         return true;

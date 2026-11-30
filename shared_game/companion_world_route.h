@@ -1,0 +1,259 @@
+// One frontier and predecessor chain from either the walking party or the
+// live helm. A change of movement mode is an edge in the same journey.
+#pragma once
+#include "companion_world_sailing.h"
+#include "companion_town_map.h"
+#include <deque>
+#include <queue>
+#include <unordered_map>
+
+namespace gsr::companion_map {
+struct WorldTravel {
+    Travel mode = Travel::Walk;
+    Point mooring; // saved 16.16 position while ashore
+    bool wings = false;
+};
+
+struct WorldSearch {
+    struct Node { int cell, distance, estimate; };
+    struct Nearer {
+        bool operator()(Node a, Node b) const {
+            return a.estimate == b.estimate ? a.distance < b.distance : a.estimate > b.estimate;
+        }
+    };
+    // Negative nodes are complements of indoor room/door keys. In the
+    // world, each movement mode occupies its own plane of grid cells.
+    struct Back { int cell, distance, transition; };
+    struct Leg {
+        Travel mode;
+        std::vector<Point> path;
+        int landing_angle = -1;
+
+        // Turning moves the bow. Accept a jump along the same bank when
+        // Felix can walk from the actual landing to this leg.
+        bool can_join_on_foot(const WorldMovement& movement, Point land) const {
+            if (land.x < 0 || std::hypot(land.x - path.front().x, land.y - path.front().y) > 48) return false;
+            return std::any_of(path.begin(), path.end(), [&](Point p) {
+                return std::max(std::abs(p.x - land.x), std::abs(p.y - land.y)) <= 32 && movement.walk_line(land, p);
+            });
+        }
+    };
+    std::priority_queue<Node, std::vector<Node>, Nearer> frontier;
+    std::unordered_map<int, Back> visited;
+    std::unordered_multimap<int, int> entrances;
+    std::array<int, 256> terrain_exits{};
+    std::deque<Leg> legs;
+    int through = -1, leave_at = -1, start_door = -1;
+    struct Start { Point at; int cost = 0, door = -1; };
+    std::vector<Start> starts;
+    Point end;
+    WorldTravel travel;
+    WorldMovement::OpenSea sea;
+    bool finished = false, explore = false;
+    int side = 0;
+    std::uint32_t generation = 0;
+
+    int cell_at(Point p) const { return p.y / 8 * side + p.x / 8; }
+    bool contains(Point p) const {
+        return p.x >= 0 && p.y >= 0 && p.x < side * 8 && p.y < side * 8;
+    }
+    int node(Point p, Travel mode) const { return cell_at(p) + int(mode) * side * side; }
+    Travel mode_of(int id) const { return Travel(id / (side * side)); }
+    Point center(int id) const { return {id % side * 8 + 4, id / side % side * 8 + 4}; }
+    static int distance_to(Point p, Point to) {
+        const int x = std::abs(p.x - to.x) / 8, z = std::abs(p.y - to.y) / 8;
+        return 10 * std::max(x, z) + 4 * std::min(x, z);
+    }
+    int remaining(Point p) const { return distance_to(p, end); }
+    void seed() {
+        for (auto start : starts) {
+            if (!contains(start.at)) continue;
+            const int id = node(start.at, travel.mode);
+            auto [it, fresh] = visited.try_emplace(id, Back{-1, start.cost, start.door});
+            if (!fresh && start.cost >= it->second.distance) continue;
+            it->second = {-1, start.cost, start.door};
+            frontier.push({id, start.cost, start.cost + remaining(start.at)});
+        }
+    }
+    void start(const gbarecomp::WorldMapSource& map, std::vector<Start> sources, Point goal, WorldTravel state) {
+        *this = {};
+        side = map.side_tiles() * 2;
+        generation = map.generation();
+        starts = std::move(sources);
+        end = goal;
+        travel = state;
+        seed();
+    }
+    void entrance(Point point, int landing, int radius = 12) {
+        if (point.x < 0 || point.y < 0) return;
+        const int x = point.x / 8, z = point.y / 8;
+        const int cells = (radius + 7) / 8;
+        for (int row = std::max(0, z - cells); row <= std::min(side - 1, z + cells); ++row)
+            for (int col = std::max(0, x - cells); col <= std::min(side - 1, x + cells); ++col) {
+                const int cell = row * side + col;
+                const auto p = center(cell);
+                if (std::abs(p.x - point.x) + std::abs(p.y - point.y) <= radius)
+                    entrances.emplace(cell, landing);
+            }
+    }
+    static void append(std::vector<Point>& path, Point to) {
+        // Open-water blocks and surveyed lanes have longer edges. Keep
+        // steering and progress on the same eight-unit spacing throughout.
+        if (!path.empty()) {
+            const Point from = path.back();
+            const int dx = to.x - from.x, dz = to.y - from.y;
+            const int steps = (std::max(std::abs(dx), std::abs(dz)) + 7) / 8;
+            if (!steps) return;
+            for (int j = 1; j < steps; ++j)
+                path.push_back({from.x + j * dx / steps, from.y + j * dz / steps});
+        }
+        path.push_back(to);
+    }
+    void finish(int id, const WalkNetwork* final_lanes = nullptr) {
+        std::vector<int> chain;
+        for (; id != -1; id = visited.at(id).cell) chain.push_back(id);
+        std::reverse(chain.begin(), chain.end());
+        start_door = visited.at(chain.front()).transition;
+        for (std::size_t i = 0; i < chain.size(); ++i) {
+            id = chain[i];
+            if (id < 0) {
+                through = ~id;
+                while (i < chain.size() && chain[i] < 0) ++i;
+                if (i < chain.size()) leave_at = visited.at(chain[i]).transition;
+                break; // The field router owns travel through this passage.
+            }
+            const Travel mode = mode_of(id);
+            if (legs.empty() || legs.back().mode != mode) {
+                if (!legs.empty() && mode == Travel::Walk) legs.back().landing_angle = visited.at(id).transition;
+                legs.push_back({mode, {}});
+            }
+            append(legs.back().path, center(id));
+        }
+        if (through < 0) {
+            auto& path = legs.back().path;
+            if (final_lanes) final_lanes->trace(path.back(), [&](Point at) { append(path, at); });
+            append(path, end);
+        }
+        finished = true;
+        frontier = {};
+        visited.clear();
+    }
+    bool same_equipment(WorldTravel live) const {
+        return live.wings == travel.wings && (live.mode != Travel::Walk || live.mode != travel.mode ||
+            (live.mooring.x == travel.mooring.x && live.mooring.y == travel.mooring.y));
+    }
+    // Keep progress across expected mode changes. A player who leaves the
+    // line or takes a different transition gets a route from that position.
+    bool follow(const gbarecomp::WorldMapSource& map, WorldTravel live, Point party, Point goal) {
+        if (!side || generation != map.generation() || goal.x != end.x || goal.y != end.y ||
+            !same_equipment(live)) return false;
+        if (legs.empty())
+            return live.mode == travel.mode && std::any_of(starts.begin(), starts.end(), [&](const Start& s) {
+                return std::hypot(party.x - s.at.x, party.y - s.at.y) <= 24;
+            });
+        if (live.mode != legs.front().mode) {
+            if (legs.size() < 2 || live.mode != legs[1].mode) return false;
+            legs.pop_front();
+        }
+        travel = live;
+        auto& path = legs.front().path;
+        auto dist = [&](Point at) { return std::hypot(party.x - at.x, party.y - at.y); };
+        const auto near = std::min_element(path.begin(), path.end(), [&](Point a, Point b) { return dist(a) < dist(b); });
+        if (dist(*near) > (live.mode == Travel::Walk ? 12 : 20)) return false;
+        path.erase(path.begin(), near);
+        return true;
+    }
+    template<class ExpandRoom, class CanBoard>
+    void advance(const WorldMovement& movement, const WalkNetwork& lanes, ExpandRoom expand_room, CanBoard can_board) {
+        const auto& ground = movement.ground;
+        constexpr int surveyed_end = std::numeric_limits<int>::min();
+        auto relax = [&](int from, int cell, int distance, int estimate, int transition = -1) {
+            auto [it, fresh] = visited.try_emplace(cell, Back{from, distance, transition});
+            if (!fresh && distance >= it->second.distance) return;
+            it->second = {from, distance, transition};
+            frontier.push({cell, distance, distance + estimate});
+        };
+        for (int budget = 1400; budget && !frontier.empty(); --budget) {
+            const auto n = frontier.top();
+            frontier.pop();
+            if (visited.at(n.cell).distance != n.distance) continue;
+            if (n.cell == surveyed_end) {
+                finish(visited.at(n.cell).cell, &lanes);
+                return;
+            }
+            if (n.cell < 0) {
+                expand_room(~n.cell, [&](int key, Point arrival) {
+                    if ((key >> 16) == 2) {
+                        if (contains(arrival))
+                            relax(n.cell, cell_at(arrival), n.distance + 40, remaining(arrival), key);
+                    } else relax(n.cell, ~key, n.distance + 40, n.estimate - n.distance);
+                });
+                break; // At most one speculative chamber per map sample.
+            }
+            const Point p = center(n.cell);
+            const Travel mode = mode_of(n.cell);
+            auto move = [&](Point to, Travel next_mode, int cost, int angle = -1) {
+                if (contains(to)) relax(n.cell, node(to, next_mode), n.distance + cost, remaining(to), angle);
+            };
+            if (mode != Travel::Walk) {
+                movement.connections(p, mode, travel.wings, sea, move);
+                continue;
+            }
+            // The town gate and its surveyed approaches are walking
+            // connections to this destination. Charge their entire walk.
+            double lane_length = 0;
+            Point previous = p;
+            const bool on_lane = lanes.trace(p, [&](Point at) {
+                lane_length += std::hypot(at.x - previous.x, at.y - previous.y);
+                previous = at;
+            }, 12);
+            if (on_lane) relax(n.cell, surveyed_end, n.distance + int(std::lround(lane_length * 10 / 8)), 0);
+            if (std::abs(p.x - end.x) + std::abs(p.y - end.y) <= 12) {
+                finish(n.cell, on_lane ? &lanes : nullptr);
+                return;
+            }
+            const int tile = p.y / 32 * (ground.map.side_tiles() / 2) + p.x / 32;
+            const int crossing = terrain_exits[ground.map.cell_events()[tile]];
+            if (crossing) relax(n.cell, ~crossing, n.distance + 40, remaining(p));
+            const auto [first, last] = entrances.equal_range(n.cell);
+            for (auto it = first; it != last; ++it) {
+                if (it->second >= 0) relax(n.cell, ~it->second, n.distance + 40, remaining(p));
+            }
+            // Stepping onto an active walk-on takes the party off the road.
+            // A placement can be right beside its own trigger on departure.
+            const auto& back = visited.at(n.cell);
+            if ((crossing || first != last) && back.cell >= -1 && std::none_of(starts.begin(), starts.end(), [&](const Start& s) {
+                return std::abs(p.x - s.at.x) + std::abs(p.y - s.at.y) <= 12;
+            })) continue;
+            const Point hull{travel.mooring.x >> 16, travel.mooring.y >> 16};
+            if (contains(hull) && std::abs(p.x - hull.x) <= 44 && std::abs(p.y - hull.y) <= 44) {
+                Point contact = p;
+                if (back.cell == -1) {
+                    for (auto s : starts)
+                        if (s.door == back.transition && cell_at(s.at) == n.cell) contact = s.at;
+                }
+                if (ground.passable(contact.x, contact.y) && can_board(contact, hull)) move(hull, Travel::Sail, 40);
+            }
+            if (on_lane) continue;
+            for (int i = 0; i < 8; ++i) {
+                const auto d = world_directions[i];
+                const Point next{p.x + d.x, p.y + d.y};
+                if (movement.walk(p, next, i * 0x2000))
+                    move(next, Travel::Walk, i % 2 ? 14 : 10);
+            }
+        }
+        if (!frontier.empty()) return;
+        if (!explore && !entrances.empty()) {
+            // A place may connect two stretches of road through a puzzle.
+            // Offer the walk to that place separately from an established
+            // footpath. Its live floor decides when a doorway is reachable.
+            explore = true;
+            visited.clear();
+            seed();
+        } else {
+            finished = true;
+            visited.clear();
+        }
+    }
+};
+}
