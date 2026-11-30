@@ -17,11 +17,16 @@ final class CompanionPartyView extends CompanionScrollView {
     static final class ShopOffer {
         final int session, recipient, inventorySession, owner, saleHero, slot;
         final String[] rows;
+        final int artifact;
+        final int[] artifactIds;
 
-        ShopOffer(int session, int recipient, String[] rows, int inventorySession, int owner, int saleHero, int slot) {
+        ShopOffer(int session, int recipient, String[] rows, int artifact, int[] artifactIds,
+                  int inventorySession, int owner, int saleHero, int slot) {
             this.session = session;
             this.recipient = recipient;
             this.rows = rows;
+            this.artifact = artifact;
+            this.artifactIds = artifactIds;
             this.inventorySession = inventorySession;
             this.owner = owner;
             this.saleHero = saleHero;
@@ -192,6 +197,7 @@ final class CompanionPartyView extends CompanionScrollView {
                                                     int ticket, boolean confirm);
     private static native void requestDjinni(int field, int member, int djinni, boolean set);
     private static native void requestBuyer(int session, int member);
+    private static native void requestArtifact(int session, int item);
     private static native void requestShopItem(int session, int member, int slot, int word);
     private static native void requestGear(int field, int member, int slot, int word, int oldSlot, int oldWord);
     private static native void requestGive(int field, int member, int target, int slot, int word,
@@ -672,7 +678,8 @@ final class CompanionPartyView extends CompanionScrollView {
         if (shopOffer == offer) return;
         boolean entering = shopOffer == null || shopOffer.rows.length == 0;
         boolean moved = entering || offer.session != shopOffer.session || offer.recipient != shopOffer.recipient ||
-                offer.saleHero != shopOffer.saleHero || offer.slot != shopOffer.slot || offer.owner != shopOffer.owner;
+                offer.saleHero != shopOffer.saleHero || offer.slot != shopOffer.slot || offer.owner != shopOffer.owner ||
+                offer.artifact != shopOffer.artifact;
         if (offer.inventorySession != 0 && (shopOffer == null || shopOffer.inventorySession == 0) && offer.owner < 0) {
             cancelTap();
             scrollTo(0, 0);
@@ -683,6 +690,17 @@ final class CompanionPartyView extends CompanionScrollView {
         cancelTap();
         if (entering) scrollTo(0, 0);
         addListText(shopChoices, offer.rows[0]);
+        if (offer.artifact != 0) {
+            addListText(shopChoices, "A · " + skin.chooseHero);
+            for (int i = 0; i < offer.artifactIds.length; i++) {
+                int item = offer.artifactIds[i];
+                TextView row = choiceButton(offer.rows[i + 1], () -> requestArtifact(offer.session, item));
+                row.setSelected(item == offer.artifact);
+                shopChoices.addView(row);
+                if (moved && row.isSelected()) revealSelectedRow(row);
+            }
+            return;
+        }
         if (offer.saleHero >= 0) {
             for (Member member : party) {
                 if (offer.owner >= 0 && offer.owner != member.id) continue;

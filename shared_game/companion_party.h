@@ -34,6 +34,7 @@ struct Party {
     int field = 0, recent_slot = -1;
     CompanionShopInventory inventory;
     companion_shop::BuyOffer offer;
+    std::vector<std::pair<int, int>> artifacts; // item ID and current unit price, in shelf order
     give::Item merchandise;
     int price = 0;
     std::array<std::uint16_t, 2> shortcuts{};
@@ -95,11 +96,15 @@ inline const std::string& recovery_description(gba::GbaBus& bus, unsigned base, 
     return it->second;
 }
 
+inline std::string item_name(unsigned item) {
+    const char* name = tracker_text::decoded_reward_name(item, false);
+    return name ? name : "#" + std::to_string(item);
+}
+
 inline std::string item_label(gba::GbaBus& bus, std::uint16_t word, bool show_count, bool battle = false) {
     const unsigned item = word & random_weapons::kItemMask;
     if (!item) return {};
-    const char* name = tracker_text::decoded_reward_name(item, false);
-    std::string label = name ? name : "#" + std::to_string(item);
+    std::string label = item_name(item);
     const auto count = random_weapons::item_count(word);
     if (count > 1 || show_count) label += " x" + std::to_string(count);
     const auto* sheet = run_sheet::state.game;
@@ -194,6 +199,11 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         party.merchandise = give::read_item(bus, party.offer.id);
         const auto* items = save_editor::state.game->items;
         party.price = give::shop_price(bus, items->item_table + party.offer.id * random_weapons::kRecordSize);
+        for (unsigned i = 0; i < party.offer.artifact_count; ++i) {
+            const auto id = bus.read16(party.offer.artifact_stock + 2 * i);
+            if (id && id <= items->last_item)
+                party.artifacts.emplace_back(id, give::shop_price(bus, items->item_table + id * random_weapons::kRecordSize));
+        }
     }
     party.inventory = companion_shop::inventory;
     if (const auto* profile = radial_psynergy::game)
@@ -241,11 +251,20 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     std::vector<std::string> names, bags, psynergy, status, djinn_names, recovery_text;
     std::vector<int> records;
     std::vector<int> shortcut_words(party.shortcuts.begin(), party.shortcuts.end());
-    CompanionShopOffer shop{party.offer.session, party.offer.recipient, {}};
+    CompanionShopOffer shop;
+    shop.session = party.offer.session;
+    shop.recipient = party.offer.recipient;
     const bool equipment = party.merchandise.type == random_weapons::kWeapon || random_weapons::armour_type(party.merchandise.type);
     if (party.inventory.sale_hero >= 0) {
         shop.rows.emplace_back(gbarecomp::ui_text(party.inventory.owner < 0 ?
             "Choose a copy, then press A to open its bag." : "Press A to review the sale."));
+    } else if (party.offer.artifact_stock) {
+        shop.artifact = party.offer.id;
+        shop.rows.emplace_back(gbarecomp::ui_text("Artifacts"));
+        for (const auto& [id, price] : party.artifacts) {
+            shop.artifact_ids.push_back(id);
+            shop.rows.push_back(item_label(bus, id, false) + tracker_text::format(" · %d %s", price, gbarecomp::ui_text("Coins")));
+        }
     } else if (party.offer.id) {
         auto& title = shop.rows.emplace_back(item_label(bus, party.offer.id, false));
         if (random_weapons::armour_type(party.merchandise.type))
@@ -264,7 +283,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     for (unsigned i = 0; i < party.count; ++i) {
         const auto& member = party.members[i];
         names.push_back(tracker_text::utf8(member.name.data()));
-        if (party.offer.id) {
+        if (party.offer.id && !party.offer.artifact_stock) {
             auto& label = shop.rows.emplace_back();
             if (party.offer.roster & (1u << member.id)) {
                 label = names.back() + " · ";
@@ -273,7 +292,9 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
                     int count = 0;
                     for (const auto& held : member.bag.slots)
                         if (held.id() == party.offer.id) count += held.count();
-                    label += item_label(bus, party.offer.id, false) + " x" + std::to_string(count);
+                    label += item_name(party.offer.id) + " x" + std::to_string(count);
+                    if (party.merchandise.wearers && !give::can_wear(member.bag, party.merchandise))
+                        label += std::string(" · ") + gbarecomp::ui_text("Cannot equip");
                     if (give::capacity(member.bag, party.merchandise) < 1)
                         label += std::string(" · ") + gbarecomp::ui_text("Bag full");
                 }

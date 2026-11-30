@@ -13,13 +13,15 @@ inline std::uint32_t opening_sp = 0, opening_shop = 0, owner_accept = 0;
 
 struct BuyOffer {
     unsigned id = 0, roster = 0;
+    std::uint32_t artifact_stock = 0;
+    unsigned artifact_count = 0;
     int session = 0, recipient = -1;
     bool operator==(const BuyOffer&) const = default;
 };
 inline BuyOffer current_offer;
 
-// Buy waits in the shelf and recipient redraw loops of the same routine.
-// The shelf indexes the shop's live stock, including randomized merchandise.
+// Buy and Artifacts use the same shelf and recipient redraw loops. Artifacts
+// rebuilds the shop's stock from available copies before entering the shelf.
 inline BuyOffer buy_picker(bool age, std::uint32_t loop, std::uint32_t sp) {
     if (!loop || !radial::game || !save_editor::state.game || !save_editor::state.game->items) return {};
     const auto first = bus_read_u16(loop);
@@ -34,11 +36,34 @@ inline BuyOffer buy_picker(bool age, std::uint32_t loop, std::uint32_t sp) {
     const auto slot = age ? bus_read_u32(sp + 0x24) : g_cpu.R[7];
     const auto count = bus_read_u8(shop + (age ? 0x504 : 0x3a7));
     if (!count || count > radial::kCasters) return {};
+    const bool artifacts = bus_read_u8(shop + (age ? 0x507 : 0x3aa)) == 2;
+    BuyOffer offer;
+    static int next = 0;
     unsigned id;
     if (shelf) {
-        const auto stock_count = age ? bus_read_u16(shop + 0x502) : bus_read_u8(shop + 0x3a6);
+        const unsigned stock_count = age ? bus_read_u16(shop + 0x502) : bus_read_u8(shop + 0x3a6);
         if (slot >= stock_count) return {};
-        id = bus_read_u16(shop + (age ? 0x270 : 0x26c) + 2 * slot);
+        const auto stock = shop + (age ? 0x270 : 0x26c);
+        id = bus_read_u16(stock + 2 * slot);
+        if (artifacts) {
+            if (stock_count > (age ? 300u : 128u)) return {};
+            offer.artifact_stock = stock;
+            offer.artifact_count = stock_count;
+            offer.session = current_offer.artifact_stock == stock && current_offer.artifact_count == stock_count ?
+                current_offer.session : (next = next % 0x7fffffff + 1);
+            const auto tap = android_take_party_request();
+            if (tap.field == -offer.session && tap.target == CompanionPartyRequest::BuyItem && tap.item_word > 0) {
+                // Match the item against this merchant's current list before moving the stock cursor.
+                for (unsigned i = 0; i < stock_count; ++i) {
+                    if (bus_read_u16(stock + 2 * i) != tap.item_word) continue;
+                    if (age) bus_write_u32(sp + 0x24, i);
+                    else g_cpu.R[7] = i;
+                    g_cpu.R[age ? 9 : 11] = 1;
+                    id = tap.item_word;
+                    break;
+                }
+            }
+        }
     } else {
         id = bus_read_u16(shop + (age ? 0x4fc : 0x39e));
     }
@@ -46,10 +71,9 @@ inline BuyOffer buy_picker(bool age, std::uint32_t loop, std::uint32_t sp) {
     if (!id || id > items.last_item) return {};
     const auto row = items.item_table + id * random_weapons::kRecordSize;
     const auto type = bus_read_u8(row + random_weapons::kType);
-    if (type != random_weapons::kWeapon && !random_weapons::armour_type(type) &&
+    if (!artifacts && type != random_weapons::kWeapon && !random_weapons::armour_type(type) &&
         bus_read_u8(row + random_weapons::kUse) != 1) return {};
 
-    BuyOffer offer;
     offer.id = id;
     const auto roster = shop + (age ? 0x4ca : 0x36e);
     for (unsigned i = 0; i < count; ++i) {
@@ -63,11 +87,10 @@ inline BuyOffer buy_picker(bool age, std::uint32_t loop, std::uint32_t sp) {
     if (slot >= count && (age || (slot != count && slot != UINT32_MAX))) return {};
     const unsigned cursor = slot == UINT32_MAX ? count - 1 : slot % count;
     offer.recipient = bus_read_u16(roster + 2 * cursor);
-    static int next = 0;
-    offer.session = current_offer.session && current_offer.id == id && current_offer.roster == offer.roster ?
+    offer.session = current_offer.recipient >= 0 && current_offer.id == id && current_offer.roster == offer.roster ?
         current_offer.session : (next = next % 0x7fffffff + 1);
     const auto tap = android_take_party_request();
-    if (tap.field == -offer.session && tap.target == CompanionPartyRequest::BuyItem &&
+    if (tap.field == -offer.session && tap.target == CompanionPartyRequest::BuyItem && !tap.item_word &&
         unsigned(tap.member) < radial::kCasters && (offer.roster & (1u << tap.member))) {
         unsigned index = 0;
         while (index < count && bus_read_u16(roster + 2 * index) != tap.member) ++index;

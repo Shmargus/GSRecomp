@@ -39,10 +39,12 @@ struct CompanionShopInventory {
     bool operator==(const CompanionShopInventory&) const = default;
 };
 
-// Buy sends the item and price followed by a row per hero. Sell sends its picker prompt.
+// The Artifacts shelf sends its heading followed by a priced row per artifact ID.
+// At the buyer picker the heading names the item and each row describes a hero.
 struct CompanionShopOffer {
-    int session = 0, recipient = -1;
+    int session = 0, recipient = -1, artifact = 0;
     std::vector<std::string> rows;
+    std::vector<int> artifact_ids;
 };
 
 // Records contain hero ID, current/max HP, current/max PP, field recovery target flags,
