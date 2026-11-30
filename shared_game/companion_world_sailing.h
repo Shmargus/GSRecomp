@@ -107,7 +107,7 @@ struct WorldMovement {
                 for (int row = z - 1; row <= z + 1; ++row) for (int col = x - 1; col <= x + 1; ++col) {
                     auto& water = water_blocks[row * width + col];
                     if (!water) {
-                        water = 2;
+                        water = ground.map.cell_events()[row * width + col] ? 1 : 2;
                         for (int j = 0; j < 32 && water == 2; j += 4) for (int i = 0; i < 32; i += 4) {
                             const int kind = ground.surface(col * 32 + i, row * 32 + j);
                             if (kind < 1 || kind > 4) { water = 1; break; }

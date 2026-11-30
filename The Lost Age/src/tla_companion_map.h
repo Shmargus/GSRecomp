@@ -3,6 +3,7 @@
 #include "../../shared_game/companion_map.h"
 #include "tla_flat_map.h"
 #include "tla_companion_dehkan.h"
+#include "tla_companion_sea.h"
 #include "tla_world_climates.h"
 #include "../../shared_game/radial_psynergy.h"
 
@@ -181,7 +182,7 @@ inline const Game& profile() {
         {10147, 8304}, true, []() -> gbarecomp::WorldMapSource& { static WorldMapSource source; return source; },
         {0x197, changes}, TLA_ROM(0x080F1140u), puzzles,
         0x020004B6u, 0x02000000u + tla_flat_map::kFileSwitch, foot_masks, TlaWorldClimates::set_of,
-        0x20a8, 0x02000452u, icon_radius, mooring, can_board, can_fly}; // Sine asset and field travel mode (7 at the helm, 8 airborne).
+        0x20a8, 0x02000452u, icon_radius, mooring, can_board, can_fly, &sea::passage}; // Sine asset and field travel mode (7 at the helm, 8 airborne).
     return game;
 }
 inline void update(gba::GbaBus& bus) {

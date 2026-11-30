@@ -5,6 +5,7 @@
 #include "companion_treasure.h"
 #include "companion_junctions.h"
 #include "companion_field_puzzle.h"
+#include "companion_sea_passage.h"
 #include "companion_town_map.h"
 #include "companion_world_route.h"
 #include "gba_bus.h"
@@ -64,6 +65,7 @@ struct Game {
     Point (*mooring)(gba::GbaBus&) = nullptr; // saved 16.16 world coordinates
     bool (*can_board)(gba::GbaBus&, Point, Point, int) = nullptr;
     bool (*can_fly)(gba::GbaBus&) = nullptr;
+    const SeaPassage* sea_passage = nullptr;
 };
 
 inline std::string area_name(const gba::GbaBus& bus, unsigned room, unsigned door, unsigned base) {

@@ -42,11 +42,15 @@ struct WorldSearch {
     std::unordered_map<int, Back> visited;
     std::unordered_multimap<int, int> entrances;
     std::array<int, 256> terrain_exits{};
+    std::set<int> ship_passages;
     std::deque<Leg> legs;
     int through = -1, leave_at = -1, start_door = -1;
     struct Start { Point at; int cost = 0, door = -1; };
     std::vector<Start> starts;
     Point end;
+    struct Channel { Point entrance, outlet; int cost; };
+    std::vector<Channel> channels;
+    int goal_landing = -1;
     WorldTravel travel;
     WorldMovement::OpenSea sea;
     bool finished = false, explore = false;
@@ -64,7 +68,12 @@ struct WorldSearch {
         const int x = std::abs(p.x - to.x) / 8, z = std::abs(p.y - to.y) / 8;
         return 10 * std::max(x, z) + 4 * std::min(x, z);
     }
-    int remaining(Point p) const { return distance_to(p, end); }
+    int remaining(Point p) const {
+        int best = distance_to(p, end);
+        for (const auto& c : channels)
+            best = std::min(best, distance_to(p, c.entrance) + c.cost + distance_to(c.outlet, end));
+        return best;
+    }
     void seed() {
         for (auto start : starts) {
             if (!contains(start.at)) continue;
@@ -75,12 +84,13 @@ struct WorldSearch {
             frontier.push({id, start.cost, start.cost + remaining(start.at)});
         }
     }
-    void start(const gbarecomp::WorldMapSource& map, std::vector<Start> sources, Point goal, WorldTravel state) {
+    void start(const gbarecomp::WorldMapSource& map, std::vector<Start> sources, Point goal, WorldTravel state, std::vector<Channel> shortcuts = {}) {
         *this = {};
         side = map.side_tiles() * 2;
         generation = map.generation();
         starts = std::move(sources);
         end = goal;
+        channels = std::move(shortcuts);
         travel = state;
         seed();
     }
@@ -109,7 +119,7 @@ struct WorldSearch {
         }
         path.push_back(to);
     }
-    void finish(int id, const WalkNetwork* final_lanes = nullptr) {
+    void finish(int id, const WalkNetwork* final_lanes = nullptr, bool at_trigger = false) {
         std::vector<int> chain;
         for (; id != -1; id = visited.at(id).cell) chain.push_back(id);
         std::reverse(chain.begin(), chain.end());
@@ -129,7 +139,7 @@ struct WorldSearch {
             }
             append(legs.back().path, center(id));
         }
-        if (through < 0) {
+        if (through < 0 && !at_trigger) {
             auto& path = legs.back().path;
             if (final_lanes) final_lanes->trace(path.back(), [&](Point at) { append(path, at); });
             append(path, end);
@@ -182,11 +192,11 @@ struct WorldSearch {
                 return;
             }
             if (n.cell < 0) {
-                expand_room(~n.cell, [&](int key, Point arrival) {
+                expand_room(~n.cell, [&](int key, Point arrival, Travel mode = Travel::Walk, int cost = 40) {
                     if ((key >> 16) == 2) {
                         if (contains(arrival))
-                            relax(n.cell, cell_at(arrival), n.distance + 40, remaining(arrival), key);
-                    } else relax(n.cell, ~key, n.distance + 40, n.estimate - n.distance);
+                            relax(n.cell, node(arrival, mode), n.distance + cost, remaining(arrival), key);
+                    } else relax(n.cell, ~key, n.distance + cost, n.estimate - n.distance);
                 });
                 break; // At most one speculative chamber per map sample.
             }
@@ -195,7 +205,25 @@ struct WorldSearch {
             auto move = [&](Point to, Travel next_mode, int cost, int angle = -1) {
                 if (contains(to)) relax(n.cell, node(to, next_mode), n.distance + cost, remaining(to), angle);
             };
+            const int tile = p.y / 32 * (ground.map.side_tiles() / 2) + p.x / 32;
+            const int crossing = terrain_exits[ground.map.cell_events()[tile]];
             if (mode != Travel::Walk) {
+                if (mode == Travel::Sail && crossing) {
+                    if (crossing == goal_landing) {
+                        finish(n.cell, nullptr, true);
+                        return;
+                    }
+                    if (ship_passages.contains(crossing)) {
+                        int onward = remaining(p);
+                        for (const auto& c : channels)
+                            if (distance_to(p, c.entrance) <= 120)
+                                onward = std::min(onward, c.cost + distance_to(c.outlet, end));
+                        relax(n.cell, ~crossing, n.distance + 40, onward);
+                    }
+                    // A native spawn can share its return trigger. Let the
+                    // arriving hull clear it before enforcing another entry.
+                    if (visited.at(n.cell).cell >= 0) continue;
+                }
                 movement.connections(p, mode, travel.wings, sea, move);
                 continue;
             }
@@ -212,9 +240,7 @@ struct WorldSearch {
                 finish(n.cell, on_lane ? &lanes : nullptr);
                 return;
             }
-            const int tile = p.y / 32 * (ground.map.side_tiles() / 2) + p.x / 32;
-            const int crossing = terrain_exits[ground.map.cell_events()[tile]];
-            if (crossing) relax(n.cell, ~crossing, n.distance + 40, remaining(p));
+            if (crossing && !ship_passages.contains(crossing)) relax(n.cell, ~crossing, n.distance + 40, remaining(p));
             const auto [first, last] = entrances.equal_range(n.cell);
             for (auto it = first; it != last; ++it) {
                 if (it->second >= 0) relax(n.cell, ~it->second, n.distance + 40, remaining(p));

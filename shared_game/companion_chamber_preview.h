@@ -7,6 +7,7 @@
 #include "rom_unpack.h"
 #include <span>
 #include <map>
+#include <optional>
 #include <set>
 
 namespace gsr::companion_map {
@@ -20,6 +21,16 @@ struct WorldConnection {
     Point trigger;
     Point spawn;
     int sprite = -1;
+};
+
+// A ship uses the interaction layer of the field sheet. The camera box
+// distinguishes separate channels that share a room number.
+struct SeaFloor {
+    Chamber::Rect bounds{};
+    Point spawn;
+    std::vector<std::uint8_t> cells;
+    std::array<int, 256> exits{};
+    std::array<std::optional<unsigned>, 256> scripts{};
 };
 
 class ChamberReader {
@@ -204,6 +215,27 @@ class ChamberReader {
         return preview_fallback ? fallback : -1;
     }
 
+    bool sheet(unsigned room, std::array<unsigned, 6>& assets) const {
+        // Asset 3 exports the field loader. Its literal pool names the
+        // map-file bundles and their base index in this cartridge revision.
+        const unsigned loader = (word(file(3) + (age ? 0x10c : 0x12c)) & ~3u) - 0x08000000u;
+        const unsigned bundles = word(loader - (age ? 8 : 0x16c)) - 0x08000000u;
+        const unsigned base = word(loader - (age ? 4 : 0x164));
+        if (base > 0xffff) return false;
+        const unsigned map = Chamber::half(rom.data() + rooms + room * 8 + 4);
+        const auto bundle = bytes(bundles + map * 12, 12);
+        if (bundle.empty()) return false;
+        for (unsigned i = 0; i < assets.size(); ++i)
+            assets[i] = file(base + Chamber::half(bundle.data() + 2 * i));
+        return true;
+    }
+    bool section(unsigned chart, unsigned index, std::vector<std::uint8_t>& data, unsigned limit) const {
+        const auto header = bytes(chart, age ? 64 : 60);
+        if (header.empty()) return false;
+        const unsigned offset = Chamber::word(header.data() + index);
+        return offset && offset < rom.size() - chart && unpack(chart + offset, data, limit);
+    }
+
 public:
     ChamberReader(const gba::GbaBus& bus, unsigned file_table, unsigned room_table, unsigned room_at, DoorGrid layout)
         : rom(bus.rom_ptr(), bus.rom_size()), iwram(bus.iwram_ptr()), files(file_table - 0x08000000u),
@@ -272,33 +304,67 @@ public:
         return result;
     }
 
+    // Read the same event/exit tables as a walking entrance, on the layer
+    // addressed by the field boat. A live chart includes script-stamped rocks.
+    template<class ScriptExit>
+    bool sea_floor(unsigned room, unsigned entry, ScriptExit scripted_exit, SeaFloor& floor) {
+        if (!load_overlay(room, entry)) return false;
+        std::array<unsigned, 6> assets;
+        if (!sheet(room, assets)) return false;
+        const auto header = bytes(assets[0], 64);
+        if (header.empty()) return false;
+        std::vector<std::uint8_t> spots, heights, grid;
+        if (!section(assets[0], 0x3c, spots, 0x2000) ||
+            !section(assets[0], 0x30, heights, cells) || heights.size() != cells) return false;
+        Point arrival;
+        floor.bounds = {0, 0, 8 * header[2], 8 * header[3]};
+        if (!placement(entry, spots, heights.data(), 0, arrival, floor.bounds, floor.spawn) || floor.spawn.x < 0)
+            return false;
+        const unsigned origin = header[20] / 2 + 128 * (header[21] / 2);
+        const int width = (floor.bounds.right + 15) / 16, height = (floor.bounds.bottom + 15) / 16;
+        if (floor.bounds.left < 0 || floor.bounds.top < 0 || width <= 0 || width > 128 || height <= 0 || origin + (height - 1) * 128 + width > cells) return false;
+        if (!section(assets[0], 0x2c, grid, 4 * cells) || grid.size() != 4 * cells) return false;
+        floor.cells.resize(width * height);
+        for (int z = 0; z < height; ++z) for (int x = 0; x < width; ++x) {
+            const unsigned tile = origin + z * 128 + x;
+            floor.cells[z * width + x] = grid[tile];
+        }
+        const unsigned exits = table(2);
+        for (unsigned at = table(4); const auto* event = row_at(at, 12); at += 12) {
+            const unsigned type = Chamber::word(event);
+            if (type == 0xffffffffu) break;
+            const auto gate = Chamber::half(event + 6);
+            const unsigned id = event[4];
+            const bool active = gate == 0xffff || read_flag(ram.data(), gate) == bool(gate & 0x1000);
+            int route = -1;
+            if ((type & 15) == 1 && active) route = Chamber::half(event + 8);
+            if ((type & 15) == 2) {
+                floor.scripts[id] = gate;
+                if (active) route = scripted_exit(id);
+            }
+            if (route >= 0) floor.exits[id] = std::max(0, exit_from_table(exits, room, route, false));
+        }
+        return true;
+    }
+
     bool draw(unsigned room, unsigned entry, ChamberPreview& preview, bool routing = false, unsigned puzzle_route = 0,
               std::span<const std::pair<unsigned, int>> observed = {}) {
         if (!load_overlay(room, entry)) return false;
-        // Asset 3 exports the field loader. Its literal pool names the
-        // map-file bundles and their base index in this cartridge revision.
-        const unsigned loader = (word(file(3) + (age ? 0x10c : 0x12c)) & ~3u) - 0x08000000u;
-        const unsigned bundles = word(loader - (age ? 8 : 0x16c)) - 0x08000000u;
-        const unsigned base = word(loader - (age ? 4 : 0x164));
-        if (base > 0xffff) return false;
-        const unsigned map = Chamber::half(rom.data() + rooms + room * 8 + 4);
-        const auto bundle = bytes(bundles + map * 12, 12);
-        if (bundle.empty()) return false;
-        auto asset = [&](unsigned i) { return file(base + Chamber::half(bundle.data() + 2 * i)); };
-        const unsigned chart = asset(0);
+        std::array<unsigned, 6> assets;
+        if (!sheet(room, assets)) return false;
+        const unsigned chart = assets[0];
         const auto header = bytes(chart, age ? 64 : 60);
         if (header.empty()) return false;
         auto section = [&](unsigned index, std::vector<std::uint8_t>& data, unsigned limit) {
-            const unsigned offset = Chamber::word(header.data() + index);
-            return offset && offset < rom.size() - chart && unpack(chart + offset, data, limit);
+            return this->section(chart, index, data, limit);
         };
         std::vector<std::uint8_t> data, palette, spots;
-        if (!unpack(asset(1), palette, 512) || palette.size() < 2) return false;
+        if (!unpack(assets[1], palette, 512) || palette.size() < 2) return false;
         palette.resize(512);
         palette[0] = palette[1] = 0;
         std::vector<std::uint8_t> tiles(96 * 1024);
         for (unsigned i = 0; i < 4; ++i) {
-            if (!unpack(asset(i + 2), data, 0x4000)) return false;
+            if (!unpack(assets[i + 2], data, 0x4000)) return false;
             std::copy(data.begin(), data.end(), tiles.begin() + (i + 1) * 0x4000);
         }
         // The party's loaded sheet already includes script changes to tiles
