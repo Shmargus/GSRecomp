@@ -213,7 +213,8 @@ struct MapPins {
 // The live header offers route pickers. An open picker publishes Back followed
 // by destination rows. All actions use the chart-keyed doorway request queue.
 struct MapGuide {
-    enum { Open = -2, Close = -3, Stop = -4, Chests = -5, Unexplored = -6, Services = 3 << 16, Sanctum, Inn };
+    enum { Open = -2, Close = -3, Stop = -4, Chests = -5, Unexplored = -6, Services = 3 << 16, Sanctum, Inn, Weapons, Armor, Items, TownGate };
+    TownWalk town_walk;
     int service = 0;
     bool choosing_service = false;
     struct Picker {
@@ -253,7 +254,7 @@ struct MapGuide {
             choosing_service = false;
             return;
         }
-        if (choosing_service && (action == Sanctum || action == Inn)) {
+        if (choosing_service && action >= Sanctum && action <= TownGate) {
             *this = {};
             service = action;
             return;
@@ -348,23 +349,36 @@ struct MapGuide {
     void town_route(const Game& game, int key, unsigned field, unsigned slot, Point party,
                     const Chamber& chamber, const MapImage& floor, const std::vector<Doorway>& doors, MapPins& pins) {
         auto& menu = pins.menu;
-        const auto name = [](int action) { return gbarecomp::ui_text(action == Sanctum ? "Sanctum" : "Inn"); };
+        static constexpr const char* names[] = {"Sanctum", "Inn", "Weapons", "Armor", "Items", "Town gate"};
+        static_assert(std::size(names) == std::extent_v<decltype(TownMap::services)>);
+        const auto name = [](int action) { return gbarecomp::ui_text(names[action - Sanctum]); };
         if (choosing_service) {
             menu.caption = gbarecomp::ui_text("Services");
             menu.add(Close, gbarecomp::ui_text("Back"));
-            for (int action : {Sanctum, Inn})
+            for (int action = Sanctum; action <= TownGate; ++action)
                 menu.add(action, (action == service ? "✓ " : std::string{}) + name(action));
             return;
         }
         const auto& town = game.town;
         const auto& target = town.services[service - Sanctum];
-        const bool street = (unsigned(key) >> 16) == town.room;
-        const bool arrived = key == target.interior;
+        const bool street = town.outside(key);
+        town_walk.enter(town, key, target);
+        const bool final_walk = key == target.interior || (street && target.interior < 0);
+        const bool merchant = service >= Weapons && service <= Items;
+        const Point end = (target.interior < 0 ? target.street : target.aisle).back();
+        // The merchant answers across the counter only from the facing tile.
+        const bool at_stop = std::abs(party.x - end.x) <= 7 && std::abs(party.y - end.y) <= (merchant ? 1 : 6);
+        const bool arrived = final_walk && (service <= Inn || at_stop);
         menu.caption = (arrived ? std::string("✓ ") : std::string("→ ")) + name(service);
         menu.add(Stop, gbarecomp::ui_text("End route"));
         menu.add(Services, gbarecomp::ui_text("Change destination"));
-        if (arrived) {
-            town.walking_line(key, service - Sanctum, party, {}, chamber, floor, menu.walk);
+        if (final_walk) {
+            if (arrived && merchant) {
+                menu.caption += " · ";
+                menu.caption += gbarecomp::ui_text("Face up");
+                menu.caption += " · A";
+            }
+            town_walk.draw(party, {}, chamber, floor, menu.walk);
             return;
         }
 
@@ -394,8 +408,8 @@ struct MapGuide {
         pins.labels[index] = street ? name(service) : gbarecomp::ui_text("Next doorway");
         menu.caption += " · ";
         menu.caption += gbarecomp::ui_text("Doorways left");
-        menu.caption += street ? " 1" : " 2";
-        town.walking_line(key, service - Sanctum, party, door->pin, chamber, floor, menu.walk);
+        menu.caption += street || target.interior < 0 ? " 1" : " 2";
+        town_walk.draw(party, door->pin, chamber, floor, menu.walk);
     }
 
     void update(gba::GbaBus& bus, const Game& game, int key, const std::vector<Doorway>& doors,
@@ -614,7 +628,7 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
             int to = reader.destination(from >> 16, from & 0xffff, request.route);
             if ((unsigned(from) >> 16) == game.town.room)
                 for (const auto& service : game.town.services)
-                    if (int(service.street_route) == request.route) to = service.interior;
+                    if (service.interior >= 0 && int(service.street_route) == request.route) to = service.interior;
             ChamberPreview next_chamber;
             if (to >= 0 && (to >> 16) == 2) next_chamber.image = world_image(bus, game);
             else if (to >= 0 && !reader.draw(to >> 16, to & 0xffff, next_chamber)) next_chamber = {};

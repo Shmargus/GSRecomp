@@ -811,6 +811,13 @@ final class CompanionMapView extends LinearLayout {
                 canvas.drawPath(street, paint);
                 paint.setStyle(Paint.Style.FILL);
             }
+            if (walk.length >= 2 && (guidePin < 0 || (kind(guidePin) & GUIDED_EXIT) == 0)) {
+                float x = chartX(walk[walk.length - 2]), y = chartY(walk[walk.length - 1]);
+                paint.setColor(0xff402218);
+                canvas.drawCircle(x, y, CompanionSkin.dp(getContext(), 6), paint);
+                paint.setColor(0xffffc15a);
+                canvas.drawCircle(x, y, CompanionSkin.dp(getContext(), 4), paint);
+            }
             int hiddenExit = offscreenExit();
             drawDoorways(canvas, hiddenExit);
             drawChests(canvas);

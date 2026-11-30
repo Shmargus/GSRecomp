@@ -373,6 +373,8 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Experience", "Experiência"},
     {"Services", "Serviços"},
     {"Change destination", "Mudar destino"},
+    {"Town gate", "Portão da vila"},
+    {"Face up", "Olhe para cima"},
     {"Sanctum", "Santuário"},
     {"Inn", "Estalagem"},
     {"Your Coins", "Suas moedas"},

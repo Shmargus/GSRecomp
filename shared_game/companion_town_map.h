@@ -1,6 +1,5 @@
-// Walking routes between the town gate and the two recovery counters.
-// Street arms start at a common intersection and run to their respective doors.
-// Positions are field coordinates projected onto the ground art (x, z - height).
+// Surveyed town lanes and aisles. Coordinates are projected onto the ground
+// art (x, z - height). Walks meet at shared points, including forks and loops.
 #pragma once
 #include "companion_field_map.h"
 #include <cmath>
@@ -9,71 +8,120 @@
 
 namespace gsr::companion_map {
 struct TownMap {
+    using Walk = std::span<const Point>;
     struct Service {
-        int interior; // packed room and entrance; both titles share interior sheets
+        int interior; // packed room and entrance, or -1 for an outdoor stop
         unsigned street_route;
-        std::span<const Point> street, counter_to_exit;
+        Walk street, aisle; // street ends at the stop or door; aisle starts at the door
     };
     unsigned room;
-    std::span<const Point> gate;
-    Service services[2]; // Sanctum, inn
+    Service services[6]; // Sanctum, inn, weapons, armor, items, town gate
+    Walk cross_street{}; // an additional connection between streets
 
-    int interior_service(int key) const {
-        for (int i = 0; i < 2; ++i)
-            if (services[i].interior == key) return i;
-        return -1;
+    bool outside(int key) const { return (unsigned(key) >> 16) == room; }
+    bool contains(int key) const {
+        return outside(key) || std::any_of(std::begin(services), std::end(services),
+            [key](const Service& s) { return s.interior >= 0 && s.interior == key; });
     }
-    bool contains(int key) const { return (unsigned(key) >> 16) == room || interior_service(key) >= 0; }
+};
 
-    // Start the visible line at the nearest point on the street. A player who
-    // leaves it can rejoin, turn back or change destinations from either arm.
-    void walking_line(int key, int goal, Point party, Point door_pin, const Chamber& chamber,
-                      const MapImage& image, std::vector<int>& line) const {
-        if (party.x < 0) return;
-        const auto& target = services[goal];
-        const bool outside = (unsigned(key) >> 16) == room;
-        const int inside = interior_service(key);
-        if (!outside && inside < 0) return;
-        const auto onward = outside ? target.street : services[inside].counter_to_exit;
-        std::span<const Point> approach = onward;
-        unsigned segment = 0;
-        Point join;
-        int nearest = std::numeric_limits<int>::max();
-        auto consider = [&](std::span<const Point> arm) {
-            for (unsigned i = 1; i < arm.size(); ++i) {
-                const Point a = arm[i - 1], b = arm[i];
-                const int dx = b.x - a.x, dy = b.y - a.y;
-                const double t = std::clamp(double((party.x - a.x) * dx + (party.y - a.y) * dy) /
-                                            (dx * dx + dy * dy), 0., 1.);
-                const Point spot{a.x + int(std::lround(t * dx)), a.y + int(std::lround(t * dy))};
-                const int x = spot.x - party.x, y = spot.y - party.y;
-                const int distance = x * x + y * y;
-                if (distance < nearest) {
-                    nearest = distance;
-                    approach = arm;
-                    segment = i;
-                    join = spot;
+struct TownWalk {
+    struct Corner {
+        Point point;
+        double remaining = std::numeric_limits<double>::infinity();
+        int next = -1;
+    };
+    struct Lane { int a, b; double length; };
+    std::vector<Corner> corners;
+    std::vector<Lane> lanes;
+    int room_key = -1;
+
+    int corner(Point p) {
+        for (int i = 0; i < int(corners.size()); ++i)
+            if (corners[i].point.x == p.x && corners[i].point.y == p.y) return i;
+        corners.push_back({p});
+        return int(corners.size()) - 1;
+    }
+    void add(TownMap::Walk walk) {
+        if (walk.empty()) return;
+        int a = corner(walk.front());
+        for (Point p : walk.subspan(1)) {
+            const int b = corner(p);
+            const Point from = corners[a].point;
+            if (a != b) lanes.push_back({a, b, std::hypot(p.x - from.x, p.y - from.y)});
+            a = b;
+        }
+    }
+
+    // A new destination gets a fresh TownWalk. Rebuild its directions at a
+    // doorway, then reuse them while the party moves or steps off the line.
+    void enter(const TownMap& town, int key, const TownMap::Service& target) {
+        if (room_key == key) return;
+        room_key = key;
+        lanes.clear();
+        corners.clear();
+        Point end;
+        if (town.outside(key)) {
+            for (const auto& service : town.services) add(service.street);
+            add(town.cross_street);
+            end = target.street.back();
+        } else {
+            for (const auto& service : town.services) {
+                if (service.interior != key) continue;
+                add(service.aisle);
+                end = service.aisle.front();
+            }
+            if (target.interior == key) end = target.aisle.back();
+        }
+        if (end.x < 0) return;
+        corners[corner(end)].remaining = 0;
+        // Propagate the shortest remaining distance from each fork to the stop.
+        bool changed;
+        do {
+            changed = false;
+            for (const auto& lane : lanes) {
+                int near = lane.a, far = lane.b;
+                if (corners[near].remaining > corners[far].remaining) std::swap(near, far);
+                const double distance = corners[near].remaining + lane.length;
+                if (distance < corners[far].remaining) {
+                    corners[far].remaining = distance;
+                    corners[far].next = near;
+                    changed = true;
                 }
             }
-        };
-        consider(onward);
-        if (outside) {
-            consider(gate);
-            consider(services[1 - goal].street);
+        } while (changed);
+    }
+
+    void draw(Point party, Point door_pin, const Chamber& chamber, const MapImage& image, std::vector<int>& line) const {
+        if (party.x < 0 || lanes.empty()) return;
+        Point join;
+        int next = -1;
+        double nearest = std::numeric_limits<double>::infinity(), remaining = nearest;
+        for (const auto& lane : lanes) {
+            const Point a = corners[lane.a].point, b = corners[lane.b].point;
+            const int dx = b.x - a.x, dy = b.y - a.y;
+            const double t = std::clamp(double((party.x - a.x) * dx + (party.y - a.y) * dy) /
+                                        (dx * dx + dy * dy), 0., 1.);
+            const Point spot{a.x + int(std::lround(t * dx)), a.y + int(std::lround(t * dy))};
+            const int x = party.x - spot.x, y = party.y - spot.y;
+            const int distance = x * x + y * y;
+            const double via_a = corners[lane.a].remaining + t * lane.length;
+            const double via_b = corners[lane.b].remaining + (1 - t) * lane.length;
+            const double walk = std::min(via_a, via_b);
+            if (distance < nearest || (distance == nearest && walk < remaining)) {
+                nearest = distance;
+                remaining = walk;
+                next = via_a < via_b ? lane.a : lane.b;
+                join = spot;
+            }
         }
         auto append = [&](Point pin) {
             if (pin.x >= 0 && (line.empty() || line[line.size() - 2] != pin.x || line.back() != pin.y))
                 line.insert(line.end(), {pin.x, pin.y});
         };
-        auto plot = [&](Point p) { append(chamber.chart_point(p, image)); };
-        plot(join);
-        // Inside the selected building the same aisle leads from the entrance
-        // to the counter. Selecting the other service reverses that walk.
-        if (inside == goal || approach.data() != onward.data()) {
-            while (segment) plot(approach[--segment]);
-        }
-        if (inside == goal) return;
-        for (; segment < onward.size(); ++segment) plot(onward[segment]);
+        append(chamber.chart_point(join, image));
+        for (; next >= 0; next = corners[next].next)
+            append(chamber.chart_point(corners[next].point, image));
         append(door_pin);
     }
 };

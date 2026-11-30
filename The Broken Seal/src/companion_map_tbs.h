@@ -41,14 +41,21 @@ inline void chest_actors(gba::GbaBus& bus, unsigned field, unsigned, std::vector
     }
 }
 inline const Game& profile() {
-    // Vault's southern road joins the lane between the inn and the hillside Sanctum.
-    static constexpr Point gate[] = {{216, 322}, {267, 322}, {267, 359}, {400, 359}, {400, 472}};
     static constexpr Point sanctum[] = {{216, 322}, {64, 322}, {64, 294}};
-    static constexpr Point inn[] = {{216, 322}, {216, 312}};
-    static constexpr Point aisle[] = {{199, 158}, {225, 158}, {225, 234}, {199, 234}, {199, 246}};
-    static constexpr Point lobby[] = {{696, 727}, {695, 751}, {720, 751}, {720, 782}};
-    static constexpr TownMap vault{20, gate, {{(9 << 16) | 10, 11, sanctum, aisle},
-                                               {(21 << 16) | 7, 7, inn, lobby}}};
+    static constexpr Point inn[] = {{267, 322}, {216, 322}, {216, 312}};
+    static constexpr Point gear[] = {{267, 322}, {267, 211}, {296, 211}, {296, 200}};
+    static constexpr Point items[] = {{344, 359}, {344, 311}, {360, 311},
+        {360, 262}, {376, 262}, {376, 248}};
+    static constexpr Point shop_lane[] = {{296, 211}, {313, 211}, {348, 246}, {360, 246}, {360, 262}};
+    static constexpr Point gate[] = {{267, 322}, {267, 359}, {344, 359}, {400, 359}, {400, 472}};
+    static constexpr Point aisle[] = {{199, 246}, {199, 234}, {225, 234}, {225, 158}, {199, 158}};
+    static constexpr Point lobby[] = {{720, 782}, {720, 751}, {695, 751}, {696, 727}};
+    static constexpr Point weapons[] = {{144, 492}, {144, 457}, {200, 457}, {200, 423}};
+    static constexpr Point armor[] = {{144, 492}, {144, 457}, {88, 457}, {88, 423}};
+    static constexpr Point supplies[] = {{624, 236}, {624, 205}, {632, 205}, {632, 167}};
+    static constexpr TownMap vault{20, {{(9 << 16) | 10, 11, sanctum, aisle},
+        {(21 << 16) | 7, 7, inn, lobby}, {(21 << 16) | 9, 9, gear, weapons},
+        {(21 << 16) | 9, 9, gear, armor}, {(21 << 16) | 8, 8, items, supplies}, {-1, 0, gate, {}}}, shop_lane};
     static const Game game{240, 160, gs::ram(0x03001EBCu), 0x19E, 0x02000434u,
         gs::rom_version() == gs::RomVersion::Usa ? 0x99Bu : 0xBDFu, 0x0682,
         project, load, chest_actors, gs::rom(0x08320000u), DoorGrid::PackedHeight, vault};
