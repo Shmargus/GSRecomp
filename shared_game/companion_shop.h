@@ -11,16 +11,16 @@ inline unsigned long long epoch = 0;
 inline CompanionPartyRequest opening;
 inline std::uint32_t opening_sp = 0, opening_shop = 0, owner_accept = 0;
 
-struct WeaponOffer {
+struct EquipmentOffer {
     unsigned id = 0, roster = 0;
     int session = 0, recipient = -1;
-    bool operator==(const WeaponOffer&) const = default;
+    bool operator==(const EquipmentOffer&) const = default;
 };
-inline WeaponOffer weapon;
+inline EquipmentOffer current_offer;
 
 // Buy waits in the shelf and recipient redraw loops of the same routine.
 // The shelf indexes the shop's live stock, including randomized merchandise.
-inline WeaponOffer weapon_picker(bool age, std::uint32_t loop, std::uint32_t sp) {
+inline EquipmentOffer equipment_picker(bool age, std::uint32_t loop, std::uint32_t sp) {
     if (!loop || !radial::game || !save_editor::state.game || !save_editor::state.game->items) return {};
     const auto first = bus_read_u16(loop);
     const bool shelf = age ? first == 0x23a0 && bus_read_u16(loop + 4) == 0x3302 :
@@ -43,11 +43,11 @@ inline WeaponOffer weapon_picker(bool age, std::uint32_t loop, std::uint32_t sp)
         id = bus_read_u16(shop + (age ? 0x4fc : 0x39e));
     }
     const auto& items = *save_editor::state.game->items;
-    if (!id || id > items.last_item ||
-        bus_read_u8(items.item_table + id * random_weapons::kRecordSize + random_weapons::kType) != random_weapons::kWeapon)
-        return {};
+    if (!id || id > items.last_item) return {};
+    const auto type = bus_read_u8(items.item_table + id * random_weapons::kRecordSize + random_weapons::kType);
+    if (type != random_weapons::kWeapon && !random_weapons::armour_type(type)) return {};
 
-    WeaponOffer offer;
+    EquipmentOffer offer;
     offer.id = id;
     const auto roster = shop + (age ? 0x4ca : 0x36e);
     for (unsigned i = 0; i < count; ++i) {
@@ -62,10 +62,10 @@ inline WeaponOffer weapon_picker(bool age, std::uint32_t loop, std::uint32_t sp)
     const unsigned cursor = slot == UINT32_MAX ? count - 1 : slot % count;
     offer.recipient = bus_read_u16(roster + 2 * cursor);
     static int next = 0;
-    offer.session = weapon.session && weapon.id == id && weapon.roster == offer.roster ?
-        weapon.session : (next = next % 0x7fffffff + 1);
+    offer.session = current_offer.session && current_offer.id == id && current_offer.roster == offer.roster ?
+        current_offer.session : (next = next % 0x7fffffff + 1);
     const auto tap = android_take_party_request();
-    if (tap.field == -offer.session && tap.target == CompanionPartyRequest::BuyWeapon &&
+    if (tap.field == -offer.session && tap.target == CompanionPartyRequest::BuyEquipment &&
         unsigned(tap.member) < radial::kCasters && (offer.roster & (1u << tap.member))) {
         unsigned index = 0;
         while (index < count && bus_read_u16(roster + 2 * index) != tap.member) ++index;
@@ -97,9 +97,9 @@ inline void frame(bool age, std::uint32_t shop_anchor) {
         epoch = g_runtime_state_epoch;
         opening = {};
         session = 0;
-        weapon = {};
+        current_offer = {};
     }
-    weapon = weapon_picker(age, loop, sp);
+    current_offer = equipment_picker(age, loop, sp);
     const auto shop = g_cpu.R[heroes ? 6 : 11];
     if ((!heroes && !bag) || !radial::game ||
         bus_read_u8(shop + (age ? 0x507 : 0x3aa)) != 3) {

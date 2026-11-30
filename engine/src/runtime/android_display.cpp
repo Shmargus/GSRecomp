@@ -170,7 +170,7 @@ bool android_set_party(int field, int repair_session, int repair_owner, const st
                        const std::vector<std::string>& bags, const std::vector<std::string>& psynergy,
                        const std::vector<std::string>& status, const std::vector<std::string>& djinn_names,
                        const std::vector<int>& shortcut_words, const std::vector<std::string>& shortcut_names,
-                       const std::vector<std::string>& recovery_text, const CompanionShopWeapon& weapon) {
+                       const std::vector<std::string>& recovery_text, const CompanionShopOffer& offer) {
     return companion_call("setParty", "(III[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;II[Ljava/lang/String;)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto type = env->FindClass("java/lang/String");
@@ -183,9 +183,9 @@ bool android_set_party(int field, int repair_session, int repair_owner, const st
             auto words = values ? integers(env, shortcut_words) : nullptr;
             auto labels = words ? strings(env, type, shortcut_names) : nullptr;
             auto effects = labels ? strings(env, type, recovery_text) : nullptr;
-            auto comparisons = effects ? strings(env, type, weapon.rows) : nullptr;
+            auto comparisons = effects ? strings(env, type, offer.rows) : nullptr;
             if (comparisons) env->CallVoidMethod(activity, method, field, repair_session, repair_owner, members, values, items,
-                spells, summaries, djinn, words, labels, effects, weapon.session, weapon.recipient, comparisons);
+                spells, summaries, djinn, words, labels, effects, offer.session, offer.recipient, comparisons);
         });
 }
 
@@ -308,7 +308,7 @@ Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestRepair(
 extern "C" JNIEXPORT void JNICALL
 Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestBuyer(JNIEnv*, jclass, jint session, jint member) {
     if (session > 0 && unsigned(member) < 8)
-        push_party_command(PartyAction, -session, member, CompanionPartyRequest::BuyWeapon, 0);
+        push_party_command(PartyAction, -session, member, CompanionPartyRequest::BuyEquipment, 0);
 }
 
 extern "C" JNIEXPORT void JNICALL

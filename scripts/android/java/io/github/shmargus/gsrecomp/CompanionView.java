@@ -161,12 +161,12 @@ final class CompanionView extends LinearLayout {
         return "";
     }
 
-    void party(CompanionPartyView.Member[] members, int selectedId, int field, int repairSession, int repairOwner, int[] shortcutWords, String[] shortcutNames, CompanionPartyView.ShopWeapon weapon) {
+    void party(CompanionPartyView.Member[] members, int selectedId, int field, int repairSession, int repairOwner, int[] shortcutWords, String[] shortcutNames, CompanionPartyView.ShopOffer offer) {
         roster = members;
         if (monsterChoices != null) monsterChoices.heading(actorName());
         if (party != null) {
             party.setRepairPicker(repairSession, repairOwner);
-            party.setShopWeapon(weapon, members);
+            party.setShopOffer(offer, members);
             party.setShortcuts(shortcutWords, shortcutNames);
             party.show(members, selectedId, field);
         }

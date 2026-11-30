@@ -14,11 +14,11 @@ import java.util.Arrays;
 import java.util.function.IntConsumer;
 
 final class CompanionPartyView extends CompanionScrollView {
-    static final class ShopWeapon {
+    static final class ShopOffer {
         final int session, recipient;
         final String[] rows;
 
-        ShopWeapon(int session, int recipient, String[] rows) {
+        ShopOffer(int session, int recipient, String[] rows) {
             this.session = session;
             this.recipient = recipient;
             this.rows = rows;
@@ -109,8 +109,8 @@ final class CompanionPartyView extends CompanionScrollView {
     private final IntConsumer selectMember;
     private final TextView empty, prompt, cast, cancel, changeOrder, recover, equipment, recentGear;
     private final LinearLayout targetBar, giveChoices;
-    private final LinearLayout shortcutPanel, repairs, weaponChoices;
-    private ShopWeapon shopWeapon;
+    private final LinearLayout shortcutPanel, repairs, shopChoices;
+    private ShopOffer shopOffer;
     private int repairSession, repairOwner = -1;
     private final TextView[] shoulderButtons = new TextView[2];
     private int[] shortcutWords = {};
@@ -234,9 +234,9 @@ final class CompanionPartyView extends CompanionScrollView {
         enemies = new CompanionBattleView(this, skin);
         enemies.setVisibility(GONE);
         panel.addView(enemies);
-        weaponChoices = new LinearLayout(context);
-        weaponChoices.setOrientation(LinearLayout.VERTICAL);
-        panel.addView(weaponChoices);
+        shopChoices = new LinearLayout(context);
+        shopChoices.setOrientation(LinearLayout.VERTICAL);
+        panel.addView(shopChoices);
         repairs = new LinearLayout(context);
         repairs.setOrientation(LinearLayout.VERTICAL);
         panel.addView(repairs);
@@ -674,27 +674,27 @@ final class CompanionPartyView extends CompanionScrollView {
         repairOwner = owner;
     }
 
-    void setShopWeapon(ShopWeapon offer, Member[] party) {
-        if (shopWeapon == offer) return;
-        boolean entering = shopWeapon == null || shopWeapon.rows.length == 0;
-        boolean moved = entering || offer.session != shopWeapon.session || offer.recipient != shopWeapon.recipient;
-        shopWeapon = offer;
-        weaponChoices.removeAllViews();
+    void setShopOffer(ShopOffer offer, Member[] party) {
+        if (shopOffer == offer) return;
+        boolean entering = shopOffer == null || shopOffer.rows.length == 0;
+        boolean moved = entering || offer.session != shopOffer.session || offer.recipient != shopOffer.recipient;
+        shopOffer = offer;
+        shopChoices.removeAllViews();
         if (offer.rows.length == 0) return;
         cancelTap();
         if (entering) scrollTo(0, 0);
-        addListText(weaponChoices, offer.rows[0]);
-        if (offer.session == 0) addListText(weaponChoices, "A · " + skin.chooseHero);
+        addListText(shopChoices, offer.rows[0]);
+        if (offer.session == 0) addListText(shopChoices, "A · " + skin.chooseHero);
         for (int i = 0; i < party.length; i++) {
             String label = offer.rows[i + 1];
             if (label.isEmpty()) continue;
             if (offer.session == 0) {
-                addListText(weaponChoices, label);
+                addListText(shopChoices, label);
             } else {
                 int hero = party[i].id;
                 TextView row = choiceButton(label, () -> requestBuyer(offer.session, hero));
                 row.setSelected(hero == offer.recipient);
-                weaponChoices.addView(row);
+                shopChoices.addView(row);
                 if (moved && row.isSelected()) revealSelectedRow(row);
             }
         }
@@ -1245,9 +1245,9 @@ final class CompanionPartyView extends CompanionScrollView {
         setText(cancel, orderMembers != null || recoveryList ? skin.done : skin.cancel, false);
         cancel.setVisibility(aiming || switching || previewHeal ? GONE : VISIBLE);
         boolean fieldChoice = equipmentOpen || recoveryOpen || targeting != null || gift != null || transfer != null || orderMembers != null;
-        boolean comparingWeapon = shopWeapon != null && shopWeapon.rows.length != 0;
-        repairs.setVisibility(!comparingWeapon && !inBattle && !battleChoice && !fieldChoice && shoulder < 0 ? VISIBLE : GONE);
-        shortcutPanel.setVisibility(!comparingWeapon && members.length != 0 && !inBattle && !battleChoice && !fieldChoice ? VISIBLE : GONE);
+        boolean comparingEquipment = shopOffer != null && shopOffer.rows.length != 0;
+        repairs.setVisibility(!comparingEquipment && !inBattle && !battleChoice && !fieldChoice && shoulder < 0 ? VISIBLE : GONE);
+        shortcutPanel.setVisibility(!comparingEquipment && members.length != 0 && !inBattle && !battleChoice && !fieldChoice ? VISIBLE : GONE);
         boolean canAssign = field != 0 && shortcutWords.length > 2;
         for (int i = 0; i < shoulderButtons.length && i < shortcutNames.length; i++) {
             String name = shortcutNames[i].isEmpty() ? skin.none : shortcutNames[i];
@@ -1268,7 +1268,7 @@ final class CompanionPartyView extends CompanionScrollView {
         if (equipmentOpen && !givingToMember && shownEquipmentMembers != members) showEquipment();
         boolean choosingDetails = equipmentOpen || recoveryList || givingToMember || orderMembers != null || shoulder >= 0;
         giveChoices.setVisibility(choosingDetails ? VISIBLE : GONE);
-        table.setVisibility(comparingWeapon || members.length == 0 || choosingDetails ? GONE : VISIBLE);
+        table.setVisibility(comparingEquipment || members.length == 0 || choosingDetails ? GONE : VISIBLE);
         int childCount = 1 + 2 * members.length; // header, then a row and details for each member
         while (table.getChildCount() < childCount) addMember();
         if (table.getChildCount() > childCount)

@@ -32,8 +32,8 @@ bool android_set_battle(bool active, int selected, int affected_rows, const std:
 bool android_set_battle_list(int kind, int actor, int cursor, int first_key, const std::vector<std::string>& names,
                              const std::vector<int>& list_members);
 
-// The first row names the weapon and price. Subsequent rows match party order.
-struct CompanionShopWeapon {
+// The first row names the item and price. Subsequent rows match party order.
+struct CompanionShopOffer {
     int session = 0, recipient = -1;
     std::vector<std::string> rows;
 };
@@ -56,7 +56,7 @@ bool android_set_party(int field, int repair_session, int repair_owner, const st
                        const std::vector<std::string>& bags, const std::vector<std::string>& psynergy,
                        const std::vector<std::string>& status, const std::vector<std::string>& djinn_names,
                        const std::vector<int>& shortcut_words, const std::vector<std::string>& shortcut_names,
-                       const std::vector<std::string>& recovery_text, const CompanionShopWeapon& weapon);
+                       const std::vector<std::string>& recovery_text, const CompanionShopOffer& offer);
 void android_set_djinn_preview(int field, int ticket, const std::vector<std::string>& changes);
 // The Map header offers destination pickers or ends guidance. A picker sends Back followed by its rows.
 struct CompanionMapMenu {
@@ -84,7 +84,7 @@ bool android_set_companion_skin(const std::uint8_t* tiles, const std::uint8_t* w
 union SDL_Event;
 // Companion gestures travel on SDL's event queue to the owning game pump.
 struct CompanionPartyRequest {
-    enum { WholeParty = 8, Field = 9, OwnGear = 10, ShortcutL = 11, ShortcutR = 12, Repair = 13, BuyWeapon = 14 };
+    enum { WholeParty = 8, Field = 9, OwnGear = 10, ShortcutL = 11, ShortcutR = 12, Repair = 13, BuyEquipment = 14 };
     static bool shortcut_target(int target) { return target == ShortcutL || target == ShortcutR; }
     int field = 0, member = -1, target = -1;
     int order_slot = -1, target_order_slot = -1;
