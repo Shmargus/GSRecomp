@@ -2,6 +2,7 @@
 #include "world_map_source.h"
 #include "../../shared_game/companion_map.h"
 #include "tla_flat_map.h"
+#include "tla_companion_dehkan.h"
 #include "tla_world_climates.h"
 
 namespace gsr::companion_map::tla {
@@ -99,13 +100,18 @@ inline const Game& profile() {
         {9844, 8838}, {9844, 8826}, {9957, 8713}, {10003, 8713}, {10070, 8646}, {10097, 8646},
         {10126, 8618}, {10137, 8618}, {10137, 8589}};
     static constexpr WorldEntrance entrances[] = {{21, 1, 4, temple}, {23, 3, 90, shrine}};
-    static constexpr PuzzleCrossing puzzles[] = {{23, 3}, {25, 5}, {28, 2}, {29, 2}};
+    // World entry applies these story-dependent replacements to the identity
+    // grid (02008E82..02008EC6). Each source coordinate selects a 16-cell piece.
+    static constexpr WorldPieceChange changes[] = {
+        {0x190f, 18 * 32 + 21, 15 * 32}, {0x1a21, 16 * 32 + 13, 14 * 32},
+        {0x1a21, 16 * 32 + 14, 14 * 32 + 1}
+    };
     static const Game game{tla_flat_map::kWidth, tla_flat_map::kHeight,
         0x0300006Cu, 0x18A, 0x02000454u,
         tla_rom::version() == tla_rom::Version::English ? 0xE58u : 0x1025u,
         0x8682, project, load, chest_actors, TLA_ROM(0x08680000u), DoorGrid::SeparateHeight, daila, entrances,
         {10147, 8304}, true, []() -> gbarecomp::WorldMapSource& { static WorldMapSource source; return source; },
-        TLA_ROM(0x080F1140u), puzzles,
+        {0x197, changes}, TLA_ROM(0x080F1140u), puzzles,
         0x020004B6u, 0x02000000u + tla_flat_map::kFileSwitch, foot_masks, TlaWorldClimates::set_of};
     return game;
 }

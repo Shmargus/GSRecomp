@@ -195,10 +195,11 @@ public class GameActivity extends CompanionActivity {
     }
 
     public void setCompanionDisplay(boolean fps, boolean sharp, boolean sharpLocked, boolean vsync,
-                                    int mode, int aspect, boolean aspectEnabled, String[] modes, String[] aspects) {
+                                    int mode, int aspect, boolean aspectEnabled, boolean puzzleHints,
+                                    String[] modes, String[] aspects) {
         runOnUiThread(() -> {
             displayState = new CompanionSettingsView.DisplayState(fps, sharp, sharpLocked, vsync,
-                    mode, aspect, aspectEnabled, modes, aspects);
+                    mode, aspect, aspectEnabled, puzzleHints, modes, aspects);
             if (companionView != null) companionView.display(displayState);
         });
     }

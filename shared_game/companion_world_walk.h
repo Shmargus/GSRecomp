@@ -51,7 +51,8 @@ struct WorldSearch {
     std::unordered_map<int, Back> visited;
     std::vector<Point> path;
     int side = 0;
-    Point end, origin;
+    Point end, origin, alternate;
+    int start_cell = -1;
     bool finished = false, explore = false;
 
     int cell_at(Point p) const { return p.y / 8 * side + p.x / 8; }
@@ -60,14 +61,21 @@ struct WorldSearch {
         const int x = std::abs(p.x - end.x) / 8, z = std::abs(p.y - end.y) / 8;
         return 10 * std::max(x, z) + 4 * std::min(x, z);
     }
-    void start(int tiles, Point from, Point target) {
+    void start(int tiles, Point from, Point target, Point other = {}) {
         *this = {};
         side = tiles * 2;
         end = target;
         origin = from;
-        const int cell = cell_at(from);
-        visited.emplace(cell, Back{-1, 0, -1});
-        frontier.push({cell, 0, estimate(from)});
+        alternate = other;
+        seed();
+    }
+    void seed() {
+        for (Point p : {origin, alternate}) {
+            if (p.x < 0 || p.y < 0 || p.x >= side * 8 || p.y >= side * 8) continue;
+            const int cell = cell_at(p);
+            visited.emplace(cell, Back{-1, 0, -1});
+            frontier.push({cell, 0, estimate(p)});
+        }
     }
     void entrance(Point point, int landing) {
         if (point.x < 0 || point.y < 0) return;
@@ -91,6 +99,7 @@ struct WorldSearch {
             } else path.push_back(center(at));
             after = at;
         }
+        start_cell = after;
         std::reverse(path.begin(), path.end());
         if (through < 0) path.push_back(end);
         finished = true;
@@ -133,7 +142,8 @@ struct WorldSearch {
             // Stepping onto an active walk-on takes the party off the road.
             // A placement can be right beside its own trigger on departure.
             if ((crossing || first != last) && visited.at(n.cell).exit < 0 &&
-                (std::abs(p.x - origin.x) + std::abs(p.y - origin.y) > 12)) continue;
+                (std::abs(p.x - origin.x) + std::abs(p.y - origin.y) > 12) &&
+                (alternate.x < 0 || std::abs(p.x - alternate.x) + std::abs(p.y - alternate.y) > 12)) continue;
             for (int dz : {-8, 0, 8}) for (int dx : {-8, 0, 8}) {
                 if (!dx && !dz) continue;
                 const Point next{p.x + dx, p.y + dz};
@@ -151,9 +161,7 @@ struct WorldSearch {
             // footpath. Its live floor decides when a doorway is reachable.
             explore = true;
             visited.clear();
-            const int cell = cell_at(origin);
-            visited.emplace(cell, Back{-1, 0, -1});
-            frontier.push({cell, 0, estimate(origin)});
+            seed();
         } else finished = true;
     }
 };

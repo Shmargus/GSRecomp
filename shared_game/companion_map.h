@@ -4,6 +4,7 @@
 #include "android_display.h"
 #include "companion_treasure.h"
 #include "companion_junctions.h"
+#include "companion_field_puzzle.h"
 #include "companion_town_map.h"
 #include "companion_world_walk.h"
 #include "gba_bus.h"
@@ -32,9 +33,11 @@ struct WorldEntrance {
     unsigned room, door, visit_id; // native world-chart location, which can differ from the room key
     std::span<const Point> approach; // from the town gate to the walk-on trigger, in world units
 };
-// A surveyed puzzle crossing can require climbing or moving an object
-// between disconnected ground components on the same floor.
-struct PuzzleCrossing { unsigned room, route; };
+struct WorldPieceChange { unsigned gate, cell, piece; };
+struct RoadAtlas {
+    unsigned directory_file;
+    std::span<const WorldPieceChange> changes;
+};
 struct Game {
     int width, height;
     unsigned field_slot, scene_offset, actor_slot, area_text;
@@ -49,6 +52,7 @@ struct Game {
     Point town_trigger;
     bool keeper_faces_left;
     gbarecomp::WorldMapSource& (*world_source)();
+    RoadAtlas roads;
     unsigned world_icons = 0;
     std::span<const PuzzleCrossing> puzzles{};
     unsigned ship_flag = 0;

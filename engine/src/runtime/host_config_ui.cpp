@@ -301,7 +301,8 @@ void apply_pending_menu_art() {
              ui_text("Recover"), ui_text("Wounded"), ui_text("Downed"), ui_text("PP recovery"),
              ui_text("One ally"), ui_text("Use"), ui_text("No recovery available"),
              ui_text("Live map"), ui_text("Browse doorways"), ui_text("Show all"),
-             ui_text("Equipment"), ui_text("Attack"), ui_text("Defense"), ui_text("Repair"), ui_text("Coins")});
+             ui_text("Equipment"), ui_text("Attack"), ui_text("Defense"), ui_text("Repair"), ui_text("Coins"),
+             ui_text("Field puzzle hints")});
 #endif
     g_menu_art_ready = upload_menu_texture(tiles.data(), palette.data());
     auto palette_color = [&](int i) {

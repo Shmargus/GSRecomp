@@ -13,6 +13,7 @@ namespace gbarecomp {
 // The keys both games use, so their files read the same.
 inline constexpr const char* kOptionEncounterRate = "EncounterRate";
 inline constexpr const char* kOptionBattleSpeed = "BattleSpeed";
+inline constexpr const char* kOptionFieldPuzzleHints = "FieldPuzzleHints";
 inline constexpr const char* kOptionFieldPsynergy = "FieldPsynergy";
 inline constexpr const char* kOptionExpMultiplier = "ExpMultiplier";
 inline constexpr const char* kOptionCoinMultiplier = "CoinMultiplier";

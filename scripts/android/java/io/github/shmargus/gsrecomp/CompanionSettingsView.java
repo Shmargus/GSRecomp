@@ -22,6 +22,7 @@ final class CompanionSettingsView extends CompanionScrollView {
     private static native void requestVolume(int percent);
     private static native void toggleMute();
     private static native void openSettingsMenu();
+    private static native void setFieldPuzzleHints(boolean enabled);
 
     // Native command order in android_display.cpp.
     private enum Control { Fps, Sharp, Vsync, Mode, Aspect }
@@ -36,12 +37,12 @@ final class CompanionSettingsView extends CompanionScrollView {
     }
 
     static final class DisplayState {
-        final boolean fps, sharp, sharpLocked, vsync, aspectEnabled;
+        final boolean fps, sharp, sharpLocked, vsync, aspectEnabled, puzzleHints;
         final int mode, aspect;
         final String[] modes, aspects;
 
         DisplayState(boolean fps, boolean sharp, boolean sharpLocked, boolean vsync,
-                     int mode, int aspect, boolean aspectEnabled, String[] modes, String[] aspects) {
+                     int mode, int aspect, boolean aspectEnabled, boolean puzzleHints, String[] modes, String[] aspects) {
             this.fps = fps;
             this.sharp = sharp;
             this.sharpLocked = sharpLocked;
@@ -49,6 +50,7 @@ final class CompanionSettingsView extends CompanionScrollView {
             this.mode = mode;
             this.aspect = aspect;
             this.aspectEnabled = aspectEnabled;
+            this.puzzleHints = puzzleHints;
             this.modes = modes;
             this.aspects = aspects;
         }
@@ -64,7 +66,7 @@ final class CompanionSettingsView extends CompanionScrollView {
     private DisplayState state;
     private final TextView level;
     private final SeekBar slider;
-    private final CheckBox mute;
+    private final CheckBox mute, puzzleHints;
     private int appliedVolume = -1;
     private int sizeRowWidth;
     private boolean tracking, cancelled;
@@ -161,6 +163,7 @@ final class CompanionSettingsView extends CompanionScrollView {
         sizes.addView(sizeButtons, -1, -2);
         links = column(c);
         rows.addView(links);
+        puzzleHints = checkbox(links, skin.fieldPuzzleHints, this::savePuzzleHints);
         button(links, skin.display, () -> navigate.accept(Page.Display));
         button(links, skin.settingsMenu, CompanionSettingsView::openSettingsMenu);
         display = column(c);
@@ -173,6 +176,10 @@ final class CompanionSettingsView extends CompanionScrollView {
         choices = column(c);
         rows.addView(choices);
         page(Page.Root);
+    }
+
+    private void savePuzzleHints() {
+        setFieldPuzzleHints(puzzleHints.isChecked());
     }
 
     private static LinearLayout column(Context c) {
@@ -252,6 +259,8 @@ final class CompanionSettingsView extends CompanionScrollView {
     }
 
     void showDisplay(DisplayState value) {
+        enabled(puzzleHints, value != null);
+        if (value != null) puzzleHints.setChecked(value.puzzleHints);
         showSizes(value);
         // The selected button can change without resizing. Remeasure the
         // heading too so a stacked list always names the current mode.

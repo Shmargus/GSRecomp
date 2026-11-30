@@ -4271,7 +4271,8 @@ HostWindow::Events HostWindow::pump() {
             b->fps_readout, b->integer_scale, b->cfg.sharp_pixels_locked(), b->vsync,
             b->fixed_view_mode, b->cfg.display_mode_count(),
             std::clamp(b->aspect, 0, b->cfg.display_aspect_count() - 1),
-            b->cfg.display_aspect_count(), b->cfg.can_change_aspect()
+            b->cfg.display_aspect_count(), b->cfg.can_change_aspect(),
+            game_option_get(kOptionFieldPuzzleHints, 0) != 0
         };
         if (b->companion_display != display) {
             std::vector<std::string> modes, aspects;

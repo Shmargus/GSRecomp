@@ -15,6 +15,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -52,6 +53,12 @@ public:
     bool update(const std::uint8_t* ewram, std::size_t ewram_bytes,
                 const std::uint8_t* iwram, std::size_t iwram_bytes,
                 const std::uint8_t* rom, std::size_t rom_bytes);
+
+    // Decode a field guide's off-screen world from the cartridge loader's
+    // piece grid and tile entries. Live rendering uses update() to validate
+    // its ring before displaying the same data.
+    bool unpack_grid(std::uint32_t directory, std::span<const std::uint8_t> grid,
+                     std::span<const std::uint8_t> entries, const std::uint8_t* rom, std::size_t rom_bytes);
 
     bool valid() const { return valid_; }
     // Changes whenever tiles() changes, so a caller uploads only then.

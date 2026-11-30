@@ -129,7 +129,7 @@ bool android_companion_back();
 struct CompanionDisplayState {
     bool show_fps, sharp_pixels, sharp_locked, vsync;
     int mode, mode_count, aspect, aspect_count;
-    bool aspect_enabled;
+    bool aspect_enabled, puzzle_hints;
     bool operator==(const CompanionDisplayState&) const = default;
 };
 bool android_set_companion_display(const CompanionDisplayState& state,

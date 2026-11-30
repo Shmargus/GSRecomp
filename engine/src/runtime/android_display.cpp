@@ -9,6 +9,7 @@
 // bounds change (rotation, a folding phone), which SDL reads natively.
 #include "android_display.h"
 #include "android_menu.h"
+#include "game_options.h"
 #include "host_config_ui.h"
 
 #include <SDL.h>
@@ -242,7 +243,7 @@ namespace {
 // The launcher loads the game engine in the same process. Both use the
 // same SDL queue, even though Java calls into libmain and the game pumps
 // events in its own library. Other SDL_USEREVENT producers use code zero.
-enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleTarget, PartyGive, PartyDjinni, PartyTransfer, PartyReorder, BrowseMap, SetDjinnShowAll, BrowseTreasure, TownChoice };
+enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleTarget, PartyGive, PartyDjinni, PartyTransfer, PartyReorder, BrowseMap, SetDjinnShowAll, BrowseTreasure, TownChoice, SetPuzzleHints };
 
 void push_command(int command, jint value = 0) {
     SDL_Event event{};
@@ -486,6 +487,11 @@ int android_take_battle_target() {
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_io_github_shmargus_gsrecomp_CompanionSettingsView_setFieldPuzzleHints(JNIEnv*, jclass, jboolean enabled) {
+    push_command(SetPuzzleHints, enabled ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_io_github_shmargus_gsrecomp_CompanionSettingsView_openSettingsMenu(JNIEnv*, jclass) {
     push_command(android_menu::kOpenSettingsEvent);
 }
@@ -532,6 +538,9 @@ bool android_take_display_event(const SDL_Event& event, gbarecomp::ConfigUiState
     if (event.type != SDL_USEREVENT) return false;
     const int value = static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data1));
     switch (event.user.code) {
+        case SetPuzzleHints:
+            gbarecomp::game_option_set(gbarecomp::kOptionFieldPuzzleHints, value != 0);
+            return true;
         case ToggleFps: st.show_fps = !st.show_fps; break;
         case ToggleSharp:
             if (st.sharp_pixels_locked()) return true;
@@ -549,13 +558,13 @@ bool android_take_display_event(const SDL_Event& event, gbarecomp::ConfigUiState
 bool android_set_companion_display(const CompanionDisplayState& st,
                                    const std::vector<std::string>& modes,
                                    const std::vector<std::string>& aspects) {
-    return companion_call("setCompanionDisplay", "(ZZZZIIZ[Ljava/lang/String;[Ljava/lang/String;)V",
+    return companion_call("setCompanionDisplay", "(ZZZZIIZZ[Ljava/lang/String;[Ljava/lang/String;)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto type = env->FindClass("java/lang/String");
             auto sizes = type ? strings(env, type, modes) : nullptr;
             auto ratios = sizes ? strings(env, type, aspects) : nullptr;
             if (ratios) env->CallVoidMethod(activity, method, st.show_fps, st.sharp_pixels,
-                st.sharp_locked, st.vsync, st.mode, st.aspect, st.aspect_enabled, sizes, ratios);
+                st.sharp_locked, st.vsync, st.mode, st.aspect, st.aspect_enabled, st.puzzle_hints, sizes, ratios);
         });
 }
 

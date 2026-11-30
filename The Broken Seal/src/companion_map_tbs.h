@@ -3,6 +3,7 @@
 #include "../../shared_game/companion_map.h"
 #include "../../shared_game/rom_unpack.h"
 #include "rom_version.h"
+#include "companion_goma.h"
 
 namespace gsr::companion_map::tbs {
 // The R chart maps the eastern 4096 world units onto its 240 columns.
@@ -65,10 +66,13 @@ inline const Game& profile() {
         {6268, 1548}, {6280, 1536}, {6280, 1416}, {6296, 1399}, {6296, 1378}, {6310, 1364},
         {6310, 1324}, {6408, 1325}, {6424, 1325}, {6424, 1311}};
     static constexpr WorldEntrance entrances[] = {{106, 1, 35, lunpa}, {25, 1, 6, goma}};
+    // World entry overlay: until flag 090A, install piece 108 at cell 3B.
+    static constexpr WorldPieceChange changes[] = {{0x090a, 0x3b, 0x108}};
     static const Game game{240, 160, gs::ram(0x03001EBCu), 0x19E, 0x02000434u,
         gs::rom_version() == gs::RomVersion::Usa ? 0x99Bu : 0xBDFu, 0x0682,
         project, load, chest_actors, gs::rom(0x08320000u), DoorGrid::PackedHeight, vault, entrances,
-        {5848, 1596}, false, []() -> gbarecomp::WorldMapSource& { static WorldMapSource source; return source; }};
+        {5848, 1596}, false, []() -> gbarecomp::WorldMapSource& { static WorldMapSource source; return source; },
+        {0xd4, changes}, 0, puzzles};
     return game;
 }
 inline void update(gba::GbaBus& bus) {
