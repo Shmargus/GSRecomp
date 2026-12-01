@@ -28,7 +28,10 @@
 
 # Working notes, status notes and collection docs stay on disk only.
 /AGENTS.md
+/GEMINI.md
 /STATUS.md
+/TODO.md
+/.gemini/
 /docs/
 /.claude/
 .claude/settings.local.json
