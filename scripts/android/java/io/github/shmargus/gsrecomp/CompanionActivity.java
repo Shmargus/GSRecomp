@@ -6,7 +6,9 @@ import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
+import android.os.Build;
 import android.os.Bundle;
+import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.Display;
 import android.view.View;
@@ -14,6 +16,7 @@ import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.WindowManager;
 import android.widget.RelativeLayout;
+import android.widget.Toast;
 
 import androidx.core.graphics.Insets;
 import androidx.core.util.Consumer;
@@ -26,22 +29,24 @@ import androidx.window.layout.WindowInfoTracker;
 import androidx.window.layout.WindowLayoutInfo;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.Set;
+import java.util.TreeMap;
 
 // Places a companion beside the SDL surface or on a selected presentation display.
 abstract class CompanionActivity extends GsrActivity implements DisplayManager.DisplayListener {
     protected static final String TAG = "GSRecomp";
-    // Listen for removal throughout the activity, even while its windows are paused.
-    // Display IDs identify a current attachment, never a saved player preference.
     private DisplayManager displays;
     private boolean resumed;
-    private boolean automatic = true;
-    private Integer selectedDisplay;
+    private CompanionChoice choice = CompanionChoice.AUTOMATIC;
+    private int lastDisplay = Display.INVALID_DISPLAY; // Where this activity last placed a presentation.
     private AlertDialog picker;
     private Set<Integer> pickerTargets;
-    private Presentation companion;
+    // The attached companion, and its window when that is a presentation.
     private CompanionMenu menuPane;
+    private Presentation companion;
+    private boolean displayChanged; // Since the presentation was built.
+    private int companionDensity;
+    private final Runnable retry = this::reconcileDisplays;
     private boolean companionRequested;
     protected abstract View createCompanionContent(Context context);
     protected boolean canUsePane(Rect bounds) { return !bounds.isEmpty(); }
@@ -55,7 +60,7 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
     private boolean layoutReported;
     private final Consumer<WindowLayoutInfo> layoutListener = this::onWindowLayout;
     private final ViewTreeObserver.OnGlobalLayoutListener contentListener = () -> {
-        if (automatic && hinge != null) reconcileDisplays();
+        if (choice.mode != CompanionChoice.Mode.Single && hinge != null) reconcileDisplays();
     };
 
     private void onWindowLayout(WindowLayoutInfo layout) {
@@ -98,7 +103,7 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
         if (mBrokenLibraries) return;
 
         displays = getSystemService(DisplayManager.class);
-        displays.registerDisplayListener(this, null);
+        displays.registerDisplayListener(this, null); // For the whole activity, even while paused.
     }
 
     @Override
@@ -106,6 +111,7 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
         super.onResume();
         if (displays == null) return;
         resumed = true;
+        setChoice(CompanionChoice.load(this, choice)); // Another activity can have changed it.
         if (mLayout != null) mLayout.getViewTreeObserver().addOnGlobalLayoutListener(contentListener);
         reconcileDisplays();
     }
@@ -122,26 +128,33 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
         reconcileDisplays();
     }
 
-    @Override public void onDisplayAdded(int id) { attachmentChanged(id); }
-    @Override public void onDisplayChanged(int id) { reconcileDisplays(); }
-    @Override public void onDisplayRemoved(int id) { attachmentChanged(id); }
+    @Override public void onDisplayAdded(int id) { attachmentChanged(); }
+    @Override public void onDisplayChanged(int id) {
+        displayChanged = true;
+        reconcileDisplays();
+    }
+    @Override public void onDisplayRemoved(int id) { attachmentChanged(); }
 
-    private void attachmentChanged(int id) {
-        if (selectedDisplay != null && selectedDisplay == id) selectedDisplay = null;
-        if (companion != null && companion.getDisplay().getDisplayId() == id) dismissCompanion();
+    private void attachmentChanged() {
         dismissPicker(); // Its rows referred to the previous set of attachments.
         reconcileDisplays();
     }
 
-    private LinkedHashMap<Integer, Display> candidates(Display host) {
-        LinkedHashMap<Integer, Display> candidates = new LinkedHashMap<>();
+    // In the order they were attached, as Android numbers displays.
+    private TreeMap<Integer, Display> attachedDisplays(Display host) {
+        TreeMap<Integer, Display> attached = new TreeMap<>();
         for (Display display : displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)) {
-            if (display.getDisplayId() != host.getDisplayId() && display.isValid()
-                    && display.getState() == Display.STATE_ON) {
-                candidates.put(display.getDisplayId(), display);
-            }
+            if (display.getDisplayId() != host.getDisplayId() && display.isValid())
+                attached.put(display.getDisplayId(), display);
         }
-        return candidates;
+        return attached;
+    }
+
+    // A panel stays attached while it sleeps, and can wake after its activity resumes.
+    private static TreeMap<Integer, Display> onDisplays(TreeMap<Integer, Display> attached) {
+        TreeMap<Integer, Display> on = new TreeMap<>(attached);
+        on.values().removeIf(display -> display.getState() != Display.STATE_ON);
+        return on;
     }
 
     // SDL delivers the native menu and chooser commands on the UI thread.
@@ -166,25 +179,39 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
         if (resumed && host != null && picker == null) showPicker(host);
     }
 
+    private void setChoice(CompanionChoice next) {
+        if (next != choice) lastDisplay = Display.INVALID_DISPLAY; // Automatic starts afresh.
+        choice = next;
+    }
+
     private void showPicker(Display host) {
-        LinkedHashMap<Integer, Display> choices = candidates(host);
-        ArrayList<Integer> ids = new ArrayList<>(choices.keySet());
-        pickerTargets = choices.keySet();
+        TreeMap<Integer, Display> attached = attachedDisplays(host), on = onDisplays(attached);
+        Display chosen = choice.find(attached.values());
+        ArrayList<CompanionChoice> choices = new ArrayList<>();
         ArrayList<String> labels = new ArrayList<>();
+        choices.add(CompanionChoice.AUTOMATIC);
         labels.add("Automatic");
+        choices.add(CompanionChoice.SINGLE);
         labels.add("Single screen");
-        int checked = automatic ? 0 : 1;
-        for (Display display : choices.values()) {
-            int id = display.getDisplayId();
-            if (selectedDisplay != null && selectedDisplay == id) checked = labels.size();
-            labels.add(display.getName() + " (" + id + ")");
+        int checked = choice.mode.ordinal();
+        for (Display display : on.values()) {
+            if (display == chosen) checked = choices.size();
+            choices.add(CompanionChoice.screen(display));
+            labels.add(display.getName() + " (" + display.getDisplayId() + ")");
         }
+        if (choice.mode == CompanionChoice.Mode.Screen && !on.containsValue(chosen)) {
+            checked = choices.size();
+            choices.add(choice);
+            labels.add(choice.name + " (not available)");
+        }
+        pickerTargets = on.keySet();
         picker = new AlertDialog.Builder(this)
                 .setTitle("Companion screen")
                 .setSingleChoiceItems(labels.toArray(new String[0]), checked, (dialog, row) -> {
                     if (dialog != picker) return;
-                    automatic = row == 0;
-                    selectedDisplay = row < 2 ? null : ids.get(row - 2);
+                    setChoice(choices.get(row));
+                    if (!choice.save(this))
+                        Toast.makeText(this, "Could not save the companion screen", Toast.LENGTH_LONG).show();
                     dismissPicker();
                     reconcileDisplays(); // Validate against the live host and eligible outputs.
                 })
@@ -209,40 +236,64 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
     private void reconcileDisplays() {
         if (!resumed) return;
         if (!companionRequested) {
-            clearPanes();
-            dismissCompanion();
+            detachCompanion();
             return;
         }
         Display host = getWindow().getDecorView().getDisplay();
         if (host == null) return; // Initial resume can precede decor attachment.
 
-        LinkedHashMap<Integer, Display> candidates = candidates(host);
-        if (picker != null && !candidates.keySet().equals(pickerTargets)) dismissPicker();
-        if (automatic) {
-            // The first fold report can arrive after resume. Avoid flashing a
-            // presentation on another screen while the two panes are measured.
+        TreeMap<Integer, Display> attached = attachedDisplays(host), on = onDisplays(attached);
+        if (picker != null && !on.keySet().equals(pickerTargets)) dismissPicker();
+        Display chosen = choice.find(attached.values());
+        // A chosen screen that is off leaves a companion working elsewhere alone.
+        if (chosen != null && !on.containsValue(chosen) && menuPane != null && !companionIsOn(chosen)) chosen = null;
+        if (chosen == null && choice.mode != CompanionChoice.Mode.Single) {
+            // Automatic, or the chosen screen is away. The first fold report
+            // can arrive after resume. Avoid flashing a presentation on
+            // another screen while the two panes are measured.
             if (!layoutReported || (hinge != null && !mLayout.isLaidOut())) return;
             if (hinge != null && showPanes()) return;
+            // Stay put when another display arrives.
+            chosen = attached.get(lastDisplay);
+            if (chosen == null && !on.isEmpty()) chosen = on.firstEntry().getValue();
         }
-        clearPanes();
-        Display target = candidates.get(selectedDisplay);
-        if (target == null) selectedDisplay = null;
-        if (automatic && candidates.size() == 1) target = candidates.values().iterator().next();
-        Log.d(TAG, part() + " host=" + host.getDisplayId() + " eligible companions=" + candidates.keySet()
-                + " mode=" + (automatic ? "automatic" : target == null ? "single" : "selected " + selectedDisplay));
-        if (target == null) {
-            dismissCompanion();
+        // A panel can wake after the activity resumes. Wait for it instead of flashing elsewhere.
+        Display target = on.containsValue(chosen) ? chosen : null;
+        // A panel can still be changing density as it wakes, and its views are not always told.
+        if (target != null && companionIsOn(target) && companion.isShowing()
+                && metrics(target).densityDpi == companionDensity) {
+            lastDisplay = target.getDisplayId();
             return;
         }
-        if (companion != null && companion.isShowing()
-                && companion.getDisplay().getDisplayId() == target.getDisplayId()) return;
-        dismissCompanion();
+        Log.d(TAG, part() + " host=" + host.getDisplayId() + " eligible companions=" + on.keySet()
+                + " choice=" + choice + " target=" + (target == null ? "none" : target.getDisplayId()));
+        detachCompanion();
+        if (target == null) return;
         try {
             showCompanion(target);
         } catch (WindowManager.InvalidDisplayException | WindowManager.BadTokenException e) {
-            companionDetached();
+            detachCompanion();
             Log.w(TAG, "Cannot show companion on display=" + target.getDisplayId(), e);
         }
+    }
+
+    private static DisplayMetrics metrics(Display display) {
+        DisplayMetrics metrics = new DisplayMetrics();
+        display.getMetrics(metrics);
+        return metrics;
+    }
+
+    // Before Android 12 a presentation cancels itself unless it matches its display.
+    private static boolean canShow(Presentation window, Display display) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return true;
+        DisplayMetrics now = metrics(display), built = window.getResources().getDisplayMetrics();
+        return now.widthPixels == built.widthPixels && now.heightPixels == built.heightPixels
+                && now.density == built.density && now.densityDpi == built.densityDpi
+                && now.xdpi == built.xdpi && now.ydpi == built.ydpi;
+    }
+
+    private boolean companionIsOn(Display display) {
+        return companion != null && companion.getDisplay().getDisplayId() == display.getDisplayId();
     }
 
     private boolean showPanes() {
@@ -279,7 +330,7 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
         }
         if (game.isEmpty() || !canUsePane(other)) return false;
         if (fullscreenParams == null) {
-            dismissCompanion();
+            detachCompanion();
             fullscreenParams = mSurface.getLayoutParams();
             menuPane = new CompanionMenu(createCompanionContent(this));
             mLayout.addView(menuPane);
@@ -302,41 +353,46 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
         child.setLayoutParams(params);
     }
 
-    private void clearPanes() {
-        if (fullscreenParams == null) return;
-        mLayout.removeView(menuPane);
-        menuPane = null;
-        companionDetached();
-        mSurface.setLayoutParams(fullscreenParams);
-        fullscreenParams = null;
-    }
-
     private void showCompanion(Display display) {
+        companionDensity = metrics(display).densityDpi;
         Presentation window = new Presentation(this, display);
+        if (!canShow(window, display)) {
+            // It shares the last one's resources until those are collected.
+            View decor = getWindow().getDecorView();
+            decor.removeCallbacks(retry);
+            decor.postDelayed(retry, 1000);
+            return;
+        }
         window.getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
-        CompanionMenu menu = new CompanionMenu(createCompanionContent(window.getContext()));
-        window.setContentView(menu);
+        displayChanged = false;
+        menuPane = new CompanionMenu(createCompanionContent(window.getContext()));
+        companion = window;
+        window.setContentView(menuPane);
         window.setOnDismissListener(dialog -> {
-            if (companion == window) {
-                companion = null;
-                menuPane = null;
-                companionDetached();
-            }
             Log.i(TAG, "Companion dismissed display=" + display.getDisplayId());
+            if (companion != window) return;
+            detachCompanion();
+            if (displayChanged) reconcileDisplays(); // It cancelled itself.
         });
         window.show();
-        companion = window;
-        menuPane = menu;
+        lastDisplay = display.getDisplayId();
         Log.i(TAG, "Companion attached display=" + display.getDisplayId());
     }
 
-    private void dismissCompanion() {
-        if (companion != null) {
-            companion.dismiss();
-            companion = null;
-            menuPane = null;
-            companionDetached();
+    // Every detach ends here, so the view, its window and the host surface change together.
+    private void detachCompanion() {
+        if (menuPane == null) return;
+        Presentation window = companion;
+        companion = null;
+        if (window != null) {
+            window.dismiss();
+        } else {
+            mLayout.removeView(menuPane);
+            mSurface.setLayoutParams(fullscreenParams);
+            fullscreenParams = null;
         }
+        menuPane = null;
+        companionDetached();
     }
 
     private void stopCompanion() {
@@ -344,8 +400,7 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
         resumed = false;
         dismissPicker();
         if (mLayout != null) mLayout.getViewTreeObserver().removeOnGlobalLayoutListener(contentListener);
-        clearPanes();
-        dismissCompanion();
+        detachCompanion();
     }
 
     @Override
