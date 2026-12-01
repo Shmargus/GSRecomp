@@ -24,6 +24,8 @@
 #include <unistd.h>
 #endif
 #ifdef __ANDROID__
+#include <SDL_system.h>
+#include "android_file_picker.h"
 #include "android_host.h"
 #endif
 
@@ -160,11 +162,19 @@ inline bool pick(SDL_Window* window, const fs::path& folder, int choice, int lan
     selected = filename.data();
     return true;
 #elif defined(__ANDROID__)
-    // The system file picker copies the file into the collection; the
-    // caller checks it and imports it as the PC launcher does.
+    // Android TV (or devices without ACTION_OPEN_DOCUMENT) uses the in-app
+    // remote/controller-navigable file browser; phones use the system picker.
+    const fs::path copy = gsr_android::storage_root() / "local" / kind.android_copy;
+    const bool has_picker = gsr_android::has_system_file_picker();
+    if (SDL_IsAndroidTV() || !has_picker) {
+        const fs::path picked = android_file_picker::pick(
+            window, title, kind.extensions, folder, copy, has_picker);
+        if (picked.empty()) return false;
+        selected = picked;
+        return true;
+    }
     (void)window;
     (void)folder;
-    const fs::path copy = gsr_android::storage_root() / "local" / kind.android_copy;
     const std::string picked = gsr_android::pick_file(title, copy);
     if (picked.empty()) return false;
     selected = fs::path(picked);

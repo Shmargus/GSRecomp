@@ -954,8 +954,11 @@ void draw_controls_page(ConfigUiState* st) {
         if (setting_checkbox("Hide menu button", &st->hide_touch_menu))
             st->video_changed = true;
         caption("Double-tap empty space to show the hidden menu button briefly.");
-        if (setting_checkbox("Show speed-up button", &st->touch_fast_forward))
+        bool hide_speed_up = !st->touch_fast_forward;
+        if (setting_checkbox("Hide speed-up button", &hide_speed_up)) {
+            st->touch_fast_forward = !hide_speed_up;
             st->video_changed = true;
+        }
         caption("The >> button switches Fast Forward on and off.");
         if (native_button("Place on-screen buttons")) {
             touch_controls_begin_placing();
@@ -2033,8 +2036,13 @@ bool config_ui_handle_event(const SDL_Event* e, bool quit_modal) {
 
     if (!quit_modal && g_visible && g_capture == Capture::None &&
         !config_ui_text_input_active() &&
-        e->type == SDL_CONTROLLERBUTTONDOWN &&
-        e->cbutton.button == SDL_CONTROLLER_BUTTON_B &&
+        ((e->type == SDL_CONTROLLERBUTTONDOWN &&
+          e->cbutton.button == SDL_CONTROLLER_BUTTON_B)
+#if defined(__ANDROID__)
+         || (e->type == SDL_KEYDOWN && e->key.repeat == 0 &&
+             e->key.keysym.sym == SDLK_AC_BACK)
+#endif
+        ) &&
         !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
         config_ui_set_visible(false);
         return true;
@@ -2047,6 +2055,7 @@ bool config_ui_handle_event(const SDL_Event* e, bool quit_modal) {
     // jump by the window scale. So give ImGui the same real position it reads
     // between drags.
     SDL_Event event = *e;
+    touch_ui::normalize_android_nav_key(event);
     if (event.type == SDL_MOUSEMOTION && g_window &&
         event.motion.windowID == SDL_GetWindowID(g_window)) {
         int global_x = 0, global_y = 0, window_x = 0, window_y = 0;

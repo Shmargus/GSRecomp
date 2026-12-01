@@ -10,6 +10,7 @@
 #include <cstdio>
 
 #include "gl_platform.h"
+#include "gpu_surface.h"
 #include "temporal_blend.h"
 #include "mali_capture.h"
 #include "gpu_timing.h"
@@ -23,10 +24,6 @@ namespace {
 
 bool mali_enabled() {
     static const bool enabled = env_flag("GSR_MALI_TEST");
-    return enabled;
-}
-bool mali_direct_window() {
-    static const bool enabled = env_flag("GSR_MALI_DIRECT_WINDOW");
     return enabled;
 }
 std::string capture_dir;
@@ -371,7 +368,7 @@ bool render(SDL_Renderer* renderer, const GpuPresentFrame& frame,
     if (!init()) return false;
     const int index = std::clamp(blend_index, 0, kTemporalBlendItemCount - 1);
     if (index != 0 && !ensure_history(frame.width, frame.height)) return false;
-    const bool direct_to_window = !to_finished && mali_direct_window();
+    const bool direct_to_window = !to_finished && gpu_mali_direct_window();
     // The blend, overlay and colours run once per frame pixel into the
     // finished picture; the window then only scales it. Running them per
     // window pixel did the same work 16 times over at 1920x1200 (measured on
@@ -555,11 +552,12 @@ void mali_capture_window(SDL_Window* window) {
     if (auto* f = std::fopen((capture_dir + "/mali-gpu.txt").c_str(), "w")) {
         std::fprintf(f, "trigger_frame=%llu present_frame=%llu\nfield_saved=%d finished_saved=%d window_saved=%d\n",
                      trigger_frame, runtime_current_frame(), field_saved, finished_saved, window_saved);
-        std::fprintf(f, "mali_toggles safe_gl=%d direct_window=%d direct_blend=%d simple_shaders=%d\n",
-                     env_flag("GSR_MALI_SAFE_GL") ? 1 : 0,
-                     mali_direct_window() ? 1 : 0,
-                     env_flag("GSR_MALI_DIRECT_BLEND") ? 1 : 0,
-                     env_flag("GSR_MALI_SIMPLE_SHADERS") ? 1 : 0);
+        std::fprintf(f, "mali_gpu=%d mali_toggles safe_gl=%d direct_window=%d direct_blend=%d simple_shaders=%d\n",
+                     gpu_is_mali() ? 1 : 0,
+                     gpu_mali_safe_gl() ? 1 : 0,
+                     gpu_mali_direct_window() ? 1 : 0,
+                     gpu_mali_direct_blend() ? 1 : 0,
+                     gpu_mali_simple_shaders() ? 1 : 0);
         std::fprintf(f, "distinct_gl_errors=%zu\n", gl_errors.size());
         for (const auto& [key, count] : gl_errors) {
             const auto& [step, operation, error] = key;

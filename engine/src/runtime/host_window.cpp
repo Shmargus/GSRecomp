@@ -11,6 +11,7 @@
 #include <cctype>
 #include <climits>
 #include <cmath>
+#include <cstdarg>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -386,6 +387,25 @@ void log_display_mode(SDL_Window* win, const char* tag) {
         std::fflush(stderr);
     }
 }
+
+#ifdef __ANDROID__
+static void log_controller_trace(const char* fmt, ...) {
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    const int n = std::vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    if (n <= 0) return;
+    SDL_Log("%s", buf);
+    static size_t bytes_written = 0;
+    constexpr size_t kMaxTraceBytes = 512u * 1024u;
+    if (bytes_written < kMaxTraceBytes) {
+        const int wrote = std::fprintf(stderr, "%s\n", buf);
+        std::fflush(stderr);
+        if (wrote > 0) bytes_written += static_cast<size_t>(wrote);
+    }
+}
+#endif
 
 struct Backend {
     SDL_Window*   window   = nullptr;
@@ -1073,7 +1093,7 @@ bool HostWindow::open(int scale, int base_w, int base_h, const char* title,
     b->scale = scale;
 #ifdef __ANDROID__
     b->trace_controller = env_flag("GSR_CONTROLLER_LOG");
-    if (b->trace_controller) SDL_Log("GSRController native logging enabled");
+    if (b->trace_controller) log_controller_trace("GSRController native logging enabled");
 #endif
     b->strict_static = env_flag("GBARECOMP_STRICT_STATIC");
     b->title = title ? title : "gbarecomp";
@@ -2169,6 +2189,14 @@ void HostWindow::load_input_config(const char* dir) {
     b->cfg.scale = b->scale;
     b->cfg.fullscreen = b->preferred_fullscreen;
     b->cfg.show_fps = b->fps_readout;
+#ifdef __ANDROID__
+    if (SDL_IsAndroidTV()) {
+        b->touch_buttons = false;
+        b->touch_fast_forward = false;
+        b->hide_touch_menu = true;
+        b->controller_asked = true;
+    }
+#endif
     ini_scan_section((base + "config.ini").c_str(), "Video",
                      [b](const char* key, const char* val) {
         const bool on = SDL_strcasecmp(val, "true") == 0 ||
@@ -3150,7 +3178,7 @@ void controller_connected(Backend* b) {
 #ifdef __ANDROID__
     if (b->trace_controller) {
         char* mapping = SDL_GameControllerMapping(b->pad);
-        SDL_Log("GSRController selected instance=%d mapping=%s GBA B=%d/%d Select=%d/%d",
+        log_controller_trace("GSRController selected instance=%d mapping=%s GBA B=%d/%d Select=%d/%d",
                 SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(b->pad)),
                 mapping ? mapping : "(none)", b->pad_bind[1], b->pad_bind_alt[1],
                 b->pad_bind[2], b->pad_bind_alt[2]);
@@ -3588,14 +3616,14 @@ HostWindow::Events HostWindow::pump() {
             if (e.type == SDL_CONTROLLERBUTTONDOWN || e.type == SDL_CONTROLLERBUTTONUP) {
                 const char* name = SDL_GameControllerGetStringForButton(
                     static_cast<SDL_GameControllerButton>(e.cbutton.button));
-                SDL_Log("GSRController SDL pad instance=%d button=%s state=%u menu=%d",
+                log_controller_trace("GSRController SDL pad instance=%d button=%s state=%u menu=%d",
                         e.cbutton.which, name ? name : "unknown", e.cbutton.state, config_ui_visible());
             } else if (e.type == SDL_JOYBUTTONDOWN || e.type == SDL_JOYBUTTONUP) {
-                SDL_Log("GSRController SDL joystick instance=%d button=%u state=%u",
+                log_controller_trace("GSRController SDL joystick instance=%d button=%u state=%u",
                         e.jbutton.which, e.jbutton.button, e.jbutton.state);
             } else if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) &&
                        (e.key.keysym.sym == SDLK_AC_BACK || e.key.keysym.sym == SDLK_ESCAPE)) {
-                SDL_Log("GSRController SDL key=%s state=%u menu=%d",
+                log_controller_trace("GSRController SDL key=%s state=%u menu=%d",
                         SDL_GetKeyName(e.key.keysym.sym), e.key.state, config_ui_visible());
             }
         }
@@ -3919,7 +3947,7 @@ HostWindow::Events HostWindow::pump() {
 #ifdef __ANDROID__
     if (b->trace_controller && b->traced_keyinput != keys) {
         b->traced_keyinput = keys;
-        SDL_Log("GSRController GBA pressed=0x%03x B=%d Select=%d",
+        log_controller_trace("GSRController GBA pressed=0x%03x B=%d Select=%d",
                 (~keys) & 0x03ff, !(keys & (1u << 1)), !(keys & (1u << 2)));
     }
 #endif

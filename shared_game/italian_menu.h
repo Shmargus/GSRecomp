@@ -781,6 +781,8 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Show on-screen buttons", "Mostra pulsanti su schermo"},
     {"Hide menu button", "Nascondi il pulsante del menu"},
     {"Double-tap empty space to show the hidden menu button briefly.", "Tocca due volte uno spazio vuoto per mostrare brevemente il pulsante del menu."},
+    {"Hide speed-up button", "Nascondi il pulsante di avanzamento rapido"},
+    {"The >> button switches Fast Forward on and off.", "Il pulsante >> attiva e disattiva l'avanzamento rapido."},
     {"Place on-screen buttons", "Posiziona i pulsanti su schermo"},
     {"Place game screen", "Posiziona lo schermo di gioco"},
     {"Drag the game picture into any empty space on screen, then tap Done.", "Trascina l'immagine di gioco nello spazio vuoto dello schermo, poi tocca Fatto."},
@@ -806,6 +808,7 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Choose a Golden Sun save file", "Scegli un salvataggio di Golden Sun"},
     {"That slot has no Golden Sun Clear Data.", "Quello slot non ha un Gioco completo."},
     {"in the file browser.", "nella finestra dei file."},
+    {"Other save file...", "Altro file di salvataggio..."},
     // Enemy skill descriptions (shared_game/random_psynergy.h kLines): each within 222 px in both games' Italian fonts.
     {"Strike a foe with a lethal venom.", "Colpisce un nemico con un veleno letale."},
     {"Bathe foes in a scorching gout of flame.", "Investe i nemici con un getto di fiamme."},

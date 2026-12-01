@@ -260,4 +260,15 @@ private:
     void forget_program_uniforms(GpuProgram p);
 };
 
+// True when the active OpenGL context reports an Arm Mali GPU (cached after
+// the first non-null GL_RENDERER query on a current context).
+bool gpu_is_mali();
+
+// Safe-path switches enabled automatically on Mali GPUs and also selectable
+// individually via GSR_MALI_* environment flags for testing on other GPUs.
+bool gpu_mali_safe_gl();
+bool gpu_mali_direct_window();
+bool gpu_mali_direct_blend();
+bool gpu_mali_simple_shaders();
+
 }  // namespace gbarecomp

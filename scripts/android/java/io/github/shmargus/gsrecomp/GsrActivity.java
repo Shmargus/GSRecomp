@@ -13,11 +13,14 @@ import android.provider.DocumentsContract;
 import android.provider.Settings;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.view.InputDevice;
+import android.view.KeyEvent;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 
 import org.libsdl.app.SDLActivity;
+import org.libsdl.app.SDLControllerManager;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -41,6 +44,7 @@ public abstract class GsrActivity extends SDLActivity {
     private static final int REQUEST_PICK = 2;
     private static final int REQUEST_FILES = 3;
     private static final int REQUEST_NOTIFY = 4;
+    private static final int REQUEST_PICK_SYNC = 5;
     // If a child exits without reporting a code, use 128 + SIGKILL.
     private static final int KILLED = 137;
 
@@ -48,6 +52,8 @@ public abstract class GsrActivity extends SDLActivity {
     static native void nativeFilePicked(String path);
 
     private String pickDestination;
+    private String pickSyncDestination;
+    private CompletableFuture<String> pendingPick;
     private CompletableFuture<byte[]> pendingText;
     private AlertDialog textDialog;
     private boolean destroying;
@@ -77,12 +83,47 @@ public abstract class GsrActivity extends SDLActivity {
         synchronized (this) {
             destroying = true;
             if (pendingText != null) pendingText.complete(null);
+            if (pendingPick != null) pendingPick.complete("");
         }
         if (textDialog != null) textDialog.dismiss();
         super.onDestroy();
         // Each part runs once per process, like a program on a PC: the next
         // start gets a fresh process (the engine is not made to restart).
         if (isFinishing()) System.exit(0);
+    }
+
+    // SDL's Android joystick handler maps both KEYCODE_BUTTON_SELECT and
+    // KEYCODE_BACK on a gamepad to SDL_CONTROLLER_BUTTON_BACK. When a
+    // controller advertises a dedicated Select key (e.g. AYN Thor's Odin
+    // Controller), keep Select on the gamepad path and route KEYCODE_BACK
+    // straight to SDL's keyboard path so it acts as Android Back.
+    private static boolean isSeparateControllerBack(KeyEvent event) {
+        if (event.getKeyCode() != KeyEvent.KEYCODE_BACK) return false;
+        if ((event.getSource() & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE)
+            return false;
+        int deviceId = event.getDeviceId();
+        if (!SDLControllerManager.isDeviceSDLJoystick(deviceId)) return false;
+        InputDevice device = event.getDevice();
+        if (device == null) device = InputDevice.getDevice(deviceId);
+        if (device == null) return false;
+        boolean[] hasSelect = device.hasKeys(KeyEvent.KEYCODE_BUTTON_SELECT);
+        return hasSelect != null && hasSelect.length > 0 && hasSelect[0];
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (!SDLActivity.mBrokenLibraries && textDialog == null &&
+                isSeparateControllerBack(event)) {
+            int action = event.getAction();
+            if (action == KeyEvent.ACTION_DOWN) {
+                SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_BACK);
+                return true;
+            } else if (action == KeyEvent.ACTION_UP) {
+                SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_BACK);
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     // ---- called from native code (android_host.cpp) ----
@@ -274,17 +315,66 @@ public abstract class GsrActivity extends SDLActivity {
         setResult(RESULT_OK, data);
     }
 
+    private static Intent openDocumentIntent() {
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        pick.addCategory(Intent.CATEGORY_OPENABLE);
+        pick.setType("*/*");
+        return pick;
+    }
+
+    public boolean hasSystemFilePicker() {
+        return openDocumentIntent().resolveActivity(getPackageManager()) != null;
+    }
+
     public void pickFile(final String title, final String destination) {
         runOnUiThread(new Runnable() {
             public void run() {
                 pickDestination = destination;
-                Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                pick.addCategory(Intent.CATEGORY_OPENABLE);
-                pick.setType("*/*");
                 // The caller labels the choice because the system picker has no title.
-                startActivityForResult(pick, REQUEST_PICK);
+                try {
+                    startActivityForResult(openDocumentIntent(), REQUEST_PICK);
+                } catch (Exception e) {
+                    new Thread(new Runnable() {
+                        public void run() {
+                            nativeFilePicked("");
+                        }
+                    }).start();
+                }
             }
         });
+    }
+
+    // Synchronous file picker for native worker threads (e.g. game save import).
+    // Returns the copied path, "" when cancelled, or null on error / no picker.
+    public String pickFileSync(final String destination) {
+        if (!hasSystemFilePicker()) return null;
+        CompletableFuture<String> result = new CompletableFuture<>();
+        synchronized (this) {
+            if (destroying || pendingPick != null) return null;
+            pendingPick = result;
+            pickSyncDestination = destination;
+        }
+        runOnUiThread(new Runnable() {
+            public void run() {
+                if (isFinishing() || isDestroyed()) {
+                    result.complete("");
+                    return;
+                }
+                try {
+                    startActivityForResult(openDocumentIntent(), REQUEST_PICK_SYNC);
+                } catch (Exception e) {
+                    result.complete(null);
+                }
+            }
+        });
+        try {
+            return result.join();
+        } finally {
+            synchronized (this) {
+                pendingPick = null;
+                pickSyncDestination = null;
+            }
+        }
     }
 
     // ---- the visible app folder (ROMs, Saves, Music) ----
@@ -298,6 +388,16 @@ public abstract class GsrActivity extends SDLActivity {
         if (Build.VERSION.SDK_INT >= 30) return Environment.isExternalStorageManager();
         return checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
             == PackageManager.PERMISSION_GRANTED;
+    }
+
+    public boolean canAskFileAccess() {
+        if (Build.VERSION.SDK_INT < 30) return true;
+        PackageManager pm = getPackageManager();
+        Intent appIntent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                      Uri.parse("package:" + getPackageName()));
+        if (appIntent.resolveActivity(pm) != null) return true;
+        Intent allIntent = new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION);
+        return allIntent.resolveActivity(pm) != null;
     }
 
     // Android 11+: the system's All files access page for this app; the
@@ -412,6 +512,20 @@ public abstract class GsrActivity extends SDLActivity {
             new Thread(new Runnable() {
                 public void run() {
                     nativeFilePicked(uri != null && copy(uri, destination) ? destination : "");
+                }
+            }).start();
+        } else if (request == REQUEST_PICK_SYNC) {
+            final Uri uri = (result == RESULT_OK && data != null) ? data.getData() : null;
+            final String destination = pickSyncDestination;
+            final CompletableFuture<String> pending;
+            synchronized (this) {
+                pending = pendingPick;
+            }
+            new Thread(new Runnable() {
+                public void run() {
+                    String picked = (uri != null && destination != null && copy(uri, destination))
+                        ? destination : "";
+                    if (pending != null) pending.complete(picked);
                 }
             }).start();
         }

@@ -303,8 +303,14 @@ GameResult run_game(const std::string& rom) {
     // Release: point the game's run-time code compiler at the bundled g++ (absent on dev).
     if (fs::exists(g_root / "builder" / "toolchain" / "bin" / "g++"))
         common.heal_toolchain = (g_root / "builder" / "toolchain").string();
-    if (session_game_index == 1)  // The Lost Age imports Golden Sun saves.
+    if (session_game_index == 1) {  // The Lost Age imports Golden Sun saves.
         common.save_import = gsr_session::load_launcher_audio_settings(g_root).gs_save_import;
+        // Forward to Android's separate GameActivity process (Linux fork() also inherits them).
+        if (const char* gs_save = std::getenv(gbarecomp::seamless::kSaveEnv); gs_save && *gs_save)
+            plan.put(gbarecomp::seamless::kSaveEnv, gs_save);
+        if (const char* gs_slot = std::getenv(gbarecomp::seamless::kSlotEnv); gs_slot && *gs_slot)
+            plan.put(gbarecomp::seamless::kSlotEnv, gs_slot);
+    }
     const auto test_enabled = [](const char* name) {
         return gsr_collection::test_enabled(g_collection_settings, gsr_collection::test_index(name), session_game_index);
     };
@@ -1176,6 +1182,7 @@ int gsr_session_main(int game, int argc, char** argv) {
 #endif
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
+            gbarecomp::touch_ui::normalize_android_nav_key(event);
             ImGui_ImplSDL2_ProcessEvent(&event);
             if (event.type == SDL_QUIT) running = false;
 #ifdef __ANDROID__

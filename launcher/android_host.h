@@ -37,6 +37,11 @@ bool prepare_collection(std::string* error);
 fs::path shared_root();
 // Whether the player allowed it (All files access on Android 11+).
 bool has_file_access();
+// Whether Android has a settings screen to ask for file access (some Android
+// TV builds omit the All files access page).
+bool can_ask_file_access();
+// Whether Android has a system file picker (ACTION_OPEN_DOCUMENT).
+bool has_system_file_picker();
 // Opens the system page that allows it; the answer arrives when the app
 // comes back to the front.
 void ask_file_access();

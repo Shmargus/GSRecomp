@@ -8,6 +8,7 @@
 #include "quality_of_life_menu.h"
 #include "game_options.h"
 #include "runtime.h"
+#include "runtime_arm.h"
 
 // Battle speed-up level, both games: Off, 2x or 4x. Set in Pause > Quality of
 // Life > Battle speed, and Select in battle steps through the same three.

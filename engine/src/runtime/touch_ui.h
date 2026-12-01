@@ -106,4 +106,21 @@ inline void drag_scroll(SDL_Window* window) {
     if (g.ActiveId) ImGui::ClearActiveID();
 }
 
+// Android Back and TV remote center/OK (KEYCODE_DPAD_CENTER -> SDLK_SELECT)
+// become Escape and Enter so ImGui and launcher/menu code handle them alike.
+inline void normalize_android_nav_key(SDL_Event& event) {
+#if defined(__ANDROID__)
+    if (event.type != SDL_KEYDOWN && event.type != SDL_KEYUP) return;
+    if (event.key.keysym.sym == SDLK_AC_BACK) {
+        event.key.keysym.sym = SDLK_ESCAPE;
+        event.key.keysym.scancode = SDL_SCANCODE_ESCAPE;
+    } else if (event.key.keysym.sym == SDLK_SELECT) {
+        event.key.keysym.sym = SDLK_RETURN;
+        event.key.keysym.scancode = SDL_SCANCODE_RETURN;
+    }
+#else
+    (void)event;
+#endif
+}
+
 }  // namespace gbarecomp::touch_ui

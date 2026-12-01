@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <string>
 
+#include "gba_bus.h"
 #include "quality_of_life_menu.h"
 #include "game_options.h"
 #include "runtime.h"

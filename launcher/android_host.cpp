@@ -163,6 +163,18 @@ bool has_file_access() {
     return has && jni.env->CallBooleanMethod(jni.activity, has);
 }
 
+bool can_ask_file_access() {
+    Jni jni;
+    jmethodID can = jni.method("canAskFileAccess", "()Z");
+    return !can || jni.env->CallBooleanMethod(jni.activity, can);
+}
+
+bool has_system_file_picker() {
+    Jni jni;
+    jmethodID has = jni.method("hasSystemFilePicker", "()Z");
+    return !has || jni.env->CallBooleanMethod(jni.activity, has);
+}
+
 void ask_file_access() {
     Jni jni;
     if (jmethodID ask = jni.method("askFileAccess", "()V"))

@@ -34,7 +34,6 @@
 // two write passes simple colour output, and the resolve pass does all of
 // the arithmetic in one place, matching the reference exactly.
 #include "field_scene_renderer.h"
-#include "../armv4t/env_flag.h"
 #include "field_game_profile.h"
 #include "gpu_timing.h"
 #include "world_map_agreement.h"
@@ -1855,7 +1854,7 @@ bool FieldSceneRenderer::init(gbarecomp::GpuSurface* surface) {
     }
 
     std::string obj_vs = kObjectVertex;
-    if (gbarecomp::env_flag("GSR_MALI_SIMPLE_SHADERS")) {
+    if (gbarecomp::gpu_mali_simple_shaders()) {
         static const char kVer[] = "#version 130\n";
         if (obj_vs.compare(0, sizeof(kVer) - 1, kVer) == 0)
             obj_vs.insert(sizeof(kVer) - 1, "#define GSR_OBJECT_SINGLE 1\n");
@@ -4507,7 +4506,7 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
     // the rows mix video modes (see layer_wanted above).
     auto draw_background_as = [&](int bg, bool second_pass, bool affine,
                                   const std::vector<gbarecomp::GpuQuad>& quads) {
-        static const bool simple_shaders = gbarecomp::env_flag("GSR_MALI_SIMPLE_SHADERS");
+        const bool simple_shaders = gbarecomp::gpu_mali_simple_shaders();
         const gbarecomp::GpuProgram prog = (affine || simple_shaders) ? background_ : background_regular_;
         const SceneLayer& L = scene.layers[bg];
         static const SceneMarginLayer kNoMargin;
@@ -4897,8 +4896,8 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
     };
     // The record index for a quad's a_tint.x: the last record when it is the
     // same, else a new one (drawing the batch first when it is full).
-    static const std::size_t max_object_records =
-        gbarecomp::env_flag("GSR_MALI_SIMPLE_SHADERS")
+    const std::size_t max_object_records =
+        gbarecomp::gpu_mali_simple_shaders()
             ? 1u
             : static_cast<std::size_t>(kObjectRecords);
     auto object_use_record = [&](const ObjectRecord& rec) -> float {
@@ -5307,7 +5306,7 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
     surface_->set_uniform_int(resolve_, "u_red_y1", red_y1_);
     surface_->set_uniform_int(resolve_, "u_window_on", any_window_on ? 1 : 0);
     surface_->set_uniform_int(resolve_, "u_has_second", needs_second ? 1 : 0);
-    static const bool direct_blend_opt = gbarecomp::env_flag("GSR_MALI_DIRECT_BLEND");
+    const bool direct_blend_opt = gbarecomp::gpu_mali_direct_blend();
     bool direct_blend = false;
     int direct_bldcnt = 0, direct_bldalpha = 0, direct_bldy = 0;
     if (direct_blend_opt) {

@@ -405,6 +405,16 @@ def app_icon(res: Path) -> None:
     foreground.alpha_composite(logo, ((432 - logo.width) // 2, (432 - logo.height) // 2))
     (res / "drawable-xxxhdpi").mkdir(parents=True)
     foreground.save(res / "drawable-xxxhdpi" / "ic_launcher_foreground.png")
+    # Android TV banner (320x180 xhdpi): the same launcher logo on dark blue.
+    banner_logo = Image.open(ROOT / "assets" / "launcher_logo.png").convert("RGBA")
+    scale = min(260 / banner_logo.width, 132 / banner_logo.height)
+    banner_logo = banner_logo.resize(
+        (max(1, round(banner_logo.width * scale)), max(1, round(banner_logo.height * scale))),
+        Image.LANCZOS)
+    banner = Image.new("RGBA", (320, 180), (10, 22, 32, 255))
+    banner.alpha_composite(banner_logo, ((320 - banner_logo.width) // 2, (180 - banner_logo.height) // 2))
+    (res / "drawable-xhdpi").mkdir(parents=True)
+    banner.save(res / "drawable-xhdpi" / "tv_banner.png")
     (res / "values").mkdir()
     (res / "values" / "colors.xml").write_text(
         '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'

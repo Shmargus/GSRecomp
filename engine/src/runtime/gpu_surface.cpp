@@ -26,9 +26,17 @@
 namespace gbarecomp {
 namespace {
 
-bool mali_safe_gl() {
-    static const bool enabled = env_flag("GSR_MALI_SAFE_GL");
-    return enabled;
+bool contains_mali_ci(const char* text) {
+    if (!text) return false;
+    for (const char* p = text; *p; ++p) {
+        if ((p[0] == 'm' || p[0] == 'M') &&
+            (p[1] == 'a' || p[1] == 'A') &&
+            (p[2] == 'l' || p[2] == 'L') &&
+            (p[3] == 'i' || p[3] == 'I')) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // ── constants newer than the 1.1 headers Windows ships ──────────────────────
@@ -422,7 +430,7 @@ bool GpuSurface::init() {
     saved_ = new SavedState();
     uniforms_ = new UniformCache();
     targets_ = new Targets();
-    g_program_uniforms = !mali_safe_gl() && load_program_uniforms();
+    g_program_uniforms = !gpu_mali_safe_gl() && load_program_uniforms();
     g_async_readback = load_async_readback();
     readback_ = new Readback();
 
@@ -1137,7 +1145,7 @@ void GpuSurface::clear_depth(float value) {
 
 void GpuSurface::discard_depth() {
 #if defined(GBARECOMP_GLES)
-    if (!ready_ || !depth_rb_ || !in_frame_ || mali_safe_gl()) return;
+    if (!ready_ || !depth_rb_ || !in_frame_ || gpu_mali_safe_gl()) return;
     const GLenum attachment = kDepthAttachment;
     glInvalidateFramebuffer(kFramebuffer, 1, &attachment);
 #endif
@@ -1191,7 +1199,7 @@ void GpuSurface::draw_quads(GpuProgram program, const GpuQuad* quads,
         }
     }
 
-    const bool safe = mali_safe_gl();
+    const bool safe = gpu_mali_safe_gl();
     if (safe || !in_frame_ || !targets_->vao_bound) {
         glBindVertexArray(vao_);
         glBindBuffer(kArrayBuffer, vbo_);
@@ -1403,6 +1411,43 @@ void GpuSurface::cancel_texture_readback() {
         if (slot.fence) glDeleteSync(slot.fence);
         slot.fence = nullptr;
     }
+}
+
+bool gpu_is_mali() {
+    static int state = -1;  // -1 unknown, 0 no, 1 yes
+    if (state >= 0) return state != 0;
+    const GLubyte* renderer = glGetString(GL_RENDERER);
+    if (!renderer) return false;
+    const char* text = reinterpret_cast<const char*>(renderer);
+    const bool is_mali = contains_mali_ci(text);
+    state = is_mali ? 1 : 0;
+    if (is_mali) {
+        std::fprintf(stderr,
+                     "[gpu] Mali GPU detected (%s): enabling Mali compatibility path\n",
+                     text);
+        std::fflush(stderr);
+    }
+    return is_mali;
+}
+
+bool gpu_mali_safe_gl() {
+    static const bool env = env_flag("GSR_MALI_SAFE_GL");
+    return env || gpu_is_mali();
+}
+
+bool gpu_mali_direct_window() {
+    static const bool env = env_flag("GSR_MALI_DIRECT_WINDOW");
+    return env || gpu_is_mali();
+}
+
+bool gpu_mali_direct_blend() {
+    static const bool env = env_flag("GSR_MALI_DIRECT_BLEND");
+    return env || gpu_is_mali();
+}
+
+bool gpu_mali_simple_shaders() {
+    static const bool env = env_flag("GSR_MALI_SIMPLE_SHADERS");
+    return env || gpu_is_mali();
 }
 
 }  // namespace gbarecomp

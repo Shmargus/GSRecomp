@@ -1025,7 +1025,11 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     // Import emulator save, top left (collection_rom.h import_emulator_save).
     Box import_box{};
     bool import_pick = false;
-    int selected = preview.empty() ? 0 : preview_choice, axis_direction = 0;
+    int selected = preview.empty() ? 0 : preview_choice, axis_direction = 0, axis_y_direction = 0;
+    enum class LauncherFocus { TopBar, Cartridge, Flags, Romhack, BottomBar };
+    LauncherFocus focus = LauncherFocus::Cartridge;
+    int focus_top = 0;   // 0 = Import emulator save, 1 = Settings
+    int focus_flag = 0;  // revision index on `selected` game while focus == Flags
     int pending_choice = -1;
     int play_choice = -1;
     int insertion_choice = -1;
@@ -1091,6 +1095,75 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         else error.clear();
         refresh_builds();
     };
+    const auto flag_revisions = [&](int game) {
+        std::vector<int> list;
+        const auto& identity = gsr_launcher::kGames[game];
+        const int count = gsr_launcher::rom_revision_count(identity);
+        for (int f = 0; f < count; ++f)
+            if (!gsr_launcher::rom_is_romhack(identity, f)) list.push_back(f);
+        return list;
+    };
+    const auto game_has_romhacks = [&](int game) {
+        const auto& identity = gsr_launcher::kGames[game];
+        const int count = gsr_launcher::rom_revision_count(identity);
+        for (int f = 0; f < count; ++f)
+            if (gsr_launcher::rom_is_romhack(identity, f)) return true;
+        return false;
+    };
+    const auto sync_focus_flag = [&](int game) {
+        const auto list = flag_revisions(game);
+        if (list.empty()) { focus_flag = 0; return; }
+        if (std::find(list.begin(), list.end(), rom_language[game]) != list.end())
+            focus_flag = rom_language[game];
+        else
+            focus_flag = list.front();
+    };
+    const auto move_horizontal = [&](int dir) {
+        if (focus == LauncherFocus::TopBar) {
+            focus_top = dir > 0 ? 1 : 0;
+        } else if (focus == LauncherFocus::Cartridge) {
+            selected = dir > 0 ? 1 : 0;
+        } else if (focus == LauncherFocus::Flags) {
+            auto list = flag_revisions(selected);
+            auto it = std::find(list.begin(), list.end(), focus_flag);
+            const int idx = it == list.end() ? 0 : int(it - list.begin());
+            const int next = idx + dir;
+            if (next >= 0 && next < int(list.size())) {
+                focus_flag = list[next];
+            } else if (dir > 0 && selected == 0) {
+                selected = 1;
+                const auto other = flag_revisions(1);
+                focus_flag = other.empty() ? 0 : other.front();
+            } else if (dir < 0 && selected == 1) {
+                selected = 0;
+                const auto other = flag_revisions(0);
+                focus_flag = other.empty() ? 0 : other.back();
+            }
+        } else if (focus == LauncherFocus::Romhack) {
+            if (dir > 0 && game_has_romhacks(1)) selected = 1;
+            if (dir < 0 && game_has_romhacks(0)) selected = 0;
+        }
+    };
+    const auto move_vertical = [&](int dir) {
+        if (focus == LauncherFocus::TopBar) {
+            if (dir > 0) { focus = LauncherFocus::Cartridge; selected = focus_top; }
+        } else if (focus == LauncherFocus::Cartridge) {
+            if (dir < 0) { focus = LauncherFocus::TopBar; focus_top = selected; }
+            else { focus = LauncherFocus::Flags; sync_focus_flag(selected); }
+        } else if (focus == LauncherFocus::Flags) {
+            if (dir < 0) focus = LauncherFocus::Cartridge;
+            else if (game_has_romhacks(selected)) focus = LauncherFocus::Romhack;
+            else focus = LauncherFocus::BottomBar;
+        } else if (focus == LauncherFocus::Romhack) {
+            if (dir < 0) { focus = LauncherFocus::Flags; sync_focus_flag(selected); }
+            else focus = LauncherFocus::BottomBar;
+        } else if (focus == LauncherFocus::BottomBar) {
+            if (dir < 0) {
+                if (game_has_romhacks(selected)) focus = LauncherFocus::Romhack;
+                else { focus = LauncherFocus::Flags; sync_focus_flag(selected); }
+            }
+        }
+    };
     const Uint64 start = SDL_GetPerformanceCounter();
     int result = 0;
     int preview_frames = 0;
@@ -1111,7 +1184,8 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     // The visible "Golden Sun Recompiled" folder (android_host.h): asked at
     // each start until allowed; checked again when the app comes back from
     // Android's settings page.
-    bool request_files_prompt = preview.empty() && !gsr_android::has_file_access();
+    bool request_files_prompt = preview.empty() && !gsr_android::has_file_access() &&
+                                gsr_android::can_ask_file_access();
     bool files_prompt_open = request_files_prompt, files_recheck = false;
 #endif
     while (alive) {
@@ -1220,7 +1294,8 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Seamless mode", error.c_str(), window);
             }
             SDL_SetWindowOpacity(window, 1); window_opacity = 1;
-            hidden = false; SDL_ShowWindow(window); SDL_RaiseWindow(window); axis_direction = 0;
+            hidden = false; SDL_ShowWindow(window); SDL_RaiseWindow(window);
+            axis_direction = 0; axis_y_direction = 0;
             SDL_FlushEvents(SDL_KEYDOWN, SDL_KEYUP);
             SDL_FlushEvents(SDL_CONTROLLERAXISMOTION, SDL_CONTROLLERBUTTONUP);
         }
@@ -1228,12 +1303,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         while (SDL_PollEvent(&event)) {
 #ifdef __ANDROID__
             last_input = SDL_GetPerformanceCounter();
-            // Android's Back button is the phone's Escape.
-            if ((event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) &&
-                event.key.keysym.sym == SDLK_AC_BACK) {
-                event.key.keysym.sym = SDLK_ESCAPE;
-                event.key.keysym.scancode = SDL_SCANCODE_ESCAPE;
-            }
+            gbarecomp::touch_ui::normalize_android_nav_key(event);
             if (event.type == SDL_APP_DIDENTERFOREGROUND ||
                 (event.type == SDL_WINDOWEVENT &&
                  (event.window.event == SDL_WINDOWEVENT_SHOWN ||
@@ -1264,6 +1334,12 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT &&
                     build_log_box.contains(float(event.button.x), float(event.button.y)))
                     open_build_log(build.log);
+                if (build_log_box.max.x > build_log_box.min.x &&
+                    ((event.type == SDL_KEYDOWN && !event.key.repeat &&
+                      (event.key.keysym.sym == SDLK_RETURN || event.key.keysym.sym == SDLK_KP_ENTER ||
+                       event.key.keysym.sym == SDLK_SPACE)) ||
+                     (event.type == SDL_CONTROLLERBUTTONDOWN && event.cbutton.button == SDL_CONTROLLER_BUTTON_A)))
+                    open_build_log(build.log);
                 if ((event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) ||
                     (event.type == SDL_CONTROLLERBUTTONDOWN && event.cbutton.button == SDL_CONTROLLER_BUTTON_B))
                     { builder.cancel(); play_after_build = false; then_build = -1; }
@@ -1271,7 +1347,13 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             }
             if (music_prompt_open) continue;
 #ifdef __ANDROID__
-            if (files_prompt_open) continue;
+            if (files_prompt_open) {
+                if ((event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) ||
+                    (event.type == SDL_CONTROLLERBUTTONDOWN && event.cbutton.button == SDL_CONTROLLER_BUTTON_B)) {
+                    files_prompt_open = false;
+                }
+                continue;
+            }
 #endif
             if (confirm_build >= 0) {
                 if ((event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) ||
@@ -1326,26 +1408,64 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                     (event.type == SDL_CONTROLLERBUTTONDOWN && event.cbutton.button == SDL_CONTROLLER_BUTTON_B)) alive = false;
                 continue;
             }
+            const bool idle = preview.empty() && !build.running && building_choice < 0 &&
+                              pending_choice < 0 && insertion_choice < 0;
+            const auto activate_focused = [&] {
+                if (focus == LauncherFocus::TopBar) {
+                    if (focus_top == 0) {
+                        import_pick = true; play_choice = -1;
+                    } else {
+                        settings_game = selected; settings_open = request_settings = true; play_choice = -1;
+                    }
+                } else if (focus == LauncherFocus::Cartridge) {
+                    if (play_choice < 0) play_choice = selected;
+                } else if (focus == LauncherFocus::Flags) {
+                    if (idle && focus_flag != rom_language[selected]) choose_revision(selected, focus_flag);
+                } else if (focus == LauncherFocus::Romhack) {
+                    if (idle) {
+                        if (gsr_collection::loaded_romhacks(root, selected).empty()) romhack_pick = selected;
+                        else { romhack_menu = selected; romhack_open = request_romhack = true; }
+                    }
+                } else if (focus == LauncherFocus::BottomBar) {
+                    if (preview.empty()) notes.request();
+                    notes_open = request_notes = true; play_choice = -1;
+                }
+            };
+            const auto back_or_quit = [&] {
+                if (focus != LauncherFocus::Cartridge) focus = LauncherFocus::Cartridge;
+                else alive = false;
+            };
             if (event.type == SDL_KEYDOWN && !event.key.repeat) {
                 const auto key = event.key.keysym.sym;
-                if (key == SDLK_LEFT || key == SDLK_a) selected = 0;
-                if (key == SDLK_RIGHT || key == SDLK_d) selected = 1;
-                if (play_choice < 0 && (key == SDLK_RETURN || key == SDLK_KP_ENTER || key == SDLK_SPACE)) play_choice = selected;
-                if (key == SDLK_ESCAPE) alive = false;
+                if (key == SDLK_LEFT || key == SDLK_a) move_horizontal(-1);
+                if (key == SDLK_RIGHT || key == SDLK_d) move_horizontal(1);
+                if (key == SDLK_UP || key == SDLK_w) move_vertical(-1);
+                if (key == SDLK_DOWN || key == SDLK_s) move_vertical(1);
+                if (key == SDLK_RETURN || key == SDLK_KP_ENTER || key == SDLK_SPACE) activate_focused();
+                if (key == SDLK_ESCAPE) back_or_quit();
             }
             if (event.type == SDL_CONTROLLERBUTTONDOWN) {
-                if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_LEFT) selected = 0;
-                if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_RIGHT) selected = 1;
-                if (play_choice < 0 && event.cbutton.button == SDL_CONTROLLER_BUTTON_A) play_choice = selected;
-                if (event.cbutton.button == SDL_CONTROLLER_BUTTON_B) alive = false;
+                if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_LEFT) move_horizontal(-1);
+                if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_RIGHT) move_horizontal(1);
+                if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_UP) move_vertical(-1);
+                if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_DOWN) move_vertical(1);
+                if (event.cbutton.button == SDL_CONTROLLER_BUTTON_A) activate_focused();
+                if (event.cbutton.button == SDL_CONTROLLER_BUTTON_B) back_or_quit();
             }
             if (event.type == SDL_CONTROLLERAXISMOTION && event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) {
                 const int direction = event.caxis.value > 16000 ? 1 : event.caxis.value < -16000 ? -1 : 0;
-                if (direction && direction != axis_direction) selected = direction > 0 ? 1 : 0;
+                if (direction && direction != axis_direction) move_horizontal(direction);
                 axis_direction = direction;
             }
+            if (event.type == SDL_CONTROLLERAXISMOTION && event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
+                const int direction = event.caxis.value > 16000 ? 1 : event.caxis.value < -16000 ? -1 : 0;
+                if (direction && direction != axis_y_direction) move_vertical(direction);
+                axis_y_direction = direction;
+            }
             if (event.type == SDL_MOUSEMOTION) {
-                for (int i = 0; i < 2; ++i) if (cartridge_boxes[i].contains(float(event.motion.x), float(event.motion.y))) selected = i;
+                for (int i = 0; i < 2; ++i) if (cartridge_boxes[i].contains(float(event.motion.x), float(event.motion.y))) {
+                    selected = i; focus = LauncherFocus::Cartridge;
+                }
             }
             int flag_hit = -1, flag_game = -1;
             if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT)
@@ -1359,8 +1479,6 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT)
                 for (int game = 0; game < 2; ++game)
                     if (romhack_boxes[game].contains(float(event.button.x), float(event.button.y))) romhack_hit = game;
-            const bool idle = preview.empty() && !build.running && building_choice < 0 &&
-                              pending_choice < 0 && insertion_choice < 0;
             if (flag_hit >= 0) {
                 if (idle && flag_hit != rom_language[flag_game]) choose_revision(flag_game, flag_hit);
             } else if (romhack_hit >= 0) {
@@ -1622,9 +1740,13 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                                       {left + button_w + 4 * scale, button_y + flag_h / 2 + 4 * scale}};
                         const bool chosen = gsr_launcher::rom_is_romhack(identity, rom_language[i]);
                         const bool hover = interactive && ImGui::IsMouseHoveringRect(hit.min, hit.max, false);
+                        const bool focused = interactive && focus == LauncherFocus::Romhack && selected == i;
                         romhack_boxes[i] = draw_romhack_button(draw, heading, left, button_y, scale, chosen,
-                                                               hover || (romhack_open && romhack_menu == i),
+                                                               hover || focused || (romhack_open && romhack_menu == i),
                                                                chosen ? chosen_grow : 1);
+                        if (focused) {
+                            draw->AddRect(hit.min, hit.max, IM_COL32(255, 224, 128, 235), 6 * scale, 0, 2.0f * scale);
+                        }
                         if (hover) {
                             ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
                             std::string tip = chosen ? std::string("Playing ") + identity.rom_names[rom_language[i]] + "\n" : "";
@@ -1642,6 +1764,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                                          {fx + flag_w / 2 + 4 * scale, flag_y + flag_h / 2 + 4 * scale}};
                         const bool hover = interactive &&
                             ImGui::IsMouseHoveringRect(flag_boxes[i][f].min, flag_boxes[i][f].max, false);
+                        const bool focused = interactive && focus == LauncherFocus::Flags && selected == i && focus_flag == f;
                         const Texture& flag = flags[i][f];
                         // A chosen flag's glow is brighter and wider than the
                         // cartridge's (kFlagGlowAlpha, kFlagGlowSpread).
@@ -1666,6 +1789,10 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                                                {piece.x0, piece.y0}, {piece.x1, piece.y1}, {0, 0}, {1, 1},
                                                IM_COL32(piece.r, piece.g, piece.b, piece.a));
                             }
+                        }
+                        if (focused) {
+                            draw->AddRect(flag_boxes[i][f].min, flag_boxes[i][f].max,
+                                          IM_COL32(255, 224, 128, 240), 4 * scale, 0, 2.0f * scale);
                         }
                         if (hover) {
                             ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
@@ -1736,13 +1863,22 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             const ImVec2 import_at{18 * scale, 16 * scale};
             import_box = {{0, 0}, {import_at.x + import_text.x + 8 * scale, import_at.y + import_text.y + 6 * scale}};
             golden_title(draw, heading, import_size, import_at.x + import_text.x / 2, import_at.y, import_label);
-            if (!settings_open && !notes_open &&
-                ImGui::IsMouseHoveringRect(import_box.min, import_box.max, false)) {
+            const bool import_focused = !settings_open && !notes_open && !music_prompt_open && !romhack_open &&
+                focus == LauncherFocus::TopBar && focus_top == 0;
+            const bool import_hovered = !settings_open && !notes_open &&
+                ImGui::IsMouseHoveringRect(import_box.min, import_box.max, false);
+            if (import_hovered || import_focused) {
                 draw->AddLine({import_at.x, import_at.y + import_text.y + 1 * scale},
                               {import_at.x + import_text.x, import_at.y + import_text.y + 1 * scale},
-                              IM_COL32(241, 194, 78, 255), 1.2f * scale);
-                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-                ImGui::SetTooltip("Use a save from mGBA, VisualBoyAdvance or RetroArch");
+                              IM_COL32(241, 194, 78, 255), 1.4f * scale);
+                if (import_focused)
+                    draw->AddRect({import_at.x - 6 * scale, import_at.y - 4 * scale},
+                                  {import_at.x + import_text.x + 6 * scale, import_at.y + import_text.y + 4 * scale},
+                                  IM_COL32(255, 224, 128, 220), 5 * scale, 0, 1.8f * scale);
+                if (import_hovered) {
+                    ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                    ImGui::SetTooltip("Use a save from mGBA, VisualBoyAdvance or RetroArch");
+                }
             }
             const std::string version = std::string("Version ") + gsr_online::kReleaseVersion;
             const float version_size = 14 * scale;
@@ -1756,11 +1892,18 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             const ImVec2 at{width - 18 * scale - text.x, height - 16 * scale - text.y};
             notes_box = {{at.x - 8 * scale, at.y - 6 * scale}, {width, height}};
             golden_title(draw, heading, size, at.x + text.x / 2, at.y, label);
-            if (!settings_open && !notes_open &&
-                ImGui::IsMouseHoveringRect(notes_box.min, notes_box.max, false)) {
+            const bool notes_focused = !settings_open && !notes_open && !music_prompt_open && !romhack_open &&
+                focus == LauncherFocus::BottomBar;
+            const bool notes_hovered = !settings_open && !notes_open &&
+                ImGui::IsMouseHoveringRect(notes_box.min, notes_box.max, false);
+            if (notes_hovered || notes_focused) {
                 draw->AddLine({at.x, at.y + text.y + 1 * scale}, {at.x + text.x, at.y + text.y + 1 * scale},
-                              IM_COL32(241, 194, 78, 255), 1.2f * scale);
-                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                              IM_COL32(241, 194, 78, 255), 1.4f * scale);
+                if (notes_focused)
+                    draw->AddRect({at.x - 6 * scale, at.y - 4 * scale},
+                                  {at.x + text.x + 6 * scale, at.y + text.y + 4 * scale},
+                                  IM_COL32(255, 224, 128, 220), 5 * scale, 0, 1.8f * scale);
+                if (notes_hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
             }
         }
         // A generous hit target surrounds the small, vector-drawn gold cog.
@@ -1770,12 +1913,15 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         ImGui::SetNextWindowSize({cog_size, cog_size});
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
         ImGui::Begin("##settings_cog", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground |
-                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav);
         if (ImGui::InvisibleButton("Settings", {cog_size, cog_size}) &&
             !downloading_update && !starting && !checking && !build.running) {
             settings_game = selected; settings_open = request_settings = true;
         }
-        const bool cog_hovered = ImGui::IsItemHovered() || ImGui::IsItemFocused();
+        const bool cog_focused = !settings_open && !notes_open && !music_prompt_open && !romhack_open &&
+            !downloading_update && !starting && !checking && !build.running &&
+            focus == LauncherFocus::TopBar && focus_top == 1;
+        const bool cog_hovered = ImGui::IsItemHovered() || cog_focused;
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Settings (F2 / Start)");
         auto* cog = ImGui::GetWindowDrawList();
         const ImVec2 cog_center{width - 33 * scale, 33 * scale};
@@ -1784,6 +1930,9 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         if (cog_hovered) {
             cog->AddCircleFilled(cog_center, 20 * scale, IM_COL32(255, 193, 61, 22));
             cog->AddCircleFilled(cog_center, 16 * scale, IM_COL32(255, 219, 112, 18));
+        }
+        if (cog_focused) {
+            cog->AddCircle(cog_center, 20 * scale, IM_COL32(255, 224, 128, 235), 32, 2.0f * scale);
         }
         // Thin teeth and a bevelled annulus keep the icon light at small sizes.
         for (int tooth = 0; tooth < 8; ++tooth) {
@@ -2075,12 +2224,15 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             ImGui::EndDisabled();
 #ifdef __ANDROID__
             // The visible folder in the phone's file manager; without file
-            // access, the prompt that asks for it.
-            ImGui::SameLine();
-            if (ImGui::Button("Open files folder")) {
-                if (gsr_android::has_file_access()) gsr_android::open_shared_folder();
-                else request_files_prompt = true;
-                settings_open = false; ImGui::CloseCurrentPopup();
+            // access, the prompt that asks for it (omitted on Android TVs
+            // that have no All files access screen).
+            if (gsr_android::has_file_access() || gsr_android::can_ask_file_access()) {
+                ImGui::SameLine();
+                if (ImGui::Button("Open files folder")) {
+                    if (gsr_android::has_file_access()) gsr_android::open_shared_folder();
+                    else request_files_prompt = true;
+                    settings_open = false; ImGui::CloseCurrentPopup();
+                }
             }
 #endif
             ImGui::SameLine();
@@ -2251,14 +2403,16 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         ImGui::SetNextWindowPos({center, height / 2}, ImGuiCond_Always, {0.5f, 0.5f});
         ImGui::SetNextWindowSize({std::min(width - 32, 520 * scale), 0}, ImGuiCond_Always);
         if (ImGui::BeginPopupModal("Your files", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings)) {
+            if (!files_prompt_open) ImGui::CloseCurrentPopup();
             ImGui::TextColored({0.95f, 0.76f, 0.31f, 1}, "Your files");
             ImGui::Separator();
             ImGui::TextWrapped("Golden Sun Recompiled can keep your ROMs, saves and music in a folder called "
-                               "\"Golden Sun Recompiled\" on your phone, so you can open it with your file manager "
+                               "\"Golden Sun Recompiled\" on your device, so you can open it with your file manager "
                                "or from a PC. Put a save there to bring it into The Lost Age, or recordings for the "
                                "Music mod.\n\nAndroid will ask you to allow \"All files access\" for this app.");
             ImGui::Separator();
             if (ImGui::Button("Allow")) { gsr_android::ask_file_access(); ImGui::CloseCurrentPopup(); }
+            ImGui::SetItemDefaultFocus();
             ImGui::SameLine();
             if (ImGui::Button("Not now")) ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
