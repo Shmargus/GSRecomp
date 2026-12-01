@@ -9057,7 +9057,6 @@ int main(int argc, char** argv) {
     options.keyinput_filter = cheat_menu_keyinput_filter;
     options.paused_overlay = cheat_menu_paint;
     options.save_extension_bytes = gsr::save_files::tbs::kExtensionBytes;
-    options.save_extension_record_bytes = gsr::save_files::kDoorTrailRecordBytes;
     gsr::qol::set_switches(kGameSwitches, kGameSwitchCount);
     install_quality_of_life();
     // Localized and Portuguese ROMs get their own F1 menu and settings page two.

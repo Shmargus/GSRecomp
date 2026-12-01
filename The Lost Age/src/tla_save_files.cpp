@@ -175,7 +175,6 @@ int branch(std::uint32_t pc, std::uint32_t original, std::uint32_t* out_decision
 
 void tla_install_save_files(gbarecomp::RunOptions& options) {
     options.save_extension_bytes = kExtensionBytes;
-    options.save_extension_record_bytes = gsr::save_files::kDoorTrailRecordBytes;
     // Area changes at the field button poll 0x08026E60 (radial Psynergy's
     // poll) while [0x0300006C] is set; room s16 0x02000420.
     static const gsr::autosave::Game autosave = {

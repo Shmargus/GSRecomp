@@ -2,6 +2,7 @@
 #include "collection_storage.h"
 #include "collection_popup_text.h"
 #include "../engine/src/gba/save_extension.h"
+#include "../engine/src/gba/save_trail.h"
 #include <optional>
 
 namespace gsr_collection {
@@ -56,6 +57,9 @@ inline bool finish_save_language_import(const SaveLanguageImport& offer, bool co
                 !storage_detail::path_present(more_destination))
                 storage_detail::copy_preserving_time(more_source, more_destination);
             storage_detail::copy_preserving_time(offer.source, offer.destination);
+            // Its crossed doorways too, unless this language has some already.
+            fs::copy_file(gba::save_trail_path(offer.source), gba::save_trail_path(offer.destination),
+                          fs::copy_options::skip_existing, more_ec);
         } else {
             fs::create_directories(offer.declined.parent_path());
             std::ofstream answer(offer.declined, std::ios::trunc);

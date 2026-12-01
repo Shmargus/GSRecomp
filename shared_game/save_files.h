@@ -15,9 +15,6 @@
 
 namespace gsr::save_files {
 
-// Map trail record: predecessor digest, followed by the room, route and ground cell.
-constexpr std::size_t kDoorTrailRecordBytes = 20 + 3 * sizeof(std::uint16_t);
-
 constexpr int kFiles = 9;      // what the player sees
 constexpr int kRows = 3;       // the game's box, and the files the cartridge holds
 constexpr int kLastBase = kFiles - kRows;

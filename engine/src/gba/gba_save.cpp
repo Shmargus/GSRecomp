@@ -1,8 +1,6 @@
 #include "gba_save.h"
 
 #include <algorithm>
-#include <string_view>
-#include <unordered_set>
 
 #include "snapshot.h"
 
@@ -321,57 +319,16 @@ bool GbaSave::load_flash_bytes(const uint8_t* data, std::size_t bytes) {
     return true;
 }
 
-void GbaSave::configure_extension(std::size_t bytes, std::size_t record_bytes) {
-    extension_base_size_ = bytes;
-    extension_record_bytes_ = record_bytes;
+void GbaSave::configure_extension(std::size_t bytes) {
     extension_data_.assign(bytes, 0);
     extension_dirty_ = false;
 }
 
 bool GbaSave::load_extension_bytes(const uint8_t* data, std::size_t bytes) {
-    if ((!data && bytes != 0) || bytes > extension_limit()) return false;
-    if (bytes > extension_base_size_ && (bytes - extension_base_size_) % extension_record_bytes_) return false;
-    extension_data_.assign(std::max(bytes, extension_base_size_), 0);
+    if ((!data && bytes != 0) || bytes > extension_data_.size()) return false;
+    std::fill(extension_data_.begin(), extension_data_.end(), uint8_t{0});
     if (bytes != 0) std::copy(data, data + bytes, extension_data_.begin());
     extension_dirty_ = false;
-    return true;
-}
-
-bool GbaSave::add_extension_record(const uint8_t* record) {
-    const auto stride = extension_record_bytes_;
-    if (!stride) return false;
-    for (auto at = extension_base_size_; at < extension_size(); at += stride) {
-        if (std::equal(record, record + stride, extension_data() + at)) return true;
-    }
-    if (stride > extension_limit() - extension_size()) return false;
-    extension_data_.insert(extension_data_.end(), record, record + stride);
-    mark_extension_dirty();
-    return true;
-}
-
-bool GbaSave::restore_extension_bytes(const uint8_t* data, std::size_t bytes) {
-    if (bytes < extension_base_size_ || bytes > extension_limit()) return false;
-    const auto stride = extension_record_bytes_;
-    if (bytes > extension_base_size_ && (bytes - extension_base_size_) % stride) return false;
-    // Keep both branches when a player goes back to a state or brings one
-    // from another device. References identify records by content.
-    if (bytes > extension_base_size_) {
-        std::unordered_set<std::string_view> known;
-        auto record = [stride](const uint8_t* p) {
-            return std::string_view(reinterpret_cast<const char*>(p), stride);
-        };
-        for (auto at = extension_base_size_; at < extension_size(); at += stride)
-            known.insert(record(extension_data() + at));
-        std::vector<uint8_t> missing;
-        for (auto at = extension_base_size_; at < bytes; at += stride) {
-            if (known.insert(record(data + at)).second)
-                missing.insert(missing.end(), data + at, data + at + stride);
-        }
-        if (missing.size() > extension_limit() - extension_size()) return false;
-        extension_data_.insert(extension_data_.end(), missing.begin(), missing.end());
-    }
-    std::copy_n(data, extension_base_size_, extension_data_.begin());
-    mark_extension_dirty();
     return true;
 }
 

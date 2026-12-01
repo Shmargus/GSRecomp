@@ -182,6 +182,7 @@ add_library(gbarecomp_gba STATIC
     src/gba/gba_rom_header.cpp
     src/gba/sha1.cpp
     src/gba/file_replace.cpp
+    src/gba/save_trail.cpp
 )
 target_include_directories(gbarecomp_gba PUBLIC src/gba)
 # src/debug for snapshot.h: the save-state SnapshotWriter/Reader are
@@ -650,6 +651,13 @@ add_executable(bus_tests
 target_include_directories(bus_tests PRIVATE src/debug)
 target_link_gbarecomp_runtime_stack(bus_tests)
 add_test(NAME bus_tests COMMAND bus_tests)
+
+add_executable(save_trail_tests
+    tests/save_trail/test_main.cpp
+    tools/bios_smoke/dispatch_stub.cpp)
+target_include_directories(save_trail_tests PRIVATE src/debug ../shared_game)
+target_link_gbarecomp_runtime_stack(save_trail_tests)
+add_test(NAME save_trail_tests COMMAND save_trail_tests)
 
 add_executable(dma_tests
     tests/dma/test_main.cpp

@@ -17,6 +17,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "save_trail.h"
+
 namespace gbarecomp::debug { class SnapshotWriter; class SnapshotReader; }
 
 namespace gba {
@@ -81,18 +83,11 @@ public:
     // guest-addressable and not part of serialize(); the runtime persists it
     // to a companion file (gba/save_extension.h) and savestates carry it in
     // their own SAVX section. Own dirty flag, separate from the chip's.
-    void configure_extension(std::size_t bytes, std::size_t record_bytes = 0);  // zero-filled; 0 = none
+    void configure_extension(std::size_t bytes);  // zero-filled; 0 = none
     std::size_t extension_size() const { return extension_data_.size(); }
     uint8_t* extension_data() { return extension_data_.data(); }
     const uint8_t* extension_data() const { return extension_data_.data(); }
     bool load_extension_bytes(const uint8_t* data, std::size_t bytes);
-    std::size_t extension_base_size() const { return extension_base_size_; }
-    // Optional immutable records after the fixed save area. A state restores
-    // the fixed bytes and imports any missing records. Other battery files
-    // may still refer to records added after that state was taken.
-    std::size_t extension_limit() const { return extension_base_size_ + extension_record_bytes_ * 1024 * 1024; }
-    bool restore_extension_bytes(const uint8_t* data, std::size_t bytes);
-    bool add_extension_record(const uint8_t* record);
     void mark_extension_dirty() { extension_dirty_ = true; }
     bool extension_dirty() const { return extension_dirty_; }
     void clear_extension_dirty() { extension_dirty_ = false; }
@@ -100,6 +95,9 @@ public:
     // different size. Marks the replacement dirty.
     bool replace_extension_bytes(const std::vector<uint8_t>& expected,
                                  const std::vector<uint8_t>& replacement);
+
+    // Optional records in a companion file of their own (save_trail.h).
+    SaveTrail& trail() { return trail_; }
 
     // Save-state serialization (chip config + EEPROM bytes + in-flight
     // serial command/read state). See debug/snapshot.h.
@@ -152,9 +150,9 @@ private:
     uint8_t flash_bank_ = 0;
     std::vector<uint8_t> flash_data_;
 
-    std::size_t extension_base_size_ = 0, extension_record_bytes_ = 0;
     std::vector<uint8_t> extension_data_;
     bool extension_dirty_ = false;
+    SaveTrail trail_;
 };
 
 }  // namespace gba

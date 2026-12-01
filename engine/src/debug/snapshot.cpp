@@ -52,6 +52,7 @@ constexpr uint32_t TAG_AFFINE = fourcc('A', 'F', 'R', 'F');
 constexpr uint32_t TAG_META  = fourcc('M', 'E', 'T', 'A');
 constexpr uint32_t TAG_OBJX  = fourcc('O', 'B', 'J', 'X');
 constexpr uint32_t TAG_SAVX  = fourcc('S', 'A', 'V', 'X');
+constexpr uint32_t TAG_SAVT  = fourcc('S', 'A', 'V', 'T');
 
 constexpr std::size_t kRomSha1Len = 40;
 
@@ -117,7 +118,8 @@ void build_state(const SnapshotContext& ctx, SnapshotWriter& w) {
     w.u32(kSnapshotVersion);
     w.bytes(sha1, kRomSha1Len);
     const bool has_save_ext = ctx.bus->save().extension_size() > 0;
-    w.u32(has_save_ext ? 10 : 9);  // section_count
+    const std::vector<uint8_t>& trail = ctx.bus->save().trail().bytes();
+    w.u32((has_save_ext ? 10 : 9) + (trail.empty() ? 0 : 1));  // section_count
 
     add_section(w, TAG_CPU,   [&](SnapshotWriter& s) { serialize_cpu(s); });
     add_section(w, TAG_BUS,   [&](SnapshotWriter& s) { ctx.bus->serialize(s); });
@@ -142,6 +144,9 @@ void build_state(const SnapshotContext& ctx, SnapshotWriter& w) {
             s.bytes(sv.extension_data(), sv.extension_size());
         });
     }
+    // The save trail (save_trail.h), only when it has records.
+    if (!trail.empty())
+        add_section(w, TAG_SAVT, [&](SnapshotWriter& s) { s.bytes(trail.data(), trail.size()); });
 }
 
 struct Span { std::size_t off; std::size_t len; };
@@ -246,20 +251,31 @@ bool apply_state(const std::vector<uint8_t>& blob, const SectionMap& sections,
     std::uint8_t* extra = ctx.bus->vram_ptr() + gba::GbaBus::kNativeVram;
     std::memset(extra, 0, gba::GbaBus::kObjExtraVram);
     apply(TAG_OBJX,  [&](SnapshotReader& r) { r.bytes(extra, gba::GbaBus::kObjExtraVram); });
-    // Older states can omit the extension. Its fixed prefix rolls back with
-    // the chip. Shared immutable records also serve other on-disk files.
-    if (ok) apply(TAG_SAVX, [&](SnapshotReader& r) {
+    // Optional. A state rolls the battery extension back like the chip. A
+    // state from before the extension (or of another size) leaves it
+    // untouched.
+    apply(TAG_SAVX, [&](SnapshotReader& r) {
         gba::GbaSave& sv = ctx.bus->save();
-        const uint32_t len = r.u32();
+        uint32_t len = r.u32();
         if (!r.ok()) return;
-        if (len < sv.extension_base_size() || len > sv.extension_limit()) {
-            std::fprintf(stderr, "[snapshot] unsupported SAVX length %u, skipped\n", len);
+        // Early dual-screen states kept the trail at the end of this section.
+        const std::size_t fixed = sv.extension_size();
+        if (ok && len > fixed && r.has(len, 1) &&
+            sv.trail().merge_after(fixed, blob.data() + sections.at(TAG_SAVX).off + 4, len))
+            len = static_cast<uint32_t>(fixed);
+        if (len != sv.extension_size()) {
+            std::fprintf(stderr, "[snapshot] SAVX length %u != extension size "
+                                 "%zu, skipped\n", len, sv.extension_size());
             return;
         }
-        if (!r.has(len, 1)) return;
-        const auto& span = sections.at(TAG_SAVX);
-        if (!sv.restore_extension_bytes(blob.data() + span.off + 4, len)) r.fail();
+        if (len > 0) r.bytes(sv.extension_data(), len);
+        if (r.ok()) sv.mark_extension_dirty();
     });
+    // Optional. A state only adds its records: the running trail and other
+    // saves still need theirs.
+    const auto trail = sections.find(TAG_SAVT);
+    if (ok && trail != sections.end())
+        ctx.bus->save().trail().merge(blob.data() + trail->second.off, trail->second.len);
     return ok;
 }
 

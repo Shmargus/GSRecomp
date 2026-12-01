@@ -603,7 +603,7 @@ void test_save_extension() {
     // State round trip through the real save_state/load_state.
     gba::GbaBus bus;
     gba::GbaPpu ppu;
-    bus.save().configure_extension(8, 3);
+    bus.save().configure_extension(8);
     const std::array<uint8_t, 8> a{{9, 8, 7, 6, 5, 4, 3, 2}};
     bus.save().load_extension_bytes(a.data(), a.size());
     gbarecomp::debug::SnapshotContext ctx;
@@ -616,26 +616,11 @@ void test_save_extension() {
                gbarecomp::debug::save_state(path.c_str(), ctx, &err), true);
     const std::array<uint8_t, 8> b{{1, 1, 1, 1, 1, 1, 1, 1}};
     bus.save().load_extension_bytes(b.data(), b.size());
-    check_bool("save_extension", "append", bus.save().add_extension_record(b.data()), true);
     check_bool("save_extension", "state_loaded",
                gbarecomp::debug::load_state(path.c_str(), ctx, &err), true);
     check_eq("save_extension", "state_bytes", bus.save().extension_data()[0], 9u);
     check_eq("save_extension", "state_bytes_end", bus.save().extension_data()[7], 2u);
     check_bool("save_extension", "state_marks_dirty", bus.save().extension_dirty(), true);
-
-    // Moving to an older state keeps records referenced by other battery slots.
-    check_eq("save_extension", "older_state_keeps_records", bus.save().extension_size(), std::size_t{11});
-    bus.save().add_extension_record(a.data());
-    check_bool("save_extension", "suffix_saved",
-               gbarecomp::debug::save_state(path.c_str(), ctx, &err), true);
-    // A state brought to a different archive adds both of its records.
-    bus.save().load_extension_bytes(b.data(), b.size());
-    bus.save().add_extension_record(a.data() + 3);
-    check_bool("save_extension", "suffix_loaded",
-               gbarecomp::debug::load_state(path.c_str(), ctx, &err), true);
-    check_eq("save_extension", "merged_size", bus.save().extension_size(), std::size_t{17});
-    check_eq("save_extension", "earlier_branch", bus.save().extension_data()[10], 4u);
-    check_eq("save_extension", "imported_branch", bus.save().extension_data()[16], 7u);
 
     // A state taken without an extension leaves a later one untouched.
     gba::GbaBus bare;
