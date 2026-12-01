@@ -3,6 +3,7 @@
 #include <EGL/egl.h>
 #include <android/native_window_jni.h>
 #include <android/input.h>
+#include <cstdio>
 #include "imgui.h"
 #include "imgui_internal.h"
 
@@ -21,20 +22,35 @@ SDL_Renderer* renderer;
 SDL_Texture* texture;
 SDL_Texture* previous_target;
 
+void leave_screen();
+
 void show(int id) {
     if (showing == id) return;
+    if (!id) leave_screen(); // A finger on the pane cannot lift from the host menu.
     SDL_AndroidSendMessage(0x8001, id); // GameActivity.COMMAND_USER + 1
     showing = id;
 }
 
+// SDL believes its own surface is current throughout, so nothing else puts it
+// back. A pane released before that keeps its surface until the host has its own.
+bool restore_host() {
+    if (surface == EGL_NO_SURFACE) return true;
+    if (eglGetCurrentSurface(EGL_DRAW) == surface &&
+        !eglMakeCurrent(display, host_draw, host_read, context)) return false;
+    if (!window) {
+        eglDestroySurface(display, surface);
+        surface = EGL_NO_SURFACE;
+    }
+    return true;
+}
+
 void release() {
-    if (surface != EGL_NO_SURFACE) eglDestroySurface(display, surface);
     if (texture) SDL_DestroyTexture(texture);
     if (window) ANativeWindow_release(window);
-    surface = EGL_NO_SURFACE;
     texture = nullptr;
     window = nullptr;
     generation = 0;
+    restore_host();
 }
 
 // Java owns attachments. Look one up only after a placement change or when
@@ -82,6 +98,7 @@ bool bind_gl() {
         surface = eglCreateWindowSurface(display, config, window, nullptr);
         if (surface == EGL_NO_SURFACE) return false;
     }
+    if (eglGetCurrentSurface(EGL_DRAW) == surface) return true; // Keep the host's own.
     host_draw = eglGetCurrentSurface(EGL_DRAW);
     host_read = eglGetCurrentSurface(EGL_READ);
     return eglMakeCurrent(display, surface, surface, context);
@@ -103,6 +120,14 @@ void cancel_pointer() {
     if (ImGui::GetCurrentContext()->ActiveIdSource == ImGuiInputSource_Mouse)
         ImGui::ClearActiveID();
 }
+
+// A quick tap can still be queued for the screen the menu is leaving.
+void leave_screen() {
+    auto& queue = ImGui::GetCurrentContext()->InputEventsQueue;
+    for (int i = queue.Size; i-- > 0;)
+        if (queue[i].Source == ImGuiInputSource_Mouse) queue.erase(queue.Data + i);
+    cancel_pointer();
+}
 } // namespace
 
 bool handle_event(const SDL_Event& e) {
@@ -110,7 +135,7 @@ bool handle_event(const SDL_Event& e) {
         e.user.code > kSurfaceEvent + 1 + AMOTION_EVENT_ACTION_CANCEL) return false;
     const int action = e.user.code - kSurfaceEvent - 1;
     if (action < 0) {
-        if (showing) cancel_pointer();
+        if (showing) leave_screen();
         changed = true;
     } else if (showing && !changed && e.user.windowID == static_cast<Uint32>(showing)) {
         auto& io = ImGui::GetIO();
@@ -135,6 +160,11 @@ bool begin(bool requested, SDL_Renderer* software_renderer) {
         close();
         return false;
     }
+    // The pane can go on showing the menu while the host is refused.
+    if (!restore_host() && (changed || !window)) {
+        show(0);
+        return false;
+    }
     if (changed) {
         release();
         acquire();
@@ -146,7 +176,7 @@ bool begin(bool requested, SDL_Renderer* software_renderer) {
     }
     renderer = software_renderer;
     if (!(renderer ? bind_software() : bind_gl())) {
-        SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO, "Companion menu surface unavailable");
+        std::fprintf(stderr, "[companion-menu] surface unavailable\n");
         release();
         show(0);
         return false;
@@ -154,7 +184,7 @@ bool begin(bool requested, SDL_Renderer* software_renderer) {
     auto& io = ImGui::GetIO();
     io.DisplaySize = ImVec2(static_cast<float>(width), static_cast<float>(height));
     io.DisplayFramebufferScale = ImVec2(1, 1);
-    if (showing != generation) cancel_pointer();
+    if (showing != generation) leave_screen();
     return true;
 }
 
@@ -178,14 +208,17 @@ void finish() {
         SDL_SetRenderTarget(renderer, previous_target);
     } else {
         posted = eglSwapBuffers(display, surface);
-        eglMakeCurrent(display, host_draw, host_read, context);
+        if (!restore_host())
+            std::fprintf(stderr, "[companion-menu] cannot restore the host surface\n");
     }
-    if (!posted) release();
+    if (!posted) {
+        std::fprintf(stderr, "[companion-menu] post failed\n");
+        release();
+    }
     show(posted ? generation : 0);
 }
 
 void close() {
-    if (showing) cancel_pointer();
     show(0);
     if (window || surface != EGL_NO_SURFACE) release();
     changed = true;
