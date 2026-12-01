@@ -97,6 +97,7 @@
 #include "tla.h"
 #include "../../shared_game/autosave.h"
 #include "../../shared_game/challenge_mode.h"
+#include "../../shared_game/companion_door_trail.h"
 #include "../../shared_game/random_djinn.h"
 #include "../../shared_game/random_psynergy.h"
 #include "../../shared_game/random_weapons.h"
@@ -995,6 +996,7 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
         gsr::save_editor::frame();  // F1 > Cheats > Save editor
     } else if (pc == TLA_ROM(0x080D2AA4u) && (g_cpu.R[14] == TLA_OVL("title", 0x020086A5u) ||
                                               (g_hold == Hold::Resuming && g_hold_pc == pc))) {
+        if (gba::GbaBus* b = bus()) gsr::companion_map::DoorTrail::forget(*b);
         hold_entry(pc);
     } else if (pc == TLA_ROM(0x080382F8u)) {
         // The naming routine: "Name the other characters?" before the second.

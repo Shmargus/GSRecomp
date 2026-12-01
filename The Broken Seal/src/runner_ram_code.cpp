@@ -81,6 +81,7 @@
 #include "../../shared_game/battle_retarget.h"
 #include "../../shared_game/field_character.h"
 #include "../../shared_game/challenge_mode.h"
+#include "../../shared_game/companion_door_trail.h"
 #include "../../shared_game/spanish_menu.h"
 #include "../../shared_game/menu_text.h"
 #include "../../shared_game/italian_menu.h"
@@ -2082,6 +2083,7 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
     } else if (entry_pc == gsr::hard_mode::kSettingsTeardownEntryPc) {
         hard_mode_settings_teardown();
     } else if (entry_pc == gsr::hard_mode::kNewGameEntryPc) {
+        if (auto* bus = gbarecomp::active_bus()) gsr::companion_map::DoorTrail::forget(*bus);
         question_hold_new_game_entry();
     } else if (entry_pc == GS_ROM(0x08020BD8u)) {
         question_hold_naming_entry();
