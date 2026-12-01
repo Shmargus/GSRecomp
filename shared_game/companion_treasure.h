@@ -46,7 +46,9 @@ inline bool publish(bool located, int location, std::span<const companion_map::R
     }
     static int last_place = -2, last_location = 0, last_selection = 0;
     static bool last_chests, last_contents;
-    if (!open_map && place == last_place && location == last_location && selected.number == last_selection &&
+    static unsigned shown = 0;
+    const unsigned view = android_companion_view();
+    if (!open_map && shown == view && place == last_place && location == last_location && selected.number == last_selection &&
         chests == last_chests && contents == last_contents && rows == last_rows) return true;
 
     const std::string name = place >= 0 ? tracker_text::name(game.places[place])
@@ -87,6 +89,7 @@ inline bool publish(bool located, int location, std::span<const companion_map::R
         gbarecomp::ui_text(chests ? "Chests" : "Treasures"), done, rows.size()) : "";
     if (!android_set_treasure(location, name, progress, labels, keys, chosen, open_map))
         return false;
+    shown = view;
     last_rows.swap(rows);
     last_place = place;
     last_location = location;

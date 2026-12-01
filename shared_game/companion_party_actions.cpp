@@ -290,7 +290,7 @@ std::uint32_t poll_field(gba::GbaBus& bus, std::uint32_t field, bool available) 
     const auto frame = runtime_current_frame();
     static std::uint64_t event_frame = 0;
     const bool changed = field != last_field || room != last_room || !field_session();
-    if (changed || frame - event_frame >= 6) {
+    if (android_companion_view() && (changed || frame - event_frame >= 6)) {
         sample_item_events(bus, field);
         event_frame = frame;
     }

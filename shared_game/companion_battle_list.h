@@ -8,6 +8,7 @@
 #include "runtime_bus_bridge.h"
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <limits>
 
@@ -39,6 +40,21 @@ struct Picker {
     bool operator==(const Picker&) const = default;
 };
 inline Picker current;
+
+// The game's frame routine reads the open menus again after an attachment.
+// A view's first snapshot waits for that, or briefly if the game is not running it.
+inline unsigned read_view = 0;
+inline bool menus_read(unsigned view) {
+    if (read_view == view) return true;
+    using Clock = std::chrono::steady_clock;
+    static unsigned waiting = 0;
+    static Clock::time_point since{};
+    if (waiting != view) {
+        waiting = view;
+        since = Clock::now();
+    }
+    return Clock::now() - since >= std::chrono::milliseconds(200);
+}
 
 enum class Layout { Seal, Age };
 
@@ -347,6 +363,12 @@ inline void status_frame(Layout layout, std::uint32_t sp) {
 }
 
 inline void frame(Layout layout, std::uint32_t spell_draw, std::uint32_t command_check) {
+    const unsigned view = android_companion_view();
+    if (!view) {
+        current = {};
+        return;
+    }
+    read_view = view; // the shop and town menus are read just before this
     const auto sp = g_cpu.R[13];
     const auto lr = g_cpu.R[14] & ~1u;
     const auto kind = open_list(layout, lr, sp, spell_draw, command_check);

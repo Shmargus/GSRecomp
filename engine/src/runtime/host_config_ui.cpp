@@ -268,21 +268,22 @@ void apply_menu_colors(ImVec4 deep, ImVec4 blue, ImVec4 light,
     c[ImGuiCol_TableRowBgAlt] = ImVec4(text.x, text.y, text.z, 0.04f);
 }
 
-void apply_pending_menu_art() {
+#ifdef __ANDROID__
+bool g_companion_skin_loaded = false;
+unsigned g_companion_skin_view = 0; // the companion view that has this font and these labels
+void publish_companion_skin() {
+    const unsigned view = android_companion_view();
+    if (!g_companion_skin_loaded || !view || view == g_companion_skin_view) return;
     std::array<uint8_t, 256 * 32> tiles{};
     std::array<uint8_t, 224> widths{};
     std::array<uint16_t, 16> palette{};
     {
         std::lock_guard<std::mutex> lock(g_menu_art_mutex);
-        if (!g_menu_art_pending) return;
         tiles = g_menu_tiles;
         widths = g_menu_widths;
         palette = g_menu_palette;
-        g_menu_art_pending = false;
     }
-#ifdef __ANDROID__
-    if (std::getenv("GSR_COMPANION_PICKER"))
-        android_set_companion_skin(tiles.data(), widths.data(), palette.data(),
+    if (android_set_companion_skin(tiles.data(), widths.data(), palette.data(),
             {ui_text("Map"), ui_text("Journal"), ui_text("Settings"), ui_text("Volume"), ui_text("Mute"),
              ui_text("Party"), ui_text("HP"), ui_text("PP"), ui_text("No party members"),
              ui_text("Settings Menu"), ui_text("Display"), ui_text("< Back"), ui_text("Companion screen"),
@@ -302,7 +303,25 @@ void apply_pending_menu_art() {
              ui_text("One ally"), ui_text("Use"), ui_text("No recovery available"),
              ui_text("Live map"), ui_text("Browse doorways"), ui_text("Show all"),
              ui_text("Equipment"), ui_text("Attack"), ui_text("Defense"), ui_text("Repair"), ui_text("Coins"),
-             ui_text("Field puzzle hints")});
+             ui_text("Field puzzle hints")})) g_companion_skin_view = view;
+}
+#endif
+
+void apply_pending_menu_art() {
+    std::array<uint8_t, 256 * 32> tiles{};
+    std::array<uint8_t, 224> widths{};
+    std::array<uint16_t, 16> palette{};
+    {
+        std::lock_guard<std::mutex> lock(g_menu_art_mutex);
+        if (!g_menu_art_pending) return;
+        tiles = g_menu_tiles;
+        widths = g_menu_widths;
+        palette = g_menu_palette;
+        g_menu_art_pending = false;
+    }
+#ifdef __ANDROID__
+    g_companion_skin_loaded = true;
+    g_companion_skin_view = 0;
 #endif
     g_menu_art_ready = upload_menu_texture(tiles.data(), palette.data());
     auto palette_color = [&](int i) {
@@ -2412,6 +2431,9 @@ void config_ui_draw(ConfigUiState* st) {
     // Initialize backend device objects before installing the bitmap atlas;
     // first-frame font creation would otherwise replace its nearest filtering.
     apply_pending_menu_art();
+#ifdef __ANDROID__
+    publish_companion_skin();
+#endif
     // ImGui reads the controller every frame, menu open or not. Holding its
     // menu button (X, the west face button) opens its own window switcher:
     // an empty F1-style box during play when X is bound to Auto-repeat A.

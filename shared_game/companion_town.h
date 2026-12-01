@@ -56,6 +56,10 @@ inline int choice() {
 }
 
 inline void frame(bool age, std::uint32_t anchor) {
+    if (!android_companion_view()) {
+        current = {};
+        return;
+    }
     const auto lr = g_cpu.R[14] & ~1u, sp = g_cpu.R[13];
     const auto loop = lr > anchor && lr - anchor < 0x800 ? companion_battle_list::loop_start(lr) : 0;
     if (loop && bus_read_u16(loop) == (age ? 0x9b01 : 0x4643) && bus_read_u16(loop + 2) == 0x2b00 &&

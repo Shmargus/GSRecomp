@@ -4,6 +4,7 @@
 #include "android_display.h"
 #include "gba_bus.h"
 #include "battle_retarget.h"
+#include "companion_battle_list.h"
 #include "challenge_mode.h"
 #include "companion_party_actions.h"
 #include "enemy_hp_bar.h"
@@ -97,6 +98,10 @@ inline std::uint16_t poll_cursor(const hp::Game& game, std::uint32_t sp, std::ui
     const int request = android_take_battle_target();
     const auto previous = targets;
     targets.fill(0);
+    if (!android_companion_view()) {
+        preview = {};
+        return unit;
+    }
     // Range 0xff (all targets) bypasses the game's directional-input handler.
     constexpr unsigned kRangeSp = 0x54, kFlagsSp = 0x38;
     const auto range = bus_read_u32(sp + kRangeSp);
@@ -141,7 +146,10 @@ inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t e
     using Clock = std::chrono::steady_clock;
     static Clock::time_point next{};
     const auto now = Clock::now();
-    if (now < next) return;
+    const unsigned view = android_companion_view();
+    static unsigned polled = 0, shown = 0;
+    if (!view || !companion_battle_list::menus_read(view) || (now < next && view == polled)) return;
+    polled = view;
     next = now + std::chrono::milliseconds(50);
 
     Battle battle;
@@ -186,7 +194,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t e
     }
 
     static Battle last;
-    if (battle == last) return;
+    if (battle == last && shown == view) return;
     std::vector<std::string> names;
     std::vector<int> keys;
     std::vector<int> health;
@@ -202,6 +210,9 @@ inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t e
     std::vector<int> allies;
     if (battle.ally_cursor >= 0) allies.assign(battle.ally_targets.begin(), battle.ally_targets.end());
     if (android_set_battle(battle.active, battle.selected, battle.affected_rows, names, keys, health,
-                           battle.ally_cursor, allies, battle.heal_targets, static_cast<int>(battle.recovery))) last = battle;
+                           battle.ally_cursor, allies, battle.heal_targets, static_cast<int>(battle.recovery))) {
+        last = battle;
+        shown = view;
+    }
 }
 } // namespace gsr::companion_battle

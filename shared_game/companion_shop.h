@@ -109,6 +109,12 @@ inline BuyOffer buy_picker(bool age, std::uint32_t loop, std::uint32_t sp) {
 }
 
 inline void frame(bool age, std::uint32_t shop_anchor) {
+    if (!android_companion_view()) {
+        opening = {};
+        inventory = {};
+        current_offer = {};
+        return;
+    }
     const auto lr = g_cpu.R[14] & ~1u, sp = g_cpu.R[13];
     // The shop precedes the mapped Sanctum service routine.
     // Sell shares the hero picker, and Age also shares the inventory grid.

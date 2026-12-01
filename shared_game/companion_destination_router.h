@@ -26,7 +26,7 @@ struct DestinationRouter {
     bool explore_floor = false;
     bool direct_door = false;
     std::vector<Place> places;
-    int target = 0, entry = -1, floor_key = -1, next_door = -1;
+    int target = 0, entry = -1, entrance = -1, floor_key = -1, next_door = -1;
     bool picker = false;
     std::array<std::uint8_t, 512> flags{};
     std::vector<std::pair<unsigned, int>> live_exits;
@@ -130,9 +130,25 @@ struct DestinationRouter {
         else return false;
         return true;
     }
+    // Guidance keeps its place across a crossing whether or not a view shows it.
+    void locate(int key, bool world) {
+        if (world) {
+            field_starts.clear();
+            searching_passage = nullptr;
+            floor_key = via_exit = -1;
+            explore_floor = false;
+            return;
+        }
+        if (approach.landing == key) {
+            via_exit = approach.exit;
+            explore_floor = approach.explore;
+        }
+        approach = {};
+    }
     void refresh(const gba::GbaBus& bus, const Game& game, unsigned door, bool world) {
         const auto* bank = bus.ewram_ptr() + kFlagBank;
-        const int lookup = world ? int(door) : (entry < 0 ? 1 : entry);
+        if (world) entrance = int(door);
+        const int lookup = entrance < 0 ? 1 : entrance;
         if (entry == lookup && std::equal(flags.begin(), flags.end(), bank)) return;
         channels.clear();
         entry = lookup;
@@ -477,11 +493,7 @@ struct DestinationRouter {
                const std::string& area, MapPins& pins) {
         chart_channels(bus, game, key);
         const auto* p = place(target);
-        if (approach.landing == key) {
-            via_exit = approach.exit;
-            explore_floor = approach.explore;
-        }
-        approach = {};
+        locate(key, false);
 
         if (p && (p->landing == key || (p->named_area && p->name == area))) {
             pins.menu.caption = "✓ " + area;
@@ -593,10 +605,7 @@ struct DestinationRouter {
         auto& map = game.world_source();
         const int extent = map.side_tiles() * 16;
         if (party.x < 0 || party.y < 0 || party.x >= extent || party.y >= extent) return;
-        field_starts.clear();
-        searching_passage = nullptr;
-        floor_key = via_exit = -1;
-        explore_floor = false;
+        locate(-1, true);
         const auto* selected = place(target);
         auto pin = [&](Point at, int action) {
             const Point pos = game.project(at.x, at.y);

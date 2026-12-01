@@ -48,7 +48,8 @@ struct Party {
 
 // A newly carried piece gets a direct comparison on Party. Count across all bags so
 // Give, Remove and stock inventory compaction do not announce another pickup.
-inline int recently_acquired(const Party& before, const Party& now) {
+// Several pickups can pass without a view, in an order the bags do not show.
+inline int recently_acquired(const Party& before, const Party& now, bool gap) {
     if (!now.count || now.count != before.count) return -1;
     constexpr int slots = random_weapons::kItemSlots;
     std::array<int, random_weapons::kItemMask + 1> gained{};
@@ -61,18 +62,22 @@ inline int recently_acquired(const Party& before, const Party& now) {
             gained[item.id()] += item.count();
         }
     }
-    int retained = -1;
+    int retained = -1, only = -1;
     for (unsigned i = 0; i < now.count; ++i) {
         for (int j = 0; j < slots; ++j) {
             const auto& item = now.members[i].bag.slots[j];
             if (!item.wearers || item.equipped()) continue;
             const int slot = int(i) * slots + j;
             if (item.word != before.members[i].bag.slots[j].word) {
-                if (gained[item.id()] > 0) return slot;
+                if (gained[item.id()] > 0) {
+                    if (!gap) return slot;
+                    if (only >= 0) return -1;
+                    only = slot;
+                }
             } else if (slot == before.recent_slot) retained = slot;
         }
     }
-    return retained;
+    return only >= 0 ? only : retained;
 }
 
 inline std::string summon_label(gba::GbaBus& bus, std::uint32_t record) {
@@ -152,7 +157,9 @@ inline std::string compare_equipment(gba::GbaBus& bus, const give::Bag& bag, con
 inline void publish_battle_list(gba::GbaBus& bus) {
     const auto& picker = companion_battle_list::current;
     static companion_battle_list::Picker last;
-    if (picker == last) return;
+    static unsigned shown = 0;
+    const unsigned view = android_companion_view();
+    if (picker == last && shown == view) return;
     std::vector<std::string> names;
     std::vector<int> list_members;
     for (unsigned i = 0; i < picker.list.count; ++i) {
@@ -183,7 +190,10 @@ inline void publish_battle_list(gba::GbaBus& bus) {
         names.push_back(std::move(label));
     }
     if (android_set_battle_list(static_cast<int>(picker.list.kind), picker.list.actor,
-                                picker.cursor, picker.first_key, names, list_members)) last = picker;
+                                picker.cursor, picker.first_key, names, list_members)) {
+        last = picker;
+        shown = view;
+    }
 }
 
 inline void town_rows(gba::GbaBus& bus, const Party& party, CompanionShopOffer& offer) {
@@ -254,7 +264,10 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     static Clock::time_point next{};
     const auto now = Clock::now();
     const auto* game = party_window_fade::game;
-    if (!game || djinn::moving || now < next) return;
+    const unsigned view = android_companion_view();
+    static unsigned polled = 0, shown = 0;
+    if (!game || !view || !companion_battle_list::menus_read(view) || djinn::moving || (now < next && view == polled)) return;
+    polled = view;
     next = now + std::chrono::milliseconds(100);
 
     publish_battle_list(bus);
@@ -314,8 +327,9 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     static unsigned long long epoch = 0;
     const bool same_save = epoch == g_runtime_state_epoch;
     party.recent_slot = same_save ? last.recent_slot : -1;
-    if (same_save && party == last) return;
-    if (same_save) party.recent_slot = recently_acquired(last, party);
+    const bool same = same_save && party == last;
+    if (same && shown == view) return;
+    if (same_save && !same) party.recent_slot = recently_acquired(last, party, shown != view);
     std::vector<std::string> names, bags, psynergy, status, djinn_names, recovery_text;
     std::vector<int> records;
     std::vector<int> shortcut_words(party.shortcuts.begin(), party.shortcuts.end());
@@ -466,6 +480,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     if (android_set_party(party.field, party.inventory, names, records, bags, psynergy, status, djinn_names,
                           shortcut_words, shortcut_names, recovery_text, shop)) {
         last = party;
+        shown = view;
         epoch = g_runtime_state_epoch;
     }
 }

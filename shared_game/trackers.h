@@ -26,10 +26,14 @@ inline void update_companion() {
     using Clock = std::chrono::steady_clock;
     static Clock::time_point next_check{};
     const auto now = Clock::now();
-    if (now < next_check) return;
+    const unsigned view = android_companion_view();
+    static unsigned polled = 0, shown = 0;
+    if (now < next_check && view == polled) return;
+    polled = view;
     next_check = now + std::chrono::milliseconds(250);
     const int requested = android_take_djinn_show_all();
     if (requested >= 0) gbarecomp::game_option_set(djinn_tracker::kShowAllKey, requested);
+    if (!view) return;
     const auto& game = *djinn_tracker::game;
     auto found = djinn_tracker::found_now(game);
     const bool show_all = gbarecomp::game_option_get(djinn_tracker::kShowAllKey, 0) != 0;
@@ -37,7 +41,7 @@ inline void update_companion() {
     static djinn_tracker::Found last;
     static bool last_show_all = false, last_localized = false;
     if (found.have == last.have && found.shows == last.shows &&
-        show_all == last_show_all && localized == last_localized) return;
+        show_all == last_show_all && localized == last_localized && shown == view) return;
 
     std::vector<std::string> elements, choices, details, locations;
     for (int e = 0; e < djinn_tracker::kElements; ++e) {
@@ -61,6 +65,7 @@ inline void update_companion() {
         }
     }
     if (android_set_djinn_tracker(djinn_tracker::title(game, found), elements, choices, details, locations, show_all)) {
+        shown = view;
         last = std::move(found);
         last_show_all = show_all;
         last_localized = localized;

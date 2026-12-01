@@ -16,6 +16,7 @@
 #include <SDL_system.h>
 #include <jni.h>
 
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 
@@ -243,7 +244,7 @@ namespace {
 // The launcher loads the game engine in the same process. Both use the
 // same SDL queue, even though Java calls into libmain and the game pumps
 // events in its own library. Other SDL_USEREVENT producers use code zero.
-enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleTarget, PartyGive, PartyDjinni, PartyTransfer, PartyReorder, BrowseMap, SetDjinnShowAll, BrowseTreasure, TownChoice, SetPuzzleHints };
+enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleTarget, PartyGive, PartyDjinni, PartyTransfer, PartyReorder, BrowseMap, SetDjinnShowAll, BrowseTreasure, TownChoice, SetPuzzleHints, ViewChanged };
 
 void push_command(int command, jint value = 0) {
     SDL_Event event{};
@@ -504,6 +505,40 @@ Java_io_github_shmargus_gsrecomp_CompanionSettingsView_requestVolume(JNIEnv*, jc
 extern "C" JNIEXPORT void JNICALL
 Java_io_github_shmargus_gsrecomp_CompanionSettingsView_toggleMute(JNIEnv*, jclass) {
     push_command(ToggleMute);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_shmargus_gsrecomp_GameActivity_notifyCompanion(JNIEnv*, jclass, jboolean attached) {
+    push_command(ViewChanged, attached ? 1 : 0);
+}
+
+// Events pushed before SDL starts are dropped, so the first reader asks Java.
+static std::atomic<unsigned>& companion_view() {
+    static std::atomic<unsigned> view = [] {
+        bool attached = false;
+        companion_call("isCompanionAttached", "()Z", [&](JNIEnv* env, jobject activity, jmethodID method) {
+            attached = env->CallBooleanMethod(activity, method);
+        });
+        return attached ? 1u : 0u;
+    }();
+    return view;
+}
+unsigned android_companion_view() { return companion_view().load(std::memory_order_relaxed); }
+
+bool android_read_view_event(const SDL_Event& event) {
+    if (event.type != SDL_USEREVENT || event.user.code != ViewChanged) return false;
+    static unsigned last = 1; // 1 is an attachment found by the first reader
+    const bool attached = event.user.data1 != nullptr;
+    auto& view = companion_view();
+    if (attached && ++last == 0) last = 2;
+    view.store(attached ? last : 0, std::memory_order_relaxed);
+    if (!attached) {
+        // A tap must not outlive the controls it was made on.
+        pending_party = {};
+        pending_map = {};
+        pending_target = 0;
+    }
+    return true;
 }
 
 bool android_take_audio_event(const SDL_Event& event, int& volume, bool& mute) {

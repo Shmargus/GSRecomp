@@ -11,6 +11,12 @@
 // collection launcher (collection_main.cpp).
 void android_set_frame_rate(double hz);
 
+// The companion view on screen: zero without one, and a new number for each
+// attachment. A publisher that has not served this number sends a full snapshot.
+unsigned android_companion_view();
+union SDL_Event;
+bool android_read_view_event(const SDL_Event& event);
+
 // Copies one tracker update to the game activity. False if it could not be delivered.
 bool android_set_djinn_tracker(const std::string& title, const std::vector<std::string>& elements,
                               const std::vector<std::string>& choices, const std::vector<std::string>& details,
@@ -91,7 +97,6 @@ bool android_set_map(const char* area, int location, int x, int y, int facing, i
 bool android_set_companion_skin(const std::uint8_t* tiles, const std::uint8_t* widths,
                                 const std::uint16_t* palette, const std::vector<std::string>& labels);
 
-union SDL_Event;
 // Companion gestures travel on SDL's event queue to the owning game pump.
 struct CompanionPartyRequest {
     enum { WholeParty = 8, Field = 9, OwnGear = 10, ShortcutL = 11, ShortcutR = 12, ShopItem = 13, BuyItem = 14, Town = 15 };

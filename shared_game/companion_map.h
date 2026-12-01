@@ -161,6 +161,22 @@ struct DoorHistory {
         departure = {room, bus.read16(event + 8), first};
     }
 
+    // An arrival or a chest in this room still waits for its place on the chart.
+    bool pending(gba::GbaBus& bus, const Game& game, unsigned field, int key, const ChestCatalog& catalog) const {
+        namespace tt = treasure_tracker;
+        if (arrival == key) return true;
+        const int place = tt::current_place.load(std::memory_order_relaxed);
+        if (place < 0) return false;
+        std::vector<ChestActor> actors;
+        game.chest_actors(bus, field, unsigned(key) >> 16, actors);
+        return std::any_of(actors.begin(), actors.end(), [&](const auto& chest) {
+            const int number = catalog.number(chest.flag);
+            return number && tt::all[number - 1].place == unsigned(place) &&
+                   (observed_key != key || std::none_of(observed.begin(), observed.end(),
+                        [&](const auto& mark) { return mark.flag == chest.flag; }));
+        });
+    }
+
     bool arrived(gba::GbaBus& bus, int key, bool field_ready, bool dungeon, bool world) {
         if (arrival != key) arrival = -1;
         if (source < 0) return false;
@@ -442,10 +458,8 @@ struct MapGuide {
         town_walk.draw(party, door->pin, chamber, floor, menu.walk);
     }
 
-    void update(gba::GbaBus& bus, const Game& game, int key, const std::vector<Doorway>& doors,
-                const DoorTrail& trail, MapPins& pins, const std::vector<ChartChest>& chests,
-                const MapImage& image, const ChestCatalog& catalog, const std::string& current_area) {
-        const unsigned room = unsigned(key) >> 16;
+    // Finishes a goal the party has reached. Returns the junction it stands at.
+    int settle(unsigned room, const std::vector<Doorway>& doors, const DoorTrail& trail) {
         const int here = junction_number(room, doors, trail);
         const auto kind = picker->kind;
         if (selected.number) {
@@ -456,6 +470,15 @@ struct MapGuide {
                 selected = {};
             }
         }
+        return here;
+    }
+
+    void update(gba::GbaBus& bus, const Game& game, int key, const std::vector<Doorway>& doors,
+                const DoorTrail& trail, MapPins& pins, const std::vector<ChartChest>& chests,
+                const MapImage& image, const ChestCatalog& catalog, const std::string& current_area) {
+        const unsigned room = unsigned(key) >> 16;
+        const auto kind = picker->kind;
+        const int here = settle(room, doors, trail);
         // While comparing destinations, keep searching beyond the active goal.
         const int goal = choosing ? 0 : selected.number;
         if (reached != here) reached = 0;
@@ -576,7 +599,10 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     using Clock = std::chrono::steady_clock;
     static Clock::time_point next{};
     const auto now = Clock::now();
-    if ((now < next && door_history.source < 0) || !treasure_tracker::game || !tracker_text::config) return;
+    const unsigned view = android_companion_view();
+    static unsigned polled = 0, shown = 0;
+    const bool due = now >= next || (view && view != polled);
+    if ((!due && door_history.source < 0) || !treasure_tracker::game || !tracker_text::config) return;
     const unsigned room_at = 0x02000000u + treasure_tracker::game->current_room;
     const unsigned room = bus.read16(room_at), door = bus.read16(room_at + 2);
     const unsigned field = bus.read32(game.field_slot);
@@ -608,7 +634,8 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
         trail_revision = door_history.revision;
     }
     const bool crossed = door_history.arrived(bus, int(key), field_ready, dungeon, world);
-    if (now < next && !crossed) return;
+    if (!due && !crossed) return;
+    polled = view;
     next = now + std::chrono::milliseconds(100);
     static unsigned last_key = 0;
     static bool had_location = false;
@@ -625,13 +652,33 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
         router.picker = false;
         crossed_exit = crossed ? guide.finish_exit(door_history.departure) : "";
     }
+    static bool unnamed = false;
     if (located != had_location || (located && key != last_key)) {
-        area = located ? area_name(bus, room, door, game.area_text) : "";
+        unnamed = true;
         last_key = key;
         had_location = located;
     }
-    if (dungeon || world) router.refresh(bus, game, world ? door : 1, world);
-    const bool browse_treasure = dungeon && android_browsing_treasure();
+    // Without a view, only record what a later one cannot rebuild.
+    if (view && std::exchange(unnamed, false)) area = located ? area_name(bus, room, door, game.area_text) : "";
+    if (view && (dungeon || world)) router.refresh(bus, game, world ? door : 1, world);
+    else if (dungeon || world) {
+        if (world) router.entrance = int(door);
+        if (router.target) router.locate(int(key), world);
+    }
+    const ChestCatalog catalog{treasure_tracker::all, bus.ewram_ptr()};
+    // What stays off the chart is looked for as the party or camera moves, and now and then at rest.
+    static Clock::time_point next_record{};
+    static std::array<int, 5> drawn{};
+    bool record = !view && dungeon && door_history.pending(bus, game, field, int(key), catalog);
+    if (record) {
+        const Point at = actor_position(bus, party_actor(bus, game, field), true);
+        const auto camera = field_game_profile().camera_addr;
+        const std::array<int, 5> framing{int(key), at.x, at.y, int(bus.read32(camera)), int(bus.read32(camera + 4))};
+        record = framing != drawn || now >= next_record;
+        drawn = framing;
+        if (record) next_record = {}; // until the drawing succeeds
+    }
+    const bool browse_treasure = view && dungeon && android_browsing_treasure();
     if (!browse_treasure) journal.reset();
     std::span<const RouteDestination> destinations;
     Point marker;
@@ -644,7 +691,7 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     static std::string notice;
     const auto request = android_take_map_request();
     if (!dungeon) browsing = -1;
-    if (moved || !dungeon) notice.clear();
+    if (moved || !dungeon || shown != view) notice.clear();
     // A negative published key identifies a preview, including a route that
     // circles back to the live chamber. Reject input from a replaced chart.
     const int source = browsing >= 0 ? ~browsing : int(key);
@@ -686,10 +733,10 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
         }
     }
     const unsigned actor = dungeon || world ? party_actor(bus, game, field) : 0;
-    if (browsing >= 0 && !browse_treasure) {
+    if (view && browsing >= 0 && !browse_treasure) {
         art = &preview.image;
         pins.add_doors(preview.doors, unsigned(browsing) >> 16, door_history);
-    } else if (dungeon) {
+    } else if (dungeon && (view || record)) {
         // Weather can change the BG registers between VBlank and the visible field.
         const auto* io = bus.io().raw();
         const auto* ppu = gbarecomp::active_ppu();
@@ -708,7 +755,6 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
             const auto doors = doorways(chamber, floor, game.door_grid, field, slot, door);
             door_history.entered(bus, game, int(key), doors);
             pins.add_doors(doors, room, door_history);
-            const ChestCatalog catalog{treasure_tracker::all, bus.ewram_ptr()};
             const auto chests = pins.sample_chests(bus, game, field, room, chamber, floor, catalog);
             if (chest_action && pins.has_action(chest_action)) {
                 router.select(0);
@@ -716,6 +762,11 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
                 guide.follow({chest_action - MapPins::chest_action_base, int(key), 0, {}});
             }
             door_history.observe(int(key), chests, floor, catalog);
+            if (!view) {
+                next_record = now + std::chrono::milliseconds(500);
+                guide.settle(room, doors, door_history.trail);
+                return;
+            }
             if (browse_treasure) {
                 if (!journal) journal.emplace().choose(MapGuide::Chests);
                 journal->find_routes(bus, game, int(key), doors, door_history.trail, chests, floor, catalog,
@@ -748,7 +799,7 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
                 if (!guide.choosing) router.button(pins);
             }
         }
-    } else if (world) {
+    } else if (view && world) {
         marker = party_marker(bus, game, actor);
         if (marker.x >= 0) {
             static const MapImage chart = world_image(bus, game);
@@ -761,6 +812,7 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
             }
         }
     }
+    if (!view) return;
     if (companion_treasure::publish(located && map != 1, int(key), destinations, journal_chest, open_chest_map))
         open_chest_map = false;
     if (browse_treasure && browsing >= 0) return; // Keep the Map preview until Journal starts a route.
@@ -777,13 +829,15 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     static std::string last_area;
     const auto& name = browsing >= 0 ? preview_area : area;
     const char* label = !notice.empty() ? notice.c_str() : name.empty() ? gbarecomp::ui_text("Unknown area") : name.c_str();
+    const bool fresh = shown != view;
     const bool send_pictures = guide.choosing && !router.picker && pins.menu.actions.size() > 1 &&
-                               (guide.refresh_pictures || pins.menu.actions != last_pins.menu.actions);
-    if (!send_pictures && !changed && sent == art && sent_key == shown_key && last.x == marker.x &&
+                               (fresh || guide.refresh_pictures || pins.menu.actions != last_pins.menu.actions);
+    if (!fresh && !send_pictures && !changed && sent == art && sent_key == shown_key && last.x == marker.x &&
         last.y == marker.y && last_facing == facing && last_area == label && last_pins == pins) return;
     if (android_set_map(label, shown_key, marker.x, marker.y, facing, art ? art->width : 0, art ? art->height : 0,
-                        art && (changed || art != sent) ? art->pixels.data() : nullptr, pins.markers, pins.labels,
+                        art && (fresh || changed || art != sent) ? art->pixels.data() : nullptr, pins.markers, pins.labels,
                         pins.menu, send_pictures ? &guide.routes.pictures : nullptr)) {
+        shown = view;
         guide.refresh_pictures = false;
         last_pins = std::move(pins);
         changed = false;

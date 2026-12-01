@@ -66,8 +66,18 @@ public class GameActivity extends CompanionActivity {
         requestCompanion(true);
     }
 
+    // The running title samples and sends only for an attached companion.
+    private static native void notifyCompanion(boolean attached);
+    public boolean isCompanionAttached() { return companionView != null; }
+
     @Override
-    protected void companionDetached() { companionView = null; }
+    protected void companionAttached() { notifyCompanion(true); }
+
+    @Override
+    protected void companionDetached() {
+        companionView = null;
+        notifyCompanion(false);
+    }
 
     // A game owns its snapshot and selection while displays come and go.
     // Native publishes copied, element-major rows using the same text as Menu > Trackers.

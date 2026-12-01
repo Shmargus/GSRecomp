@@ -50,6 +50,7 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
     private boolean companionRequested;
     protected abstract View createCompanionContent(Context context);
     protected boolean canUsePane(Rect bounds) { return !bounds.isEmpty(); }
+    protected void companionAttached() {}
     protected void companionDetached() {}
     public CompanionMenu.Target getCompanionMenuTarget() { return CompanionMenu.target(); }
 
@@ -334,6 +335,7 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
             fullscreenParams = mSurface.getLayoutParams();
             menuPane = new CompanionMenu(createCompanionContent(this));
             mLayout.addView(menuPane);
+            companionAttached();
             Log.i(TAG, "Companion attached in other pane");
         }
         place(mSurface, game);
@@ -376,6 +378,7 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
         });
         window.show();
         lastDisplay = display.getDisplayId();
+        companionAttached();
         Log.i(TAG, "Companion attached display=" + display.getDisplayId());
     }
 

@@ -3705,6 +3705,12 @@ HostWindow::Events HostWindow::pump() {
             finish_event();
             continue;
         }
+        if (android_read_view_event(e)) {
+            b->companion_display.reset();
+            b->companion_volume = -1;
+            finish_event();
+            continue;
+        }
         if (android_take_display_event(e, b->cfg)) {
             b->companion_display.reset(); // Also acknowledge a rejected or superseded edit.
             finish_event();
@@ -4185,7 +4191,7 @@ HostWindow::Events HostWindow::pump() {
             persist_audio(b);
         }
 #ifdef __ANDROID__
-        if ((b->companion_volume != b->cfg.volume || b->companion_mute != b->cfg.mute) &&
+        if (android_companion_view() && (b->companion_volume != b->cfg.volume || b->companion_mute != b->cfg.mute) &&
             android_set_companion_audio(b->cfg.volume, b->cfg.mute, ConfigUiState::max_volume)) {
             b->companion_volume = b->cfg.volume;
             b->companion_mute = b->cfg.mute;
@@ -4274,7 +4280,7 @@ HostWindow::Events HostWindow::pump() {
             b->cfg.display_aspect_count(), b->cfg.can_change_aspect(),
             game_option_get(kOptionFieldPuzzleHints, 0) != 0
         };
-        if (b->companion_display != display) {
+        if (android_companion_view() && b->companion_display != display) {
             std::vector<std::string> modes, aspects;
             for (int i = 0; i < display.mode_count; ++i)
                 modes.emplace_back(ui_text(b->cfg.fixed_view_mode_labels[i]));
