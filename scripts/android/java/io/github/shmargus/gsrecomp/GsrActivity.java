@@ -1,6 +1,7 @@
 package io.github.shmargus.gsrecomp;
 
 import android.Manifest;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -10,8 +11,16 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.provider.DocumentsContract;
 import android.provider.Settings;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
 
 import org.libsdl.app.SDLActivity;
+import org.libsdl.app.SDLControllerManager;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -21,6 +30,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CompletableFuture;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -33,6 +44,7 @@ public abstract class GsrActivity extends SDLActivity {
     private static final int REQUEST_PICK = 2;
     private static final int REQUEST_FILES = 3;
     private static final int REQUEST_NOTIFY = 4;
+    private static final int REQUEST_PICK_SYNC = 5;
     // If a child exits without reporting a code, use 128 + SIGKILL.
     private static final int KILLED = 137;
 
@@ -40,6 +52,11 @@ public abstract class GsrActivity extends SDLActivity {
     static native void nativeFilePicked(String path);
 
     private String pickDestination;
+    private String pickSyncDestination;
+    private CompletableFuture<String> pendingPick;
+    private CompletableFuture<byte[]> pendingText;
+    private AlertDialog textDialog;
+    private boolean destroying;
 
     protected abstract String part();
 
@@ -50,6 +67,7 @@ public abstract class GsrActivity extends SDLActivity {
 
     @Override
     protected String[] getArguments() {
+        if (getPackageName().endsWith(".mali")) nativeSetenv("GSR_MALI_TEST", "1");
         String[] extra = getIntent().getStringArrayExtra("args");
         if (extra == null) extra = new String[0];
         String[] args = new String[extra.length + 1];
@@ -60,13 +78,120 @@ public abstract class GsrActivity extends SDLActivity {
 
     @Override
     protected void onDestroy() {
+        // SDL waits for its native thread in onDestroy. Release an editor
+        // wait even if the activity closes before its dialog can be shown.
+        synchronized (this) {
+            destroying = true;
+            if (pendingText != null) pendingText.complete(null);
+            if (pendingPick != null) pendingPick.complete("");
+        }
+        if (textDialog != null) textDialog.dismiss();
         super.onDestroy();
         // Each part runs once per process, like a program on a PC: the next
         // start gets a fresh process (the engine is not made to restart).
         if (isFinishing()) System.exit(0);
     }
 
+    // SDL's Android joystick handler maps both KEYCODE_BUTTON_SELECT and
+    // KEYCODE_BACK on a gamepad to SDL_CONTROLLER_BUTTON_BACK. When a
+    // controller advertises a dedicated Select key (e.g. AYN Thor's Odin
+    // Controller), keep Select on the gamepad path and route KEYCODE_BACK
+    // straight to SDL's keyboard path so it acts as Android Back.
+    private static boolean isSeparateControllerBack(KeyEvent event) {
+        if (event.getKeyCode() != KeyEvent.KEYCODE_BACK) return false;
+        if ((event.getSource() & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE)
+            return false;
+        int deviceId = event.getDeviceId();
+        if (!SDLControllerManager.isDeviceSDLJoystick(deviceId)) return false;
+        InputDevice device = event.getDevice();
+        if (device == null) device = InputDevice.getDevice(deviceId);
+        if (device == null) return false;
+        boolean[] hasSelect = device.hasKeys(KeyEvent.KEYCODE_BUTTON_SELECT);
+        return hasSelect != null && hasSelect.length > 0 && hasSelect[0];
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (!SDLActivity.mBrokenLibraries && textDialog == null &&
+                isSeparateControllerBack(event)) {
+            int action = event.getAction();
+            if (action == KeyEvent.ACTION_DOWN) {
+                SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_BACK);
+                return true;
+            } else if (action == KeyEvent.ACTION_UP) {
+                SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_BACK);
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
     // ---- called from native code (android_host.cpp) ----
+
+    // The native caller waits on the SDL thread. The editor and keyboard
+    // are owned by the UI thread and also work with hardware keyboards.
+    public byte[] editText(byte[][] strings, int limit, int mode) {
+        CompletableFuture<byte[]> result = new CompletableFuture<>();
+        synchronized (this) {
+            if (destroying || pendingText != null) return null;
+            pendingText = result;
+        }
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) {
+                result.complete(null);
+                return;
+            }
+            String[] text = new String[strings.length];
+            for (int i = 0; i < text.length; ++i)
+                text[i] = new String(strings[i], StandardCharsets.UTF_8);
+
+            boolean multiline = mode == 1;
+            boolean seed = mode == 2;
+            EditText field = new EditText(this);
+            field.setSingleLine(!multiline);
+            field.setInputType(InputType.TYPE_CLASS_TEXT |
+                (multiline ? InputType.TYPE_TEXT_FLAG_MULTI_LINE :
+                 seed ? InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS |
+                        InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS : 0));
+            field.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI |
+                (multiline ? EditorInfo.IME_ACTION_NONE : EditorInfo.IME_ACTION_DONE));
+            field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(limit)});
+            field.setText(text[2]);
+            field.setSelection(field.length());
+
+            byte[][] accepted = new byte[1][];
+            AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle(text[0]).setView(field)
+                .setPositiveButton(text[3], (dialog, which) ->
+                    accepted[0] = field.getText().toString().getBytes(StandardCharsets.UTF_8))
+                .setNegativeButton(text[4], null);
+            if (!text[1].isEmpty()) builder.setMessage(text[1]);
+            AlertDialog dialog = builder.create();
+            textDialog = dialog;
+            dialog.setOnDismissListener(dismissed -> {
+                textDialog = null;
+                result.complete(accepted[0]);
+            });
+            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE |
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            field.requestFocus();
+            if (!multiline) {
+                field.setOnEditorActionListener((view, action, event) -> {
+                    if (action != EditorInfo.IME_ACTION_DONE) return false;
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+                    return true;
+                });
+            }
+            dialog.show();
+        });
+        try {
+            return result.join();
+        } finally {
+            synchronized (this) {
+                pendingText = null;
+            }
+        }
+    }
 
     public String nativeLibraryDir() {
         return getApplicationInfo().nativeLibraryDir;
@@ -190,29 +315,89 @@ public abstract class GsrActivity extends SDLActivity {
         setResult(RESULT_OK, data);
     }
 
+    private static Intent openDocumentIntent() {
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        pick.addCategory(Intent.CATEGORY_OPENABLE);
+        pick.setType("*/*");
+        return pick;
+    }
+
+    public boolean hasSystemFilePicker() {
+        return openDocumentIntent().resolveActivity(getPackageManager()) != null;
+    }
+
     public void pickFile(final String title, final String destination) {
         runOnUiThread(new Runnable() {
             public void run() {
                 pickDestination = destination;
-                Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                pick.addCategory(Intent.CATEGORY_OPENABLE);
-                pick.setType("*/*");
                 // The caller labels the choice because the system picker has no title.
-                startActivityForResult(pick, REQUEST_PICK);
+                try {
+                    startActivityForResult(openDocumentIntent(), REQUEST_PICK);
+                } catch (Exception e) {
+                    new Thread(new Runnable() {
+                        public void run() {
+                            nativeFilePicked("");
+                        }
+                    }).start();
+                }
             }
         });
     }
 
-    // ---- the visible "Golden Sun Recompiled" folder (ROMs, Saves, Music) ----
+    // Synchronous file picker for native worker threads (e.g. game save import).
+    // Returns the copied path, "" when cancelled, or null on error / no picker.
+    public String pickFileSync(final String destination) {
+        if (!hasSystemFilePicker()) return null;
+        CompletableFuture<String> result = new CompletableFuture<>();
+        synchronized (this) {
+            if (destroying || pendingPick != null) return null;
+            pendingPick = result;
+            pickSyncDestination = destination;
+        }
+        runOnUiThread(new Runnable() {
+            public void run() {
+                if (isFinishing() || isDestroyed()) {
+                    result.complete("");
+                    return;
+                }
+                try {
+                    startActivityForResult(openDocumentIntent(), REQUEST_PICK_SYNC);
+                } catch (Exception e) {
+                    result.complete(null);
+                }
+            }
+        });
+        try {
+            return result.join();
+        } finally {
+            synchronized (this) {
+                pendingPick = null;
+                pickSyncDestination = null;
+            }
+        }
+    }
+
+    // ---- the visible app folder (ROMs, Saves, Music) ----
 
     public String sharedFolder() {
-        return new File(Environment.getExternalStorageDirectory(), "Golden Sun Recompiled").getPath();
+        String label = getApplicationInfo().loadLabel(getPackageManager()).toString();
+        return new File(Environment.getExternalStorageDirectory(), label).getPath();
     }
 
     public boolean hasFileAccess() {
         if (Build.VERSION.SDK_INT >= 30) return Environment.isExternalStorageManager();
         return checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
             == PackageManager.PERMISSION_GRANTED;
+    }
+
+    public boolean canAskFileAccess() {
+        if (Build.VERSION.SDK_INT < 30) return true;
+        PackageManager pm = getPackageManager();
+        Intent appIntent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                      Uri.parse("package:" + getPackageName()));
+        if (appIntent.resolveActivity(pm) != null) return true;
+        Intent allIntent = new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION);
+        return allIntent.resolveActivity(pm) != null;
     }
 
     // Android 11+: the system's All files access page for this app; the
@@ -245,7 +430,7 @@ public abstract class GsrActivity extends SDLActivity {
         runOnUiThread(new Runnable() {
             public void run() {
                 Uri folder = DocumentsContract.buildDocumentUri(
-                    "com.android.externalstorage.documents", "primary:Golden Sun Recompiled");
+                    "com.android.externalstorage.documents", "primary:" + new File(sharedFolder()).getName());
                 Intent view = new Intent(Intent.ACTION_VIEW);
                 view.setDataAndType(folder, DocumentsContract.Document.MIME_TYPE_DIR);
                 view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -327,6 +512,20 @@ public abstract class GsrActivity extends SDLActivity {
             new Thread(new Runnable() {
                 public void run() {
                     nativeFilePicked(uri != null && copy(uri, destination) ? destination : "");
+                }
+            }).start();
+        } else if (request == REQUEST_PICK_SYNC) {
+            final Uri uri = (result == RESULT_OK && data != null) ? data.getData() : null;
+            final String destination = pickSyncDestination;
+            final CompletableFuture<String> pending;
+            synchronized (this) {
+                pending = pendingPick;
+            }
+            new Thread(new Runnable() {
+                public void run() {
+                    String picked = (uri != null && destination != null && copy(uri, destination))
+                        ? destination : "";
+                    if (pending != null) pending.complete(picked);
                 }
             }).start();
         }

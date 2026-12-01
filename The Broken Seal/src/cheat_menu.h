@@ -34,26 +34,6 @@ const std::uint32_t kExpStorePc = gs::rom(0x080C265Cu);
 // skips the drop when r5 <= r0. The runner compares r5 * multiplier instead.
 const std::uint32_t kDropBranchPc = gs::rom(0x080C26BEu);
 
-// Multiplier steps, in halves so 0.5x stays exact.
-// 25x..100x apply to Experience and Coins only; Drop Chance stops at 10x
-// (kDropStepCount), where a drop is already all but certain.
-constexpr int kStepCount = 9;
-constexpr int kDropStepCount = 6;
-constexpr int kStepHalves[kStepCount] = {0, 1, 2, 4, 10, 20, 50, 100, 200};
-constexpr const char* kStepWords[kStepCount] = {
-    "0x", "0.5x", "1x", "2x", "5x", "10x", "25x", "50x", "100x"};
-constexpr int kNormalStep = 2;
-
-constexpr int kRowCount = 5;
-constexpr int kInfiniteHpRow = 0;
-constexpr int kInfinitePpRow = 1;
-constexpr int kExpRow = 2;
-constexpr int kCoinRow = 3;
-constexpr int kDropRow = 4;
-constexpr const char* kTitle = "Cheats";
-constexpr const char* kRowLabels[kRowCount] = {
-    "Infinite HP", "Infinite PP", "Experience", "Coins", "Drop Chance"};
-
 // game_options.ini keys (step index 0..8; Drop 0..5).
 constexpr const char* kExpKey = gbarecomp::kOptionExpMultiplier;
 constexpr const char* kCoinKey = gbarecomp::kOptionCoinMultiplier;
@@ -77,11 +57,6 @@ constexpr int kWindowTileX = 5;
 constexpr int kWindowTileY = 3;
 constexpr int kWindowTiles = 20;
 constexpr int kWindowRows = 14;
-// Inside the window: title on line 0, rows from line 16, 16 pixels apart;
-// labels at x 8 as on the settings screen, values centred on x 112.
-constexpr int kRowLineY0 = 16;
-constexpr int kRowPitch = 16;
 constexpr int kLabelX = 8;
-constexpr int kValueCentreX = 112;
 
 }  // namespace gsr::cheat_menu

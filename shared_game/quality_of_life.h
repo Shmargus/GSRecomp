@@ -6,6 +6,10 @@
 #include <string>
 #include <vector>
 #include "quality_of_life_menu.h"
+#include "battle_retarget.h"
+#include "battle_speed_level.h"
+#include "field_psynergy_options.h"
+#include "settings_page_labels.h"
 #include "gba_bus.h"
 #include "developer_session.h"
 #include "game_options.h"
@@ -145,5 +149,50 @@ inline qol_menu::Row aspect_row() {
             gbarecomp::request_view_aspect(
                 step(std::clamp(gbarecomp::view_aspect(), 0, count - 1), count, direction));
         }};
+}
+
+// Walk Speed steps in halves (2 = 1x ... 6 = 3x) and encounter words.
+inline constexpr int kWalkSpeedCount = 4;
+inline constexpr int kWalkSpeedHalves[kWalkSpeedCount] = {2, 3, 4, 6};
+inline constexpr const char* kWalkSpeedWords[kWalkSpeedCount] = {"Normal", "1.5x", "2x", "3x"};
+inline constexpr const char* kEncounterWords[4] = {"Normal", "Half", "Off", "Double"};
+
+inline int walk_speed_index(int halves) {
+    for (int i = 0; i < kWalkSpeedCount; ++i)
+        if (kWalkSpeedHalves[i] == halves) return i;
+    return 0;
+}
+
+// Standard Quality of Life rows shared by both games; only encounter get/set differs.
+template <typename GetEncounter, typename SetEncounter>
+std::vector<qol_menu::Row> build_standard_rows(GetEncounter&& get_encounter,
+                                               SetEncounter&& set_encounter) {
+    using gsr::settings_labels::kRows;
+    using gsr::settings_labels::kHelp;
+    std::vector<qol_menu::Row> rows;
+    rows.push_back({kRows[0], kHelp[0],
+        [] { return std::string(kWalkSpeedWords[walk_speed_index(runtime_get_mem_write_override_enabled())]); },
+        [](int direction) {
+            const int idx = step(walk_speed_index(runtime_get_mem_write_override_enabled()),
+                                 kWalkSpeedCount, direction);
+            runtime_set_mem_write_override_enabled(kWalkSpeedHalves[idx]);
+        }});
+    rows.push_back({kRows[1], kHelp[1],
+        [get_encounter] { return std::string(kEncounterWords[get_encounter() & 3]); },
+        [get_encounter, set_encounter](int direction) {
+            set_encounter(gsr::settings_labels::step_encounter(get_encounter(), direction));
+        }});
+    rows.push_back({kRows[2], kHelp[2],
+        [] { return std::string(gbarecomp::kViewModeLabels[std::clamp(runtime_get_view_mode(), 0, gbarecomp::kViewModeCount - 1)]); },
+        [](int direction) { runtime_request_view_mode(step(runtime_get_view_mode(), gbarecomp::kViewModeCount, direction)); }});
+    rows.push_back(aspect_row());
+    rows.push_back({kRows[3], kHelp[3],
+        [] { return runtime_get_no_slowdown() ? "On" : "Off"; },
+        [](int) { runtime_request_no_slowdown(!runtime_get_no_slowdown()); }});
+    rows.push_back(gsr::field_psy::qol_row(kRows[4], kHelp[4]));
+    rows.push_back(gsr::battle_speed_level::qol_row());
+    rows.push_back(gsr::battle_retarget::qol_row());
+    append_switches(rows);
+    return rows;
 }
 } // namespace gsr::qol

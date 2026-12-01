@@ -183,182 +183,78 @@ bool parse_resume_ranges(const toml::array& arr,
     return true;
 }
 
-bool parse_thumb_alu_immediate_overrides(
+template <typename Entry>
+bool parse_addr_note_overrides(
         const toml::array& arr,
-        std::vector<ConfigThumbAluImmediateOverride>& out) {
+        std::vector<Entry>& out,
+        const char* tag,
+        std::uint32_t align_mask,
+        const char* align_desc) {
     for (std::size_t i = 0; i < arr.size(); ++i) {
         const auto* t = arr[i].as_table();
         if (!t) {
             std::fprintf(stderr,
-                "%s[[thumb_alu_immediate_override]] entry %zu is not a table\n",
-                kAbortHeader, i);
+                "%s[[%s]] entry %zu is not a table\n",
+                kAbortHeader, tag, i);
             return false;
         }
-        ConfigThumbAluImmediateOverride entry;
+        Entry entry;
         bool ok = true;
         std::string err;
         entry.addr = get_u32_field(*t, "addr", true, ok, err);
         entry.note = get_string_field(*t, "note", false, ok, err);
-        if (!ok || (entry.addr & 1u) != 0) {
+        if (!ok || (entry.addr & align_mask) != 0) {
             std::fprintf(stderr,
-                "%s[[thumb_alu_immediate_override]] entry %zu: addr is "
-                "required and must be halfword-aligned\n",
-                kAbortHeader, i);
+                "%s[[%s]] entry %zu: addr is required and must be %s\n",
+                kAbortHeader, tag, i, align_desc);
             return false;
         }
         for (const auto& prior : out) {
             if (prior.addr == entry.addr) {
                 std::fprintf(stderr,
-                    "%sduplicate [[thumb_alu_immediate_override]] at "
-                    "0x%08X\n", kAbortHeader, entry.addr);
+                    "%sduplicate [[%s]] at 0x%08X\n",
+                    kAbortHeader, tag, entry.addr);
                 return false;
             }
         }
         out.push_back(std::move(entry));
     }
     return true;
+}
+
+bool parse_thumb_alu_immediate_overrides(
+        const toml::array& arr,
+        std::vector<ConfigThumbAluImmediateOverride>& out) {
+    return parse_addr_note_overrides(arr, out, "thumb_alu_immediate_override",
+                                     1u, "halfword-aligned");
 }
 
 bool parse_thumb_literal_overrides(
         const toml::array& arr,
         std::vector<ConfigThumbLiteralOverride>& out) {
-    for (std::size_t i = 0; i < arr.size(); ++i) {
-        const auto* t = arr[i].as_table();
-        if (!t) {
-            std::fprintf(stderr,
-                "%s[[thumb_literal_override]] entry %zu is not a table\n",
-                kAbortHeader, i);
-            return false;
-        }
-        ConfigThumbLiteralOverride entry;
-        bool ok = true;
-        std::string err;
-        entry.addr = get_u32_field(*t, "addr", true, ok, err);
-        entry.note = get_string_field(*t, "note", false, ok, err);
-        if (!ok || (entry.addr & 1u) != 0) {
-            std::fprintf(stderr,
-                "%s[[thumb_literal_override]] entry %zu: addr is "
-                "required and must be halfword-aligned\n",
-                kAbortHeader, i);
-            return false;
-        }
-        for (const auto& prior : out) {
-            if (prior.addr == entry.addr) {
-                std::fprintf(stderr,
-                    "%sduplicate [[thumb_literal_override]] at "
-                    "0x%08X\n", kAbortHeader, entry.addr);
-                return false;
-            }
-        }
-        out.push_back(std::move(entry));
-    }
-    return true;
+    return parse_addr_note_overrides(arr, out, "thumb_literal_override",
+                                     1u, "halfword-aligned");
 }
 
 bool parse_conditional_branch_overrides(
         const toml::array& arr,
         std::vector<ConfigConditionalBranchOverride>& out) {
-    for (std::size_t i = 0; i < arr.size(); ++i) {
-        const auto* t = arr[i].as_table();
-        if (!t) {
-            std::fprintf(stderr,
-                "%s[[conditional_branch_override]] entry %zu is not a table\n",
-                kAbortHeader, i);
-            return false;
-        }
-        ConfigConditionalBranchOverride entry;
-        bool ok = true;
-        std::string err;
-        entry.addr = get_u32_field(*t, "addr", true, ok, err);
-        entry.note = get_string_field(*t, "note", false, ok, err);
-        if (!ok || (entry.addr & 1u) != 0) {
-            std::fprintf(stderr,
-                "%s[[conditional_branch_override]] entry %zu: addr is "
-                "required and must be halfword-aligned\n",
-                kAbortHeader, i);
-            return false;
-        }
-        for (const auto& prior : out) {
-            if (prior.addr == entry.addr) {
-                std::fprintf(stderr,
-                    "%sduplicate [[conditional_branch_override]] at "
-                    "0x%08X\n", kAbortHeader, entry.addr);
-                return false;
-            }
-        }
-        out.push_back(std::move(entry));
-    }
-    return true;
+    return parse_addr_note_overrides(arr, out, "conditional_branch_override",
+                                     1u, "halfword-aligned");
 }
 
 bool parse_dynamic_operand2s(
         const toml::array& arr,
         std::vector<ConfigDynamicOperand2>& out) {
-    for (std::size_t i = 0; i < arr.size(); ++i) {
-        const auto* t = arr[i].as_table();
-        if (!t) {
-            std::fprintf(stderr,
-                "%s[[dynamic_operand2]] entry %zu is not a table\n",
-                kAbortHeader, i);
-            return false;
-        }
-        ConfigDynamicOperand2 entry;
-        bool ok = true;
-        std::string err;
-        entry.addr = get_u32_field(*t, "addr", true, ok, err);
-        entry.note = get_string_field(*t, "note", false, ok, err);
-        if (!ok || (entry.addr & 3u) != 0) {
-            std::fprintf(stderr,
-                "%s[[dynamic_operand2]] entry %zu: addr is required and "
-                "must be word-aligned (ARM)\n", kAbortHeader, i);
-            return false;
-        }
-        for (const auto& prior : out) {
-            if (prior.addr == entry.addr) {
-                std::fprintf(stderr,
-                    "%sduplicate [[dynamic_operand2]] at 0x%08X\n",
-                    kAbortHeader, entry.addr);
-                return false;
-            }
-        }
-        out.push_back(std::move(entry));
-    }
-    return true;
+    return parse_addr_note_overrides(arr, out, "dynamic_operand2",
+                                     3u, "word-aligned (ARM)");
 }
 
 bool parse_alu_immediate_overrides(
         const toml::array& arr,
         std::vector<ConfigAluImmediateOverride>& out) {
-    for (std::size_t i = 0; i < arr.size(); ++i) {
-        const auto* t = arr[i].as_table();
-        if (!t) {
-            std::fprintf(stderr,
-                "%s[[alu_immediate_override]] entry %zu is not a table\n",
-                kAbortHeader, i);
-            return false;
-        }
-        ConfigAluImmediateOverride entry;
-        bool ok = true;
-        std::string err;
-        entry.addr = get_u32_field(*t, "addr", true, ok, err);
-        entry.note = get_string_field(*t, "note", false, ok, err);
-        if (!ok || (entry.addr & 1u) != 0) {
-            std::fprintf(stderr,
-                "%s[[alu_immediate_override]] entry %zu: addr is required "
-                "and must be halfword-aligned\n", kAbortHeader, i);
-            return false;
-        }
-        for (const auto& prior : out) {
-            if (prior.addr == entry.addr) {
-                std::fprintf(stderr,
-                    "%sduplicate [[alu_immediate_override]] at 0x%08X\n",
-                    kAbortHeader, entry.addr);
-                return false;
-            }
-        }
-        out.push_back(std::move(entry));
-    }
-    return true;
+    return parse_addr_note_overrides(arr, out, "alu_immediate_override",
+                                     1u, "halfword-aligned");
 }
 
 bool parse_data_ranges(const toml::array& arr,
@@ -577,6 +473,22 @@ bool parse_exclude_funcs(const toml::array& arr,
 
 // Cross-section structural validation.
 bool validate_cross_section(const Config& cfg) {
+    const auto in_code_image = [&cfg](std::uint64_t start, std::uint64_t end) {
+        const auto contains = [start, end](std::uint64_t image_start,
+                                          std::uint64_t image_size) {
+            return start >= image_start && end <= image_start + image_size;
+        };
+        if (contains(cfg.program.load_address, cfg.program.size)) {
+            return true;
+        }
+        for (const auto& cc : cfg.code_copies) {
+            if (contains(cc.runtime_start, cc.size)) {
+                return true;
+            }
+        }
+        return false;
+    };
+
     // exclude_func + extra_func at the same addr is contradictory.
     for (const auto& ex : cfg.exclude_funcs) {
         for (const auto& ef : cfg.extra_funcs) {
@@ -605,19 +517,7 @@ bool validate_cross_section(const Config& cfg) {
         }
     }
     for (const auto& entry : cfg.runtime_code_entries) {
-        const std::uint64_t program_start = cfg.program.load_address;
-        const std::uint64_t program_end =
-            program_start + static_cast<std::uint64_t>(cfg.program.size);
-        bool in_code_image = entry.addr >= program_start &&
-            entry.addr < program_end;
-        for (const auto& cc : cfg.code_copies) {
-            const std::uint64_t copy_start = cc.runtime_start;
-            const std::uint64_t copy_end =
-                copy_start + static_cast<std::uint64_t>(cc.size);
-            in_code_image = in_code_image ||
-                (entry.addr >= copy_start && entry.addr < copy_end);
-        }
-        if (!in_code_image) {
+        if (!in_code_image(entry.addr, static_cast<std::uint64_t>(entry.addr) + 1u)) {
             std::fprintf(stderr,
                 "%s[[runtime_code_entry]] 0x%08X is outside the program "
                 "image and declared [[code_copy]] spans\n",
@@ -654,18 +554,7 @@ bool validate_cross_section(const Config& cfg) {
         }
     }
     for (const auto& rr : cfg.resume_ranges) {
-        const std::uint64_t program_start = cfg.program.load_address;
-        const std::uint64_t program_end =
-            program_start + static_cast<std::uint64_t>(cfg.program.size);
-        bool in_code_image = rr.start >= program_start && rr.end <= program_end;
-        for (const auto& cc : cfg.code_copies) {
-            const std::uint64_t copy_start = cc.runtime_start;
-            const std::uint64_t copy_end =
-                copy_start + static_cast<std::uint64_t>(cc.size);
-            in_code_image = in_code_image ||
-                (rr.start >= copy_start && rr.end <= copy_end);
-        }
-        if (!in_code_image) {
+        if (!in_code_image(rr.start, rr.end)) {
             std::fprintf(stderr,
                 "%s[[resume_range]] [0x%08X,0x%08X) is outside the "
                 "program image and declared [[code_copy]] spans\n",
@@ -691,163 +580,43 @@ bool validate_cross_section(const Config& cfg) {
             }
         }
     }
-    for (const auto& imm : cfg.thumb_alu_immediate_overrides) {
-        const std::uint64_t program_start = cfg.program.load_address;
-        const std::uint64_t program_end =
-            program_start + static_cast<std::uint64_t>(cfg.program.size);
-        bool in_code_image = imm.addr >= program_start &&
-            static_cast<std::uint64_t>(imm.addr) + 2u <= program_end;
-        for (const auto& cc : cfg.code_copies) {
-            const std::uint64_t copy_start = cc.runtime_start;
-            const std::uint64_t copy_end =
-                copy_start + static_cast<std::uint64_t>(cc.size);
-            in_code_image = in_code_image ||
-                (imm.addr >= copy_start &&
-                 static_cast<std::uint64_t>(imm.addr) + 2u <= copy_end);
-        }
-        if (!in_code_image) {
-            std::fprintf(stderr,
-                "%s[[thumb_alu_immediate_override]] 0x%08X is outside "
-                "the program image and declared [[code_copy]] spans\n",
-                kAbortHeader, imm.addr);
-            return false;
-        }
-        for (const auto& dr : cfg.data_ranges) {
-            if (imm.addr >= dr.start && imm.addr < dr.end) {
+    auto validate_override_addrs = [&](const auto& entries, const char* tag) {
+        for (const auto& entry : entries) {
+            if (!in_code_image(entry.addr, static_cast<std::uint64_t>(entry.addr) + 2u)) {
                 std::fprintf(stderr,
-                    "%s[[thumb_alu_immediate_override]] 0x%08X falls "
-                    "inside [[data_range]] [0x%08X,0x%08X)\n",
-                    kAbortHeader, imm.addr, dr.start, dr.end);
+                    "%s[[%s]] 0x%08X is outside the program image and "
+                    "declared [[code_copy]] spans\n",
+                    kAbortHeader, tag, entry.addr);
                 return false;
             }
-        }
-        for (const auto& ex : cfg.exclude_funcs) {
-            if (ex.addr == imm.addr) {
-                std::fprintf(stderr,
-                    "%s[[thumb_alu_immediate_override]] 0x%08X is also "
-                    "an [[exclude_func]] address\n", kAbortHeader, imm.addr);
-                return false;
+            for (const auto& dr : cfg.data_ranges) {
+                if (entry.addr >= dr.start && entry.addr < dr.end) {
+                    std::fprintf(stderr,
+                        "%s[[%s]] 0x%08X falls inside [[data_range]] "
+                        "[0x%08X,0x%08X)\n",
+                        kAbortHeader, tag, entry.addr, dr.start, dr.end);
+                    return false;
+                }
+            }
+            for (const auto& ex : cfg.exclude_funcs) {
+                if (ex.addr == entry.addr) {
+                    std::fprintf(stderr,
+                        "%s[[%s]] 0x%08X is also an [[exclude_func]] address\n",
+                        kAbortHeader, tag, entry.addr);
+                    return false;
+                }
             }
         }
-    }
-    for (const auto& lit : cfg.thumb_literal_overrides) {
-        const std::uint64_t program_start = cfg.program.load_address;
-        const std::uint64_t program_end =
-            program_start + static_cast<std::uint64_t>(cfg.program.size);
-        bool in_code_image = lit.addr >= program_start &&
-            static_cast<std::uint64_t>(lit.addr) + 2u <= program_end;
-        for (const auto& cc : cfg.code_copies) {
-            const std::uint64_t copy_start = cc.runtime_start;
-            const std::uint64_t copy_end =
-                copy_start + static_cast<std::uint64_t>(cc.size);
-            in_code_image = in_code_image ||
-                (lit.addr >= copy_start &&
-                 static_cast<std::uint64_t>(lit.addr) + 2u <= copy_end);
-        }
-        if (!in_code_image) {
-            std::fprintf(stderr,
-                "%s[[thumb_literal_override]] 0x%08X is outside "
-                "the program image and declared [[code_copy]] spans\n",
-                kAbortHeader, lit.addr);
-            return false;
-        }
-        for (const auto& dr : cfg.data_ranges) {
-            if (lit.addr >= dr.start && lit.addr < dr.end) {
-                std::fprintf(stderr,
-                    "%s[[thumb_literal_override]] 0x%08X falls inside "
-                    "[[data_range]] [0x%08X,0x%08X)\n",
-                    kAbortHeader, lit.addr, dr.start, dr.end);
-                return false;
-            }
-        }
-        for (const auto& ex : cfg.exclude_funcs) {
-            if (ex.addr == lit.addr) {
-                std::fprintf(stderr,
-                    "%s[[thumb_literal_override]] 0x%08X is also "
-                    "an [[exclude_func]] address\n", kAbortHeader, lit.addr);
-                return false;
-            }
-        }
-    }
-    for (const auto& branch : cfg.conditional_branch_overrides) {
-        const std::uint64_t program_start = cfg.program.load_address;
-        const std::uint64_t program_end =
-            program_start + static_cast<std::uint64_t>(cfg.program.size);
-        bool in_code_image = branch.addr >= program_start &&
-            static_cast<std::uint64_t>(branch.addr) + 2u <= program_end;
-        for (const auto& cc : cfg.code_copies) {
-            const std::uint64_t copy_start = cc.runtime_start;
-            const std::uint64_t copy_end =
-                copy_start + static_cast<std::uint64_t>(cc.size);
-            in_code_image = in_code_image ||
-                (branch.addr >= copy_start &&
-                 static_cast<std::uint64_t>(branch.addr) + 2u <= copy_end);
-        }
-        if (!in_code_image) {
-            std::fprintf(stderr,
-                "%s[[conditional_branch_override]] 0x%08X is outside "
-                "the program image and declared [[code_copy]] spans\n",
-                kAbortHeader, branch.addr);
-            return false;
-        }
-        for (const auto& dr : cfg.data_ranges) {
-            if (branch.addr >= dr.start && branch.addr < dr.end) {
-                std::fprintf(stderr,
-                    "%s[[conditional_branch_override]] 0x%08X falls "
-                    "inside [[data_range]] [0x%08X,0x%08X)\n",
-                    kAbortHeader, branch.addr, dr.start, dr.end);
-                return false;
-            }
-        }
-        for (const auto& ex : cfg.exclude_funcs) {
-            if (ex.addr == branch.addr) {
-                std::fprintf(stderr,
-                    "%s[[conditional_branch_override]] 0x%08X is also "
-                    "an [[exclude_func]] address\n", kAbortHeader,
-                    branch.addr);
-                return false;
-            }
-        }
-    }
-    for (const auto& imm : cfg.alu_immediate_overrides) {
-        const std::uint64_t program_start = cfg.program.load_address;
-        const std::uint64_t program_end =
-            program_start + static_cast<std::uint64_t>(cfg.program.size);
-        bool in_code_image = imm.addr >= program_start &&
-            static_cast<std::uint64_t>(imm.addr) + 2u <= program_end;
-        for (const auto& cc : cfg.code_copies) {
-            const std::uint64_t copy_start = cc.runtime_start;
-            const std::uint64_t copy_end =
-                copy_start + static_cast<std::uint64_t>(cc.size);
-            in_code_image = in_code_image ||
-                (imm.addr >= copy_start &&
-                 static_cast<std::uint64_t>(imm.addr) + 2u <= copy_end);
-        }
-        if (!in_code_image) {
-            std::fprintf(stderr,
-                "%s[[alu_immediate_override]] 0x%08X is outside the program "
-                "image and declared [[code_copy]] spans\n",
-                kAbortHeader, imm.addr);
-            return false;
-        }
-        for (const auto& dr : cfg.data_ranges) {
-            if (imm.addr >= dr.start && imm.addr < dr.end) {
-                std::fprintf(stderr,
-                    "%s[[alu_immediate_override]] 0x%08X falls inside "
-                    "[[data_range]] [0x%08X,0x%08X)\n",
-                    kAbortHeader, imm.addr, dr.start, dr.end);
-                return false;
-            }
-        }
-        for (const auto& ex : cfg.exclude_funcs) {
-            if (ex.addr == imm.addr) {
-                std::fprintf(stderr,
-                    "%s[[alu_immediate_override]] 0x%08X is also an "
-                    "[[exclude_func]] address\n", kAbortHeader, imm.addr);
-                return false;
-            }
-        }
-    }
+        return true;
+    };
+    if (!validate_override_addrs(cfg.thumb_alu_immediate_overrides, "thumb_alu_immediate_override"))
+        return false;
+    if (!validate_override_addrs(cfg.thumb_literal_overrides, "thumb_literal_override"))
+        return false;
+    if (!validate_override_addrs(cfg.conditional_branch_overrides, "conditional_branch_override"))
+        return false;
+    if (!validate_override_addrs(cfg.alu_immediate_overrides, "alu_immediate_override"))
+        return false;
     // A jump_table whose bytes overlap a data_range is accepted: the table
     // bytes are auto-excluded, so declaring them as data is harmless.
     // Per-table entry-range checks against other ranges belong in the finder,

@@ -88,9 +88,8 @@ void shuffle(std::vector<T>& v, Rng& rng) {
     for (std::size_t i = v.size(); i > 1; --i) std::swap(v[i - 1], v[rng.below(i)]);
 }
 
-// A coin amount. TODO-EVIDENCE: the shares are starting values, not measured.
-// 75% 1..500, 20% 500..10,000, 4% 10,000..100,000 (each spread evenly on a log
-// scale), 1% the cap.
+// Random coin amount distribution: 75% in 1..500, 20% in 500..10,000,
+// 4% in 10,000..100,000 (each log-uniform), and 1% at the cap.
 inline std::uint32_t coin_amount(Rng& rng) {
     const double u = rng.unit();
     const auto between = [&](double lo, double hi) {
@@ -122,7 +121,6 @@ struct Plan {
 // How fast likelihood falls with distance in price order: weight
 // (1 - distance / count)^kStrengthFalloff. Shops and Fair Play's gear pacing
 // share it.
-// TODO-EVIDENCE: the exponent is a first guess, not measured.
 constexpr double kStrengthFalloff = 2.0;
 
 inline double price_distance_weight(std::size_t distance, std::size_t count) {
@@ -455,7 +453,6 @@ struct ShopItemOrder {
 //    from the item being replaced. Something about as dear as what the shop
 //    sold is likeliest, and the further off (cheaper or dearer) the rarer,
 //    so a late shop is not filled with beginner gear.
-// TODO-EVIDENCE: the chance is a first guess, not measured.
 // The result is sorted by group, then price.
 constexpr double kShopReplaceChance = 1.0 / 3.0;
 

@@ -9,8 +9,7 @@
 //     transferred from Golden Sun.
 //   - Picks start at Felix's level.
 //
-// Measured, verified ROMs (FACTS.md "Challenge Mode and Random Psynergy").
-// Addresses below are the English ROM's; the others are in
+// Addresses below are the English ROM's; other revisions are mapped in
 // tla_rom_addresses.inc.
 //
 // Checklist
@@ -98,6 +97,7 @@
 #include "../../shared_game/autosave.h"
 #include "../../shared_game/challenge_mode.h"
 #include "../../shared_game/companion_door_trail.h"
+#include "../../shared_game/new_game_flow_paint.h"
 #include "../../shared_game/random_djinn.h"
 #include "../../shared_game/random_psynergy.h"
 #include "../../shared_game/random_weapons.h"
@@ -114,6 +114,7 @@ namespace {
 
 namespace ch = gsr::challenge;
 namespace rp = gsr::random_psynergy;
+namespace rd = gsr::random_djinn;
 namespace rw = gsr::random_weapons;
 
 constexpr std::uint32_t kRecords = 0x02000520u, kRecordSize = 0x14Cu;
@@ -137,8 +138,7 @@ bool story_flag(gba::GbaBus& b, std::uint32_t flag) {
 // The pool is every ability that a character class (type 1..14) of the 244
 // classes teaches, with the earliest level at which any class teaches it
 // (154 abilities, the latest at 54). It is read from the player's ROM
-// (shared_game/random_psynergy.h pool()); FACTS "Challenge Mode and Random
-// Psynergy".
+// (shared_game/random_psynergy.h pool()).
 // The class table is byte-identical in all five ROMs, at these addresses:
 //   - English 0x080C15F4
 //   - Spain 0x080CA600
@@ -154,7 +154,7 @@ constexpr rp::Key kKeys[] = {
     {12, kStarters}, {24, kStarters}, {33, kStarters}, {78, kStarters}, {185, kStarters},
 };
 
-// Enemy skills (FACTS.md "Enemy skills").
+// Enemy skills:
 //   - Enemy records are at 0x080B9E7C + (id - 8) * 0x4C, 0x17B of them (row
 //     0x17B is the 0xFF end; the getter 0x080AD3A8 itself allows 1000), with
 //     abilities at +0x2E.
@@ -313,9 +313,9 @@ const rp::Game& rp_game() {
 }
 
 // --- Random Djinn: this game's places ---------------------------------------------
-// FACTS.md "Random Djinn". The field routine join 0x080D7788(r0, element,
-// index) hands out a Djinni (index 0x13 takes a RAM table's Djinni; the lesson
-// flag 0x16E only sets the flag). It:
+// The field routine join 0x080D7788(r0, element, index) hands out a Djinni
+// (index 0x13 takes a RAM table's Djinni; the lesson flag 0x16E only sets
+// the flag). It:
 //   1. calls the grant through the veneer 0x080AD248 at 0x080D77D4 (return
 //      0x080D77D8),
 //   2. plays the element's scene, and
@@ -325,9 +325,9 @@ const rp::Game& rp_game() {
 // The grant's other caller, 0x080AE98E, deals The Broken Seal's Djinn to
 // Isaac's party and is left alone.
 // The shuffled set is this game's own 44 Djinn, index 7..17 of each element
-// (0..6 are The Broken Seal's; FACTS "Djinn Tracker").
+// (0..6 are The Broken Seal's).
 //
-// Scrolling names (shared_game/name_scroll.h; FACTS "Scrolling names").
+// Scrolling names (shared_game/name_scroll.h):
 //   - The printer is 0x08042010 (veneer 0x08038080).
 //   - The window block is at [0x0300003C]: tilemap shadow +8, mode byte +7,
 //     colour +0xF3E (the glyph routine is 0x080416CC).
@@ -362,7 +362,7 @@ const gsr::random_djinn::Game& rd_game() {
         TLA_ROM(0x08016CE4u), TLA_ROM(0x080B0AE8u), TLA_ROM(0x08016CFCu), TLA_ROM(0x080B0B64u),
         kRecords, kRecordSize, 8,
         djinn.data(), static_cast<int>(djinn.size()),
-        // The look (FACTS "Random Djinn"):
+        // Map sprite appearance:
         //   - Join's caller 0x080D7940.. finds the map Djinni among ids 8..0x4F through
         //     the object lookup 0x080CCCB8 (context [0x0300006C]).
         //   - The sprite is at actor +0x50. Djinni sprites are 243..246. The records are
@@ -372,12 +372,13 @@ const gsr::random_djinn::Game& rd_game() {
         //     The (set, index) pairs are at 0x080EEF54 + 4n, sets 1..8, two per element.
         0x0300006Cu, 8, 0x4F, TLA_ROM(0x08300000u), {243, 244, 245, 246},
         TLA_ROM(0x080CA1A4u), TLA_ROM(0x080D2BC6u),
+        0x02002950u,  // join's per-element table for index 0x13, verified in all revisions
     };
     return g;
 }
 
 // --- Random Equipment (first Random Weapons): this game's places -----------------
-// Measured, verified ROMs (FACTS.md "Random Weapons").
+// ROM table layout:
 //   - Item records are at 0x080B2364 + id * 0x2C (ids 0..460). There are 111
 //     weapons (type 1), byte-identical in all five ROMs. The Rusty forge
 //     pieces 417..427 stay as they are.
@@ -403,7 +404,7 @@ const rw::Game& rw_game() {
 }
 
 // --- F1 > Cheats > Save editor (shared_game/save_editor.h) -----------------------
-// Verified English ROM (FACTS.md "Save editor routines").
+// Save editor routines and addresses:
 //   - Coins are at 0x02000250, clamped to 999,999 by the adder 0x080AFEB0.
 //   - Joined bits are in the story flags. Level is at +0xF, experience at
 //     +0x124.
@@ -443,7 +444,7 @@ constexpr const char* kHeroNames[8] = {"Isaac", "Garet", "Ivan", "Mia",
 const gsr::run_sheet::Game& sheet_game() {
     // Class names: text 0xB63 + class (0xB64 Squire; the nine code literals
     // 0xB63 pair with 0xD30 in Spain, Italy, France and Germany).
-    // Djinni names: 0x6D3 + element*20 + index (FACTS "Djinn Tracker").
+    // Djinni names: text 0x6D3 + element*20 + index.
     static const gsr::run_sheet::Game g{&rp_game(), &rw_game(), kHeroNames, &gsr::treasure::tla::sheet_lines,
                                         TLA_TEXT(0xB63u), &rd_game(), TLA_TEXT(0x6D3u)};
     return g;
@@ -462,8 +463,8 @@ bool g_skip_opening_pending = false;
 bool g_early = false, g_chosen = false;
 gsr::new_game::Result g_chosen_result{};
 
-// The naming loops (FACTS "New Game onboarding"). The title overlay names
-// heroes with 0x080382F8(index) in two loops:
+// New Game naming loops: the title overlay names heroes with 0x080382F8(index)
+// in two loops:
 //   - Felix's party, 4..r7-1, before the transfer question (0x0200847C; r7 is
 //     5, becoming 8);
 //   - without a transfer, Isaac's party, 0..r7-1, after it (0x02008578; r7 is
@@ -659,10 +660,9 @@ void apply_levels() {
     }
 }
 
-// Skip the opening: start where a recorded game stands, on the world map just
-// outside Idejima (FACTS "Skip the opening"). It acts at the opening's room
-// request 0x080D2AA4(0, 8), after the new game is built and the choices are
-// applied. It leaves the state that Venus Lighthouse and Idejima would:
+// Skip the opening: start on the world map just outside Idejima. It acts at
+// the opening's room request 0x080D2AA4(0, 8), after the new game is built and
+// the choices are applied. It leaves the state that Venus Lighthouse and Idejima would:
 //  - Sheba joins through the game's join 0x080AFDD8 (Challenge Mode's rules
 //    apply, as when the story adds her). Felix and Jenna were joined by the
 //    new game.
@@ -682,6 +682,94 @@ constexpr std::uint32_t kRoom = 0x02000420u;
 constexpr std::uint16_t kOpeningRoom = 0, kOpeningEntrance = 8;
 constexpr std::uint16_t kSkipRoom = 2, kSkipEntrance = 1;
 constexpr std::uint16_t kSkipRoomHistory[] = {0xC, 1, 2, 1, 2};  // 0x02000424..
+constexpr rd::Djinni kEcho{0, 7};
+
+const rd::StoryRoutines& story_djinn_routines() {
+    static const rd::StoryRoutines routines{
+        TLA_ROM(0x080B0B78u), TLA_ROM(0x080B0E04u), TLA_ROM(0x080B0D04u),
+        TLA_ROM(0x080B0D58u), TLA_ROM(0x080AD3F8u),
+    };
+    return routines;
+}
+
+void finish_echo_lesson(gba::GbaBus& b, std::uint32_t* r) {
+    const auto& game = rd_game();
+    // The lesson's final join sets the spot flag and uses r5/r6 for the
+    // subsequent scene and message. Until this call the lesson needs Echo.
+    const std::uint32_t hero = r[7];
+    if (hero >= static_cast<std::uint32_t>(game.heroes)) return;
+    if (rd::owner_of(game, b, kEcho) != static_cast<int>(hero)) return;
+    rp::Config config;
+    if (!rd::enabled(game, &config)) return;
+    const rd::Djinni reward = rd::given_for(game, b, config.seed, kEcho, true);
+    if (rd::finish_lesson(game, story_djinn_routines(), b, hero, kEcho, reward, true)) {
+        r[5] = reward.element;
+        r[6] = reward.index;
+    }
+}
+
+void unlinked_party_djinn_on_entry(std::uint32_t pc, std::uint32_t caller, std::uint32_t* r) {
+    // Without a transfer, the game gives Isaac and Mia one Djinni each,
+    // then fills the rest of the balanced set using its own random draw.
+    // Keep its count, balance and recovery flags, with the run code driving
+    // both the fixed gifts and the RNG used for the rest of the draw.
+    static const std::uint32_t give = TLA_ROM(0x080AE834u);
+    static const std::uint32_t rebuild = TLA_ROM(0x080B1004u);
+    constexpr std::uint32_t kRandomState = 0x030011BCu;
+    static std::uint32_t saved_rng = 0;
+    static bool seeded_rng = false;
+    if (pc == rebuild && caller == TLA_ROM(0x080AE9A8u)) {
+        if (auto* b = bus(); seeded_rng && b) b->write32(kRandomState, saved_rng);
+        seeded_rng = false;
+        return;
+    }
+    if (pc != give) return;
+    const bool isaac = caller == TLA_ROM(0x080AE8DEu);
+    if (!isaac && caller != TLA_ROM(0x080AE8E8u)) return;
+    auto* b = bus();
+    rp::Config config;
+    if (!b || !rd::enabled(rd_game(), &config)) return;
+    rp::Rng rng(config.seed, 5, isaac ? 1u : 2u);
+    r[2] = rng.below(7u);  // seven original Djinn of each element
+    if (isaac) {
+        saved_rng = b->read32(kRandomState);
+        b->write32(kRandomState, static_cast<std::uint32_t>(rng.next()));
+        seeded_rng = true;
+    }
+}
+
+void story_djinn_on_entry(std::uint32_t pc, std::uint32_t* r) {
+    const auto& game = rd_game();
+    const std::uint32_t caller = r[14] & ~1u;
+    unlinked_party_djinn_on_entry(pc, caller, r);
+    if (pc == game.flag_set_pc && caller == TLA_ROM(0x080D77CEu) &&
+        r[0] == rd::flag_of(kEcho)) {
+        if (auto* b = bus(); b && b->read16(kRoom) == kSkipRoom)
+            finish_echo_lesson(*b, r);
+        return;
+    }
+
+    // The world map's Piers setup sets each location flag itself. Swap the
+    // award and the corresponding Set call without altering those flags.
+    const std::uint32_t give = story_djinn_routines().give;
+    static const std::uint32_t set = TLA_ROM(0x080B0C9Cu);
+    if ((pc != give && pc != set) || r[0] != 7u || r[1] != 1u ||
+        (r[2] != 9u && r[2] != 10u)) return;
+    static const std::uint32_t give_return = TLA_ROM(0x080AE130u);
+    static rd::Djinni reward{};
+    static std::uint32_t pending_spot = 0;
+    if (pc == give && caller == give_return) {
+        const rd::Djinni spot{1, static_cast<std::uint8_t>(r[2])};
+        auto* b = bus();
+        reward = b ? rd::story_reward(game, *b, spot) : spot;
+        pending_spot = r[2];
+    } else {
+        if (pc != set || caller != TLA_ROM(0x080AE13Cu) || r[2] != pending_spot) return;
+        pending_spot = 0;
+    }
+    r[1] = reward.element;
+    r[2] = reward.index;
+}
 
 void skip_opening(std::uint32_t args[4]) {
     if (!g_skip_opening_pending) return;
@@ -698,21 +786,21 @@ void skip_opening(std::uint32_t args[4]) {
     // pick instead when Felix is left out):
     //   1. hand-over 0x080B0B78(id, element, index),
     //   2. set 0x080B0E04(id, element, index),
-    //   3. then its obtained flag 0x30 + element * 20 + index (FACTS).
+    //   3. then its obtained flag 0x30 + element * 20 + index.
     // The picks otherwise join on the first field frame, after this. Join them now so
     // a challenge without Felix has someone to take it (a tested save: Solo Piers, no
     // Echo).
-    constexpr std::uint32_t kVenus = 0, kEcho = 7;
+    const rd::Djinni reward = rd::story_reward(rd_game(), *b, kEcho);
     int echo_to = static_cast<int>(kFelix);
     if (ch::excluded(kFelix)) {
         ch::join_picks(*b, ch::current());
-        echo_to = ch::djinn_recipient(kVenus, 0x118u);
+        echo_to = ch::djinn_recipient(reward.element, rd::kCount);
     }
-    const std::uint32_t echo_flag = 0x30u + kVenus * 20u + kEcho;
+    const std::uint32_t echo_flag = rd::flag_of(kEcho);
     const std::uint32_t echo_at = kStoryFlags + (echo_flag >> 3);
-    if (echo_to >= 0 && !(b->read8(echo_at) & (1u << (echo_flag & 7u)))) {
-        gbarecomp::guest_call(TLA_ROM(0x080B0B78u) | 1u, std::uint32_t(echo_to), kVenus, kEcho, 0, nullptr);
-        gbarecomp::guest_call(TLA_ROM(0x080B0E04u) | 1u, std::uint32_t(echo_to), kVenus, kEcho, 0, nullptr);
+    if (echo_to >= 0 && !(b->read8(echo_at) & (1u << (echo_flag & 7u))) &&
+        rd::award(story_djinn_routines(), static_cast<std::uint32_t>(echo_to), reward)) {
+        rd::list(story_djinn_routines(), static_cast<std::uint32_t>(echo_to), reward);
         b->write8(echo_at, static_cast<std::uint8_t>(b->read8(echo_at) | (1u << (echo_flag & 7u))));
     }
     for (std::uint32_t i = 0; i < std::size(kSkipRoomHistory); ++i)
@@ -839,95 +927,24 @@ std::function<void(int, int, std::uint8_t)> clipped(
 //   - Inside it: title at 0 (a second line at 12), rows from 18 (30), 12 apart; eight
 //     rows and a gap end by 120.
 void paint_flow(std::uint8_t* rgb, std::uint32_t w, std::uint32_t h) {
-    namespace rc = gsr::run_code;
     const auto put = tla_menu_pixel_writer(rgb, w, h);
-    constexpr int kTileX = 1, kTiles = 28;
-    constexpr int kInnerX = (kTileX + 1) * 8, kInnerWidth = (kTiles - 2) * 8;
-    constexpr unsigned long long kHoldFrames = 60, kStepFrames = 2;
-    constexpr int kGap = 48;
     const unsigned long long now = runtime_current_frame();
     const unsigned long long since = now >= g_row_since ? now - g_row_since : 0;
-    const gsr::new_game::View view = g_flow.view();
-    const std::string help = view.entry ? tla_menu_label("A types, B erases, Start is OK.")
-        : view.cursor < static_cast<int>(view.rows.size()) ? view.rows[static_cast<std::size_t>(view.cursor)].help
-                                                         : std::string();
-    tla_menu_paint_window(rgb, w, h, kTileX, 0, kTiles, 3);
-    {
-        const int tw = static_cast<int>(tla_menu_text_width(help));
-        const int y = 8;
-        if (tw <= kInnerWidth) {
-            tla_menu_draw_text(help, kInnerX + (kInnerWidth - tw) / 2, y, put);
-        } else {
-            const int offset = since <= kHoldFrames ? 0
-                : static_cast<int>(((since - kHoldFrames) / kStepFrames) %
-                                   static_cast<unsigned long long>(tw + kGap));
-            const auto inside = clipped(put, kInnerX, kInnerX + kInnerWidth);
-            tla_menu_draw_text(help, kInnerX - offset, y, inside);
-            tla_menu_draw_text(help, kInnerX - offset + tw + kGap, y, inside);
-        }
-    }
-    constexpr int kTileY = 3, kWindowRows = 17;
-    tla_menu_paint_window(rgb, w, h, kTileX, kTileY, kTiles, kWindowRows);
-    const int top = (kTileY + 1) * 8;
-    const auto centred = [&](const std::string& text, int y) {
-        tla_menu_draw_text(text, kInnerX + (kInnerWidth - static_cast<int>(tla_menu_text_width(text))) / 2, y, put);
-    };
-    if (view.entry) {
-        const auto& e = *view.entry;
-        centred(tla_menu_label(e.invalid ? "Not a valid seed." : "Type a seed"), top);
-        centred(e.shown(), top + 16);
-        const int column_width = kInnerWidth / rc::kColumns;
-        for (int row = 0; row < rc::kGridRows; ++row)
-            for (int column = 0; column < rc::kColumns; ++column) {
-                const int x = kInnerX + column * column_width + column_width / 2;
-                const int y = top + 36 + row * 14;
-                const std::string symbol(1, rc::kAlphabet[row * rc::kColumns + column]);
-                if (e.row == row && e.column == column) tla_menu_draw_text(">", x - 8, y, put);
-                tla_menu_draw_text(symbol, x - static_cast<int>(tla_menu_text_width(symbol)) / 2 + 1, y, put);
-            }
-        const int action_width = kInnerWidth / rc::kActions;
-        for (int i = 0; i < rc::kActions; ++i) {
-            const std::string label = tla_menu_label(rc::kActionLabels[i]);
-            const int x = kInnerX + i * action_width + (action_width - static_cast<int>(tla_menu_text_width(label))) / 2;
-            if (e.row == rc::kGridRows && e.column == i) tla_menu_draw_text(">", x - 8, top + 100, put);
-            tla_menu_draw_text(label, x, top + 100, put);
-        }
-        return;
-    }
-    const auto checkbox = [&](int x, int y, bool ticked, bool locked) {
-        const std::uint8_t ink = locked ? kTlaGlyphShadow : kTlaGlyphLetter;
-        for (int i = 0; i < 7; ++i) {
-            put(x + i + 1, y + 7, kTlaGlyphShadow);
-            put(x + 7, y + i + 1, kTlaGlyphShadow);
-        }
-        for (int i = 0; i < 7; ++i) {
-            put(x + i, y, ink);
-            put(x + i, y + 6, ink);
-            put(x, y + i, ink);
-            put(x + 6, y + i, ink);
-        }
-        if (ticked)
-            for (int dy = 2; dy < 5; ++dy)
-                for (int dx = 2; dx < 5; ++dx) put(x + dx, y + dy, ink);
-    };
-    centred(view.title, top);
-    int first = 18;
-    if (!view.subtitle.empty()) {
-        centred(view.subtitle, top + 12);
-        first = 30;
-    }
-    constexpr int kPitch = 12, kGapY = 4, kLabelX = 8;
-    for (int row = 0; row < static_cast<int>(view.rows.size()); ++row) {
-        const auto& r = view.rows[static_cast<std::size_t>(row)];
-        const int y = top + first + row * kPitch + (view.gap_before >= 0 && row >= view.gap_before ? kGapY : 0);
-        if (row == view.cursor) tla_menu_draw_text(">", kInnerX + kLabelX, y, put);
-        int x = kInnerX + kLabelX + 10 + r.indent;
-        if (r.box >= 0) {
-            checkbox(x, y, r.box == 1, r.locked);
-            x += 12;
-        }
-        tla_menu_draw_text(r.label, x, y, put);
-    }
+    gsr::new_game::paint_flow_ui(
+        g_flow.view(), since,
+        [&](int tx, int ty, int tw, int th) {
+            tla_menu_paint_window(rgb, w, h, tx, ty, tw, th);
+        },
+        [&](const std::string& text, int x, int y, int clip_left, int clip_right) {
+            if (clip_left > -0x7FFF || clip_right < 0x7FFF)
+                tla_menu_draw_text(text, x, y, clipped(put, clip_left, clip_right));
+            else
+                tla_menu_draw_text(text, x, y, put);
+        },
+        [](const std::string& text) { return static_cast<int>(tla_menu_text_width(text)); },
+        put,
+        [](const char* s) { return tla_menu_label(s); },
+        kTlaGlyphLetter, kTlaGlyphShadow);
 }
 
 // The Djinn grant's hand-over, after 0x080B0B50 (Thumb return).
@@ -971,6 +988,7 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
     }
     // Random Djinn: a Djinni joining from the field is swapped.
     gsr::random_djinn::on_entry(rd_game(), pc, g_cpu.R);
+    story_djinn_on_entry(pc, g_cpu.R);
     gsr::name_scroll::on_entry(scroll_game(), pc, g_cpu.R);
     // Enemy skills: the hero's PP readers see the hero cost.
     rp::pp_on_getter(rp_game(), pc, g_cpu.R[0], g_cpu.R[5], g_cpu.R[10], g_cpu.R[14]);
@@ -1011,7 +1029,7 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
         //   - Waiting: those after the first 4, none when it is set.
         //   - Record +0x12A = 2 per member.
         // With the picks first in the order, the lists stay its prefix, as the switch
-        // write-back 0x081195EC needs (FACTS.md).
+        // write-back 0x081195EC expects.
         gba::GbaBus* b = bus();
         const ch::Config c = ch::current();
         if (!b || c.size == 0) return false;

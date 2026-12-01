@@ -1,11 +1,11 @@
 # Reviewed Spain counterparts for USA addresses feature code names, where the
-# address map alone cannot give one. Each needs its evidence (FACTS.md).
+# address map alone cannot give one.
 # Read by tools/build_rom_address_table.py.
 
 [[rom]]
 usa = 0x080370D4
 spain = 0x0803639C
-evidence = "224-byte menu glyph-width table: the USA bytes occur once in Spain (FACTS.md 'Spanish text layout comparison', 2026-10-08)"
+evidence = "224-byte menu glyph-width table: the USA bytes occur once in Spain"
 
 [[rom]]
 usa = 0x080000B8
@@ -161,12 +161,12 @@ evidence = "Huffman tree table: literal pair; decoding with it reproduces the li
 [[rom]]
 usa = 0x08032224
 spain = 0x080314B4
-evidence = "Shaded description font: unique S glyph anchor, all 224 advance words validated, and explicit native font/width routine literals. F12 0192; FACTS 2026-11-01."
+evidence = "Shaded description font: unique S glyph anchor, all 224 advance words validated, and explicit native font/width routine literals."
 
 [[rom]]
 usa = 0x0809E270
 spain = 0x080A33C8
-evidence = "Battle backdrop room table, unique and byte-identical through its zero sentinel (FACTS, 3 November)."
+evidence = "Battle backdrop room table, unique and byte-identical through its zero sentinel."
 
 [[rom]]
 usa = 0x0800AA0C
@@ -207,7 +207,7 @@ evidence = "Pause constructor paired label/help literal plus selected Sleep row 
 [[rom]]
 usa = 0x08084B1C
 spain = 0x08089B1C
-evidence = "Random Psynergy class table (85 classes x 0x54 bytes): the USA table's 7140 bytes occur exactly once in this ROM, at this address (measured against the verified ROMs, 11 November 2026); FACTS.md 2026-11-04 Random Psynergy."
+evidence = "Random Psynergy class table (85 classes x 0x54 bytes): the USA table's 7140 bytes occur exactly once in this ROM, at this address."
 
 [[text]]
 usa = 0x741
@@ -222,4 +222,10 @@ evidence = "Djinni name base (Random Djinn spoiler sheet): USA names text 0x45F 
 [[text]]
 usa = 0x53A
 spain = 0x631
-evidence = "Psynergy description base (Enemy skills' written lines): USA 0x53A + id; decoded with this ROM's own text tables, 0x631 + 3 / + 0x8C / + 0x95 are Quake's, Move's and Retreat's descriptions ('Ataque con un terremoto.', 'Mueve un objeto del suelo.', 'Te devuelve a la entrada.'), as USA 0x53A + the same; the literal-pool scan pairs 0x53A with 0x631 (FACTS 'Localized ROMs') (22 November 2026)."
+evidence = "Psynergy description base (Enemy skills' written lines): USA 0x53A + id; decoded with this ROM's own text tables, 0x631 + 3 / + 0x8C / + 0x95 are Quake's, Move's and Retreat's descriptions ('Ataque con un terremoto.', 'Mueve un objeto del suelo.', 'Te devuelve a la entrada.'), as USA 0x53A + the same; the literal-pool scan pairs 0x53A with 0x631."
+
+[[overlay]]
+overlay = "rom_7ac2d8"
+usa = 0x0200CBE2
+spain = 0x0200CCAA
+evidence = "SHA-1-verified Mercury Lighthouse overlay: return from the rescue scene giving Mia Fizz after setting its flag; the matching set call returns ten bytes later."

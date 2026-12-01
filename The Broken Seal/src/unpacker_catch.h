@@ -8,9 +8,9 @@
 // dispatches and which were pause resumes, the stack, the host call chain)
 // and unpacker_catch.bin (crash_memory.bin format). The launchers delete the
 // pair before every start and put it in the bug report, so at most one pair
-// exists. A crash leaving Sol Sanctum began with exactly such a
-// fallback (FACTS.md "0.4 player crash: the unpacker returned into compressed
-// data"). Does nothing when unset; catches once per session.
+// exists. Useful for diagnosing crashes where the unpacker falls back to
+// the interpreter and returns into compressed data. Does nothing when unset;
+// catches once per session.
 namespace gsr {
 
 void unpacker_catch_install();

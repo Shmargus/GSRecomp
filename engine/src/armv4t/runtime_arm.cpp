@@ -5,6 +5,7 @@
 // and register side effects.
 
 #include "runtime_arm.h"
+#include "report_party_stats.h"
 #include "ram_code_words.h"
 #include "crc32.h"
 #include "symbol_lookup.h"
@@ -13,6 +14,7 @@
 #include "rom_pc_filter.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -1237,7 +1239,115 @@ uint32_t g_party_base = 0u;
 uint32_t g_party_stride = 0u;
 unsigned g_party_slots = 0u;
 
+constexpr uint32_t kTraceSize = 4096u;
+enum class PartyWriteSource { Guest, InfiniteHp, InfinitePp, Unattributed };
+struct PartyStatWrite {
+    unsigned long long frame;
+    uint32_t pc;
+    unsigned slot;
+    unsigned field;
+    uint16_t before;
+    uint16_t after;
+    PartyWriteSource source;
+};
+PartyStatWrite g_party_writes[kTraceSize];
+unsigned g_party_write_count = 0;
+unsigned g_party_write_cursor = 0;
+bool g_party_writes_truncated = false;
+bool g_record_party_writes = false;
+unsigned g_report_party_slots = 0;
+std::vector<std::array<uint16_t, 4>> g_last_party_stats;
+bool g_party_stats_sampled = false;
+
+void record_party_stat(uint32_t pc, unsigned slot, unsigned field,
+                       uint16_t before, uint16_t after, PartyWriteSource source) {
+    if (before == after) return;
+    g_party_writes[g_party_write_cursor] = {
+        g_runtime_vblank_starts, pc, slot, field, before, after, source};
+    g_party_write_cursor = (g_party_write_cursor + 1) % kTraceSize;
+    if (g_party_write_count < kTraceSize) ++g_party_write_count;
+    else g_party_writes_truncated = true;
+}
+
+void note_party_stat_write(uint32_t pc, uint32_t address, uint32_t value,
+                           unsigned width, PartyWriteSource source) {
+    if (!g_record_party_writes || g_last_party_stats.empty() || !g_party_stride ||
+        !g_fast_ewram || (address >> 24) != 2 || (width != 1 && width != 2 && width != 4))
+        return;
+    address = 0x02000000u | (address & 0x3FFFFu);
+    address &= ~(width - 1);
+    if (address + width <= g_party_base ||
+        address >= g_party_base + (g_last_party_stats.size() - 1) * g_party_stride + 8)
+        return;
+    const unsigned slot = address < g_party_base ? 0 :
+                          (address - g_party_base) / g_party_stride;
+    const uint32_t base = g_party_base + slot * g_party_stride;
+    for (unsigned field = 0; field < 4; ++field) {
+        const uint32_t stat = base + field * 2;
+        if (address >= stat + 2 || stat >= address + width) continue;
+        const uint16_t before = bus_read_u16_inline(stat);
+        uint16_t after = before;
+        for (unsigned byte = 0; byte < 2; ++byte) {
+            if (stat + byte < address || stat + byte >= address + width) continue;
+            const uint32_t incoming = (value >> (8 * (stat + byte - address))) & 0xFFu;
+            after = static_cast<uint16_t>((after & ~(0xFFu << (8 * byte))) |
+                                          (incoming << (8 * byte)));
+        }
+        auto& last = g_last_party_stats[slot][field];
+        if (g_party_stats_sampled)
+            record_party_stat(0, slot, field, last, before, PartyWriteSource::Unattributed);
+        record_party_stat(pc, slot, field, before, after, source);
+        last = after;
+    }
+}
+
 }  // namespace
+
+void report_party_stats_set_slots(unsigned slots) {
+    g_report_party_slots = slots;
+}
+
+void report_party_stats_reset(bool enabled) {
+    g_record_party_writes = enabled;
+    g_party_write_count = 0;
+    g_party_write_cursor = 0;
+    g_party_writes_truncated = false;
+    g_party_stats_sampled = false;
+    g_last_party_stats.resize(enabled ? (g_report_party_slots ? g_report_party_slots : g_party_slots) : 0);
+}
+
+void report_party_stats_sample() {
+    if (!g_fast_ewram) return;
+    for (unsigned slot = 0; slot < g_last_party_stats.size(); ++slot) {
+        const uint32_t base = g_party_base + slot * g_party_stride;
+        for (unsigned field = 0; field < g_last_party_stats[slot].size(); ++field) {
+            auto& last = g_last_party_stats[slot][field];
+            const uint16_t current = bus_read_u16_inline(base + field * 2);
+            if (g_party_stats_sampled)
+                record_party_stat(0, slot, field, last, current, PartyWriteSource::Unattributed);
+            last = current;
+        }
+    }
+    g_party_stats_sampled = true;
+}
+
+bool report_party_stats_write(std::FILE* file, unsigned long long first_frame) {
+    if (std::fprintf(file, "# ring_overflow=%u\nframe,source,guest_pc,slot,stat,before,after\n",
+                     unsigned(g_party_writes_truncated)) < 0)
+        return false;
+    constexpr const char* fields[] = {"max_hp", "max_pp", "hp", "pp"};
+    constexpr const char* sources[] = {"guest_store", "infinite_hp", "infinite_pp", "unattributed"};
+    const unsigned start = (g_party_write_cursor + kTraceSize - g_party_write_count) % kTraceSize;
+    for (unsigned offset = 0; offset < g_party_write_count; ++offset) {
+        const auto& row = g_party_writes[(start + offset) % kTraceSize];
+        if (row.frame < first_frame) continue;
+        if (std::fprintf(file, "%llu,%s,0x%08x,%u,%s,%u,%u\n", row.frame,
+                         sources[static_cast<unsigned>(row.source)], row.pc, row.slot,
+                         fields[row.field], unsigned(row.before), unsigned(row.after)) < 0)
+            return false;
+    }
+    return true;
+}
 
 extern "C" void gsr_set_additional_debug_logging(int on) {
     g_additional_debug_logging.store(on ? 1 : 0, std::memory_order_relaxed);
@@ -1300,16 +1410,20 @@ extern "C" void runtime_apply_infinite_hp_pp(void) {
             const uint16_t max_hp = bus_read_u16_slow(base + 0u);
             if (max_hp != 0u) {
                 const uint16_t cur_hp = bus_read_u16_slow(base + 4u);
-                if (cur_hp != max_hp)
+                if (cur_hp != max_hp) {
+                    note_party_stat_write(0, base + 4u, max_hp, 2, PartyWriteSource::InfiniteHp);
                     bus_write_u16_slow(base + 4u, max_hp);
+                }
             }
         }
         if (cheats & kInfinitePp) {
             const uint16_t max_pp = bus_read_u16_slow(base + 2u);
             if (max_pp != 0u) {
                 const uint16_t cur_pp = bus_read_u16_slow(base + 6u);
-                if (cur_pp != max_pp)
+                if (cur_pp != max_pp) {
+                    note_party_stat_write(0, base + 6u, max_pp, 2, PartyWriteSource::InfinitePp);
                     bus_write_u16_slow(base + 6u, max_pp);
+                }
             }
         }
     }
@@ -1369,7 +1483,6 @@ extern "C" int runtime_get_no_slowdown(void) {
 
 namespace {
 
-constexpr uint32_t kTraceSize = 4096u;
 RuntimeTraceEntry g_trace[kTraceSize] = {};
 uint32_t g_trace_write = 0;
 uint32_t g_trace_count = 0;
@@ -1500,6 +1613,12 @@ extern "C" void runtime_trace_event(uint32_t kind, uint32_t pc,
             g_runtime_mem_write_override_pending_value = transformed;
             g_runtime_mem_write_override_pending_valid = 1u;
         }
+    }
+
+    if (g_record_party_writes && kind == RUNTIME_TRACE_MEM_WRITE) {
+        const uint32_t stored = g_runtime_mem_write_override_pending_valid
+            ? g_runtime_mem_write_override_pending_value : value;
+        note_party_stat_write(pc, addr, stored, aux, PartyWriteSource::Guest);
     }
 
     // Opt-in pointer attribution runs before the general trace gate, so the

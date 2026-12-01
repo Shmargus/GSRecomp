@@ -1,5 +1,4 @@
-// The Lost Age's radial Psynergy menu places (shared_game/radial_psynergy.h).
-// Evidence: FACTS "Radial Psynergy menu".
+// The Lost Age's radial Psynergy menu hooks (shared_game/radial_psynergy.h).
 #include "tla.h"
 #include "../../shared_game/radial_psynergy.h"
 
@@ -11,8 +10,8 @@ std::uint16_t keys(std::uint16_t value) {
     value = radial::keyinput(value);
     return next_keys ? next_keys(value) : value;
 }
-// Auto Field Psynergy (FACTS "Auto Field Psynergy"). How the field loop handles the A
-// button (0x080CC192..0x080CC22E):
+// Auto Field Psynergy: how the field loop handles the A button
+// (0x080CC192..0x080CC22E):
 //   - The actor is actor 8 while the halfword 0x020004B6 is set, else [0x02000454].
 //   - It talks when 0x080CD91C(actor) != -1 and either the result is above 0x3F or
 //     0x080CCE94 of it is nonzero.

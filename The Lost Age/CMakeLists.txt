@@ -135,9 +135,8 @@ set(TLA_ENGINE_SOURCES
     "${GBARECOMP_ROOT}/src/field/effect_capture.cpp"
     "${GBARECOMP_ROOT}/src/runtime/gpu_surface.cpp"
     # The data unpacker's safety net and its test options. TLA's ROM holds
-    # The Broken Seal's Func_2808 byte for byte (FACTS.md 2026-10-14), so
-    # both runners compile this one copy; the audit's sandbox is the player
-    # builder's guest_call.
+    # The Broken Seal's Func_2808 byte for byte, so both runners compile this
+    # one copy; the audit's sandbox is the player builder's guest_call.
     "${CMAKE_SOURCE_DIR}/../shared_game/unpacker_guard.cpp"
     "${GSR_PLAYER_BUILDER_DIR}/guest_call.cpp"
     # Custom Battle Mode: one copy of the rules for both games
@@ -178,9 +177,9 @@ if(TLA_SPLIT_GAME_CODE)
     target_compile_options(tla_game_objects PRIVATE ${TLA_GAME_CODE_OPT} -g0)
     target_include_directories(tla_game_objects PRIVATE ${TLA_GAME_INCLUDE_DIRS})
     # How many game-code files compile at once (0 = no limit). One file can
-    # need 6.4 GiB (reloc/harv60, -Og, measured 2026-10-16); fourteen at once
-    # ran a 16 GB machine out of memory. scripts/build_game.ps1 sets it from
-    # the build's memory limit; the rest of the build keeps its full count.
+    # need ~6.4 GiB (reloc/harv60 at -Og); fourteen at once ran a 16 GB machine
+    # out of memory. scripts/build_game.ps1 sets it from the build's memory
+    # limit; the rest of the build keeps its full count.
     set(TLA_GAME_CODE_COMPILE_JOBS 0 CACHE STRING
         "Game-code files compiled at once (0 = no limit)")
     if(TLA_GAME_CODE_COMPILE_JOBS GREATER 0)
@@ -194,8 +193,8 @@ endif()
 if(TLA_SPLIT_GAME_CODE AND MINGW)
     # Windows: the engine is a plug-in, TLAEngine.dll (target TLARecomp, so
     # the per-file object paths stay the same), run by TLARecomp.exe, the
-    # small player program beside it (engine player_main.cpp). One window
-    # for both games (STATUS.md, "One program for both games").
+    # small player program beside it (engine player_main.cpp), so both games
+    # share one player executable.
     add_library(TLARecomp SHARED ${TLA_ENGINE_SOURCES}
         "${GBARECOMP_ROOT}/src/runtime/game_module.cpp")
     set_target_properties(TLARecomp PROPERTIES

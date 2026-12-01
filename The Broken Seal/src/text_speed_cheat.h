@@ -4,9 +4,7 @@
 #include "rom_version.h"
 #include "../../shared_game/instant_text.h"
 
-// Golden Sun USA/Europe metadata belongs to the project runner, not the
-// reusable ARMv4T runtime. These identities were measured from the generated
-// image and the hash-verified ROM.
+// Golden Sun USA/Europe dialogue text-speed hook metadata.
 namespace gsr::text_speed_cheat {
 
 // The dialogue text processor 0x080168F4 keeps a per-call token allowance in

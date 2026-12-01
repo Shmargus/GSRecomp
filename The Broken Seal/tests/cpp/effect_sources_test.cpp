@@ -2,9 +2,8 @@
 //
 // The refusal half matters more than the finding half. 0x02010000 and the
 // structure around it are shared scratch: the same bytes are a particle array
-// while one system runs and a staging image while another does (FACTS.md,
-// 2026-09-18). A reader that trusts an address would draw an image buffer as a
-// spray of sparks. So every test below that builds plausible memory is paired
+// while one system runs and a staging image while another does. A reader that
+// trusts an address would draw an image buffer as a spray of sparks. So every test below that builds plausible memory is paired
 // with one that builds memory which must be rejected.
 
 #include "effect_sources.h"

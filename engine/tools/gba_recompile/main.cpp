@@ -780,61 +780,78 @@ void write_body(const std::string& dir,
     }
 }
 
+bool is_data_processing_op(armv4t::IrOp op) {
+    switch (op) {
+        case armv4t::IrOp::AND: case armv4t::IrOp::EOR:
+        case armv4t::IrOp::SUB: case armv4t::IrOp::RSB:
+        case armv4t::IrOp::ADD: case armv4t::IrOp::ADC:
+        case armv4t::IrOp::SBC: case armv4t::IrOp::RSC:
+        case armv4t::IrOp::TST: case armv4t::IrOp::TEQ:
+        case armv4t::IrOp::CMP: case armv4t::IrOp::CMN:
+        case armv4t::IrOp::ORR: case armv4t::IrOp::MOV:
+        case armv4t::IrOp::BIC: case armv4t::IrOp::MVN:
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool decode_override_site(
+        uint32_t addr, const char* tag, bool thumb_only,
+        const std::vector<Function>& funcs,
+        const uint8_t* rom, std::size_t rom_size, uint32_t rom_base,
+        armv4t::Instr& out_ins) {
+    const Function* owner = nullptr;
+    for (const auto& fn : funcs) {
+        if (thumb_only && fn.mode != CpuMode::Thumb) continue;
+        const uint32_t step = fn.mode == CpuMode::Thumb ? 2u : 4u;
+        if (addr >= fn.addr && addr < fn.end_addr &&
+            (thumb_only || (addr % step) == 0)) {
+            owner = &fn;
+            break;
+        }
+    }
+    if (!owner) {
+        std::fprintf(stderr,
+            "ERROR: [[%s]] 0x%08X is not present in a statically emitted %sfunction\n",
+            tag, addr, thumb_only ? "THUMB " : "");
+        return false;
+    }
+    const uint32_t source_start = owner->source_addr ? owner->source_addr : owner->addr;
+    const int64_t source_pc = static_cast<int64_t>(source_start) +
+        (static_cast<int64_t>(addr) - owner->addr);
+    const uint32_t width = owner->mode == CpuMode::Thumb ? 2u : 4u;
+    if (source_pc < static_cast<int64_t>(rom_base) ||
+        static_cast<uint64_t>(source_pc - rom_base) + width > rom_size) {
+        std::fprintf(stderr,
+            "ERROR: [[%s]] 0x%08X has no immutable source bytes in its static host function\n",
+            tag, addr);
+        return false;
+    }
+    const std::size_t off = static_cast<std::size_t>(source_pc - rom_base);
+    if (owner->mode == CpuMode::Thumb) {
+        const uint16_t hw = static_cast<uint16_t>(rom[off]) |
+            (static_cast<uint16_t>(rom[off + 1]) << 8);
+        out_ins = armv4t::ThumbDecoder::decode(hw, addr);
+    } else {
+        const uint32_t word = static_cast<uint32_t>(rom[off]) |
+            (static_cast<uint32_t>(rom[off + 1]) << 8) |
+            (static_cast<uint32_t>(rom[off + 2]) << 16) |
+            (static_cast<uint32_t>(rom[off + 3]) << 24);
+        out_ins = armv4t::ArmDecoder::decode(word, addr);
+    }
+    return true;
+}
+
 bool validate_thumb_alu_immediate_override_sites(
         const Config& cfg, const std::vector<Function>& funcs,
         const uint8_t* rom, std::size_t rom_size, uint32_t rom_base) {
-    auto is_data_processing = [](armv4t::IrOp op) {
-        switch (op) {
-            case armv4t::IrOp::AND: case armv4t::IrOp::EOR:
-            case armv4t::IrOp::SUB: case armv4t::IrOp::RSB:
-            case armv4t::IrOp::ADD: case armv4t::IrOp::ADC:
-            case armv4t::IrOp::SBC: case armv4t::IrOp::RSC:
-            case armv4t::IrOp::TST: case armv4t::IrOp::TEQ:
-            case armv4t::IrOp::CMP: case armv4t::IrOp::CMN:
-            case armv4t::IrOp::ORR: case armv4t::IrOp::MOV:
-            case armv4t::IrOp::BIC: case armv4t::IrOp::MVN:
-                return true;
-            default:
-                return false;
-        }
-    };
-
     for (const auto& entry : cfg.thumb_alu_immediate_overrides) {
-        const Function* owner = nullptr;
-        for (const auto& fn : funcs) {
-            if (fn.mode == CpuMode::Thumb && entry.addr >= fn.addr &&
-                entry.addr < fn.end_addr) {
-                owner = &fn;
-                break;
-            }
-        }
-        if (!owner) {
-            std::fprintf(stderr,
-                "ERROR: [[thumb_alu_immediate_override]] 0x%08X is not "
-                "present in a statically emitted THUMB function\n",
-                entry.addr);
+        armv4t::Instr ins;
+        if (!decode_override_site(entry.addr, "thumb_alu_immediate_override", true,
+                                  funcs, rom, rom_size, rom_base, ins))
             return false;
-        }
-
-        const uint32_t source_start = owner->source_addr
-            ? owner->source_addr : owner->addr;
-        const int64_t source_pc = static_cast<int64_t>(source_start) +
-            (static_cast<int64_t>(entry.addr) - owner->addr);
-        if (source_pc < static_cast<int64_t>(rom_base) ||
-            static_cast<uint64_t>(source_pc - rom_base) + 2u > rom_size) {
-            std::fprintf(stderr,
-                "ERROR: [[thumb_alu_immediate_override]] 0x%08X has no "
-                "immutable source bytes in its static host function\n",
-                entry.addr);
-            return false;
-        }
-        const std::size_t off =
-            static_cast<std::size_t>(source_pc - rom_base);
-        const uint16_t hw = static_cast<uint16_t>(rom[off]) |
-            (static_cast<uint16_t>(rom[off + 1]) << 8);
-        const armv4t::Instr ins =
-            armv4t::ThumbDecoder::decode(hw, entry.addr);
-        if (ins.is_undefined || !is_data_processing(ins.op) ||
+        if (ins.is_undefined || !is_data_processing_op(ins.op) ||
             ins.op2.kind != armv4t::Op2::Kind::Imm) {
             std::fprintf(stderr,
                 "ERROR: [[thumb_alu_immediate_override]] 0x%08X does not "
@@ -850,39 +867,10 @@ bool validate_thumb_literal_override_sites(
         const Config& cfg, const std::vector<Function>& funcs,
         const uint8_t* rom, std::size_t rom_size, uint32_t rom_base) {
     for (const auto& entry : cfg.thumb_literal_overrides) {
-        const Function* owner = nullptr;
-        for (const auto& fn : funcs) {
-            if (fn.mode == CpuMode::Thumb && entry.addr >= fn.addr &&
-                entry.addr < fn.end_addr) {
-                owner = &fn;
-                break;
-            }
-        }
-        if (!owner) {
-            std::fprintf(stderr,
-                "ERROR: [[thumb_literal_override]] 0x%08X is not "
-                "present in a statically emitted THUMB function\n",
-                entry.addr);
+        armv4t::Instr ins;
+        if (!decode_override_site(entry.addr, "thumb_literal_override", true,
+                                  funcs, rom, rom_size, rom_base, ins))
             return false;
-        }
-        const uint32_t source_start = owner->source_addr
-            ? owner->source_addr : owner->addr;
-        const int64_t source_pc = static_cast<int64_t>(source_start) +
-            (static_cast<int64_t>(entry.addr) - owner->addr);
-        if (source_pc < static_cast<int64_t>(rom_base) ||
-            static_cast<uint64_t>(source_pc - rom_base) + 2u > rom_size) {
-            std::fprintf(stderr,
-                "ERROR: [[thumb_literal_override]] 0x%08X has no "
-                "immutable source bytes in its static host function\n",
-                entry.addr);
-            return false;
-        }
-        const std::size_t off =
-            static_cast<std::size_t>(source_pc - rom_base);
-        const uint16_t hw = static_cast<uint16_t>(rom[off]) |
-            (static_cast<uint16_t>(rom[off + 1]) << 8);
-        const armv4t::Instr ins =
-            armv4t::ThumbDecoder::decode(hw, entry.addr);
         if (ins.is_undefined || ins.op != armv4t::IrOp::LDR ||
             ins.mem.rn != 15 || ins.mem.by_register ||
             !ins.mem.pre_indexed || !ins.mem.add) {
@@ -899,66 +887,12 @@ bool validate_thumb_literal_override_sites(
 bool validate_alu_immediate_override_sites(
         const Config& cfg, const std::vector<Function>& funcs,
         const uint8_t* rom, std::size_t rom_size, uint32_t rom_base) {
-    auto is_data_processing = [](armv4t::IrOp op) {
-        switch (op) {
-            case armv4t::IrOp::AND: case armv4t::IrOp::EOR:
-            case armv4t::IrOp::SUB: case armv4t::IrOp::RSB:
-            case armv4t::IrOp::ADD: case armv4t::IrOp::ADC:
-            case armv4t::IrOp::SBC: case armv4t::IrOp::RSC:
-            case armv4t::IrOp::TST: case armv4t::IrOp::TEQ:
-            case armv4t::IrOp::CMP: case armv4t::IrOp::CMN:
-            case armv4t::IrOp::ORR: case armv4t::IrOp::MOV:
-            case armv4t::IrOp::BIC: case armv4t::IrOp::MVN:
-                return true;
-            default:
-                return false;
-        }
-    };
-
     for (const auto& entry : cfg.alu_immediate_overrides) {
-        const Function* owner = nullptr;
-        for (const auto& fn : funcs) {
-            const uint32_t step = fn.mode == CpuMode::Thumb ? 2u : 4u;
-            if (entry.addr >= fn.addr && entry.addr < fn.end_addr &&
-                (entry.addr % step) == 0) {
-                owner = &fn;
-                break;
-            }
-        }
-        if (!owner) {
-            std::fprintf(stderr,
-                "ERROR: [[alu_immediate_override]] 0x%08X is not present "
-                "in a statically emitted function\n", entry.addr);
-            return false;
-        }
-
-        const uint32_t source_start = owner->source_addr
-            ? owner->source_addr : owner->addr;
-        const int64_t source_pc = static_cast<int64_t>(source_start) +
-            (static_cast<int64_t>(entry.addr) - owner->addr);
-        const uint32_t width = owner->mode == CpuMode::Thumb ? 2u : 4u;
-        if (source_pc < static_cast<int64_t>(rom_base) ||
-            static_cast<uint64_t>(source_pc - rom_base) + width > rom_size) {
-            std::fprintf(stderr,
-                "ERROR: [[alu_immediate_override]] 0x%08X has no immutable "
-                "source bytes in its static host function\n", entry.addr);
-            return false;
-        }
-        const std::size_t off =
-            static_cast<std::size_t>(source_pc - rom_base);
         armv4t::Instr ins;
-        if (owner->mode == CpuMode::Thumb) {
-            const uint16_t hw = static_cast<uint16_t>(rom[off]) |
-                (static_cast<uint16_t>(rom[off + 1]) << 8);
-            ins = armv4t::ThumbDecoder::decode(hw, entry.addr);
-        } else {
-            const uint32_t word = static_cast<uint32_t>(rom[off]) |
-                (static_cast<uint32_t>(rom[off + 1]) << 8) |
-                (static_cast<uint32_t>(rom[off + 2]) << 16) |
-                (static_cast<uint32_t>(rom[off + 3]) << 24);
-            ins = armv4t::ArmDecoder::decode(word, entry.addr);
-        }
-        if (ins.is_undefined || !is_data_processing(ins.op) ||
+        if (!decode_override_site(entry.addr, "alu_immediate_override", false,
+                                  funcs, rom, rom_size, rom_base, ins))
+            return false;
+        if (ins.is_undefined || !is_data_processing_op(ins.op) ||
             ins.op2.kind != armv4t::Op2::Kind::Imm) {
             std::fprintf(stderr,
                 "ERROR: [[alu_immediate_override]] 0x%08X does not decode "

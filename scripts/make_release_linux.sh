@@ -216,6 +216,7 @@ if [ "$launcher_only" = 1 ]; then
     zipdir=$work/launcher-zip
     safe_remove "$zipdir"; mkdir -p "$zipdir" "$dest"
     copy_collection "$zipdir"
+    "$zipdir/GoldenSunLauncher" --check-update-package
     (cd "$zipdir" && zip -qr -9 "$name" GoldenSunLauncher assets)
     cp "$zipdir/$name" "$dest/"
     safe_remove "$zipdir"
@@ -343,8 +344,7 @@ done
 # includes every distinct #include line of the corpus, listed with -M.
 probe=$work/probe
 safe_remove "$probe"; mkdir -p "$probe"
-grep -rhE '^[[:space:]]*#[[:space:]]*include[[:space:]]*<' "$corpus" "$tla_corpus" --include='*.cpp' --include='*.h' \
-    | sed 's/^[[:space:]]*//' | sort -u > "$probe/all_includes.cpp"
+python3 "$collection_root/scripts/release_include_lines.py" "$corpus" "$tla_corpus" > "$probe/all_includes.cpp"
 cxxflags=(-O2 -g -DNDEBUG -std=c++20 -Og -g0 -DGBARECOMP_OUTLINE_BUS=1 -fPIC -fno-semantic-interposition)
 "$cxx" "${cxxflags[@]}" -I"$builder/engine/include" -M "$probe/all_includes.cpp" \
     | tr -d '\\' | tr ' ' '\n' | grep '^/usr/' | sort -u | while read -r h; do tc_copy "$h"; done
@@ -552,6 +552,7 @@ if [ -n "$links" ]; then
     echo "$links" >&2
     exit 1
 fi
+"$collection/GoldenSunLauncher" --check-update-package
 (cd "$stage" && zip -qr -9 "$archive" "Golden Sun Recompiled")
 safe_remove "$release_root/Golden Sun Recompiled"
 cp -r "$collection" "$release_root/"

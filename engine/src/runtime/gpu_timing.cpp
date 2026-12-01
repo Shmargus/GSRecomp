@@ -34,6 +34,7 @@ const char* gpu_timing_current_step() {
 
 #include "../armv4t/env_flag.h"
 #include "gl_platform.h"
+#include "mali_capture.h"
 #include "runtime_bus_bridge.h"
 
 namespace gbarecomp {
@@ -259,6 +260,9 @@ void gpu_timing_begin(GpuTimingStep step) {
 }
 
 void gpu_timing_switch(GpuTimingStep next) {
+#if defined(__ANDROID__)
+    mali_check_errors("end of step");
+#endif
     note_step(next);
     if (!g.ready || g.active < 0) return;
     gpu_timing_end(static_cast<GpuTimingStep>(g.active));
@@ -267,6 +271,9 @@ void gpu_timing_switch(GpuTimingStep next) {
 
 // Ends whichever step is open: after switches that may not be `step`.
 void gpu_timing_end(GpuTimingStep) {
+#if defined(__ANDROID__)
+    mali_check_errors("end of step");
+#endif
     g_current_step.store(-1, std::memory_order_relaxed);
     if (!g.ready || g.active < 0) return;
     g.end(kTimeElapsed);

@@ -24,6 +24,8 @@
 #include <unistd.h>
 #endif
 #ifdef __ANDROID__
+#include <SDL_system.h>
+#include "android_file_picker.h"
 #include "android_host.h"
 #endif
 
@@ -160,11 +162,19 @@ inline bool pick(SDL_Window* window, const fs::path& folder, int choice, int lan
     selected = filename.data();
     return true;
 #elif defined(__ANDROID__)
-    // The system file picker copies the file into the collection; the
-    // caller checks it and imports it as the PC launcher does.
+    // Android TV (or devices without ACTION_OPEN_DOCUMENT) uses the in-app
+    // remote/controller-navigable file browser; phones use the system picker.
+    const fs::path copy = gsr_android::storage_root() / "local" / kind.android_copy;
+    const bool has_picker = gsr_android::has_system_file_picker();
+    if (SDL_IsAndroidTV() || !has_picker) {
+        const fs::path picked = android_file_picker::pick(
+            window, title, kind.extensions, folder, copy, has_picker);
+        if (picked.empty()) return false;
+        selected = picked;
+        return true;
+    }
     (void)window;
     (void)folder;
-    const fs::path copy = gsr_android::storage_root() / "local" / kind.android_copy;
     const std::string picked = gsr_android::pick_file(title, copy);
     if (picked.empty()) return false;
     selected = fs::path(picked);
@@ -216,6 +226,16 @@ inline void pad_short_rom(const fs::path& root, int choice, fs::path& selected) 
         selected = padded;
     else
         fs::remove(padded, ec);
+}
+inline bool confirm_rom_pick(SDL_Window* window, const std::string& title,
+                             const std::string& message) {
+    const SDL_MessageBoxButtonData buttons[] = {
+        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Choose ROM"},
+        {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"}};
+    const SDL_MessageBoxData dialog{SDL_MESSAGEBOX_INFORMATION, window, title.c_str(),
+                                    message.c_str(), 2, buttons, nullptr};
+    int answer = 0;
+    return SDL_ShowMessageBox(&dialog, &answer) == 0 && answer == 1;
 }
 } // namespace rom_detail
 
@@ -300,9 +320,13 @@ inline bool import_emulator_save(SDL_Window* window, const fs::path& collection,
 
 // `ask`: always open the file window (titled with `step`), ignoring the ROM
 // used last time ("Skip the ROM check" builds ask for the ROM to play).
+// `prompt_before_pick`: show a message naming the expected game and revision
+// before opening the file window (on Android the system picker has no title).
+// `finished_game`: when >= 0, the game that just finished in a two-game build.
 inline bool prepare_rom(SDL_Window* window, const fs::path& collection, int choice,
                         fs::path& rom, std::string& error, bool ask = false,
-                        const char* step = "") {
+                        const char* step = "", bool prompt_before_pick = false,
+                        int finished_game = -1) {
     error.clear();
     rom.clear();
     if (choice < 0 || choice > 1) { error = "Unknown collection game."; return false; }
@@ -324,21 +348,43 @@ inline bool prepare_rom(SDL_Window* window, const fs::path& collection, int choi
             if (!remembered.bad() && !text.empty() && rom_detail::validate(candidate, choice, any_rom, ignored, language)) selected = candidate;
         }
         if (remembered.is_open()) remembered.close();
+        const auto& game = gsr_launcher::kGames[choice];
         if (selected.empty() && !ask) {
-            const auto managed = managed_paths(root, choice == 0 ? "The Broken Seal" : "The Lost Age");
+            const auto managed = managed_paths(root, game.stem);
             std::string ignored;
             if (rom_detail::validate(managed.rom, choice, any_rom, ignored, language)) selected = managed.rom;
         }
         const bool picked = selected.empty();
-        if (picked && !rom_detail::pick(window, root / "ROMs", choice, language, selected, error, step)) return false;
-        if (picked) rom_detail::pad_short_rom(root, choice, selected);
+        if (picked) {
+#ifdef __ANDROID__
+            const bool show_prompt = true;
+#else
+            const bool show_prompt = prompt_before_pick;
+#endif
+            if (show_prompt) {
+                const std::string expected = "Golden Sun: " + std::string(game.stem) +
+                                             " (" + game.rom_names[language] + ")";
+                std::string message;
+                if (finished_game >= 0 && finished_game <= 1 && finished_game != choice) {
+                    message = std::string(gsr_launcher::kGames[finished_game].stem) +
+                              " is ready.\n\nNext, select your " + expected + " ROM.";
+                } else if (*step) {
+                    message = std::string(step) + expected + " ROM.";
+                } else {
+                    message = "Select your " + expected + " ROM.";
+                }
+                if (!rom_detail::confirm_rom_pick(window, game.stem, message)) return false;
+            }
+            if (!rom_detail::pick(window, root / "ROMs", choice, language, selected, error, step))
+                return false;
+            rom_detail::pad_short_rom(root, choice, selected);
+        }
         if (!rom_detail::validate(selected, choice, any_rom, error, language, picked)) return false;
         // A picked ROM that is the language's other revision (Reloaded under
         // the English flag, or the clean ROM while Reloaded is chosen)
         // switches to it: its own ROM, saves and game build. The caller sees
         // the change in rom_language.
         if (picked) {
-            const auto& game = gsr_launcher::kGames[choice];
             std::string sha1;
             const int found = gsr_launcher::sha1_file(selected, &sha1) ? gsr_launcher::rom_revision_of(game, sha1) : -1;
             if (found >= 0 && found != language &&
@@ -348,7 +394,7 @@ inline bool prepare_rom(SDL_Window* window, const fs::path& collection, int choi
             }
         }
         ManagedFiles managed;
-        if (!import_selected_rom(root, selected, choice == 0 ? "The Broken Seal" : "The Lost Age", managed, error)) return false;
+        if (!import_selected_rom(root, selected, game.stem, managed, error)) return false;
         if (!rom_detail::validate(managed.rom, choice, any_rom, error, language)) return false;
         fs::create_directories(cache.parent_path());
         std::ofstream output(cache, std::ios::binary | std::ios::trunc);

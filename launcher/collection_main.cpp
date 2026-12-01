@@ -5,7 +5,10 @@
 #include "imgui_impl_sdl2.h"
 #include "imgui_impl_sdlrenderer2.h"
 #include "launcher_png.h"
-#include "collection_update.h"
+#include "collection_desktop_update.h"
+#ifdef _WIN32
+#include "windows_command_line.h"
+#endif
 #include "collection_storage.h"
 #include "collection_settings.h"
 #include "english_save_test.h"
@@ -142,6 +145,73 @@ fs::path executable_file() {
 #endif
 }
 
+namespace collection_update {
+#ifndef __ANDROID__
+namespace desktop = gsr_collection::desktop_update;
+#endif
+
+bool can_install([[maybe_unused]] const fs::path& root, const gsr_online::Release& release) {
+    if (!gsr_online::ordered_update(release).value_or(false) ||
+        !gsr_online::automatic_asset(release)) return false;
+#ifdef __ANDROID__
+    return true;
+#else
+    return desktop::packaged_install(root, executable_file());
+#endif
+}
+
+class Download {
+    struct State {
+        std::atomic<bool> finished{false};
+        std::string error;
+    };
+    std::shared_ptr<State> state_;
+
+public:
+    bool active() const { return static_cast<bool>(state_); }
+
+    void start(const fs::path& root, const gsr_online::Release& release) {
+        state_ = std::make_shared<State>();
+        try {
+            std::thread([state = state_, root, release] {
+#ifndef __ANDROID__
+                const auto work = root / desktop::kWorkName;
+                bool created = false;
+#endif
+                try {
+#ifdef __ANDROID__
+                    state->error = gsr_android::download_update(
+                        release.asset_url, release.asset_size, release.asset_sha256,
+                        gsr_collection::update_detail::kTimeoutMs);
+#else
+                    created = fs::create_directory(work);
+                    if (!created) throw std::runtime_error(
+                        "Another update is in progress or left unfinished. You can update from GitHub.");
+                    desktop::stage_package(work, release);
+#endif
+                } catch (const std::exception& failure) {
+                    state->error = failure.what();
+#ifndef __ANDROID__
+                    if (created) desktop::discard(work);
+#endif
+                }
+                state->finished = true;
+            }).detach();
+        } catch (const std::exception& failure) {
+            state_->error = failure.what();
+            state_->finished = true;
+        }
+    }
+
+    bool take(std::string& error) {
+        if (!state_ || !state_->finished) return false;
+        error = std::move(state_->error);
+        state_.reset();
+        return true;
+    }
+};
+}  // namespace collection_update
+
 fs::path executable_directory() { return executable_file().parent_path(); }
 
 struct Texture {
@@ -257,7 +327,7 @@ bool runtime_saves_in_saves(const fs::path& root, int choice, std::string& error
             if (tail.find(marker) != std::string::npos) return true;
             if (tail.size() >= marker.size()) tail.erase(0, tail.size() - marker.size() + 1);
         }
-        error = std::string(choice == 0 ? "The Broken Seal" : "The Lost Age") +
+        error = std::string(gsr_launcher::kGames[choice].stem) +
             " needs an updated game build before playing. Rebuild it so savestates are written only into Saves.";
         return false;
     }
@@ -307,21 +377,6 @@ const char* build_label(const fs::path& game, int choice, bool built) {
         ? "Needs rebuilding" : "Not built yet";
 }
 
-#ifdef _WIN32
-// CreateProcess quoting must also preserve a directory's trailing backslash.
-std::wstring quote_argument(const std::wstring& value) {
-    std::wstring result = L"\"";
-    std::size_t slashes = 0;
-    for (wchar_t c : value) {
-        if (c == L'\\') { ++slashes; continue; }
-        result.append(c == L'\"' ? slashes * 2 + 1 : slashes, L'\\');
-        result += c;
-        slashes = 0;
-    }
-    result.append(slashes * 2, L'\\');
-    return result + L"\"";
-}
-#endif
 
 // The game itself recovers a cross-language save at its nearest sanctuary.
 // Offer the permanent language-specific copy only after that ROM builds.
@@ -443,16 +498,16 @@ public:
         }
 #endif
 #ifdef _WIN32
-        std::wstring arguments = quote_argument(executable.wstring()) +
+        std::wstring arguments = gsr::quote_windows_command_arg(executable.wstring()) +
             L" --session-game " + (choice ? std::wstring(L"LostAge") : std::wstring(L"BrokenSeal")) +
-            L" --collection-play --collection-update-checked --collection-root " + quote_argument(root.wstring());
+            L" --collection-play --collection-update-checked --collection-root " + gsr::quote_windows_command_arg(root.wstring());
         if (seamless_slot >= 0) arguments += L" --seamless-slot " + std::to_wstring(seamless_slot);
 #ifdef GSR_COLLECTION_DEV
         if (settings) {
             const auto tests = gsr_collection::serialize_tests(*settings);
             arguments += L" --collection-tests " + std::wstring(tests.begin(), tests.end());
             if (!test_progress.state_base.empty())
-                arguments += L" --english-save-test " + quote_argument(test_progress.state_base.wstring());
+                arguments += L" --english-save-test " + gsr::quote_windows_command_arg(test_progress.state_base.wstring());
         }
 #endif
         STARTUPINFOW startup{}; startup.cb = sizeof(startup);
@@ -989,7 +1044,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     bool play_after_build = false;
     // When both games need building, the player may build the other one
     // too: it is built straight after, then play_game starts.
-    int then_build = -1, play_game = -1;
+    int then_build = -1, built_previous = -1, play_game = -1;
     bool checking_build_result = false;
     auto settings = preview.empty() ? gsr_collection::load_settings(root) : gsr_collection::CollectionSettings{};
     std::array<gsr_session::LauncherAudioSettings, 2> preferences{};
@@ -1023,15 +1078,16 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     bool settings_open = preview_settings >= 0;
     int settings_game = preview_settings >= 0 ? preview_settings : 0;
     bool request_settings = settings_open;
-    // Each game's own options file (game_options.ini next to its program).
-    const auto game_options_file = [&](int game) {
-        return (gsr_session::engine(gsr_session::game_root(root, game), game).parent_path() /
-                "game_options.ini").string();
-    };
     // The Lost Age's Custom Battle switch, read when Settings opens.
     bool tla_custom_battle = false;
     Box settings_box{};
-    gsr_collection::ReleaseCheck updates(preview.empty());
+    std::error_code edition_error;
+    const bool ashley = fs::is_regular_file(
+        root / "games" / "The Broken Seal" / "edition_badge.txt", edition_error);
+    gsr_collection::ReleaseCheck updates(preview.empty(), ashley);
+    collection_update::Download update_download;
+    gsr_online::Release release;
+    bool quit_while_downloading = false;
     gsr_collection::LauncherMessage online_message(preview.empty());
     std::string jim_message = message_from_jim(kBuiltInMessageFromJim);
     // What's New: the newest release's notes, loaded when first opened.
@@ -1043,7 +1099,11 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     // Import emulator save, top left (collection_rom.h import_emulator_save).
     Box import_box{};
     bool import_pick = false;
-    int selected = preview.empty() ? 0 : preview_choice, axis_direction = 0;
+    int selected = preview.empty() ? 0 : preview_choice, axis_direction = 0, axis_y_direction = 0;
+    enum class LauncherFocus { TopBar, Cartridge, Flags, Romhack, BottomBar };
+    LauncherFocus focus = LauncherFocus::Cartridge;
+    int focus_top = 0;   // 0 = Import emulator save, 1 = Settings
+    int focus_flag = 0;  // revision index on `selected` game while focus == Flags
     int pending_choice = -1;
     int play_choice = -1;
     int insertion_choice = -1;
@@ -1056,6 +1116,20 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     float window_opacity = 1;
     bool alive = true, hidden = false;
     std::string error;
+#ifdef __ANDROID__
+    const auto controller_log_file = root / "local" / "controller-log.enabled";
+    bool controller_log = fs::exists(controller_log_file);
+    const char* mali_env = std::getenv("GSR_MALI_TEST");
+    const bool mali_test = mali_env && mali_env[0] != '\0' && mali_env[0] != '0';
+    const auto mali_safe_gl_file = root / "local" / "mali-safe-gl.enabled";
+    const auto mali_direct_window_file = root / "local" / "mali-direct-window.enabled";
+    const auto mali_direct_blend_file = root / "local" / "mali-direct-blend.enabled";
+    const auto mali_simple_shaders_file = root / "local" / "mali-simple-shaders.enabled";
+    bool mali_safe_gl = mali_test && fs::exists(mali_safe_gl_file);
+    bool mali_direct_window = mali_test && fs::exists(mali_direct_window_file);
+    bool mali_direct_blend = mali_test && fs::exists(mali_direct_blend_file);
+    bool mali_simple_shaders = mali_test && fs::exists(mali_simple_shaders_file);
+#endif
     const auto fullscreen_file = root / "local" / "launcher-fullscreen.txt";
     const auto launcher_fullscreen = [&] {
         return (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
@@ -1095,6 +1169,75 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         else error.clear();
         refresh_builds();
     };
+    const auto flag_revisions = [&](int game) {
+        std::vector<int> list;
+        const auto& identity = gsr_launcher::kGames[game];
+        const int count = gsr_launcher::rom_revision_count(identity);
+        for (int f = 0; f < count; ++f)
+            if (!gsr_launcher::rom_is_romhack(identity, f)) list.push_back(f);
+        return list;
+    };
+    const auto game_has_romhacks = [&](int game) {
+        const auto& identity = gsr_launcher::kGames[game];
+        const int count = gsr_launcher::rom_revision_count(identity);
+        for (int f = 0; f < count; ++f)
+            if (gsr_launcher::rom_is_romhack(identity, f)) return true;
+        return false;
+    };
+    const auto sync_focus_flag = [&](int game) {
+        const auto list = flag_revisions(game);
+        if (list.empty()) { focus_flag = 0; return; }
+        if (std::find(list.begin(), list.end(), rom_language[game]) != list.end())
+            focus_flag = rom_language[game];
+        else
+            focus_flag = list.front();
+    };
+    const auto move_horizontal = [&](int dir) {
+        if (focus == LauncherFocus::TopBar) {
+            focus_top = dir > 0 ? 1 : 0;
+        } else if (focus == LauncherFocus::Cartridge) {
+            selected = dir > 0 ? 1 : 0;
+        } else if (focus == LauncherFocus::Flags) {
+            auto list = flag_revisions(selected);
+            auto it = std::find(list.begin(), list.end(), focus_flag);
+            const int idx = it == list.end() ? 0 : int(it - list.begin());
+            const int next = idx + dir;
+            if (next >= 0 && next < int(list.size())) {
+                focus_flag = list[next];
+            } else if (dir > 0 && selected == 0) {
+                selected = 1;
+                const auto other = flag_revisions(1);
+                focus_flag = other.empty() ? 0 : other.front();
+            } else if (dir < 0 && selected == 1) {
+                selected = 0;
+                const auto other = flag_revisions(0);
+                focus_flag = other.empty() ? 0 : other.back();
+            }
+        } else if (focus == LauncherFocus::Romhack) {
+            if (dir > 0 && game_has_romhacks(1)) selected = 1;
+            if (dir < 0 && game_has_romhacks(0)) selected = 0;
+        }
+    };
+    const auto move_vertical = [&](int dir) {
+        if (focus == LauncherFocus::TopBar) {
+            if (dir > 0) { focus = LauncherFocus::Cartridge; selected = focus_top; }
+        } else if (focus == LauncherFocus::Cartridge) {
+            if (dir < 0) { focus = LauncherFocus::TopBar; focus_top = selected; }
+            else { focus = LauncherFocus::Flags; sync_focus_flag(selected); }
+        } else if (focus == LauncherFocus::Flags) {
+            if (dir < 0) focus = LauncherFocus::Cartridge;
+            else if (game_has_romhacks(selected)) focus = LauncherFocus::Romhack;
+            else focus = LauncherFocus::BottomBar;
+        } else if (focus == LauncherFocus::Romhack) {
+            if (dir < 0) { focus = LauncherFocus::Flags; sync_focus_flag(selected); }
+            else focus = LauncherFocus::BottomBar;
+        } else if (focus == LauncherFocus::BottomBar) {
+            if (dir < 0) {
+                if (game_has_romhacks(selected)) focus = LauncherFocus::Romhack;
+                else { focus = LauncherFocus::Flags; sync_focus_flag(selected); }
+            }
+        }
+    };
     const Uint64 start = SDL_GetPerformanceCounter();
     int result = 0;
     int preview_frames = 0;
@@ -1118,10 +1261,33 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     // The visible "Golden Sun Recompiled" folder (android_host.h): asked at
     // each start until allowed; checked again when the app comes back from
     // Android's settings page.
-    bool request_files_prompt = preview.empty() && !gsr_android::has_file_access();
+    bool request_files_prompt = preview.empty() && !gsr_android::has_file_access() &&
+                                gsr_android::can_ask_file_access();
     bool files_prompt_open = request_files_prompt, files_recheck = false;
 #endif
     while (alive) {
+        if (std::string update_error; update_download.take(update_error)) {
+            if (quit_while_downloading) {
+#ifndef __ANDROID__
+                if (update_error.empty())
+                    collection_update::desktop::discard(root / collection_update::desktop::kWorkName);
+#endif
+                break;
+            }
+            if (update_error.empty()) {
+#ifdef __ANDROID__
+                gsr_android::install_update();
+#else
+                if (collection_update::desktop::hand_over(root, update_error)) break;
+#ifdef _WIN32
+                collection_update::desktop::discard(root / collection_update::desktop::kWorkName);
+#endif
+#endif
+            }
+            if (!update_error.empty())
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Update failed", update_error.c_str(), window);
+        }
+        const bool downloading_update = update_download.active();
 #ifdef __ANDROID__
         if (!frame_rate_asked && !hidden) {
             android_set_frame_rate(60.0);
@@ -1154,6 +1320,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                     play_after_build = false; then_build = play_game = -1;
                     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Save conversion", error.c_str(), window);
                 } else if (then_build >= 0) {
+                    built_previous = choice;
                     build_choice = then_build; then_build = -1;
                     continue;
                 } else if (play_after_build) pending_choice = play_game;
@@ -1204,7 +1371,8 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Seamless mode", error.c_str(), window);
             }
             SDL_SetWindowOpacity(window, 1); window_opacity = 1;
-            hidden = false; SDL_ShowWindow(window); SDL_RaiseWindow(window); axis_direction = 0;
+            hidden = false; SDL_ShowWindow(window); SDL_RaiseWindow(window);
+            axis_direction = 0; axis_y_direction = 0;
             SDL_FlushEvents(SDL_KEYDOWN, SDL_KEYUP);
             SDL_FlushEvents(SDL_CONTROLLERAXISMOTION, SDL_CONTROLLERBUTTONUP);
         }
@@ -1215,12 +1383,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             if (android_menu::handle_event(event)) continue;
             if (android_menu::active() && (event.type == SDL_MOUSEMOTION || event.type == SDL_MOUSEWHEEL ||
                 event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP)) continue;
-            // Android's Back button is the phone's Escape.
-            if ((event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) &&
-                event.key.keysym.sym == SDLK_AC_BACK) {
-                event.key.keysym.sym = SDLK_ESCAPE;
-                event.key.keysym.scancode = SDL_SCANCODE_ESCAPE;
-            }
+            gbarecomp::touch_ui::normalize_android_nav_key(event);
             if (event.type == SDL_APP_DIDENTERFOREGROUND ||
                 (event.type == SDL_WINDOWEVENT &&
                  (event.window.event == SDL_WINDOWEVENT_SHOWN ||
@@ -1230,7 +1393,10 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             if (event.type == SDL_APP_DIDENTERFOREGROUND) files_recheck = true;
 #endif
             ImGui_ImplSDL2_ProcessEvent(&event);
-            if (event.type == SDL_QUIT) alive = false;
+            if (event.type == SDL_QUIT) {
+                if (downloading_update) quit_while_downloading = true;
+                else alive = false;
+            }
             if (event.type == SDL_CONTROLLERDEVICEADDED) add_controller(event.cdevice.which);
             if (event.type == SDL_CONTROLLERDEVICEREMOVED) {
                 controllers.erase(std::remove_if(controllers.begin(), controllers.end(), [&](auto* controller) {
@@ -1238,7 +1404,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                     SDL_GameControllerClose(controller); return true;
                 }), controllers.end());
             }
-            if (hidden) continue;
+            if (hidden || downloading_update) continue;
             if (event.type == SDL_KEYDOWN && !event.key.repeat &&
                 event.key.keysym.sym == SDLK_F11) {
                 remember_launcher_fullscreen(!launcher_fullscreen());
@@ -1248,6 +1414,12 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT &&
                     build_log_box.contains(float(event.button.x), float(event.button.y)))
                     open_build_log(build.log);
+                if (build_log_box.max.x > build_log_box.min.x &&
+                    ((event.type == SDL_KEYDOWN && !event.key.repeat &&
+                      (event.key.keysym.sym == SDLK_RETURN || event.key.keysym.sym == SDLK_KP_ENTER ||
+                       event.key.keysym.sym == SDLK_SPACE)) ||
+                     (event.type == SDL_CONTROLLERBUTTONDOWN && event.cbutton.button == SDL_CONTROLLER_BUTTON_A)))
+                    open_build_log(build.log);
                 if ((event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) ||
                     (event.type == SDL_CONTROLLERBUTTONDOWN && event.cbutton.button == SDL_CONTROLLER_BUTTON_B))
                     { builder.cancel(); play_after_build = false; then_build = -1; }
@@ -1255,7 +1427,13 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             }
             if (music_prompt_open) continue;
 #ifdef __ANDROID__
-            if (files_prompt_open) continue;
+            if (files_prompt_open) {
+                if ((event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) ||
+                    (event.type == SDL_CONTROLLERBUTTONDOWN && event.cbutton.button == SDL_CONTROLLER_BUTTON_B)) {
+                    files_prompt_open = false;
+                }
+                continue;
+            }
 #endif
             if (confirm_build >= 0) {
                 if ((event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) ||
@@ -1312,26 +1490,64 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                     (event.type == SDL_CONTROLLERBUTTONDOWN && event.cbutton.button == SDL_CONTROLLER_BUTTON_B)) alive = false;
                 continue;
             }
+            const bool idle = preview.empty() && !build.running && building_choice < 0 &&
+                              pending_choice < 0 && insertion_choice < 0;
+            const auto activate_focused = [&] {
+                if (focus == LauncherFocus::TopBar) {
+                    if (focus_top == 0) {
+                        import_pick = true; play_choice = -1;
+                    } else {
+                        settings_game = selected; settings_open = request_settings = true; play_choice = -1;
+                    }
+                } else if (focus == LauncherFocus::Cartridge) {
+                    if (play_choice < 0) play_choice = selected;
+                } else if (focus == LauncherFocus::Flags) {
+                    if (idle && focus_flag != rom_language[selected]) choose_revision(selected, focus_flag);
+                } else if (focus == LauncherFocus::Romhack) {
+                    if (idle) {
+                        if (gsr_collection::loaded_romhacks(root, selected).empty()) romhack_pick = selected;
+                        else { romhack_menu = selected; romhack_open = request_romhack = true; }
+                    }
+                } else if (focus == LauncherFocus::BottomBar) {
+                    if (preview.empty()) notes.request();
+                    notes_open = request_notes = true; play_choice = -1;
+                }
+            };
+            const auto back_or_quit = [&] {
+                if (focus != LauncherFocus::Cartridge) focus = LauncherFocus::Cartridge;
+                else alive = false;
+            };
             if (event.type == SDL_KEYDOWN && !event.key.repeat) {
                 const auto key = event.key.keysym.sym;
-                if (key == SDLK_LEFT || key == SDLK_a) selected = 0;
-                if (key == SDLK_RIGHT || key == SDLK_d) selected = 1;
-                if (play_choice < 0 && (key == SDLK_RETURN || key == SDLK_KP_ENTER || key == SDLK_SPACE)) play_choice = selected;
-                if (key == SDLK_ESCAPE) alive = false;
+                if (key == SDLK_LEFT || key == SDLK_a) move_horizontal(-1);
+                if (key == SDLK_RIGHT || key == SDLK_d) move_horizontal(1);
+                if (key == SDLK_UP || key == SDLK_w) move_vertical(-1);
+                if (key == SDLK_DOWN || key == SDLK_s) move_vertical(1);
+                if (key == SDLK_RETURN || key == SDLK_KP_ENTER || key == SDLK_SPACE) activate_focused();
+                if (key == SDLK_ESCAPE) back_or_quit();
             }
             if (event.type == SDL_CONTROLLERBUTTONDOWN) {
-                if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_LEFT) selected = 0;
-                if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_RIGHT) selected = 1;
-                if (play_choice < 0 && event.cbutton.button == SDL_CONTROLLER_BUTTON_A) play_choice = selected;
-                if (event.cbutton.button == SDL_CONTROLLER_BUTTON_B) alive = false;
+                if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_LEFT) move_horizontal(-1);
+                if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_RIGHT) move_horizontal(1);
+                if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_UP) move_vertical(-1);
+                if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_DOWN) move_vertical(1);
+                if (event.cbutton.button == SDL_CONTROLLER_BUTTON_A) activate_focused();
+                if (event.cbutton.button == SDL_CONTROLLER_BUTTON_B) back_or_quit();
             }
             if (event.type == SDL_CONTROLLERAXISMOTION && event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) {
                 const int direction = event.caxis.value > 16000 ? 1 : event.caxis.value < -16000 ? -1 : 0;
-                if (direction && direction != axis_direction) selected = direction > 0 ? 1 : 0;
+                if (direction && direction != axis_direction) move_horizontal(direction);
                 axis_direction = direction;
             }
+            if (event.type == SDL_CONTROLLERAXISMOTION && event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
+                const int direction = event.caxis.value > 16000 ? 1 : event.caxis.value < -16000 ? -1 : 0;
+                if (direction && direction != axis_y_direction) move_vertical(direction);
+                axis_y_direction = direction;
+            }
             if (event.type == SDL_MOUSEMOTION) {
-                for (int i = 0; i < 2; ++i) if (cartridge_boxes[i].contains(float(event.motion.x), float(event.motion.y))) selected = i;
+                for (int i = 0; i < 2; ++i) if (cartridge_boxes[i].contains(float(event.motion.x), float(event.motion.y))) {
+                    selected = i; focus = LauncherFocus::Cartridge;
+                }
             }
             int flag_hit = -1, flag_game = -1;
             if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT)
@@ -1345,8 +1561,6 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT)
                 for (int game = 0; game < 2; ++game)
                     if (romhack_boxes[game].contains(float(event.button.x), float(event.button.y))) romhack_hit = game;
-            const bool idle = preview.empty() && !build.running && building_choice < 0 &&
-                              pending_choice < 0 && insertion_choice < 0;
             if (flag_hit >= 0) {
                 if (idle && flag_hit != rom_language[flag_game]) choose_revision(flag_game, flag_hit);
             } else if (romhack_hit >= 0) {
@@ -1389,29 +1603,46 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Import emulator save", problem.c_str(), window);
             }
         }
-        gsr_online::Release release;
         // Use one completion snapshot so a check finishing between these calls
         // cannot launch the child before presenting the available release.
         const bool updates_done = updates.done();
-        if (updates_done && updates.take(release)) {
-            const std::string message = "A new Golden Sun Recompiled release (" + release.tag +
-                ") is available. Download the newest release?";
+        bool dialog_open = settings_open || notes_open || romhack_open ||
+            confirm_build >= 0 || music_prompt_open;
+#ifdef __ANDROID__
+        dialog_open |= files_prompt_open;
+#endif
+        if (updates_done && !downloading_update && !dialog_open && !hidden &&
+            !build.running && building_choice < 0 && insertion_choice < 0 &&
+            !child.running() && updates.take(release)) {
+            const bool automatic = collection_update::can_install(root, release);
+            std::string message = "Golden Sun Recompiled " + release.tag + " is available.";
+#ifdef __ANDROID__
+            if (automatic) message += "\n\nAndroid will ask you to confirm the installation.";
+#endif
             const SDL_MessageBoxButtonData buttons[] = {
-                {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Open download"},
+                {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 2, "Install update"},
+                {0, 1, "Open GitHub"},
                 {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Not now"}
             };
             const SDL_MessageBoxData dialog{SDL_MESSAGEBOX_INFORMATION, window, "New release available",
-                                           message.c_str(), 2, buttons, nullptr};
+                                           message.c_str(), automatic ? 3 : 2,
+                                           automatic ? buttons : buttons + 1, nullptr};
             int answer = 0;
-            if (SDL_ShowMessageBox(&dialog, &answer) == 0 && answer == 1) {
-                pending_choice = -1;
-                if (SDL_OpenURL(gsr_online::kReleasesPage) != 0)
-                    error = std::string("Could not open the release page: ") + SDL_GetError();
+            if (SDL_ShowMessageBox(&dialog, &answer) == 0 && answer > 0) {
+                pending_choice = build_choice = built_previous = -1;
+                if (answer == 2) {
+                    update_download.start(root, release);
+                    continue;
+                }
+                const std::string page = std::string(gsr_online::kReleasesPage) + "/tag/" + release.tag;
+                const auto* url = gsr_online::package_token(release.tag) ? page.c_str() : gsr_online::kReleasesPage;
+                if (SDL_OpenURL(url) != 0)
+                    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Open GitHub", SDL_GetError(), window);
             }
         }
         // An unbuilt game also waits for the other game's check, to know
         // whether to offer building both.
-        if (pending_choice >= 0 && updates_done && !checking_builds[pending_choice] &&
+        if (!downloading_update && pending_choice >= 0 && updates_done && !checking_builds[pending_choice] &&
             (built[pending_choice] || !checking_builds[1 - pending_choice])) {
             const int choice = pending_choice; pending_choice = -1;
             const auto game = gsr_session::game_root(root, choice);
@@ -1423,9 +1654,10 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 reduced_build = false; request_build_dialog = true;
             } else {
                 fs::path rom;
+                const bool skip_rom_check = gsr_collection::skip_rom_check_on(root, choice);
                 // "Skip the ROM check": ask for the ROM to play every time.
                 const bool prepared = gsr_collection::prepare_rom(window, root, choice, rom, error,
-                        gsr_collection::skip_rom_check_on(root, choice), "The ROM to PLAY - ");
+                        skip_rom_check, skip_rom_check ? "The ROM to PLAY - " : "", true);
                 if (prepared && gsr_collection::rom_language(root, choice) != rom_language[choice]) {
                     // The picked ROM switched revision (Reloaded or back):
                     // that one has its own build, so check it, then play.
@@ -1441,15 +1673,17 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 if (!error.empty()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Game preparation", error.c_str(), window);
             }
         }
-        if (build_choice >= 0 && !build.running && building_choice < 0 && preview.empty()) {
+        if (!downloading_update && build_choice >= 0 && !build.running && building_choice < 0 && preview.empty()) {
             const int choice = build_choice; build_choice = -1;
+            const int finished = built_previous; built_previous = -1;
             fs::path rom, clean;
             error.clear();
             // "Skip the ROM check": the clean ROM is asked for first, the
             // played ROM after; the build uses the clean one.
             if (gsr_collection::clean_build_rom(window, root, choice, clean, error) &&
                 gsr_collection::prepare_rom(window, root, choice, rom, error, !clean.empty(),
-                                            "Step 2 of 2 - the ROM to PLAY (patched or clean) - ")) {
+                                            !clean.empty() ? "Step 2 of 2 - the ROM to PLAY (patched or clean) - " : "",
+                                            clean.empty(), finished)) {
                 // A picked ROM that switched revision (Reloaded) is itself a
                 // supported ROM: the build comes from it, not the clean one.
                 const int revision = gsr_collection::rom_language(root, choice);
@@ -1544,7 +1778,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         for (int i = 0; i < 2; ++i) {
             const float x = width * (i ? 0.75f : 0.25f);
             cartridge_boxes[i] = {{i ? center : 0, 208 * scale}, {i ? width : center, footer}};
-            golden_title(draw, heading, 29 * scale, x, 232 * scale, i ? "The Lost Age" : "The Broken Seal");
+            golden_title(draw, heading, 29 * scale, x, 232 * scale, gsr_launcher::kGames[i].stem);
             const Texture& image = cartridges[i];
             const float base_width = std::min(width * 0.36f, 184 * scale * image.width / image.height);
             const float starting_scale = preview_insertion >= 0 ? pulse : insertion_scale;
@@ -1613,9 +1847,13 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                                       {left + button_w + 4 * scale, button_y + flag_h / 2 + 4 * scale}};
                         const bool chosen = gsr_launcher::rom_is_romhack(identity, rom_language[i]);
                         const bool hover = interactive && ImGui::IsMouseHoveringRect(hit.min, hit.max, false);
+                        const bool focused = interactive && focus == LauncherFocus::Romhack && selected == i;
                         romhack_boxes[i] = draw_romhack_button(draw, heading, left, button_y, scale, chosen,
-                                                               hover || (romhack_open && romhack_menu == i),
+                                                               hover || focused || (romhack_open && romhack_menu == i),
                                                                chosen ? chosen_grow : 1);
+                        if (focused) {
+                            draw->AddRect(hit.min, hit.max, IM_COL32(255, 224, 128, 235), 6 * scale, 0, 2.0f * scale);
+                        }
                         if (hover) {
                             ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
                             std::string tip = chosen ? std::string("Playing ") + identity.rom_names[rom_language[i]] + "\n" : "";
@@ -1633,6 +1871,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                                          {fx + flag_w / 2 + 4 * scale, flag_y + flag_h / 2 + 4 * scale}};
                         const bool hover = interactive &&
                             ImGui::IsMouseHoveringRect(flag_boxes[i][f].min, flag_boxes[i][f].max, false);
+                        const bool focused = interactive && focus == LauncherFocus::Flags && selected == i && focus_flag == f;
                         const Texture& flag = flags[i][f];
                         // A chosen flag's glow is brighter and wider than the
                         // cartridge's (kFlagGlowAlpha, kFlagGlowSpread).
@@ -1658,6 +1897,10 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                                                IM_COL32(piece.r, piece.g, piece.b, piece.a));
                             }
                         }
+                        if (focused) {
+                            draw->AddRect(flag_boxes[i][f].min, flag_boxes[i][f].max,
+                                          IM_COL32(255, 224, 128, 240), 4 * scale, 0, 2.0f * scale);
+                        }
                         if (hover) {
                             ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
                             ImGui::SetTooltip("%s ROM", identity.rom_names[f]);
@@ -1672,7 +1915,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             // or why it has gone quiet (collection_build.h build_feedback).
             const auto feedback = gsr_collection::build_feedback(build);
             const float text_width = width - 72 * scale;
-            const std::string title = "Building " + std::string(building_choice ? "The Lost Age" : "The Broken Seal");
+            const std::string title = "Building " + std::string(gsr_launcher::kGames[building_choice].stem);
             wrapped_centered_text(draw, body, 18 * scale, center, height - 103 * scale, text_width, 1,
                                   IM_COL32(241, 194, 78, 255), title + (build.stage.empty() ? "..." : ": " + build.stage));
             wrapped_centered_text(draw, body, 16 * scale, center, height - 80 * scale, text_width, 1,
@@ -1727,13 +1970,22 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             const ImVec2 import_at{18 * scale, 16 * scale};
             import_box = {{0, 0}, {import_at.x + import_text.x + 8 * scale, import_at.y + import_text.y + 6 * scale}};
             golden_title(draw, heading, import_size, import_at.x + import_text.x / 2, import_at.y, import_label);
-            if (!settings_open && !notes_open &&
-                ImGui::IsMouseHoveringRect(import_box.min, import_box.max, false)) {
+            const bool import_focused = !settings_open && !notes_open && !music_prompt_open && !romhack_open &&
+                focus == LauncherFocus::TopBar && focus_top == 0;
+            const bool import_hovered = !settings_open && !notes_open &&
+                ImGui::IsMouseHoveringRect(import_box.min, import_box.max, false);
+            if (import_hovered || import_focused) {
                 draw->AddLine({import_at.x, import_at.y + import_text.y + 1 * scale},
                               {import_at.x + import_text.x, import_at.y + import_text.y + 1 * scale},
-                              IM_COL32(241, 194, 78, 255), 1.2f * scale);
-                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-                ImGui::SetTooltip("Use a save from mGBA, VisualBoyAdvance or RetroArch");
+                              IM_COL32(241, 194, 78, 255), 1.4f * scale);
+                if (import_focused)
+                    draw->AddRect({import_at.x - 6 * scale, import_at.y - 4 * scale},
+                                  {import_at.x + import_text.x + 6 * scale, import_at.y + import_text.y + 4 * scale},
+                                  IM_COL32(255, 224, 128, 220), 5 * scale, 0, 1.8f * scale);
+                if (import_hovered) {
+                    ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                    ImGui::SetTooltip("Use a save from mGBA, VisualBoyAdvance or RetroArch");
+                }
             }
             const std::string version = std::string("Version ") + gsr_online::kReleaseVersion;
             const float version_size = 14 * scale;
@@ -1747,11 +1999,18 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             const ImVec2 at{width - 18 * scale - text.x, height - 16 * scale - text.y};
             notes_box = {{at.x - 8 * scale, at.y - 6 * scale}, {width, height}};
             golden_title(draw, heading, size, at.x + text.x / 2, at.y, label);
-            if (!settings_open && !notes_open &&
-                ImGui::IsMouseHoveringRect(notes_box.min, notes_box.max, false)) {
+            const bool notes_focused = !settings_open && !notes_open && !music_prompt_open && !romhack_open &&
+                focus == LauncherFocus::BottomBar;
+            const bool notes_hovered = !settings_open && !notes_open &&
+                ImGui::IsMouseHoveringRect(notes_box.min, notes_box.max, false);
+            if (notes_hovered || notes_focused) {
                 draw->AddLine({at.x, at.y + text.y + 1 * scale}, {at.x + text.x, at.y + text.y + 1 * scale},
-                              IM_COL32(241, 194, 78, 255), 1.2f * scale);
-                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                              IM_COL32(241, 194, 78, 255), 1.4f * scale);
+                if (notes_focused)
+                    draw->AddRect({at.x - 6 * scale, at.y - 4 * scale},
+                                  {at.x + text.x + 6 * scale, at.y + text.y + 4 * scale},
+                                  IM_COL32(255, 224, 128, 220), 5 * scale, 0, 1.8f * scale);
+                if (notes_hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
             }
         }
         // A generous hit target surrounds the small, vector-drawn gold cog.
@@ -1761,11 +2020,15 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         ImGui::SetNextWindowSize({cog_size, cog_size});
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
         ImGui::Begin("##settings_cog", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground |
-                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
-        if (!companion && ImGui::InvisibleButton("Settings", {cog_size, cog_size}) && !starting && !checking && !build.running) {
+                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav);
+        if (!companion && ImGui::InvisibleButton("Settings", {cog_size, cog_size}) &&
+            !downloading_update && !starting && !checking && !build.running) {
             settings_game = selected; settings_open = request_settings = true;
         }
-        const bool cog_hovered = ImGui::IsItemHovered() || ImGui::IsItemFocused();
+        const bool cog_focused = !settings_open && !notes_open && !music_prompt_open && !romhack_open &&
+            !downloading_update && !starting && !checking && !build.running &&
+            focus == LauncherFocus::TopBar && focus_top == 1;
+        const bool cog_hovered = ImGui::IsItemHovered() || cog_focused;
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Settings (F2 / Start)");
         auto* cog = companion ? draw : ImGui::GetWindowDrawList();
         const ImVec2 cog_center{width - 33 * scale, 33 * scale};
@@ -1774,6 +2037,9 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         if (cog_hovered) {
             cog->AddCircleFilled(cog_center, 20 * scale, IM_COL32(255, 193, 61, 22));
             cog->AddCircleFilled(cog_center, 16 * scale, IM_COL32(255, 219, 112, 18));
+        }
+        if (cog_focused) {
+            cog->AddCircle(cog_center, 20 * scale, IM_COL32(255, 224, 128, 235), 32, 2.0f * scale);
         }
         // Thin teeth and a bevelled annulus keep the icon light at small sizes.
         for (int tooth = 0; tooth < 8; ++tooth) {
@@ -1814,9 +2080,9 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 trackers[game] = gsr_collection::load_tracker_settings(directory);
             }
             if (preview.empty()) {
-                gbarecomp::game_options_load(game_options_file(1));
+                gbarecomp::game_options_load(options_file(1).string());
                 tla_custom_battle = gbarecomp::game_option_get(gsr::custom_battle::kOptionKey, gsr::custom_battle::kOptionDefault) != 0;
-                gbarecomp::game_options_load(game_options_file(0));
+                gbarecomp::game_options_load(options_file(0).string());
             }
             if (preview.empty()) refresh_music();
             ImGui::OpenPopup("Settings"); request_settings = false;
@@ -1870,7 +2136,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             const float tab_width = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
             for (int game = 0; game < 2; ++game) {
                 if (game) ImGui::SameLine();
-                const char* title = game ? "The Lost Age" : "The Broken Seal";
+                const char* title = gsr_launcher::kGames[game].stem;
                 const std::string label = fit_adventure ? wrap_setting(title, tab_width) : title;
                 if (ImGui::Selectable(label.c_str(), settings_game == game, ImGuiSelectableFlags_DontClosePopups,
                                       {tab_width, std::max({28 * scale, target, ImGui::CalcTextSize(label.c_str(), nullptr, true).y})}))
@@ -1896,11 +2162,9 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 // the file next to its program. It is loaded when this page
                 // opens, and again before each write so the game's other keys
                 // survive.
-                const auto options_file = (gsr_session::engine(gsr_session::game_root(root, 0), 0).parent_path() /
-                                           "game_options.ini").string();
                 bool seamless_on = gbarecomp::game_option_get(gbarecomp::seamless::kOptionKey, 0) != 0;
                 if (checkbox("Seamless mode", &seamless_on) && preview.empty()) {
-                    gbarecomp::game_options_load(options_file);
+                    gbarecomp::game_options_load(options_file(0).string());
                     gbarecomp::game_option_set(gbarecomp::seamless::kOptionKey, seamless_on ? 1 : 0);
                     if (seamless_on) {
                         const std::string warning = std::string(
@@ -1923,11 +2187,11 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                     ? gbarecomp::game_option_get(gsr::custom_battle::kOptionKey, gsr::custom_battle::kOptionDefault) != 0
                     : tla_custom_battle;
                 if (checkbox("Choose Battle Mode opponents", &custom_battle_on) && preview.empty()) {
-                    gbarecomp::game_options_load(game_options_file(settings_game));
+                    gbarecomp::game_options_load(options_file(settings_game).string());
                     gbarecomp::game_option_set(gsr::custom_battle::kOptionKey, custom_battle_on ? 1 : 0);
                     if (settings_game == 1) {
                         tla_custom_battle = custom_battle_on;
-                        gbarecomp::game_options_load(game_options_file(0));
+                        gbarecomp::game_options_load(options_file(0).string());
                     }
                 }
                 ImGui::TextWrapped(settings_game == 0
@@ -1999,6 +2263,36 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 preview.empty(), error);
 #endif
             if (table) ImGui::EndTable();
+#ifdef __ANDROID__
+            const auto flag_toggle = [&](const char* label, const fs::path& file, bool& state, const char* what) {
+                if (!checkbox(label, &state)) return;
+                std::error_code ec;
+                if (state) {
+                    if (!gba::replace_file(file, "1", 1, nullptr)) {
+                        state = false;
+                        error = std::string("Could not enable ") + what + ".";
+                    }
+                } else {
+                    fs::remove(file, ec);
+                    if (ec) {
+                        state = true;
+                        error = std::string("Could not disable ") + what + ".";
+                    }
+                }
+            };
+            flag_toggle("Log controller input (both games)", controller_log_file, controller_log, "controller logging");
+            if (mali_test) {
+                flag_toggle("0.9.1 graphics calls (Mali test)", mali_safe_gl_file, mali_safe_gl, "0.9.1 graphics calls");
+                flag_toggle("Draw straight to window (Mali test)", mali_direct_window_file, mali_direct_window, "direct window drawing");
+                flag_toggle("Direct blend settings (Mali test)", mali_direct_blend_file, mali_direct_blend, "direct blend settings");
+                flag_toggle("Unbatched sprites & BG shader (Mali test)", mali_simple_shaders_file, mali_simple_shaders, "unbatched sprites and single BG shader");
+            }
+#endif
+            if (checkbox("Detailed bug reports", &game.detailed_reports) &&
+                preview.empty() && !gsr_collection::save_settings(root, settings))
+                error = "Could not save the bug report setting.";
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Include recent game controls, a replay checkpoint and party HP/PP changes in captures.");
 #ifdef GSR_COLLECTION_DEV
             ImGui::Spacing(); ImGui::Separator(); ImGui::Spacing();
             ImGui::TextColored({0.95f, 0.76f, 0.31f, 1}, "Save testing");
@@ -2060,12 +2354,15 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             ImGui::EndDisabled();
 #ifdef __ANDROID__
             // The visible folder in the phone's file manager; without file
-            // access, the prompt that asks for it.
-            if (!fit_adventure) ImGui::SameLine();
-            if (ImGui::Button("Open files folder")) {
-                if (gsr_android::has_file_access()) gsr_android::open_shared_folder();
-                else request_files_prompt = true;
-                settings_open = false; ImGui::CloseCurrentPopup();
+            // access, the prompt that asks for it (omitted on Android TVs
+            // that have no All files access screen).
+            if (gsr_android::has_file_access() || gsr_android::can_ask_file_access()) {
+                if (!fit_adventure) ImGui::SameLine();
+                if (ImGui::Button("Open files folder")) {
+                    if (gsr_android::has_file_access()) gsr_android::open_shared_folder();
+                    else request_files_prompt = true;
+                    settings_open = false; ImGui::CloseCurrentPopup();
+                }
             }
 #endif
             if (fit_adventure) ImGui::EndChild();
@@ -2178,7 +2475,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         if (ImGui::BeginPopup("Romhacks", ImGuiWindowFlags_NoSavedSettings)) {
             const int game = romhack_menu;
             const auto& identity = gsr_launcher::kGames[game >= 0 ? game : 0];
-            ImGui::TextColored({0.95f, 0.76f, 0.31f, 1}, "%s romhacks", game ? "The Lost Age" : "The Broken Seal");
+            ImGui::TextColored({0.95f, 0.76f, 0.31f, 1}, "%s romhacks", gsr_launcher::kGames[game].stem);
             ImGui::Separator();
             const float row = std::max(26 * scale, gbarecomp::touch_ui::min_target(window) * 0.6f);
             for (const int revision : gsr_collection::loaded_romhacks(root, game)) {
@@ -2237,20 +2534,33 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         ImGui::SetNextWindowPos({center, height / 2}, ImGuiCond_Always, {0.5f, 0.5f});
         ImGui::SetNextWindowSize({std::min(width - 32, 520 * scale), 0}, ImGuiCond_Always);
         if (ImGui::BeginPopupModal("Your files", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings)) {
+            if (!files_prompt_open) ImGui::CloseCurrentPopup();
             ImGui::TextColored({0.95f, 0.76f, 0.31f, 1}, "Your files");
             ImGui::Separator();
             ImGui::TextWrapped("Golden Sun Recompiled can keep your ROMs, saves and music in a folder called "
-                               "\"Golden Sun Recompiled\" on your phone, so you can open it with your file manager "
+                               "\"Golden Sun Recompiled\" on your device, so you can open it with your file manager "
                                "or from a PC. Put a save there to bring it into The Lost Age, or recordings for the "
                                "Music mod.\n\nAndroid will ask you to allow \"All files access\" for this app.");
             ImGui::Separator();
             if (ImGui::Button("Allow")) { gsr_android::ask_file_access(); ImGui::CloseCurrentPopup(); }
+            ImGui::SetItemDefaultFocus();
             ImGui::SameLine();
             if (ImGui::Button("Not now")) ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
         }
         files_prompt_open = request_files_prompt || ImGui::IsPopupOpen("Your files");
 #endif
+        if (downloading_update && !ImGui::IsPopupOpen("Golden Sun Recompiled update"))
+            ImGui::OpenPopup("Golden Sun Recompiled update");
+        ImGui::SetNextWindowPos({center, height / 2}, ImGuiCond_Always, {0.5f, 0.5f});
+        if (ImGui::BeginPopupModal("Golden Sun Recompiled update", nullptr, ImGuiWindowFlags_NoDecoration |
+                                   ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
+            if (downloading_update)
+                ImGui::TextUnformatted("Downloading and verifying the update...");
+            else
+                ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
         ImGui::PopFont(); ImGui::PopStyleColor(10);
         ImGui::Render();
 #ifdef __ANDROID__
@@ -2295,6 +2605,25 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
 
 int main(int argc, char** argv) {
     SDL_SetMainReady();
+#ifndef __ANDROID__
+    if (argc == 2 && std::strcmp(argv[1], "--check-update-package") == 0)
+        return collection_update::desktop::check_package(executable_file().parent_path());
+    bool finished_update = false;
+#ifdef _WIN32
+    if (argc == 3 && std::strcmp(argv[1], "--install-update") == 0)
+        return collection_update::desktop::run_installer(executable_file(), std::strtoul(argv[2], nullptr, 10));
+    if (argc == 3 && std::strcmp(argv[1], "--update-finished") == 0) {
+        const auto parent = std::strtoul(argv[2], nullptr, 10);
+        finished_update = parent && collection_update::desktop::wait_for_exit(parent);
+        argc = 1;
+    }
+#else
+    if (argc == 2 && std::strcmp(argv[1], "--update-finished") == 0) {
+        finished_update = true;
+        argc = 1;
+    }
+#endif
+#endif
     if (argc >= 2 && std::string(argv[1]) == "--session-game") {
         if (argc < 3) return 1;
         try {
@@ -2346,7 +2675,15 @@ int main(int argc, char** argv) {
     SDL_Renderer* renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     if (!renderer) renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
     if (!renderer) { std::fprintf(stderr, "%s\n", SDL_GetError()); SDL_DestroyWindow(window); SDL_Quit(); return 1; }
-    const int result = run(window, renderer, collection_root(), preview, preview_choice, preview_insertion, preview_settings);
+    const auto root = collection_root();
+#ifndef __ANDROID__
+    if (finished_update && collection_update::desktop::packaged_install(root, executable_file())) {
+        const auto work = root / collection_update::desktop::kWorkName;
+        if (!collection_update::desktop::reparse_point(work))
+            collection_update::desktop::discard(work);
+    }
+#endif
+    const int result = run(window, renderer, root, preview, preview_choice, preview_insertion, preview_settings);
     SDL_DestroyRenderer(renderer); SDL_DestroyWindow(window); SDL_Quit();
     return result;
 }

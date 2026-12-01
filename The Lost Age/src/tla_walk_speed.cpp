@@ -1,7 +1,6 @@
 // Golden Sun: The Lost Age -- Walk Speed (1x, 1.5x, 2x, 3x).
 //
-// Same design as the Broken Seal's, re-found on this ROM (FACTS.md
-// "Walk Speed and settings page two").
+// Same design as The Broken Seal's, using TLA's ROM addresses.
 //
 // Each locomotion routine reads the run button (setting 0x02000240 + 0x23C
 // against the held keys 0x03001150). Every frame, before moving the player, it

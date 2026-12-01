@@ -7,8 +7,8 @@
 namespace tla_local_music {
 using gbarecomp::m4a_music::Recording;
 // Lost Age songs (song table 0x081C4530, music player 1) matched to the
-// album's track numbers (Music/TLA "2-NN - <title>.flac") by measurement:
-// note onsets, pitch content and exact loop length; FACTS.md "Local music".
+// album's track numbers (Music/TLA "2-NN - <title>.flac") by note onsets,
+// pitch content and exact loop length.
 // Two have no other candidate with their loop length and are marked. The
 // bonus tracks 2-55..2-57 are alternate takes of 5, 18 and 37 and unused.
 // Songs carried over from The Broken Seal play its album (Music/TBS, the

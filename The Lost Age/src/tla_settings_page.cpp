@@ -34,58 +34,8 @@ constexpr uint32_t kKeyBlock = 0x03001150u;
 constexpr uint32_t kPressedOffset = 0x4u;
 constexpr uint32_t kRepeatOffset = 0xCu;
 constexpr uint32_t kKeyA = 0x01u, kKeyB = 0x02u, kKeyStart = 0x08u;
-constexpr int kRowCount = 5;
-constexpr int kWalkSpeedRow = 0, kEncounterRow = 1, kScreenRow = 2,
-              kNoSlowdownRow = 3, kFieldPsyRow = 4;
-constexpr auto& kRowLabels = gsr::settings_labels::kRows;
-constexpr auto& kRowHelp = gsr::settings_labels::kHelp;
-constexpr int kSpeedCount = 4;
-constexpr int kSpeedHalves[kSpeedCount] = {2, 3, 4, 6};
-constexpr const char* kSpeedWords[kSpeedCount] = {"Normal", "1.5x", "2x", "3x"};
-constexpr const char* kEncounterWords[4] = {"Normal", "Half", "Off", "Double"};
-// View mode 0 is Native 240x160, 1 the expanded view (src/tla_runner.cpp).
-constexpr auto& kScreenWords = gbarecomp::kViewModeLabels;
-constexpr const char* kOnOffWords[2] = {"Off", "On"};
 
 gba::GbaBus* bus() { return gbarecomp::active_bus(); }
-
-int speed_index() {
-    const int halves = runtime_get_mem_write_override_enabled();
-    for (int i = 0; i < kSpeedCount; ++i)
-        if (kSpeedHalves[i] == halves) return i;
-    return 0;
-}
-
-std::string row_value(int row) {
-    switch (row) {
-    case kWalkSpeedRow: return kSpeedWords[speed_index()];
-    case kEncounterRow: return kEncounterWords[tla_encounter_rate() & 3];
-    case kScreenRow: return kScreenWords[std::clamp(runtime_get_view_mode(), 0, gbarecomp::kViewModeCount - 1)];
-    case kNoSlowdownRow: return kOnOffWords[runtime_get_no_slowdown() != 0 ? 1 : 0];
-    }
-    return "";
-}
-
-void change_row(int row, bool right) {
-    auto step = [&](int value, int count) {
-        return right ? (value + 1) % count : (value + count - 1) % count;
-    };
-    switch (row) {
-    case kWalkSpeedRow:
-        runtime_set_mem_write_override_enabled(
-            kSpeedHalves[step(speed_index(), kSpeedCount)]);
-        break;
-    case kEncounterRow:
-        tla_set_encounter_rate(gsr::settings_labels::step_encounter(tla_encounter_rate(), right ? 1 : -1));
-        break;
-    case kScreenRow:
-        runtime_request_view_mode(step(runtime_get_view_mode(), gbarecomp::kViewModeCount));
-        break;
-    case kNoSlowdownRow:
-        runtime_request_no_slowdown(runtime_get_no_slowdown() != 0 ? 0 : 1);
-        break;
-    }
-}
 
 int keys_literal(uint32_t* out_value) {
     gba::GbaBus* b = bus();
@@ -128,17 +78,7 @@ bool tla_settings_page_paint(uint8_t* rgb, uint32_t width, uint32_t height) {
 
 namespace {
 std::vector<gsr::qol_menu::Row> quality_of_life_rows() {
-    std::vector<gsr::qol_menu::Row> rows;
-    for (int i = 0; i < kRowCount; ++i) {
-        if (i == kFieldPsyRow) rows.push_back(gsr::field_psy::qol_row(kRowLabels[i], kRowHelp[i]));
-        else rows.push_back({kRowLabels[i], kRowHelp[i], [i] { return row_value(i); },
-            [i](int direction) { change_row(i, direction > 0); }});
-        if (i == kScreenRow) rows.push_back(gsr::qol::aspect_row());
-    }
-    rows.push_back(gsr::battle_speed_level::qol_row());
-    rows.push_back(gsr::battle_retarget::qol_row());
-    gsr::qol::append_switches(rows);
-    return rows;
+    return gsr::qol::build_standard_rows(tla_encounter_rate, tla_set_encounter_rate);
 }
 std::uint16_t (*next_quality_keys)(std::uint16_t) = nullptr;
 std::uint16_t quality_keys(std::uint16_t value) {
@@ -154,8 +94,7 @@ void tla_install_settings_page(gbarecomp::RunOptions& options) {
         TLA_ROM(0x0803A7ACu), TLA_ROM(0x0804E127u), TLA_ROM(0x0804E0D4u),
         TLA_ROM(0x08013560u), TLA_ROM(0x081C0010u),
         TLA_TEXT(0x1155u), TLA_TEXT(0x1159u), TLA_ROM(0x08045048u),
-        42u, 23u, tla_publish_menu_art, quality_of_life_rows}; // Sleep 42 (pause icon table); 23 from the icon sheet
-        // TODO-EVIDENCE: sheet not confirmed as TLA's.
+        42u, 23u, tla_publish_menu_art, quality_of_life_rows};  // Sleep icon 42, QOL icon 23
     gsr::qol::install(profile);
     next_quality_keys = options.keyinput_filter;
     options.keyinput_filter = quality_keys;

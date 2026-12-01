@@ -281,19 +281,24 @@ bool apply_state(const std::vector<uint8_t>& blob, const SectionMap& sections,
 
 }  // namespace
 
+std::vector<uint8_t> capture_state(const SnapshotContext& ctx) {
+    SnapshotWriter writer;
+    if (ctx.bus && ctx.ppu) build_state(ctx, writer);
+    return std::move(writer).take_buffer();
+}
+
 bool save_state(const char* path, const SnapshotContext& ctx, std::string* err) {
     if (!ctx.bus || !ctx.ppu) {
         if (err) *err = "snapshot: bus/ppu not wired";
         return false;
     }
 
-    SnapshotWriter w;
-    build_state(ctx, w);
+    const auto bytes = capture_state(ctx);
 
     // Replace the slot whole (file_replace.h): a failed save keeps the
     // previous state in the slot.
     std::string why;
-    if (!gba::replace_file(path, w.buffer().data(), w.size(), &why)) {
+    if (!gba::replace_file(path, bytes.data(), bytes.size(), &why)) {
         if (err) *err = "snapshot: " + why;
         return false;
     }

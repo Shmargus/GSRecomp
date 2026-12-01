@@ -1,6 +1,6 @@
 // "Type a code" opens the system text box for typing or pasting a run
 // code. It stays open until the code is valid or the player cancels.
-// Linux uses the letter grid in run_code.h.
+// Windows and Android use a native dialog. Linux uses the letter grid.
 #pragma once
 #include <functional>
 #include <string>

@@ -1,6 +1,7 @@
 #include "custom_battle.h"
 #include "custom_battle_arena.h"
 #include "custom_battle_text.h"
+#include "challenge_mode.h"
 
 #include <algorithm>
 #include <array>
@@ -648,20 +649,27 @@ void panel_frame() {
     gbarecomp::guest_return_now(g_game.wait_frames_pc, 0);
 }
 
-// Battle Mode's target level: party average plus the saved adjustment,
-// 1..99 (The Broken Seal 0x080C1AFC, The Lost Age 0x0812764C).
-int target_level() {
-    unsigned count = call(g_game.party_count_pc);
+// Target level for scaling: party average (plus the Arena's saved adjustment
+// byte 0x3F8 when in the Arena), 1..99 (The Broken Seal 0x080C1AFC, The Lost
+// Age 0x0812764C). Outside the Arena, 0x3F8..0x3FF holds ordinary story/dungeon
+// flags (e.g. TLA Air's Rock flag 0x3FE = 0x40 = +64), so Scaled difficulty
+// must not add it.
+int target_level(bool include_arena_adjust) {
+    const unsigned joined = call(g_game.party_count_pc);
     const std::uint32_t context = bus_read_u32(g_game.battle_context_ptr);
     const unsigned limit = context && bus_read_u8(context + kThreeMemberOffset) ? 3u : 4u;
-    count = std::min(count, limit);
-    if (count == 0) return 1;
     int sum = 0;
-    for (unsigned i = 0; i < count; ++i)
-        sum += bus_read_u8(call(g_game.slot_getter_pc, bus_read_u8(g_game.party_ids + i)) +
-                           kLevelOffset);
-    int target = sum / int(count) +
-                 static_cast<std::int8_t>(call(g_game.byte_flag_pc, kLevelAdjustByte));
+    unsigned used = 0;
+    for (unsigned i = 0; i < joined && used < limit; ++i) {
+        const unsigned id = bus_read_u8(g_game.party_ids + i);
+        if (gsr::challenge::excluded(id)) continue;
+        sum += bus_read_u8(call(g_game.slot_getter_pc, id) + kLevelOffset);
+        ++used;
+    }
+    if (used == 0) return 1;
+    int target = sum / int(used);
+    if (include_arena_adjust)
+        target += static_cast<std::int8_t>(call(g_game.byte_flag_pc, kLevelAdjustByte));
     return std::clamp(target, 1, 99);
 }
 
@@ -836,13 +844,14 @@ void on_entry(std::uint32_t pc) {
         publish();
         g_in_picker = false;
     } else if (pc == g_game.slot_getter_pc && lr == g_game.scale_getter_return && !g_fight.armed &&
-               g_game.scaled && bus_read_u32(g_cpu.R[13] + kLevelsOffset) == 0 && g_game.scaled()) {
-        // Scaled difficulty: only up, to the Arena's target.
+               !read_flag(kArenaFlag) && g_game.scaled &&
+               bus_read_u32(g_cpu.R[13] + kLevelsOffset) == 0 && g_game.scaled()) {
+        // Scaled difficulty: only up, to the party's average level.
         const std::uint32_t slot = g_cpu.R[0];
         g_in_picker = true;
         g_abort = false;
         const int level = bus_read_u8(call(g_game.slot_getter_pc, slot) + kLevelOffset);
-        const int target = target_level();
+        const int target = target_level(false);
         if (target > level) call(g_game.stat_adjust_pc, slot, static_cast<std::uint32_t>(target - level));
         g_in_picker = false;
     } else if (pc == g_game.slot_getter_pc && lr == g_game.clear_slots_return &&
@@ -865,7 +874,7 @@ void on_entry(std::uint32_t pc) {
         g_fight = g_roster;
         g_in_picker = true;
         g_abort = false;
-        g_fight_target = g_fight.scaled ? target_level() : 0;
+        g_fight_target = g_fight.scaled ? target_level(true) : 0;
         g_in_picker = false;
     } else if (pc == g_game.stat_adjust_pc && lr == g_game.stat_adjust_return && g_fight.armed) {
         const std::uint32_t index = g_cpu.R[0] - kFirstEnemySlot;

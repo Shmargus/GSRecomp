@@ -399,7 +399,6 @@ extern gsr::TileRingRedraw g_tile_ring_redraw;
 extern SettingsPageFont g_settings_font;
 extern std::atomic<bool> g_settings_font_loaded;
 extern bool g_settings_screen_text;
-extern std::atomic<bool> g_settings_open;
 extern std::atomic<int> g_encounter_rate;
 extern bool g_encounter_skip_next;
 extern std::vector<std::uint32_t> g_menu_sounds;

@@ -368,6 +368,8 @@ try {
             $launcherStage = Join-Path $releaseRoot 'launcher-update'
             Remove-ReleaseTree $launcherStage
             Copy-CollectionFiles $launcherStage
+            & (Join-Path $launcherStage 'GoldenSunLauncher.exe') --check-update-package | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw "The launcher package failed the updater file check." }
             Assert-NoRomBytes $launcherStage
             $launcherZip = Join-Path $releaseRoot "GoldenSunLauncher-windows-$releaseVersion.zip"
             if (Test-Path -LiteralPath $launcherZip) { Remove-Item -LiteralPath $launcherZip -Force }
@@ -660,6 +662,8 @@ $($packages -join "`r`n")
             $hit = Get-ChildItem -LiteralPath $outDir -Recurse -Filter $forbidden -ErrorAction SilentlyContinue
             if ($hit) { throw "The release folder must not contain $forbidden ($($hit[0].FullName))." }
         }
+        & (Join-Path $outDir 'GoldenSunLauncher.exe') --check-update-package | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "The Windows release failed the updater file check." }
         Assert-NoRomBytes $outDir
         $size = (Get-ChildItem -LiteralPath $outDir -Recurse -File | Measure-Object Length -Sum).Sum
         Write-Host ('Release folder: {0:N0} MB' -f ($size / 1MB))

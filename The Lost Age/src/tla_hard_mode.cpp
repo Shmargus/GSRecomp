@@ -2,9 +2,8 @@
 //
 // The game has three difficulty levels in the byte 0x020004C7 (save block
 // 0x02000240 + 0x287): 0 Normal, 1 Easy, 2 Hard ("Monsters are stronger").
-// It only offers them on a new game when a save slot holds Clear Data
-// (FACTS.md), and nothing in the game ever reads the byte (FACTS.md), so Hard
-// alone changes nothing.
+// It only offers them on a new game when a save slot holds Clear Data,
+// and nothing in the game ever reads the byte, so Hard alone changes nothing.
 // The runner makes it the Broken Seal's Hard Mode: enemies get 1.5x HP and
 // 1.25x Attack and Defence. Every new game offers Hard Mode on the New Game
 // checklist (src/tla_new_game.cpp), and the settings screen's Auto-Sleep row
@@ -65,11 +64,20 @@
 #include "runtime_bus_bridge.h"
 #include "tla.h"
 #include "../../shared_game/difficulty_row.h"
+#include "../../shared_game/flag_bank.h"
 
 namespace {
 
 constexpr uint32_t kDifficulty = 0x020004C7u;
 constexpr uint8_t kHard = 2u;
+// Native Hard Mode flag 0x2E: the battle builder (0x08128040..0x0812804E)
+// reads it outside the Arena and calls 0x08127A0C (1.5x HP, 1.25x Attack /
+// Defence). Clearing it keeps kDifficulty as the single Hard Mode switch so
+// native Hard Mode never stacks with this hook or stays active after switching
+// back to Normal.
+constexpr uint32_t kNativeHardFlag = 0x2Eu;
+constexpr uint32_t kNativeHardFlagByte = 0x02000000u + gsr::kFlagBank + (kNativeHardFlag >> 3);
+constexpr uint8_t kNativeHardFlagMask = static_cast<uint8_t>(1u << (kNativeHardFlag & 7u));
 
 // Enemy stats: rebuild entered from setup's `bl` at 0x080AFD60.
 const uint32_t kStatRebuildEntry = TLA_ROM(0x080AD3F8u);
@@ -107,6 +115,11 @@ int (*g_next_branch)(uint32_t, uint32_t, uint32_t*) = nullptr;
 void scale(gba::GbaBus* b, uint32_t addr, uint32_t num, uint32_t den) {
     const uint32_t value = b->read16(addr) * num / den;
     b->write16(addr, static_cast<uint16_t>(value > kStatMax ? kStatMax : value));
+}
+void clear_native_hard_flag(gba::GbaBus* b) {
+    const uint8_t v = b->read8(kNativeHardFlagByte);
+    if (v & kNativeHardFlagMask)
+        b->write8(kNativeHardFlagByte, static_cast<uint8_t>(v & ~kNativeHardFlagMask));
 }
 int (*g_next_literal)(uint32_t, uint32_t, uint32_t*) = nullptr;
 int (*g_next_alu_immediate)(uint32_t, uint32_t, uint32_t*) = nullptr;
@@ -154,6 +167,7 @@ void tla_hard_mode_on_entry(uint32_t pc) {
     if (!b) return;
     const uint32_t lr = g_cpu.R[14];
     if (pc == kStatRebuildEntry && lr == kEnemySetupReturn) {
+        clear_native_hard_flag(b);
         if (b->read8(kDifficulty) != kHard) return;
         const uint32_t unit = g_cpu.R[5];
         scale(b, unit + kBaseHp, 3u, 2u);
@@ -174,6 +188,7 @@ void tla_hard_mode_on_entry(uint32_t pc) {
             // Easy (Clear Data) stays Easy unless Hard is chosen.
             if (gsr::difficulty_row::hard(choice)) b->write8(kDifficulty, kHard);
             else if (b->read8(kDifficulty) == kHard) b->write8(kDifficulty, 0u);
+            clear_native_hard_flag(b);
             tla_set_scaled_difficulty(gsr::difficulty_row::scaled(choice));
         }
         b->write8(kAutoSleepSaved, 0u);

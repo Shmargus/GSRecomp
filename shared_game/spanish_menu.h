@@ -4,8 +4,7 @@
 // (runner_main.cpp installs it through gbarecomp::config_ui_set_translations).
 // Keys are the English text exactly as the menu shows it; anything missing
 // stays English. Wording follows the Spanish game's own menus: PV for HP,
-// Sí/No, Psinergía, Revelar, "Cambia/Ajusta ..." help lines (FACTS.md
-// "Spanish ROM: menu text").
+// Sí/No, Psinergía, Revelar, and "Cambia/Ajusta ..." help lines.
 
 #include "djinn_tracker.h"
 #include "developer_session.h"
@@ -1074,15 +1073,24 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Everyone", "Todos"},
     {"On-screen buttons", "Botones en pantalla"},
     {"Show on-screen buttons", "Mostrar botones en pantalla"},
-    {"The menu button stays either way.", "El botón de menú se queda en cualquier caso."},
+    {"Hide menu button", "Ocultar el botón de menú"},
+    {"Double-tap empty space to show the hidden menu button briefly.", "Toca dos veces un espacio vacío para mostrar el botón de menú durante unos segundos."},
+    {"Hide speed-up button", "Ocultar el botón de avance rápido"},
+    {"The >> button switches Fast Forward on and off.", "El botón >> activa y desactiva el avance rápido."},
     {"Place on-screen buttons", "Colocar botones en pantalla"},
+    {"Place game screen", "Colocar pantalla de juego"},
+    {"Drag the game picture into any empty space on screen, then tap Done.", "Arrastra la imagen del juego al espacio vacío de la pantalla y toca Listo."},
+    {"Drag the game picture into the empty space.", "Arrastra la imagen del juego al espacio vacío."},
+    {"The picture already fills the screen.", "La imagen ya ocupa toda la pantalla."},
     {"Drag each button where you want it, then tap Done.", "Arrastra cada botón donde quieras y toca Listo."},
     {"Done", "Listo"},
     {"Drag the buttons where you want them.", "Arrastra los botones donde quieras."},
     {"Tap a box, then press the controller button to use. Back cancels.", "Toca un cuadro y pulsa el botón del mando que quieras usar. Volver cancela."},
+    {"This controller has no separate Back input for Select. Open Controls, tap a Select binding, then press a spare controller button.",
+     "Este mando no tiene un botón Back independiente para Select. Abre Controles, toca una casilla de Select y pulsa un botón libre del mando."},
     {"Screen", "Pantalla"},
     {"Controller connected", "Mando conectado"},
-    {"Hide the on-screen buttons? The menu button stays. You can show them again in Controls.", "¿Ocultar los botones en pantalla? El botón de menú se queda. Puedes volver a mostrarlos en Controles."},
+    {"Hide the on-screen buttons? You can show them again in Controls.", "¿Ocultar los botones en pantalla? Puedes volver a mostrarlos en Controles."},
     {"Hide on-screen buttons", "Ocultar botones en pantalla"},
     {"Keep them", "Mantenerlos"},
     {"< Back", "< Volver"},
@@ -1094,6 +1102,7 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Choose a Golden Sun save file", "Elige una partida de Golden Sun"},
     {"That slot has no Golden Sun Clear Data.", "Esa ranura no tiene partida completada."},
     {"in the file browser.", "en el explorador de archivos."},
+    {"Other save file...", "Otro archivo de partida..."},
     // Enemy skill descriptions (shared_game/random_psynergy.h kLines): each within 222 px in both games' Spanish fonts.
     {"Strike a foe with a lethal venom.", "Ataca con un veneno mortal."},
     {"Bathe foes in a scorching gout of flame.", "Baña a todos en llamas abrasadoras."},

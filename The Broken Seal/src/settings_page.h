@@ -63,48 +63,11 @@ constexpr std::uint32_t kKeyStart = 0x08u;
 
 constexpr std::uint32_t kAutoSleepRow = 4u;
 
-constexpr int kRowCount = 5;
-constexpr int kWalkSpeedRow = 0;
-constexpr int kEncounterRow = 1;
-constexpr int kScreenRow = 2;
-constexpr int kNoSlowdownRow = 3;
-constexpr int kFieldPsynergyRow = 4;
-inline constexpr auto& kRowLabels = gsr::settings_labels::kRows;
-inline constexpr auto& kRowHelp = gsr::settings_labels::kHelp;
-
-
-// The window's inside reaches 4 pixel rows into its top and bottom border
-// tiles (font tiles 0x11 rows 4..7 and 0x14 rows 0..3: a shaded edge).
-constexpr int kFrameInnerRows = 4;
-
-
 const std::uint32_t kAssetTable = gs::rom(0x08320000u);
 constexpr std::uint32_t kFontAsset = 0x13u;
 const std::uint32_t kGlyphWidthTable = gs::rom(0x080370D4u);
 constexpr std::uint8_t kGlyphLetter = 1u;
 constexpr std::uint8_t kGlyphShadow = 3u;
-
-
-// Walk Speed steps, in the engine's halves (2 = 1x ... 6 = 3x).
-constexpr int kWalkSpeedCount = 4;
-constexpr int kWalkSpeedHalves[kWalkSpeedCount] = {2, 3, 4, 6};
-constexpr const char* kWalkingSpeedWords[kWalkSpeedCount] = {"Normal", "1.5x", "2x", "3x"};
-constexpr int walk_speed_index(int halves) {
-    for (int i = 0; i < kWalkSpeedCount; ++i)
-        if (kWalkSpeedHalves[i] == halves) return i;
-    return 0;
-}
-// Saved values 0..3. Double comes after Off in the list so existing saved
-// values keep their meaning.
-constexpr const char* kEncounterWords[4] = {"Normal", "Half", "Off", "Double"};
-// Fixed view mode 0 is Native 240x160, 1 the expanded view (runner options).
-inline constexpr auto& kScreenWords = gbarecomp::kViewModeLabels;
-// Enhanced Timing (60 Hz) and CPU Overclock (50x) together, through the
-// engine's F1 settings; On only while both are on.
-constexpr const char* kOnOffWords[2] = {"Off", "On"};
-// Faster Psynergy's parts (faster casts, Reveal's circle to the whole view
-// through FieldSceneRenderer::set_reveal_full, overworld Retreat travel) are
-// separate switches: shared_game/field_psynergy_options.h.
 
 // Random encounters. The field's encounter step
 // 0x0808AEE0.. loads the base 0x02000240 at 0x0808AF84, adds the step's
@@ -124,8 +87,7 @@ constexpr int kEncounterHalf = 1;
 constexpr int kEncounterOff = 2;
 constexpr int kEncounterDouble = 3;
 constexpr int kEncounterRateCount = 4;
-// Page two is drawn in the game's own window graphics, not over the picture.
-// Verified ROM and captured frames:
+// Page two is drawn in the game's own window graphics, not over the picture:
 //
 //   [0x03001E8C]  the window system block B (EWRAM). B + 0x000 is the BG0
 //                 tilemap shadow (32 cells a row, u16) that DMA3 copies to

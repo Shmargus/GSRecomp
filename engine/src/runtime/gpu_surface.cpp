@@ -16,10 +16,28 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../armv4t/env_flag.h"
 #include "gl_platform.h"
+#if defined(__ANDROID__) && defined(GBARECOMP_HAVE_SDL2)
+#include "mali_capture.h"
+#include "runtime_bus_bridge.h"
+#endif
 
 namespace gbarecomp {
 namespace {
+
+bool contains_mali_ci(const char* text) {
+    if (!text) return false;
+    for (const char* p = text; *p; ++p) {
+        if ((p[0] == 'm' || p[0] == 'M') &&
+            (p[1] == 'a' || p[1] == 'A') &&
+            (p[2] == 'l' || p[2] == 'L') &&
+            (p[3] == 'i' || p[3] == 'I')) {
+            return true;
+        }
+    }
+    return false;
+}
 
 // ── constants newer than the 1.1 headers Windows ships ──────────────────────
 constexpr GLenum kArrayBuffer          = 0x8892;
@@ -412,7 +430,7 @@ bool GpuSurface::init() {
     saved_ = new SavedState();
     uniforms_ = new UniformCache();
     targets_ = new Targets();
-    g_program_uniforms = load_program_uniforms();
+    g_program_uniforms = !gpu_mali_safe_gl() && load_program_uniforms();
     g_async_readback = load_async_readback();
     readback_ = new Readback();
 
@@ -1127,7 +1145,7 @@ void GpuSurface::clear_depth(float value) {
 
 void GpuSurface::discard_depth() {
 #if defined(GBARECOMP_GLES)
-    if (!ready_ || !depth_rb_ || !in_frame_) return;
+    if (!ready_ || !depth_rb_ || !in_frame_ || gpu_mali_safe_gl()) return;
     const GLenum attachment = kDepthAttachment;
     glInvalidateFramebuffer(kFramebuffer, 1, &attachment);
 #endif
@@ -1181,7 +1199,8 @@ void GpuSurface::draw_quads(GpuProgram program, const GpuQuad* quads,
         }
     }
 
-    if (!in_frame_ || !targets_->vao_bound) {
+    const bool safe = gpu_mali_safe_gl();
+    if (safe || !in_frame_ || !targets_->vao_bound) {
         glBindVertexArray(vao_);
         glBindBuffer(kArrayBuffer, vbo_);
         if (in_frame_) targets_->vao_bound = true;
@@ -1196,7 +1215,7 @@ void GpuSurface::draw_quads(GpuProgram program, const GpuQuad* quads,
 
     bool changed_active = false;
     for (std::size_t i = 0; i < texture_count; ++i) {
-        if (in_frame_ && i < Targets::kTrackedUnits &&
+        if (!safe && in_frame_ && i < Targets::kTrackedUnits &&
             targets_->tex_known[i] && targets_->bound_tex[i] == textures[i])
             continue;
         glActiveTexture(static_cast<GLenum>(kTexture0 + i));
@@ -1209,12 +1228,15 @@ void GpuSurface::draw_quads(GpuProgram program, const GpuQuad* quads,
     }
     if (changed_active) glActiveTexture(kTexture0);
 
-    if (!in_frame_ || targets_->bound_program != program) {
+    if (safe || !in_frame_ || targets_->bound_program != program) {
         glUseProgram(program);
         if (in_frame_) targets_->bound_program = program;
     }
     glDrawArrays(GL_TRIANGLES, 0,
                  static_cast<GLsizei>(count * kVerticesPerQuad));
+#if defined(__ANDROID__) && defined(GBARECOMP_HAVE_SDL2)
+    mali_check_errors("draw quads");
+#endif
 }
 
 void GpuSurface::present_target(int x, int y, int width, int height,
@@ -1248,6 +1270,39 @@ void GpuSurface::present_target(int x, int y, int width, int height,
     const GpuTexture textures[1] = {target_tex_};
     draw_quads(blit_program_, &quad, 1, textures, 1);
 }
+
+#if defined(__ANDROID__) && defined(GBARECOMP_HAVE_SDL2)
+bool mali_write_pixels(const std::string& path, unsigned texture,
+                       int width, int height, bool top_down) {
+    if (width <= 0 || height <= 0 || !SDL_GL_GetCurrentContext()) return false;
+    std::vector<uint8_t> rgba(static_cast<size_t>(width) * height * 4);
+    {
+        PackState pack;
+        if (texture) {
+            get_bound_texture_rgba(texture, width, height, rgba.data());
+        } else {
+            GLint previous = 0;
+            glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &previous);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+            glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, previous);
+        }
+    }
+    const GLenum error = glGetError();
+    if (error != GL_NO_ERROR) {
+        std::fprintf(stderr, "[mali] readback %s error=0x%x\n", path.c_str(), error);
+        return false;
+    }
+    std::vector<uint8_t> rgb(static_cast<size_t>(width) * height * 3);
+    if (top_down) {
+        for (size_t i = 0; i < rgba.size() / 4; ++i)
+            std::memcpy(rgb.data() + i * 3, rgba.data() + i * 4, 3);
+    } else {
+        rgba_bottom_up_to_rgb(rgba.data(), width, height, rgb.data());
+    }
+    return write_png(path, rgb.data(), width, height);
+}
+#endif
 
 bool GpuSurface::read_texture_rgb(GpuTexture texture, int width, int height,
                                   std::uint8_t* out_rgb) {
@@ -1356,6 +1411,43 @@ void GpuSurface::cancel_texture_readback() {
         if (slot.fence) glDeleteSync(slot.fence);
         slot.fence = nullptr;
     }
+}
+
+bool gpu_is_mali() {
+    static int state = -1;  // -1 unknown, 0 no, 1 yes
+    if (state >= 0) return state != 0;
+    const GLubyte* renderer = glGetString(GL_RENDERER);
+    if (!renderer) return false;
+    const char* text = reinterpret_cast<const char*>(renderer);
+    const bool is_mali = contains_mali_ci(text);
+    state = is_mali ? 1 : 0;
+    if (is_mali) {
+        std::fprintf(stderr,
+                     "[gpu] Mali GPU detected (%s): enabling Mali compatibility path\n",
+                     text);
+        std::fflush(stderr);
+    }
+    return is_mali;
+}
+
+bool gpu_mali_safe_gl() {
+    static const bool env = env_flag("GSR_MALI_SAFE_GL");
+    return env || gpu_is_mali();
+}
+
+bool gpu_mali_direct_window() {
+    static const bool env = env_flag("GSR_MALI_DIRECT_WINDOW");
+    return env || gpu_is_mali();
+}
+
+bool gpu_mali_direct_blend() {
+    static const bool env = env_flag("GSR_MALI_DIRECT_BLEND");
+    return env || gpu_is_mali();
+}
+
+bool gpu_mali_simple_shaders() {
+    static const bool env = env_flag("GSR_MALI_SIMPLE_SHADERS");
+    return env || gpu_is_mali();
 }
 
 }  // namespace gbarecomp

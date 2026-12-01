@@ -3,12 +3,12 @@
 // config\<code> (USA/Europe: config\usa). The first five rows are the
 // languages, in the order of the number the launcher's flags store (0
 // USA/Europe .. 4 Germany); gs::RomVersion follows them. Later rows are
-// patched ROMs with their own game code (Reloaded: FACTS.md "Golden Sun
-// Reloaded"). `language` is the language row a revision plays as; the
+// patched ROMs with their own game code (such as Golden Sun Reloaded).
+// `language` is the language row a revision plays as; the
 // launcher picks a patched revision by the ROM's SHA-1, never by a flag.
 //   GSR_ROM_REVISION(code, name, sha1, stamp_builder, stamp_allocator, language, romhack)
 // stamp_*: the two ROM routines player_builder runs to make the stamps,
-// measured per revision (FACTS.md "Spanish overlays and transient RAM code").
+// configured per revision.
 // Read by src/rom_version.cpp, launcher/launcher_game.h,
 // player_builder/builder_main.cpp and scripts/build_game.ps1, which parses
 // these lines: keep one row per line.

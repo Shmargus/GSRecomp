@@ -458,6 +458,7 @@ function Save-Settings {
                 <TextBlock DockPanel.Dock="Top" Text="Android app" FontSize="15" FontWeight="SemiBold"/>
                 <Button x:Name="RunAndroid" DockPanel.Dock="Bottom" Style="{StaticResource Primary}" Content="Build app" HorizontalAlignment="Left" Margin="0,18,0,0"/>
                 <CheckBox x:Name="AndroidCheckOnly" DockPanel.Dock="Bottom" Content="Only check the Android tools" Margin="0,14,0,0"/>
+                <CheckBox x:Name="AndroidMaliTest" DockPanel.Dock="Bottom" Content="Mali test app (graphics switches in Settings; installs side-by-side)" Margin="0,10,0,0"/>
                 <CheckBox x:Name="AndroidProfiling" DockPanel.Dock="Bottom" Content="Profiling app (cost probe and frame timing in every game)" Margin="0,14,0,0"/>
                 <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0" Text="Sideload test copy in Releases\android. Use Releases for one to share."/>
               </DockPanel>
@@ -592,8 +593,10 @@ function Update-Controls {
     $idle = $null -eq $script:job
     foreach ($b in 'RunGames', 'RunRegen', 'RunRelease', 'RunLauncher', 'RunAndroid') { $ui[$b].IsEnabled = $idle }
     foreach ($c in 'GameBoth', 'GameBrokenSeal', 'GameLostAge', 'RegenBoth', 'RegenBrokenSeal', 'RegenLostAge',
-                   'Light', 'GamesCheckOnly', 'Version', 'LauncherOnly', 'AndroidCheckOnly', 'AndroidProfiling') { $ui[$c].IsEnabled = $idle }
+                   'Light', 'GamesCheckOnly', 'Version', 'LauncherOnly', 'AndroidCheckOnly', 'AndroidProfiling', 'AndroidMaliTest') { $ui[$c].IsEnabled = $idle }
     $ui.Light.IsEnabled = $idle -and -not $ui.GamesCheckOnly.IsChecked
+    $ui.AndroidProfiling.IsEnabled = $idle -and -not $ui.AndroidCheckOnly.IsChecked
+    $ui.AndroidMaliTest.IsEnabled = $idle -and -not $ui.AndroidCheckOnly.IsChecked
     foreach ($key in $platforms.Keys) {
         $ui["Plat$key"].IsEnabled = $idle -and ($haveWsl -or $key -notin @('Linux', 'Arm64')) -and
             (-not $ui.LauncherOnly.IsChecked -or $key -ne 'Android')
@@ -821,6 +824,7 @@ $ui.RunLauncher.Add_Click({
 $ui.RunAndroid.Add_Click({
     $apk = Quote (Join-Path $PSScriptRoot 'android/build_apk.py')
     if ($ui.AndroidCheckOnly.IsChecked) { Start-Build 'Android tool check' "python $apk --check-tools" }
+    elseif ($ui.AndroidMaliTest.IsChecked) { Start-Build 'Android Mali test app' "python $apk --mali-test" }
     elseif ($ui.AndroidProfiling.IsChecked) { Start-Build 'Android profiling app' "python $apk --profiling" }
     else { Start-Build 'Android app' "python $apk" }
 })
@@ -845,6 +849,8 @@ foreach ($c in 'PlatWindows', 'PlatLinux', 'PlatArm64', 'PlatAndroid', 'Launcher
     $ui[$c].Add_Checked({ Update-Controls })
     $ui[$c].Add_Unchecked({ Update-Controls })
 }
+$ui.AndroidMaliTest.Add_Checked({ $ui.AndroidProfiling.IsChecked = $false })
+$ui.AndroidProfiling.Add_Checked({ $ui.AndroidMaliTest.IsChecked = $false })
 
 $window.Add_Closing({
     param($sender, $e)

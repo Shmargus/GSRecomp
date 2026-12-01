@@ -4,8 +4,8 @@
 // Eclipse fills all 32 KB of sprite memory with 32 32x32 8-bit cells (block map
 // 0x02003410). At one point the game reuses the
 // wingtip's tile 800 at x 252 for a piece at x 60, y 42. That wingtip is
-// outside the GBA view but visible in widescreen. Draw its previous
-// contents there (FACTS.md).
+// outside the GBA view but visible in widescreen, so we draw its previous
+// contents there.
 //
 // A sprite counts as reused when, from one frame to the next, the same tile
 // moves by at least its own size (positions compared through the hardware's

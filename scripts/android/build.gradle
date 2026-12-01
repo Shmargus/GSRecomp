@@ -15,7 +15,7 @@ android {
         targetSdk targetApi.toInteger()
         versionCode appVersionCode.toInteger()
         versionName appVersionName
-        manifestPlaceholders = [gameExported: debuggableApk]
+        manifestPlaceholders = [appLabel: appLabel, gameExported: debuggableApk]
     }
     buildTypes.release {
         debuggable debuggableApk.toBoolean()

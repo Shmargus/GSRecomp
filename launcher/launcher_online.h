@@ -2,10 +2,8 @@
 // two online features, both of which only run when the player agrees:
 //
 //   * Updates: on start the launcher asks GitHub for the project's newest
-//     release (pre-releases included). When its tag differs from the tag this
-//     launcher was built as (GSR_RELEASE_VERSION, set by make_release) and it
-//     has a download for this platform, the player is told and can open the
-//     release's GitHub page. Nothing is downloaded by the launcher.
+//     release (pre-releases included). The player can open its GitHub page
+//     or choose to download and verify the matching package.
 //   * Bug reports: the "Send report" button uploads a report archive to the
 //     project's report service (The Broken Seal/tools/report_service/
 //     worker.js). The service's address is not in the source: only the
@@ -18,10 +16,14 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cmath>
+#include <string_view>
+#include <utility>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -244,6 +246,7 @@ struct Release {
     std::string asset_name;  // this platform's zip
     std::string asset_url;
     std::uint64_t asset_size = 0;
+    std::string asset_sha256;
 };
 
 // The newest release's tag, name, page and notes, without its downloads
@@ -266,47 +269,136 @@ inline const Json* read_newest_release(const std::string& reply, Json* root, Rel
     return &rel;
 }
 
-// The newest release in GitHub's reply to kReleasesApiPath, with the zip for
-// this platform: on Linux the asset with "linux" in its name (on ARM Linux
-// also "arm64", elsewhere without it), on Windows the .zip without "linux".
-// Android keeps matching the plain Linux zip.
-#if defined(__aarch64__) && !defined(__ANDROID__) && !defined(_WIN32)
-inline constexpr bool kArmLinuxBuild = true;
+enum class ReleasePlatform { Windows, Linux, LinuxArm64, Android };
+
+#if defined(__ANDROID__)
+inline constexpr auto kReleasePlatform = ReleasePlatform::Android;
+#elif defined(_WIN32)
+inline constexpr auto kReleasePlatform = ReleasePlatform::Windows;
+#elif defined(__aarch64__)
+inline constexpr auto kReleasePlatform = ReleasePlatform::LinuxArm64;
 #else
-inline constexpr bool kArmLinuxBuild = false;
+inline constexpr auto kReleasePlatform = ReleasePlatform::Linux;
 #endif
-inline bool parse_newest_release(const std::string& reply, bool linux_build, Release* out,
-                                 std::string* error) {
+
+inline constexpr bool kArmLinuxBuild = kReleasePlatform == ReleasePlatform::LinuxArm64;
+
+inline bool package_token(std::string_view value) {
+    return !value.empty() && value != "." && value != ".." && value.find_first_not_of(
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-") == value.npos;
+}
+
+inline bool automatic_asset(const Release& release) {
+    if (!package_token(release.tag) || !package_token(release.asset_name) ||
+        !release.asset_size || release.asset_sha256.size() != 64 ||
+        release.asset_sha256.find_first_not_of("0123456789abcdef") != std::string::npos)
+        return false;
+    return release.asset_url == "https://github.com/" GSR_RELEASE_REPOSITORY
+        "/releases/download/" + release.tag + "/" + release.asset_name;
+}
+
+inline bool parse_newest_release(const std::string& reply, ReleasePlatform platform,
+                                 bool ashley, Release* out, std::string* error) {
     Json root;
     const Json* found = read_newest_release(reply, &root, out, error);
-    if (!found) return false;
-    const Json& rel = *found;
-    const Json* assets = rel.get("assets");
-    if (out->tag.empty() || !assets || assets->kind != Json::Array) {
-        *error = "The newest release has no downloads.";
-        return false;
-    }
-    for (const Json& a : assets->items) {
-        std::string name = a.str("name");
+    if (!found || out->tag.empty()) return false;
+    const Json* assets = found->get("assets");
+    unsigned best = 0;
+    if (assets && assets->kind == Json::Array) for (const Json& a : assets->items) {
+        const std::string name = a.str("name");
         std::string lower = name;
         for (char& c : lower)
             if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-        const bool is_zip = lower.size() > 4 && lower.compare(lower.size() - 4, 4, ".zip") == 0;
-        const bool is_linux = lower.find("linux") != std::string::npos;
-        if (!is_zip || is_linux != linux_build) continue;
-        if (linux_build && (lower.find("arm64") != std::string::npos) != kArmLinuxBuild) continue;
+        const bool launcher_only = lower.starts_with("goldensunlauncher-");
+        if (!launcher_only && !lower.starts_with("goldensunrecompiled-")) continue;
+        const bool linux = lower.find("-linux") != std::string::npos;
+        const bool arm = lower.find("-arm64") != std::string::npos;
+        const bool android = lower.find("-android") != std::string::npos;
+        if (platform == ReleasePlatform::Android) {
+            if (launcher_only || !android || !lower.ends_with(".apk")) continue;
+        } else {
+            if (android || !lower.ends_with(".zip")) continue;
+            if (linux != (platform != ReleasePlatform::Windows) ||
+                arm != (platform == ReleasePlatform::LinuxArm64)) continue;
+        }
+        if (launcher_only ? ashley : ((lower.find("-ashley") != std::string::npos) != ashley))
+            continue;
+        const unsigned rank = launcher_only ? 1 : 2;
+        if (rank <= best || a.str("browser_download_url").empty()) continue;
+        best = rank;
         out->asset_name = name;
         out->asset_url = a.str("browser_download_url");
-        out->asset_size = static_cast<std::uint64_t>(a.num("size"));
-        return !out->asset_url.empty();
+        const double size = a.num("size");
+        // GitHub asset sizes are JSON integers. Keep only exactly representable sizes.
+        out->asset_size = size > 0 && size <= 9007199254740991.0 && std::floor(size) == size
+            ? static_cast<std::uint64_t>(size) : 0;
+        const std::string digest = a.str("digest");
+        out->asset_sha256 = digest.starts_with("sha256:") ? digest.substr(7) : "";
     }
-    *error = std::string("The newest release has no download for ") +
-             (!linux_build ? "Windows." : kArmLinuxBuild ? "Linux ARM64." : "Linux.");
+    return true;
+}
+
+// Legacy standalone game sessions still offer manual downloads.
+inline bool parse_newest_release(const std::string& reply, bool linux_build, Release* out,
+                                 std::string* error) {
+    const auto platform = linux_build
+        ? (kArmLinuxBuild ? ReleasePlatform::LinuxArm64 : ReleasePlatform::Linux)
+        : ReleasePlatform::Windows;
+    if (!parse_newest_release(reply, platform, false, out, error)) return false;
+    if (!out->asset_url.empty()) return true;
+    *error = "The newest release has no download for this platform.";
     return false;
 }
 
-inline bool is_newer_release(const Release& r) {
-    return update_checks_enabled() && !r.tag.empty() && r.tag != kReleaseVersion;
+// Compare numeric release tags with optional v prefix and prerelease suffix.
+inline std::optional<bool> ordered_update(const Release& release) {
+    const auto split = [](std::string_view tag, std::vector<std::string_view>& parts,
+                          std::string_view& suffix) {
+        if (tag.starts_with("v") || tag.starts_with("V")) tag.remove_prefix(1);
+        const auto dash = tag.find('-');
+        if (dash != tag.npos) {
+            suffix = tag.substr(dash + 1);
+            tag = tag.substr(0, dash);
+        }
+        for (;;) {
+            const auto dot = tag.find('.');
+            auto part = tag.substr(0, dot);
+            if (part.empty() || part.find_first_not_of("0123456789") != part.npos) return false;
+            part.remove_prefix(std::min(part.find_first_not_of('0'), part.size() - 1));
+            parts.push_back(part);
+            if (dot == tag.npos) return true;
+            tag.remove_prefix(dot + 1);
+        }
+    };
+    std::vector<std::string_view> current, newest;
+    std::string_view current_suffix, newest_suffix;
+    if (!split(kReleaseVersion, current, current_suffix) ||
+        !split(release.tag, newest, newest_suffix)) return std::nullopt;
+    const auto count = std::max(current.size(), newest.size());
+    current.resize(count, "0");
+    newest.resize(count, "0");
+    for (std::size_t i = 0; i < count; ++i) {
+        if (current[i].size() != newest[i].size()) return current[i].size() < newest[i].size();
+        if (current[i] != newest[i]) return current[i] < newest[i];
+    }
+    if (current_suffix.empty()) return false;
+    if (newest_suffix.empty()) return true;
+    // Project tags use a short label with an optional trailing serial number.
+    const auto label = [](std::string_view suffix) {
+        auto end = suffix.size();
+        while (end && suffix[end - 1] >= '0' && suffix[end - 1] <= '9') --end;
+        return std::pair{suffix.substr(0, end), suffix.substr(end)};
+    };
+    const auto [old_label, old_serial] = label(current_suffix);
+    const auto [new_label, new_serial] = label(newest_suffix);
+    if (old_label != new_label) return old_label < new_label;
+    if (old_serial.size() != new_serial.size()) return old_serial.size() < new_serial.size();
+    return old_serial < new_serial;
+}
+
+inline bool is_newer_release(const Release& release) {
+    return update_checks_enabled() && !release.tag.empty() &&
+           ordered_update(release).value_or(release.tag != kReleaseVersion);
 }
 
 // Release notes (GitHub markdown) as plain text for display: headings keep

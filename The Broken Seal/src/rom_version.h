@@ -4,8 +4,7 @@
 //
 // Feature code names USA/Europe ROM addresses. A localized ROM (Spain, Italy,
 // France, Germany) or a supported patched ROM (a romhack, Portuguese) is its
-// own revision. In those, most code moved and ~160 routines changed (FACTS.md
-// "Localized ROMs").
+// own revision, since most code moved and ~160 routines changed.
 //
 // Each language gets its own game library, generated from that ROM. The
 // library exports the SHA-1 it was generated from, so the version is known

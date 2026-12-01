@@ -1,5 +1,5 @@
-// bios_smoke: Phase 2.1 bring-up canary, since extended into the
-// interpreter oracle (--rom, --tcp, --emit-target-seeds).
+// bios_smoke: BIOS bring-up tool and interpreter oracle (--rom, --tcp,
+// --emit-target-seeds).
 //
 // Loads the GBA BIOS, sets the CPU to the reset state (PC=0,
 // SVC mode, ARM state, IRQ/FIQ disabled), and steps the interpreter
@@ -861,7 +861,7 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "bios_smoke: cannot write %s\n",
                          args.emit_target_seeds.c_str());
         } else {
-            sf << "# Profile-guided seed proposal — bios_smoke --emit-target-seeds\n";
+            sf << "# Profile-guided seed proposal -- bios_smoke --emit-target-seeds\n";
             sf << "# Source: interpreter run of " << args.rom << " for "
                << ppu.frame_count() << " frames.\n";
             sf << "# Class: INDIRECT-branch destinations (function pointers /\n";
@@ -886,7 +886,7 @@ int main(int argc, char** argv) {
         if (df) {
             df << "# Dynamic-code indirect targets (IWRAM 0x03xxxxxx / EWRAM "
                   "0x02xxxxxx).\n";
-            df << "# RAM-resident (copied at runtime) — NOT statically\n";
+            df << "# RAM-resident (copied at runtime) -- not statically\n";
             df << "# recompilable from the ROM image. Recorded for Stage 4 scope.\n";
             df << "# Format: 0xADDR<TAB>mode<TAB>hits<TAB>prologue\n";
             char buf[96];

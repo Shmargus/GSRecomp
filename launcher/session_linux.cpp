@@ -69,6 +69,7 @@
 // Android runs this session in SessionActivity. android_host.h provides
 // the file picker, game process, HTTPS requests and browser launch.
 #include "android_host.h"
+#include "../shared_game/android_text_box.h"
 #endif
 
 namespace fs = std::filesystem;
@@ -302,8 +303,14 @@ GameResult run_game(const std::string& rom) {
     // Release: point the game's run-time code compiler at the bundled g++ (absent on dev).
     if (fs::exists(g_root / "builder" / "toolchain" / "bin" / "g++"))
         common.heal_toolchain = (g_root / "builder" / "toolchain").string();
-    if (session_game_index == 1)  // The Lost Age imports Golden Sun saves.
+    if (session_game_index == 1) {  // The Lost Age imports Golden Sun saves.
         common.save_import = gsr_session::load_launcher_audio_settings(g_root).gs_save_import;
+        // Forward to Android's separate GameActivity process (Linux fork() also inherits them).
+        if (const char* gs_save = std::getenv(gbarecomp::seamless::kSaveEnv); gs_save && *gs_save)
+            plan.put(gbarecomp::seamless::kSaveEnv, gs_save);
+        if (const char* gs_slot = std::getenv(gbarecomp::seamless::kSlotEnv); gs_slot && *gs_slot)
+            plan.put(gbarecomp::seamless::kSlotEnv, gs_slot);
+    }
     const auto test_enabled = [](const char* name) {
         return gsr_collection::test_enabled(g_collection_settings, gsr_collection::test_index(name), session_game_index);
     };
@@ -313,6 +320,8 @@ GameResult run_game(const std::string& rom) {
     common.developer = true;
 #endif
     gsr::add_common_environment(plan, common);
+    const auto report_settings = gsr_collection::load_settings(g_collection_root);
+    plan.put("GSR_REPORT_HISTORY", report_settings[session_game_index].detailed_reports ? "1" : "0");
     // Mutable-RAM native healing is enabled for both player and dev launchers;
     // a launcher test setting can still switch it off below.
     plan.put("GBARECOMP_SELFHEAL_RAM", "1");
@@ -1173,6 +1182,7 @@ int gsr_session_main(int game, int argc, char** argv) {
 #endif
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
+            gbarecomp::touch_ui::normalize_android_nav_key(event);
             ImGui_ImplSDL2_ProcessEvent(&event);
             if (event.type == SDL_QUIT) running = false;
 #ifdef __ANDROID__
@@ -1401,16 +1411,33 @@ int gsr_session_main(int game, int argc, char** argv) {
                 ImGui::Separator();
                 const bool can_send = g_ui.reports_packed && gsr_online::report_upload_enabled();
                 if (can_send) {
-                    ImGui::TextUnformatted("What happened, and where in the game? A few words "
-                                           "help a lot:");
+                    ImGui::TextUnformatted("What happened, and where in the game? (Optional)");
                     ImGui::BeginDisabled(state == 1 || state == 2);
+#ifdef __ANDROID__
+                    using gsr::android_text_box::Input;
+                    const auto edit = [](const char* title, auto& field, Input input) {
+                        if (!ImGui::IsItemActivated() && !ImGui::IsItemClicked()) return;
+                        auto typed = gsr::android_text_box::ask(
+                            title, "", field, "OK", "Cancel", sizeof(field) - 1, input);
+                        if (typed) std::memcpy(field, typed->c_str(), typed->size() + 1);
+                    };
+                    constexpr ImGuiInputTextFlags field_flags = ImGuiInputTextFlags_ReadOnly;
+#else
+                    constexpr ImGuiInputTextFlags field_flags = 0;
+#endif
                     ImGui::InputTextMultiline("##description", g_ui.description,
-                                              sizeof(g_ui.description), ImVec2(-1, 110 * u));
+                                              sizeof(g_ui.description), ImVec2(-1, 110 * u), field_flags);
+#ifdef __ANDROID__
+                    edit("Bug report description", g_ui.description, Input::Multiline);
+#endif
                     ImGui::TextWrapped("Your Reddit username, if you'd like the developer to "
                                        "reach out to you (optional; leave it blank if not):");
                     ImGui::SetNextItemWidth(240);
                     ImGui::InputTextWithHint("##reddit", "optional", g_ui.reddit,
-                                             sizeof(g_ui.reddit));
+                                             sizeof(g_ui.reddit), field_flags);
+#ifdef __ANDROID__
+                    edit("Reddit username", g_ui.reddit, Input::SingleLine);
+#endif
                     ImGui::EndDisabled();
                 }
                 ImGui::TextUnformatted(g_ui.message.c_str());
@@ -1649,8 +1676,8 @@ int gsr_session_main(int game, int argc, char** argv) {
                                  : std::string("the file")) +
                             " (" + std::to_string(std::max<std::uintmax_t>(1, bytes >> 20)) +
                             " MB) to the developer: the game's log and screen captures, your "
-                            "save file, your settings and your OS version, plus the Reddit "
-                            "username above only if you typed one. Your user name is taken out. "
+                            "save file, settings and OS version. Detailed captures include recent game buttons "
+                            "and HP/PP changes. The Reddit username is included only if entered. "
                             "Nothing is sent unless you press Send report.";
                     } else {
                         g_ui.message = "A complete report could not be prepared: " +

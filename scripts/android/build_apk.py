@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the Android launcher app (APK) that builds both games on the phone.
 
-    python scripts/android/build_apk.py [--check-games] [--package-only]
+    python scripts/android/build_apk.py [--check-games] [--package-only] [--mali-test]
 
 The same end result as the PC player release, for Android: the APK carries
 only our own code (the launcher, both engines, the player builders, the
@@ -22,6 +22,7 @@ the SDL 2.32.10 and LLVM 21.1.8 sources under %LOCALAPPDATA%\\Android.
 from __future__ import annotations
 
 import argparse
+import csv
 import os
 import re
 import shutil
@@ -59,11 +60,13 @@ MIN_SDK = 28   # player_builder kAndroidApi; posix_spawn in bionic
 TARGET_SDK = 35
 ABI = "arm64-v8a"
 PACKAGE = "io.github.shmargus.gsrecomp"
+LABEL = "Golden Sun Recompiled"
 OUTPUT = ROOT / "Releases" / "android" / "GoldenSunRecompiled.apk"
 # --profiling: the developer launcher (GSR_LINUX_DEV_LAUNCHER), so every game
 # session runs the cost probe and present cadence and writes the frame
 # timing CSVs beside its log (session_linux.cpp). Debuggable, for simpleperf.
 PROFILING_OUTPUT = ROOT / "Releases" / "android" / "GoldenSunRecompiled-profiling.apk"
+MALI_TEST_OUTPUT = ROOT / "Releases" / "android" / "GoldenSunRecompiled-mali-test.apk"
 # Test builds let adb read the app's own files (run-as) and logs; set False
 # for an APK that is shared.
 DEBUGGABLE = True
@@ -119,9 +122,15 @@ def ninja() -> str:
 
 def no_other_build() -> None:
     """Only one build may run at a time: overlapping builds corrupt libraries."""
-    out = subprocess.run(["tasklist"], capture_output=True, text=True).stdout.lower()
-    busy = [n for n in ("ninja.exe", "cmake.exe", "cc1plus.exe", "clang++.exe",
-                        "clang.exe", "ld.lld.exe") if n in out]
+    watched = {
+        "cmake.exe", "ninja.exe", "make.exe", "mingw32-make.exe",
+        "gcc.exe", "g++.exe", "cc.exe", "c++.exe", "cc1.exe", "cc1plus.exe",
+        "clang.exe", "clang++.exe", "lto1.exe", "lto-wrapper.exe",
+        "ld.exe", "ld.lld.exe", "collect2.exe", "gsr_builder.exe", "tla_builder.exe",
+    }
+    out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout
+    running = {row[0].lower() for row in csv.reader(out.splitlines()) if row}
+    busy = sorted(watched & running)
     if busy:
         fail("another build is running (" + ", ".join(busy) + "). Wait for it to finish.")
 
@@ -324,11 +333,15 @@ def payload(path: Path, llvm_build: Path) -> None:
         add(ROOT / "assets" / asset, f"assets/{asset}")
     tbs_data(add)
     tla_data(add)
+    scripts_dir = str(ROOT / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from stage_release_headers import HEADERS as RELEASE_HEADERS
+    android_headers = dict.fromkeys(h for hs in RELEASE_HEADERS.values() for h in hs)
     for game in ("The Broken Seal", "The Lost Age"):
         # The overlay headers are for code the game builds in RAM while
         # playing (engine overlay_compile.cpp, compiled on the phone).
-        for header in ("src/armv4t/runtime_arm.h", "src/armv4t/runtime_arm_types.h",
-                       "src/runtime/overlay_runtime_arm.h", "src/runtime/overlay_abi.h"):
+        for header in android_headers:
             add(ROOT / "engine" / header, f"games/{game}/builder/engine/include/{Path(header).name}")
     # The C/C++ library the game code compiles and links against (the NDK's,
     # for 64-bit ARM only) and Clang's own headers from the phone's Clang.
@@ -394,6 +407,16 @@ def app_icon(res: Path) -> None:
     foreground.alpha_composite(logo, ((432 - logo.width) // 2, (432 - logo.height) // 2))
     (res / "drawable-xxxhdpi").mkdir(parents=True)
     foreground.save(res / "drawable-xxxhdpi" / "ic_launcher_foreground.png")
+    # Android TV banner (320x180 xhdpi): the same launcher logo on dark blue.
+    banner_logo = Image.open(ROOT / "assets" / "launcher_logo.png").convert("RGBA")
+    scale = min(260 / banner_logo.width, 132 / banner_logo.height)
+    banner_logo = banner_logo.resize(
+        (max(1, round(banner_logo.width * scale)), max(1, round(banner_logo.height * scale))),
+        Image.LANCZOS)
+    banner = Image.new("RGBA", (320, 180), (10, 22, 32, 255))
+    banner.alpha_composite(banner_logo, ((320 - banner_logo.width) // 2, (180 - banner_logo.height) // 2))
+    (res / "drawable-xhdpi").mkdir(parents=True)
+    banner.save(res / "drawable-xhdpi" / "tv_banner.png")
     (res / "values").mkdir()
     (res / "values" / "colors.xml").write_text(
         '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
@@ -408,8 +431,11 @@ def app_icon(res: Path) -> None:
         '</adaptive-icon>\n', encoding="utf-8")
 
 
-def package(llvm: Path) -> Path:
-    stage = TBS_BUILD / "apk"
+def package(llvm: Path, *, mali_test: bool = False) -> Path:
+    stage = TBS_BUILD / ("apk-mali-test" if mali_test else "apk")
+    package_name = f"{PACKAGE}.mali" if mali_test else PACKAGE
+    label = "GSR Mali test" if mali_test else LABEL
+    output = MALI_TEST_OUTPUT if mali_test else OUTPUT
     if stage.exists():
         shutil.rmtree(stage)
     stage.mkdir(parents=True)
@@ -421,7 +447,7 @@ def package(llvm: Path) -> Path:
     # into the base APK alongside the app and SDL classes.
     env["ANDROID_HOME"] = str(SDK)
     run([GRADLE, "--no-daemon", "--project-dir", HERE, "--project-cache-dir", stage / ".gradle",
-         f"-PstageDir={stage}", f"-PsdlSource={SDL2_SOURCE}", f"-PappId={PACKAGE}",
+         f"-PstageDir={stage}", f"-PsdlSource={SDL2_SOURCE}", f"-PappId={package_name}", f"-PappLabel={label}",
          f"-PbuildTools={BUILD_TOOLS.name}", f"-PcompileApi={COMPILE_SDK}",
          f"-PminApi={MIN_SDK}", f"-PtargetApi={TARGET_SDK}", f"-PdebuggableApk={str(DEBUGGABLE).lower()}",
          f"-PappVersionCode={int(time.time() // 60)}",
@@ -457,12 +483,12 @@ def package(llvm: Path) -> Path:
     aligned = stage / "aligned.apk"
     run([BUILD_TOOLS / "zipalign.exe", "-P", "16", "-f", "4", unsigned, aligned])
     ensure_keystore()
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+    output.parent.mkdir(parents=True, exist_ok=True)
     run([BUILD_TOOLS / "apksigner.bat", "sign", "--ks", KEYSTORE, "--ks-key-alias", KEY_ALIAS,
          "--ks-pass", f"pass:{KEY_PASSWORD}", "--key-pass", f"pass:{KEY_PASSWORD}",
-         "--out", OUTPUT, aligned], env=env)
-    run([BUILD_TOOLS / "apksigner.bat", "verify", OUTPUT], env=env)
-    return OUTPUT
+         "--out", output, aligned], env=env)
+    run([BUILD_TOOLS / "apksigner.bat", "verify", output], env=env)
+    return output
 
 
 def main() -> None:
@@ -477,9 +503,13 @@ def main() -> None:
                         help="an APK to share: not open to adb's debugging (make_release.ps1 -Android)")
     parser.add_argument("--profiling", action="store_true",
                         help="developer launcher: cost probe, present cadence and frame timing CSVs in every session")
+    parser.add_argument("--mali-test", action="store_true",
+                        help="install a separate GSR Mali test app with game GPU diagnostics")
     args = parser.parse_args()
     if args.profiling and (args.release or args.package_only):
         fail("--profiling builds the launcher; it cannot be used with --release or --package-only")
+    if args.mali_test and (args.release or args.profiling):
+        fail("--mali-test cannot be used with --release or --profiling")
     missing = missing_tools()
     if args.check_tools:
         for path in missing:
@@ -506,7 +536,7 @@ def main() -> None:
         llvm = PHONE_LLVM_BUILD / "bin" / "llvm"
     if args.release_progress:
         print("@release-stage Android: packing and signing the APK", flush=True)
-    apk = package(llvm)
+    apk = package(llvm, mali_test=args.mali_test)
     print(f"\nDone: {apk} ({apk.stat().st_size / (1 << 20):.0f} MB)")
     print("Copy it to the phone and open it to install.")
 

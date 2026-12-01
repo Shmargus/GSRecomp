@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace gba {
@@ -55,6 +56,7 @@ public:
 
     const std::vector<uint8_t>& buffer() const { return buf_; }
     std::size_t size() const { return buf_.size(); }
+    std::vector<uint8_t> take_buffer() && { return std::move(buf_); }
 
 private:
     std::vector<uint8_t> buf_;
@@ -134,8 +136,10 @@ struct SnapshotContext {
     uint64_t* vblank_count   = nullptr;
 };
 
-// Serialize the full machine state to `path`. MUST be called only at a
-// clean dispatch boundary. Returns false (with *err set) on I/O error.
+// Serialize the full machine state. Call only at a clean dispatch boundary.
+std::vector<uint8_t> capture_state(const SnapshotContext& ctx);
+
+// Store the snapshot on disk. Returns false with *err set on I/O error.
 bool save_state(const char* path, const SnapshotContext& ctx, std::string* err);
 
 // Restore from `path`. Returns false (with *err set) on I/O error,

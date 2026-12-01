@@ -12,8 +12,7 @@ recording up with its sequence and turns those ticks into sample positions:
   2. Offset: the recording's onset envelope is matched against the
      sequence's note onsets near the first sound, which places tick 0.
   3. Loop length: the sequence's loop length at its own tempo. Recordings
-     made from the sequence repeat at exactly that length (measured; see
-     FACTS.md "Local music loop points").
+     made from the sequence repeat at exactly that length.
   4. Jump point: the loop length is fixed, but where to jump is free. The
      tool picks the spot inside the loop where the recording's next pass
      sounds most like the current one (level-sensitive match over 2048

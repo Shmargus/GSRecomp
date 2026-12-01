@@ -82,11 +82,7 @@
 #include "../../shared_game/field_character.h"
 #include "../../shared_game/challenge_mode.h"
 #include "../../shared_game/companion_door_trail.h"
-#include "../../shared_game/spanish_menu.h"
 #include "../../shared_game/menu_text.h"
-#include "../../shared_game/italian_menu.h"
-#include "../../shared_game/french_menu.h"
-#include "../../shared_game/german_menu.h"
 #include "obj_placements.h"
 #include "runtime.h"
 #include "memory_snapshot.h"
@@ -201,12 +197,10 @@ auto kTransientCodeImages = std::to_array<TransientCodeImage>({
     // distinct.
     //
     // The first bytes of the image can change while it runs:
-    //   - Seen live: 0x00 instead of the ROM's 0x01 at offset 0. The routine
-    //     wrote it through its own output pointer, one byte past the buffer,
-    //     while still running (FACTS.md "Linux player crash: Func_2808
-    //     overwrote its own first byte").
-    //   - Offsets 0..4 can also be overwritten (FACTS.md "CRASH-03 recurred
-    //     with no savestate loads").
+    //   - Seen live: 0x00 instead of the ROM's 0x01 at offset 0, written
+    //     through its own output pointer one byte past the buffer while still
+    //     running.
+    //   - Offsets 0..4 can also be overwritten at runtime.
     // The volatile prefix is the whole entry-only format check
     // (ldrb/cmp/movne/bxne, +0x0..+0xF). No branch in the routine targets
     // below +0x10.
@@ -923,9 +917,9 @@ std::array<RelocatableCodeImage, 29> kRelocatableCodeImages{{
     // kFuncB5138ExcludedRanges above). The whole-extent hash
     // "ec38094f7b1c2b14f7af17fdeb0072aa84d34ebe" therefore stops matching once
     // that loop has run. The SHA-1 below is instead computed over the extent
-    // with both declared data ranges removed. It is taken from the
-    // hash-verified ROM, over ROM 0x080b5138..0x080b5138+0x230, concatenating
-    // [0,0xcc) + [0xd4,0xe0) + [0x120,0x230) (488 bytes).
+    // with both declared data ranges removed, over ROM
+    // 0x080b5138..0x080b5138+0x230, concatenating [0,0xcc) + [0xd4,0xe0) +
+    // [0x120,0x230) (488 bytes).
     {gs::rom(0x080B5138u),
      0,
      "db6d5389162f3f8971ef3247ee7ed62596c5ed4d",
@@ -961,7 +955,7 @@ std::array<RelocatableCodeImage, 29> kRelocatableCodeImages{{
     // 0x03002000". All 16 fixed images and the Func_15430 declared occupant of
     // that slot failed identity (292 differing bytes). The evidence for
     // Func_a418:
-    //   - Searching the hash-verified ROM for the live 32-byte prefix
+    //   - Searching the ROM for the live 32-byte prefix
     //     (`BICS r1,r1,#7; TSTNE r2,#7; BXEQ lr; PUSH {r5-r11}; MOV r12,r1;
     //     LDM r0,{r4,r5}; ADD r0,r0,r1; LDM r0,{r6,r7}`) finds exactly one
     //     match, at ROM 0x0800a418. That is the very Func_a418 already
@@ -991,8 +985,7 @@ namespace gsr_runner {
 // The SHA-1s above are the USA ROM's bytes at each image's source. A patched
 // ROM may rewrite one (Portuguese: Func_15430, Func_15570); a localized
 // ROM moves and re-points those routines (the copies are otherwise the same
-// code, FACTS.md "Spanish overlays and transient RAM code"), so for it each
-// ROM-backed identity is the loaded ROM's own bytes at the mapped source,
+// code), so for it each ROM-backed identity is the loaded ROM's own bytes at the mapped source,
 // hashed exactly as the live check hashes the copy. Runs once, before the
 // game starts; images with no ROM source (overlays, synth templates) keep
 // their registry identity.
@@ -1363,10 +1356,9 @@ bool relocatable_resident_at(const RelocatableCodeImage& image,
 //
 // There are several entries per image, for matches and non-matches alike. The
 // scan path (a dispatch at a base other than the hint's) ran 17,494
-// whole-image hashes (10.3 MB) over one slot-8 Ragnarok run, about 11% of the
-// heaviest frames (FACTS.md "Spanish overlays and transient RAM code"). A
-// non-match entry is only ever answered by the exact byte compare, never by
-// page epochs.
+// whole-image hashes (10.3 MB) over one Ragnarok run, about 11% of the
+// heaviest frames. A non-match entry is only ever answered by the exact byte
+// compare, never by page epochs.
 struct RelocatableIdentityCacheEntry {
     bool valid = false;
     bool matched = false;
@@ -2049,8 +2041,15 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
     // The radial first: it notes every dispatcher entry, Retreat's included.
     if (gsr::radial_psynergy::on_entry(entry_pc)) return;
     if (gsr::retreat_travel::tbs::on_entry(entry_pc)) return;
-    // Random Djinn: a Djinni joining from the field is swapped.
-    gsr::random_djinn::tbs::on_entry(entry_pc, g_cpu.R);
+    gsr::random_djinn::tbs::on_entry(entry_pc, g_cpu.R, [](const gba::GbaBus& bus, std::string_view name) {
+        const auto& images = kTransientCodeImages;
+        const auto image = std::find_if(images.begin(), images.end(), [name](const auto& entry) {
+            return entry.name && std::string_view(entry.name) == name;
+        });
+        return image != images.end() &&
+            gba::sha1(bus.ewram_ptr() + (image->start - 0x02000000u),
+                      image->end - image->start).hex() == image->sha1;
+    });
     // Scrolling names: a long name in a Psynergy list prints cut to width.
     gsr::random_psynergy::tbs::scroll_on_entry(entry_pc, g_cpu.R);
     // Random Psynergy: the Psynergy list rebuild 0x08078BF0(id) is ours.

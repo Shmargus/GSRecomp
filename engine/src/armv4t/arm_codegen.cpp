@@ -139,7 +139,7 @@ void emit_cond_open(std::ostringstream& os, const Instr& ins,
     const Cond c = ins.cond;
     if (cond_always(c)) return;
     if (cond_never(c)) {
-        os << "    /* cond NV — never executes */\n";
+        os << "    /* cond NV: never executes */\n";
         return;
     }
     const bool branch_override =

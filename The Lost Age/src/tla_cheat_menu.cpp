@@ -10,6 +10,7 @@
 #include "runtime_arm.h"
 #include "runtime_bus_bridge.h"
 #include "tla.h"
+#include "../../shared_game/reward_cheats.h"
 
 namespace {
 
@@ -24,14 +25,6 @@ const uint32_t kCoinStorePc = TLA_ROM(0x081283F8u);
 const uint32_t kExpStorePc = TLA_ROM(0x08128404u);
 const uint32_t kDropBranchPc = TLA_ROM(0x0812846Eu);
 
-// Multiplier steps, in halves so 0.5x stays exact. 25x..100x apply to
-// Experience and Coins only; Drop Chance stops at 10x, where a drop is
-// already all but certain.
-constexpr int kStepCount = 9;
-constexpr int kDropStepCount = 6;
-constexpr int kStepHalves[kStepCount] = {0, 1, 2, 4, 10, 20, 50, 100, 200};
-constexpr int kNormalStep = 2;
-
 int (*g_next_branch)(uint32_t, uint32_t, uint32_t*) = nullptr;
 RuntimeMemWriteOverrideHook g_next_write_override = nullptr;
 
@@ -42,32 +35,18 @@ int reward_store(uint32_t pc, uint32_t addr, uint32_t requested, uint32_t width,
         return g_next_write_override
                    ? g_next_write_override(pc, addr, requested, width, out_value)
                    : 0;
-    int step = gbarecomp::cheat_option_get(
-        pc == kExpStorePc ? gbarecomp::kOptionExpMultiplier : gbarecomp::kOptionCoinMultiplier,
-        kNormalStep);
-    if (step < 0 || step >= kStepCount) step = kNormalStep;
     gba::GbaBus* b = gbarecomp::active_bus();
-    if (!b || !out_value || width != 4u || step == kNormalStep) return 0;
-    const uint32_t before = b->read32(addr);
-    const uint64_t added = static_cast<uint32_t>(requested - before);
-    const uint64_t total =
-        before + added * static_cast<uint64_t>(kStepHalves[step]) / 2u;
-    *out_value = static_cast<uint32_t>(std::min<uint64_t>(total, 0x7FFFFFFFu));
-    return *out_value != requested;
+    if (!b) return 0;
+    const char* key = pc == kExpStorePc ? gbarecomp::kOptionExpMultiplier
+                                        : gbarecomp::kOptionCoinMultiplier;
+    return gsr::reward_cheats::scale_reward_store(key, b->read32(addr), requested, width, out_value);
 }
 
 // The drop roll's BLE (taken = no drop), decided on the scaled threshold.
 int drop_branch(uint32_t pc, uint32_t original, uint32_t* out_decision) {
     if (pc != kDropBranchPc)
         return g_next_branch ? g_next_branch(pc, original, out_decision) : 0;
-    int step = gbarecomp::cheat_option_get(gbarecomp::kOptionDropMultiplier, kNormalStep);
-    if (step < 0 || step >= kDropStepCount) step = kNormalStep;
-    if (step == kNormalStep) return 0;
-    const int64_t threshold =
-        static_cast<int64_t>(static_cast<int32_t>(g_cpu.R[5])) * kStepHalves[step] / 2;
-    const int64_t roll = static_cast<int32_t>(g_cpu.R[0]);
-    *out_decision = threshold <= roll ? 1u : 0u;
-    return *out_decision != original ? 1 : 0;
+    return gsr::reward_cheats::scale_drop_branch(g_cpu.R[5], g_cpu.R[0], original, out_decision);
 }
 
 }  // namespace

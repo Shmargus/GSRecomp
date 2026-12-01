@@ -15,7 +15,7 @@ constexpr Town towns[] = {
     {"Contigo", 54}, {"Shaman Village", 58}, {"Loho", 59}, {"Prox", 62},
 };
 // Leftover test rooms, in every supported ROM (identical room-table rows).
-// Names are the game's own location names. FACTS "Debug rooms in Retreat".
+// Names come from the game's own location table.
 constexpr travel::DebugRoom debug_rooms[] = {
     {"Test 0", 313}, {"Test 1", 314}, {"Test 2", 315}, {"Test 3", 316},
     {"Test 4", 317}, {"Test 5", 318}, {"Test 6", 319}, {"Test 7", 320},

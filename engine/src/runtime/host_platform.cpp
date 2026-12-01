@@ -142,9 +142,8 @@ void FramePacer::wait_for_next_frame() {
     // the final 1.2 ms for deadline accuracy.
 #if defined(__ANDROID__)
     // Phones: sleep all the way. The spin is 1.2 ms of a busy core before
-    // every frame (the figure is for Windows' coarse timers), and the vsync
-    // present lines the picture up afterwards. How late the phone's sleep
-    // wakes is not measured yet (TODO-EVIDENCE: frame gaps on the phone).
+    // every frame (tuned for Windows' coarse timers), and the vsync present
+    // lines the picture up afterwards.
     constexpr auto kSpinTail = std::chrono::microseconds(0);
 #else
     constexpr auto kSpinTail = std::chrono::microseconds(1200);

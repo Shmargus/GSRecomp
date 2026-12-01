@@ -3,4 +3,4 @@
 # GitHub; players see it the next time they start the launcher (GitHub can take
 # a few minutes to serve the new text). Lines starting with # are ignored.
 # Leave no other lines to show no message. Two lines fit; longer ends in "...".
-Hi guys! Massive Android update (with some benefits for PC too!). Thanks again for all the kind words, you rock!
+It fills my heart to provide such joy to my fellow Golden Sun fans! <3

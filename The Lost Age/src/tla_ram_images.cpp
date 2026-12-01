@@ -567,9 +567,9 @@ RuntimeGuestFn tla_ram_dispatch(uint32_t pc, int thumb) {
         indexed = build_index();
         if (indexed) build_family_index();
     }
-    // The boot IWRAM copy (0x03000100..0x03001100, FACTS.md) is fixed code in
-    // the main translation, apart from the mixer's patched spots; no copied
-    // routine was ever seen there.
+    // The boot IWRAM copy (0x03000100..0x03001100) is fixed code in the main
+    // translation, apart from the mixer's patched spots; no copied routine is
+    // placed there.
     if (pc >= 0x03000100u && pc < 0x03001100u) {
         if (RuntimeGuestFn fn = variant_dispatch(pc, thumb)) return fn;
         if (RuntimeGuestFn fn = family_dispatch(pc, thumb)) return fn;
@@ -616,8 +616,8 @@ int tla_ram_identity_confirmed(uint32_t, int) { return 1; }
 void tla_install_ram_images() {
     g_runtime_ram_dispatch_hook = tla_ram_dispatch_watched;
     g_runtime_call_return_hook = unpacker_watch_return;
-    gsr::unpacker_guard_install(TLA_ROM(0x08012B74u));  // Func_2808 (FACTS.md)
-    // Func_2544 (format0, reloc_128a8; FACTS.md)
+    gsr::unpacker_guard_install(TLA_ROM(0x08012B74u));  // Func_2808
+    // Func_2544 (format0, reloc_128a8)
     gsr::unpacker_guard_install_format0(TLA_ROM(0x080128ACu));
     g_runtime_ram_identity_confirmed_hook = tla_ram_identity_confirmed;
 }

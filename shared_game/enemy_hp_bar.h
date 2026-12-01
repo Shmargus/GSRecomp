@@ -9,7 +9,7 @@
 // name. F1 switch, off by default. One copy (enemy_hp_bar.cpp); each runner
 // installs its game's addresses and paints with its own menu font.
 //
-// The Broken Seal, measured, verified ROM (a Creeper battle):
+// The Broken Seal battle target-selection layout:
 //
 //   0x08026080  target-selection routine, shared by its six callers
 //               (0x08027638, 0x08027896, 0x08027ADE, 0x08027C72,

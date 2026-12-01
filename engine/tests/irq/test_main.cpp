@@ -1,3 +1,3 @@
-// irq_tests: STUB. Phase 3 deliverable.
+// irq_tests: placeholder stub.
 #include <cstdio>
-int main() { std::printf("irq_tests: stub. See docs/ROADMAP.md (Phase 3).\n"); return 0; }
+int main() { std::printf("irq_tests: placeholder stub.\n"); return 0; }

@@ -303,28 +303,24 @@ try {
     Configure-Plan $gsPlan $runDir
     $jobs = [Math]::Max(1, [int][Math]::Floor([Environment]::ProcessorCount * $CpuPercent / 100.0))
     if ($buildGs -or $buildTla) { Test-Engine $gsBuild $runDir $jobs }
+    function Invoke-GameBuild([string]$gameKey, [string]$label, [string]$buildDir, [string]$prefix) {
+        # Picks (and if needed makes) the game code for the collection's ROM
+        # before its inputs are recorded.
+        & $powershell -NoProfile -ExecutionPolicy Bypass -File $buildGameScript -Game $gameKey -PrepareOnly -PythonExecutable $python -CpuPercent $CpuPercent -RamPercent $RamPercent @inheritedCpuArgs -LogFile (Join-Path $runDir "$prefix-prepare.log")
+        if ($LASTEXITCODE -ne 0) { throw "Preparing $label's game code failed ($LASTEXITCODE)." }
+        & $python $buildStampScript --root $collectionRoot --game $gameKey --build-dir $buildDir --begin --snapshot (Join-Path $runDir "$prefix-inputs.txt")
+        if ($LASTEXITCODE -ne 0) { throw "$label input snapshot failed ($LASTEXITCODE)." }
+        & $powershell -NoProfile -ExecutionPolicy Bypass -File $buildGameScript -Game $gameKey -PythonExecutable $python -CpuPercent $CpuPercent -RamPercent $RamPercent @inheritedCpuArgs -LogFile (Join-Path $runDir "$prefix-build.log")
+        if ($LASTEXITCODE -ne 0) { throw "$label build failed ($LASTEXITCODE)." }
+        & $python $buildStampScript --root $collectionRoot --game $gameKey --build-dir $buildDir --finish --snapshot (Join-Path $runDir "$prefix-inputs.txt")
+        if ($LASTEXITCODE -ne 0) { throw "$label build record failed ($LASTEXITCODE)." }
+    }
     if ($buildGs) {
-    # Picks (and if needed makes) the game code for the collection's ROM
-    # before its inputs are recorded.
-    & $powershell -NoProfile -ExecutionPolicy Bypass -File $buildGameScript -Game BrokenSeal -PrepareOnly -PythonExecutable $python -CpuPercent $CpuPercent -RamPercent $RamPercent @inheritedCpuArgs -LogFile (Join-Path $runDir 'gs-prepare.log')
-    if ($LASTEXITCODE -ne 0) { throw "Preparing The Broken Seal's game code failed ($LASTEXITCODE)." }
-    & $python $buildStampScript --root $collectionRoot --game BrokenSeal --build-dir $gsBuild --begin --snapshot (Join-Path $runDir 'gs-inputs.txt')
-    if ($LASTEXITCODE -ne 0) { throw "The Broken Seal input snapshot failed ($LASTEXITCODE)." }
-    & $powershell -NoProfile -ExecutionPolicy Bypass -File $buildGameScript -Game BrokenSeal -PythonExecutable $python -CpuPercent $CpuPercent -RamPercent $RamPercent @inheritedCpuArgs -LogFile (Join-Path $runDir 'gs-build.log')
-    if ($LASTEXITCODE -ne 0) { throw "The Broken Seal build failed ($LASTEXITCODE)." }
-    & $python $buildStampScript --root $collectionRoot --game BrokenSeal --build-dir $gsBuild --finish --snapshot (Join-Path $runDir 'gs-inputs.txt')
-    if ($LASTEXITCODE -ne 0) { throw "The Broken Seal build record failed ($LASTEXITCODE)." }
+        Invoke-GameBuild 'BrokenSeal' 'The Broken Seal' $gsBuild 'gs'
     }
     if ($buildTla) {
-    Configure-Plan $tlaPlan $runDir
-    & $powershell -NoProfile -ExecutionPolicy Bypass -File $buildGameScript -Game LostAge -PrepareOnly -PythonExecutable $python -CpuPercent $CpuPercent -RamPercent $RamPercent @inheritedCpuArgs -LogFile (Join-Path $runDir 'tla-prepare.log')
-    if ($LASTEXITCODE -ne 0) { throw "Preparing The Lost Age's game code failed ($LASTEXITCODE)." }
-    & $python $buildStampScript --root $collectionRoot --game LostAge --build-dir $tlaBuild --begin --snapshot (Join-Path $runDir 'tla-inputs.txt')
-    if ($LASTEXITCODE -ne 0) { throw "The Lost Age input snapshot failed ($LASTEXITCODE)." }
-    & $powershell -NoProfile -ExecutionPolicy Bypass -File $buildGameScript -Game LostAge -PythonExecutable $python -CpuPercent $CpuPercent -RamPercent $RamPercent @inheritedCpuArgs -LogFile (Join-Path $runDir 'tla-build.log')
-    if ($LASTEXITCODE -ne 0) { throw "The Lost Age build failed ($LASTEXITCODE)." }
-    & $python $buildStampScript --root $collectionRoot --game LostAge --build-dir $tlaBuild --finish --snapshot (Join-Path $runDir 'tla-inputs.txt')
-    if ($LASTEXITCODE -ne 0) { throw "The Lost Age build record failed ($LASTEXITCODE)." }
+        Configure-Plan $tlaPlan $runDir
+        Invoke-GameBuild 'LostAge' 'The Lost Age' $tlaBuild 'tla'
     }
     # Both session implementations are built into this one collection launcher.
     Assert-Idle

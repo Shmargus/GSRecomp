@@ -2,7 +2,7 @@
 // table: tla_treasure_randomizer_data.h from The Broken Seal/tools/
 // build_tla_treasure_randomizer.py). Included by tla_new_game.cpp only.
 //
-// Measured, verified ROMs (FACTS.md "Random Treasure"):
+// ROM hooks and record layout:
 // - Field treasures: the treasure table 0x080F2204 (8-byte entries, +4 flag,
 //   +6 item word: bit 15 coins, low 15 bits the amount; else the item) is
 //   read from the ROM by the pickup routine 0x080CCEC8, so the plan is written
@@ -18,10 +18,10 @@
 //   its scene's code file (room record +0 at 0x080F17A8 + room * 8; the room
 //   number is at 0x02000420) and its original item.
 // - Shops: records at 0x0810C3F4 + id * 0x42, the same layout as The Broken
-//   Seal's. Evidence: the literals at 0x0810A6B4; the artifacts loop at
-//   0x0810A670; the stock copy at 0x0810A6F4 (up to 24 halfwords); the kind
-//   read at 0x0810A708 (+0x40). Records 1..31 hold stock; kind 3 is a mixed
-//   shop. Byte-identical in all five ROMs.
+//   Seal's (literals at 0x0810A6B4, artifacts loop at 0x0810A670, stock copy
+//   at 0x0810A6F4 for up to 24 halfwords, kind read at 0x0810A708 (+0x40)).
+//   Records 1..31 hold stock; kind 3 is a mixed shop. Byte-identical in all
+//   five ROMs.
 #pragma once
 #include <algorithm>
 #include <cstdint>

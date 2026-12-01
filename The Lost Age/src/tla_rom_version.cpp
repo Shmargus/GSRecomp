@@ -78,10 +78,8 @@ bool polish() {
     return std::strcmp(code, "pl") == 0 || std::strcmp(code, "ba") == 0;
 }
 
-// Where a plain-text patch keeps its text. Measured: the literals of the
-// patched, copied routine 0x0803857C (ROM 0x080385A4 / 0x080385A8) name the
-// offset table and the text base (FACTS.md "Portuguese (Kyle the Runner)",
-// "Polish 1.1c and Balance Age 1.34hf").
+// Plain-text table addresses for patched ROMs, taken from the literals of
+// the patched routine 0x0803857C (ROM 0x080385A4 / 0x080385A8).
 bool plain_text(std::uint32_t* offsets, std::uint32_t* base) {
     static constexpr struct { const char* code; std::uint32_t offsets, base; } kTables[] = {
         {"pt", 0x00F80000u, 0x00F8C300u},

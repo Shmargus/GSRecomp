@@ -152,3 +152,9 @@ evidence = "Reloaded keeps the USA text numbering: all seven literal words 0x45F
 usa = 0x0000053A
 reloaded = 0x0000053A
 evidence = "Reloaded keeps the USA text numbering: 0x53A + 3 / + 0x8C decode Quake's and Move's descriptions as in USA (22 November 2026)."
+
+[[overlay]]
+overlay = "rom_7ac2d8"
+usa = 0x0200CBE2
+reloaded = 0x0200CBE2
+evidence = "SHA-1-verified Mercury Lighthouse overlay: return from the rescue scene giving Mia Fizz after setting its flag; the matching set call returns ten bytes later."

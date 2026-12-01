@@ -1,5 +1,4 @@
-// The Broken Seal's radial Psynergy menu places (shared_game/radial_psynergy.h).
-// Evidence: FACTS.md "Radial Psynergy menu".
+// The Broken Seal's radial Psynergy menu hooks (shared_game/radial_psynergy.h).
 #pragma once
 #include "../../shared_game/radial_psynergy.h"
 #include "rom_version.h"
@@ -13,8 +12,7 @@ namespace gsr::radial_psynergy::tbs {
 // 0x208; the field kind at +0xC is read as dispatcher 0x0808E6A8 reads it).
 // Icons are at 0x0802DE88 (160), in the common OBJ colours 0x0800779C. Names
 // are text 0x333 + id.
-// Auto Field Psynergy (FACTS.md "Auto Field Psynergy"). The
-// field loop handles A at 0x0808CAC4..0x0808CB42. It tests the A mask
+// Auto Field Psynergy: the field loop handles A at 0x0808CAC4..0x0808CB42. It tests the A mask
 // 0x02000450 against pressed [0x03001C94]. It talks when
 // 0x0808DDEC([0x02000434]) != -1 and 0x0808D5A4 of that result is nonzero;
 // otherwise it checks when 0x0808CE74() is nonzero. The dispatcher, after PP,

@@ -12,7 +12,6 @@ from datetime import datetime
 from tla_rom_revisions import identify
 
 ROOT = Path(__file__).resolve().parents[1]
-SHA1 = "b500663220cb9bf56b9f8e8c0c544f1d6fa3a824"
 
 
 def run(*args, capture=False):

@@ -172,3 +172,9 @@ evidence = "The hack keeps the USA text numbering: its Func_15570 (byte-identica
 usa = 0x00002937
 dawn_casual = 0x00002937
 evidence = "The hack keeps the USA text numbering: its Func_15570 (byte-identical to the Portuguese patch's) indexes the plain offset table at 0x08800000 by the same line number, and the code literals naming this ID are in place; the line has the same role (content is the hack's own: items, Psynergy, Djinn and classes are remixed) (25 November 2026)."
+
+[[overlay]]
+overlay = "rom_7ac2d8"
+usa = 0x0200CBE2
+dawn_casual = 0x0200CBE2
+evidence = "SHA-1-verified Mercury Lighthouse overlay: return from the rescue scene giving Mia Fizz after setting its flag; the matching set call returns ten bytes later."

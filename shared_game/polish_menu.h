@@ -6,10 +6,9 @@
 // missing stays English. Wording follows the fan translation's own menus:
 // Psynergia, Djinny, Monety, Sanktuarium, Ustawienia, Tak/Nie, Wł/Wył.
 //
-// The menus draw the ROM's own font by character code, and the Polish patches
-// redrew Latin-1 slots as Polish letters, each game in its own slots
-// (measured: both FACTS "Polish ... menu font"). The table is written in real
-// Polish (UTF-8); install moves each letter to the loaded game's slot.
+// The menus draw the ROM's own font by character code, and each Polish patch
+// remaps Latin-1 slots to Polish letters in its own layout. The table is
+// written in UTF-8; install() maps each letter to the loaded game's slot.
 
 #include <cstddef>
 #include <string>
@@ -1083,15 +1082,24 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Everyone", "Wszyscy"},
     {"On-screen buttons", "Przyciski na ekranie"},
     {"Show on-screen buttons", "Pokaż przyciski na ekranie"},
-    {"The menu button stays either way.", "Przycisk menu zostaje w obu przypadkach."},
+    {"Hide menu button", "Ukryj przycisk menu"},
+    {"Double-tap empty space to show the hidden menu button briefly.", "Stuknij dwukrotnie w puste miejsce, aby na chwilę pokazać przycisk menu."},
+    {"Hide speed-up button", "Ukryj przycisk przyspieszenia"},
+    {"The >> button switches Fast Forward on and off.", "Przycisk >> włącza i wyłącza przyspieszenie."},
     {"Place on-screen buttons", "Ułóż przyciski na ekranie"},
+    {"Place game screen", "Ustaw obraz gry"},
+    {"Drag the game picture into any empty space on screen, then tap Done.", "Przeciągnij obraz gry w puste miejsce na ekranie, a potem dotknij Gotowe."},
+    {"Drag the game picture into the empty space.", "Przeciągnij obraz gry w puste miejsce."},
+    {"The picture already fills the screen.", "Obraz już wypełnia cały ekran."},
     {"Drag each button where you want it, then tap Done.", "Przeciągnij każdy przycisk, gdzie chcesz, i dotknij Gotowe."},
     {"Done", "Gotowe"},
     {"Drag the buttons where you want them.", "Przeciągnij przyciski, gdzie chcesz."},
     {"Tap a box, then press the controller button to use. Back cancels.", "Dotknij pola i naciśnij przycisk pada. Wstecz anuluje."},
+    {"This controller has no separate Back input for Select. Open Controls, tap a Select binding, then press a spare controller button.",
+     "Ten pad nie ma osobnego przycisku Back do obsługi Select. Otwórz Sterowanie, dotknij pola w wierszu Select, a potem naciśnij wolny przycisk pada."},
     {"Screen", "Ekran"},
     {"Controller connected", "Pad podłączony"},
-    {"Hide the on-screen buttons? The menu button stays. You can show them again in Controls.", "Ukryć przyciski na ekranie? Przycisk menu zostaje. Pokażesz je znów w Sterowaniu."},
+    {"Hide the on-screen buttons? You can show them again in Controls.", "Ukryć przyciski na ekranie? Pokażesz je znów w Sterowaniu."},
     {"Hide on-screen buttons", "Ukryj przyciski na ekranie"},
     {"Keep them", "Zostaw"},
     {"< Back", "< Wstecz"},
@@ -1103,6 +1111,7 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Choose a Golden Sun save file", "Wybierz zapis Golden Sun"},
     {"That slot has no Golden Sun Clear Data.", "Ten slot nie ma danych ukończenia."},
     {"in the file browser.", "w przeglądarce plików."},
+    {"Other save file...", "Inny plik zapisu..."},
     // Enemy skill descriptions (shared_game/random_psynergy.h kLines): each within 222 px in both games' fonts.
     {"Strike a foe with a lethal venom.", "Zatruj wroga śmiertelnym jadem."},
     {"Bathe foes in a scorching gout of flame.", "Oblej wrogów żarem ognia."},

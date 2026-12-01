@@ -4,12 +4,14 @@
     <!-- The renderer needs OpenGL ES 3.1 (engine gl_platform.h). -->
     <uses-feature android:glEsVersion="0x00030001" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 
     <!-- Update check and Send report, as on PC. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- A game build keeps running at full speed in the background
          (BuildService.java). -->
@@ -18,8 +20,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- Android 13+: the build's progress notification. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- ROMs, Saves and Music live in a visible "Golden Sun Recompiled"
-         folder on the phone's storage, for the player's file manager and a
+    <!-- ROMs, Saves and Music live in a visible folder named after the app
+         on the phone's storage, for the player's file manager and a
          PC over USB (android_host.cpp link_shared_folders). Android 11+:
          All files access; Android 9-10: the storage permission. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
@@ -30,8 +32,9 @@
          lib*.so in the app's library folder, the one place Android lets an
          app run programs from; they must be real files there. -->
     <application
-        android:label="Golden Sun Recompiled"
+        android:label="${appLabel}"
         android:icon="@mipmap/ic_launcher"
+        android:banner="@drawable/tv_banner"
         android:allowBackup="false"
         android:hasCode="true"
         android:extractNativeLibs="true"
@@ -48,6 +51,12 @@
              sets the same hint). -->
         <meta-data android:name="SDL_ENV.SDL_ANDROID_TRAP_BACK_BUTTON" android:value="1" />
 
+        <provider
+            android:name="io.github.shmargus.gsrecomp.UpdateApkProvider"
+            android:authorities="${applicationId}.update"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <!-- Each SDL activity owns a running native program. Handle display density and font scale
              changes in place, including while a parent waits for its child. -->
         <!-- The collection window (the PC's GoldenSunLauncher). -->
@@ -60,6 +69,7 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
 

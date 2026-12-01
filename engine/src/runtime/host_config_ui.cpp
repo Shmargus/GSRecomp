@@ -1009,9 +1009,14 @@ void draw_controls_page(ConfigUiState* st) {
         section("On-screen buttons");
         if (setting_checkbox("Show on-screen buttons", &st->touch_buttons))
             st->video_changed = true;
-        caption("The menu button stays either way.");
-        if (setting_checkbox("Show speed-up button", &st->touch_fast_forward))
+        if (setting_checkbox("Hide menu button", &st->hide_touch_menu))
             st->video_changed = true;
+        caption("Double-tap empty space to show the hidden menu button briefly.");
+        bool hide_speed_up = !st->touch_fast_forward;
+        if (setting_checkbox("Hide speed-up button", &hide_speed_up)) {
+            st->touch_fast_forward = !hide_speed_up;
+            st->video_changed = true;
+        }
         caption("The >> button switches Fast Forward on and off.");
         if (native_button("Place on-screen buttons")) {
             touch_controls_begin_placing();
@@ -1300,6 +1305,13 @@ void draw_video_page(ConfigUiState* st) {
             if (setting_checkbox("Show FPS", &st->show_fps)) st->video_changed = true;
             caption("Shows frames drawn per second and game speed in the corner of "
                     "the screen. 100% is full speed.");
+            if (touch_ui::kEnabled) {
+                if (native_button("Place game screen")) {
+                    touch_controls_begin_placing_screen();
+                    config_ui_set_visible(false);
+                }
+                caption("Drag the game picture into any empty space on screen, then tap Done.");
+            }
         }
         if (groups) ImGui::TableNextColumn();
         {
@@ -2103,8 +2115,13 @@ bool config_ui_handle_event(const SDL_Event* e, bool quit_modal) {
 
     if (!quit_modal && g_visible && !g_companion_navigation && g_capture == Capture::None &&
         !config_ui_text_input_active() &&
-        e->type == SDL_CONTROLLERBUTTONDOWN &&
-        e->cbutton.button == SDL_CONTROLLER_BUTTON_B &&
+        ((e->type == SDL_CONTROLLERBUTTONDOWN &&
+          e->cbutton.button == SDL_CONTROLLER_BUTTON_B)
+#if defined(__ANDROID__)
+         || (e->type == SDL_KEYDOWN && e->key.repeat == 0 &&
+             e->key.keysym.sym == SDLK_AC_BACK)
+#endif
+        ) &&
         !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
         config_ui_set_visible(false);
         return true;
@@ -2117,19 +2134,7 @@ bool config_ui_handle_event(const SDL_Event* e, bool quit_modal) {
     // jump by the window scale. So give ImGui the same real position it reads
     // between drags.
     SDL_Event event = *e;
-    // A stock fullscreen combo also owns Back. Pair its key-up with the
-    // same ImGui key even when the key-down has already closed the popup.
-    if ((event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) && event.key.keysym.sym == SDLK_AC_BACK) {
-        static bool back_is_escape = false;
-        if (event.type == SDL_KEYDOWN && !event.key.repeat)
-            back_is_escape = g_companion_navigation ||
-                (g_visible && ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId));
-        if (back_is_escape) {
-            event.key.keysym.sym = SDLK_ESCAPE;
-            event.key.keysym.scancode = SDL_SCANCODE_ESCAPE;
-        }
-        if (event.type == SDL_KEYUP) back_is_escape = false;
-    }
+    touch_ui::normalize_android_nav_key(event);
     if (event.type == SDL_MOUSEMOTION && g_window &&
         event.motion.windowID == SDL_GetWindowID(g_window)) {
         int global_x = 0, global_y = 0, window_x = 0, window_y = 0;
@@ -2252,23 +2257,76 @@ void fit_phone_menu(float font_scale) {
     touch_ui::apply_style(g_window, s, px * s);
 }
 
+enum ConfigPage : int {
+    kPageSaveCapture = -3,
+    kPageQuit = -2,
+    kPageHome = -1,
+    kPageVideo = 0,
+    kPageAudio = 1,
+    kPageControls = 2,
+    kPageHotkeys = 3,
+    kPageSpeed = 4,
+    kPageGame = 5,
+    kPageCheats = 6,
+    kPageHelp = 7,
+    kPageMusic = 8,
+    kPageTrackers = 9,
+};
+
+struct ConfigPageInfo {
+    const char* name;
+    ConfigPage id;
+    const char* help;
+};
+
+constexpr ConfigPageInfo kDesktopPages[] = {
+    {"Video",    kPageVideo,    "Choose a setting for help."},
+    {"Audio",    kPageAudio,    "Adjust volume and choose original or recorded music."},
+    {"Music",    kPageMusic,    "Adjust game-specific music settings."},
+    {"Controls", kPageControls, "Select a binding, then press a key or controller button. Esc cancels; x clears a binding."},
+    {"Hotkeys",  kPageHotkeys,  "Assign shortcuts for actions while playing. Select a box to change its binding."},
+    {"Speed",    kPageSpeed,    "Set the fast-forward speed. Hold or Toggle bindings are on the Hotkeys tab."},
+    {"Game",     kPageGame,     "Adjust game options. Changes take effect as you play."},
+    {"Cheats",   kPageCheats,   "Change battle cheats and rewards. Normal reward rates are 1x."},
+    {"Help",     kPageHelp,     "Turn on crash logging only when investigating a crash or freeze."},
+};
+
+const char* config_page_help(int page_id) {
+    for (const ConfigPageInfo& p : kDesktopPages)
+        if (p.id == page_id) return p.help;
+    return kDesktopPages[0].help;
+}
+
+void draw_settings_page(ConfigUiState* st, int page_id) {
+    switch (page_id) {
+        case kPageVideo:
+            draw_video_page(st);
+            if (g_video_section == 2) draw_enhancements_page(st);
+            break;
+        case kPageAudio:    draw_audio_page(st); break;
+        case kPageControls: draw_controls_page(st); break;
+        case kPageHotkeys:  draw_hotkeys_page(st); break;
+        case kPageSpeed:    draw_turbo_page(st); break;
+        case kPageGame:     draw_game_page(); break;
+        case kPageCheats:   draw_cheats_page(st); break;
+        case kPageMusic:    if (g_music_page_draw) g_music_page_draw(); break;
+        case kPageTrackers: if (g_trackers_page_draw) g_trackers_page_draw(); break;
+        default:            draw_troubleshooting_page(st); break;
+    }
+}
+
 void draw_phone_menu(ConfigUiState* st, bool popup_was_open, bool editing_was_active) {
-    struct Tile { const char* name; int id; };  // id: g_selected_page; -2 quits
+    struct Tile { const char* name; int id; };  // id: ConfigPage
     Tile tiles[12];
     int count = 0;
     // First, so a glance at the trackers is the menu button and one tap.
-    if (g_trackers_page_draw) tiles[count++] = {"Trackers", 9};
-    tiles[count++] = {"Video", 0};
-    tiles[count++] = {"Audio", 1};
-    if (g_music_page_draw) tiles[count++] = {"Music", 8};
-    tiles[count++] = {"Controls", 2};
-    tiles[count++] = {"Hotkeys", 3};
-    tiles[count++] = {"Speed", 4};
-    tiles[count++] = {"Game", 5};
-    tiles[count++] = {"Cheats", 6};
-    tiles[count++] = {"Help", 7};
-    tiles[count++] = {"Save capture", -3};  // what F12 saves on a computer
-    tiles[count++] = {"Quit Game", -2};
+    if (g_trackers_page_draw) tiles[count++] = {"Trackers", kPageTrackers};
+    for (const ConfigPageInfo& p : kDesktopPages) {
+        if (p.id == kPageMusic && !g_music_page_draw) continue;
+        tiles[count++] = {p.name, p.id};
+    }
+    tiles[count++] = {"Save capture", kPageSaveCapture};  // what F12 saves on a computer
+    tiles[count++] = {"Quit Game", kPageQuit};
 
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(viewport->Pos);
@@ -2285,12 +2343,11 @@ void draw_phone_menu(ConfigUiState* st, bool popup_was_open, bool editing_was_ac
         draw_menu_frame(ImGui::GetWindowPos(), ImGui::GetWindowSize());
         const ImGuiStyle& style = ImGui::GetStyle();
         if (st->controller_prompt) {
-            // A controller was connected for the first time (host_window
-            // ask_about_touch_buttons): hide the on-screen buttons?
+            // On the first controller connection, ask whether to hide
+            // the on-screen buttons.
             ImGui::TextColored(kGold, "%s", ui_text("Controller connected"));
             ImGui::Spacing();
-            ImGui::TextWrapped("%s", ui_text("Hide the on-screen buttons? The menu button "
-                                             "stays. You can show them again in Controls."));
+            ImGui::TextWrapped("%s", ui_text("Hide the on-screen buttons? You can show them again in Controls."));
             ImGui::Spacing();
             ImGui::Spacing();
             const float gap = style.ItemSpacing.x * 2;
@@ -2364,8 +2421,8 @@ void draw_phone_menu(ConfigUiState* st, bool popup_was_open, bool editing_was_ac
                         resume = true;
                     } else {
                         g_phone_page = tiles[i].id;
-                        // Trackers (9) is the phone's own: no PC tab.
-                        if (tiles[i].id != 9) g_selected_page = tiles[i].id;
+                        // Trackers is the phone's own: no PC tab.
+                        if (tiles[i].id != kPageTrackers) g_selected_page = tiles[i].id;
                         ImGui::SetNextWindowScroll(ImVec2(0, 0));
                     }
                 }
@@ -2376,21 +2433,7 @@ void draw_phone_menu(ConfigUiState* st, bool popup_was_open, bool editing_was_ac
             // One page, scrolled with the finger (touch_ui::drag_scroll).
             ImGui::BeginChild("PhonePage", ImVec2(0, 0), ImGuiChildFlags_NavFlattened);
             if (companion) ImGui::PushTextWrapPos(0);
-            switch (g_phone_page) {
-                case 0:
-                    draw_video_page(st);
-                    if (g_video_section == 2) draw_enhancements_page(st);
-                    break;
-                case 1: draw_audio_page(st); break;
-                case 2: draw_controls_page(st); break;
-                case 3: draw_hotkeys_page(st); break;
-                case 4: draw_turbo_page(st); break;
-                case 5: draw_game_page(); break;
-                case 6: draw_cheats_page(st); break;
-                case 8: if (g_music_page_draw) g_music_page_draw(); break;
-                case 9: if (g_trackers_page_draw) g_trackers_page_draw(); break;
-                default: draw_troubleshooting_page(st); break;
-            }
+            draw_settings_page(st, g_phone_page);
             if (companion) ImGui::PopTextWrapPos();
             ImGui::EndChild();
         }
@@ -2423,7 +2466,7 @@ void config_ui_draw(ConfigUiState* st) {
     {
         std::lock_guard<std::mutex> lock(g_menu_art_mutex);
         if (g_open_cheats_requested) {
-            g_selected_page = 6;
+            g_selected_page = kPageCheats;
             g_scroll_to_selected_tab = true;
             config_ui_set_visible(true);
             g_open_cheats_requested = false;
@@ -2496,9 +2539,8 @@ void config_ui_draw(ConfigUiState* st) {
         const ImGuiStyle& style = ImGui::GetStyle();
         const float margin = style.WindowPadding.x;
         float preferred_w = margin * 2;
-        for (const char* name : {"Video", "Audio", "Music", "Controls", "Hotkeys",
-                                "Speed", "Game", "Cheats", "Help"})
-            preferred_w += ImGui::CalcTextSize(ui_text(name)).x + style.FramePadding.x * 2 +
+        for (const ConfigPageInfo& p : kDesktopPages)
+            preferred_w += ImGui::CalcTextSize(ui_text(p.name)).x + style.FramePadding.x * 2 +
                 style.ItemSpacing.x;
         preferred_w = std::max(preferred_w, display_group_min_width() * 2 +
             margin * 6 + style.FramePadding.x * 2 + style.ScrollbarSize);
@@ -2587,18 +2629,12 @@ void config_ui_draw(ConfigUiState* st) {
             ImGui::Spacing();
 
             // Horizontal tab strip and one scrollable page. Music is optional.
-            struct Page { const char* name; int id; };
-            const Page kPages[] = {
-                {"Video", 0}, {"Audio", 1}, {"Music", 8}, {"Controls", 2},
-                {"Hotkeys", 3}, {"Speed", 4},
-                {"Game", 5}, {"Cheats", 6}, {"Help", 7},
-            };
-            Page pages[std::size(kPages)];
+            ConfigPageInfo pages[std::size(kDesktopPages)];
             int page_count = 0;
-            for (const Page& p : kPages)
-                if (p.id != 8 || g_music_page_draw)
+            for (const ConfigPageInfo& p : kDesktopPages)
+                if (p.id != kPageMusic || g_music_page_draw)
                     pages[page_count++] = p;
-            if (g_selected_page == 8 && !g_music_page_draw) g_selected_page = 1;
+            if (g_selected_page == kPageMusic && !g_music_page_draw) g_selected_page = kPageAudio;
             if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
                 g_capture == Capture::None && !text_input_was_active) {
                 const bool left = ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false) ||
@@ -2614,7 +2650,7 @@ void config_ui_draw(ConfigUiState* st) {
                     g_scroll_to_selected_tab = true;
                 }
             }
-            const char* tab_names[std::size(kPages)];
+            const char* tab_names[std::size(kDesktopPages)];
             int active_tab = 0;
             for (int i = 0; i < page_count; ++i) {
                 tab_names[i] = pages[i].name;
@@ -2624,20 +2660,9 @@ void config_ui_draw(ConfigUiState* st) {
                       g_scroll_to_selected_tab);
             g_selected_page = pages[active_tab].id;
             g_scroll_to_selected_tab = false;
-            static const char* const page_help[] = {
-                "Choose a setting for help.",
-                "Adjust volume and choose original or recorded music.",
-                "Select a binding, then press a key or controller button. Esc cancels; x clears a binding.",
-                "Assign shortcuts for actions while playing. Select a box to change its binding.",
-                "Set the fast-forward speed. Hold or Toggle bindings are on the Hotkeys tab.",
-                "Adjust game options. Changes take effect as you play.",
-                "Change battle cheats and rewards. Normal reward rates are 1x.",
-                "Turn on crash logging only when investigating a crash or freeze.",
-                "Adjust game-specific music settings."
-            };
             const bool page_changed = g_help_page != g_selected_page;
             if (page_changed) {
-                g_context_help = page_help[g_selected_page];
+                g_context_help = config_page_help(g_selected_page);
                 g_help_page = g_selected_page;
             }
             ImGui::Spacing();
@@ -2672,20 +2697,7 @@ void config_ui_draw(ConfigUiState* st) {
                               ImGuiWindowFlags_AlwaysUseWindowPadding);
             if (page_changed)
                 ImGui::SetScrollY(0);
-            switch (g_selected_page) {
-                case 0:
-                    draw_video_page(st);
-                    if (g_video_section == 2) draw_enhancements_page(st);
-                    break;
-                case 1: draw_audio_page(st); break;
-                case 2: draw_controls_page(st); break;
-                case 3: draw_hotkeys_page(st); break;
-                case 4: draw_turbo_page(st); break;
-                case 5: draw_game_page(); break;
-                case 6: draw_cheats_page(st); break;
-                case 8: if (g_music_page_draw) g_music_page_draw(); break;
-                default: draw_troubleshooting_page(st); break;
-            }
+            draw_settings_page(st, g_selected_page);
             const ImGuiWindow* content_window = ImGui::GetCurrentWindow();
             const float content_needed = content_window->DC.CursorMaxPos.y -
                 content_window->Pos.y + content_window->Scroll.y + content_window->WindowPadding.y;

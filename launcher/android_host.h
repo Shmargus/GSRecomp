@@ -9,6 +9,7 @@
 // folder. link_shipped_files() maps them to the paths the PC layout expects.
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <utility>
@@ -36,6 +37,11 @@ bool prepare_collection(std::string* error);
 fs::path shared_root();
 // Whether the player allowed it (All files access on Android 11+).
 bool has_file_access();
+// Whether Android has a settings screen to ask for file access (some Android
+// TV builds omit the All files access page).
+bool can_ask_file_access();
+// Whether Android has a system file picker (ACTION_OPEN_DOCUMENT).
+bool has_system_file_picker();
 // Opens the system page that allows it; the answer arrives when the app
 // comes back to the front.
 void ask_file_access();
@@ -75,6 +81,9 @@ void build_progress(const std::string& step, int done, int total);
 
 // Opens a web page in the phone's browser.
 void open_url(const std::string& url);
+std::string download_update(const std::string& url, std::uint64_t size,
+                            const std::string& digest, int timeout_ms);
+void install_update();
 
 // One HTTPS request. `body_file` empty: GET, else POST of that file. Returns
 // the HTTP status (0: no connection) and the reply in *reply.

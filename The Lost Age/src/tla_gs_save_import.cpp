@@ -39,6 +39,9 @@
 #include <commdlg.h>
 #include <shlobj.h>
 #include <SDL_syswm.h>
+#elif defined(__ANDROID__)
+#include <SDL_system.h>
+#include <jni.h>
 #endif
 
 namespace {
@@ -95,12 +98,12 @@ int (*g_next_alu)(std::uint32_t, std::uint32_t, std::uint32_t*) = nullptr;
 //   5. The import takes that file and slot without asking.
 // The picture stays black (engine set_screen_veil) except while Felix is
 // named, and again from the end of the import, so only the naming shows.
-// FACTS.md "Seamless mode" and "Seamless mode: straight to the
-// naming".
 enum class Seamless { Off, Intro, Title, Naming, Question, Close, Done };
 Seamless g_seamless = Seamless::Off;
 // The Broken Seal's save, from the launcher; empty when it gave none.
 fs::path g_broken_seal_save;
+// The Lost Age's managed Saves folder, from --save; holds TBS saves too.
+fs::path g_tla_save_dir;
 unsigned g_seamless_slot = 0;
 const std::uint32_t kStartRoomSetPc = TLA_ROM(0x08038348u);  // first call after it
 constexpr std::uint32_t kRoomAddr = 0x02000420u;        // u16, entrance +2
@@ -146,29 +149,45 @@ std::vector<gs_save::ClearSlot> read_slots(const fs::path& path) {
     return gs_save::cleared_slots(bytes, more);
 }
 
+fs::path base_dir() {
+    fs::path base;
+    if (char* dir = SDL_GetBasePath()) { base = utf8_path(dir); SDL_free(dir); }
+    return base;
+}
+
+std::shared_ptr<PickerResult> ready_picker(fs::path path) {
+    auto result = std::make_shared<PickerResult>();
+    result->path = std::move(path);
+    result->done.store(true, std::memory_order_release);
+    return result;
+}
+
 fs::path detect_save(const fs::path& base) {
+    // Prefer The Broken Seal's save in this collection first.
+    if (!g_broken_seal_save.empty() && !read_slots(g_broken_seal_save).empty())
+        return g_broken_seal_save;
     std::vector<fs::path> folders;
     std::ifstream cache("local/gs-save-path.txt");
     std::string previous;
     if (std::getline(cache, previous) && !previous.empty()) {
         auto path = utf8_path(previous.c_str());
         if (!read_slots(path).empty()) return path;
-        folders.push_back(path.parent_path());
+        if (path.has_parent_path()) folders.push_back(path.parent_path());
     }
-    // Then The Broken Seal's save in this collection (the launcher's).
-    if (!g_broken_seal_save.empty() && !read_slots(g_broken_seal_save).empty())
-        return g_broken_seal_save;
+    if (g_broken_seal_save.has_parent_path()) folders.push_back(g_broken_seal_save.parent_path());
+    if (!g_tla_save_dir.empty()) folders.push_back(g_tla_save_dir);
 #ifdef _WIN32
     wchar_t documents[MAX_PATH]{};
     if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT, documents)))
         folders.emplace_back(documents);
-#else
+#elif !defined(__ANDROID__)
     if (const char* home = std::getenv("HOME")) folders.push_back(fs::path(home) / "Documents");
 #endif
     std::error_code ec;
     folders.push_back(fs::current_path(ec));
-    folders.push_back(base);
+    if (!base.empty()) folders.push_back(base);
     for (const auto& folder : folders) {
+        if (folder.empty()) continue;
         std::vector<fs::path> candidates;
         for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
             if (!it->is_regular_file(ec)) continue;
@@ -187,7 +206,7 @@ fs::path detect_save(const fs::path& base) {
     return {};
 }
 
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__ANDROID__)
 std::string shell_quote(const std::string& value) {
     std::string out = "'";
     for (char c : value) out += c == '\'' ? "'\\''" : std::string(1, c);
@@ -198,14 +217,12 @@ std::string shell_quote(const std::string& value) {
 std::shared_ptr<PickerResult> browse_for_save(SDL_Window* owner_window = nullptr) {
     auto result = std::make_shared<PickerResult>();
     // Headless import checks use TLA_GS_SAVE_TEST_FILE, _SLOT and _WAIT_FRAMES.
-    // See "Golden Sun save import" in FACTS.md.
     if (g_headless) {
         if (const char* file = std::getenv("TLA_GS_SAVE_TEST_FILE")) result->path = utf8_path(file);
         result->done.store(true, std::memory_order_release);
         return result;
     }
-    fs::path base;
-    if (char* dir = SDL_GetBasePath()) { base = utf8_path(dir); SDL_free(dir); }
+    const fs::path base = base_dir();
     // Capture translated display text before the detached picker thread starts.
     const std::string picker_title = gbarecomp::ui_text("Select your Golden Sun save file");
     const std::string save_filter = gbarecomp::ui_text("Golden Sun save (*.sav)");
@@ -257,6 +274,36 @@ std::shared_ptr<PickerResult> browse_for_save(SDL_Window* owner_window = nullptr
             ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
             if (GetOpenFileNameW(&ofn)) result->path = fs::path(path);
             else if (CommDlgExtendedError()) result->error = "Could not open the file browser.";
+#elif defined(__ANDROID__)
+            std::error_code ec;
+            fs::create_directories("local", ec);
+            const fs::path destination = fs::absolute("local/imported-gs-save.sav", ec);
+            auto* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
+            if (!env || env->PushLocalFrame(8) < 0) {
+                result->error = "Could not open the file browser.";
+            } else {
+                const auto activity = static_cast<jobject>(SDL_AndroidGetActivity());
+                const jclass type = activity ? env->GetObjectClass(activity) : nullptr;
+                const jmethodID method = type
+                    ? env->GetMethodID(type, "pickFileSync", "(Ljava/lang/String;)Ljava/lang/String;")
+                    : nullptr;
+                if (!method) {
+                    result->error = "Could not open the file browser.";
+                } else {
+                    const auto dest_u8 = destination.u8string();
+                    const jstring dest_j = env->NewStringUTF(reinterpret_cast<const char*>(dest_u8.c_str()));
+                    const auto picked = static_cast<jstring>(env->CallObjectMethod(activity, method, dest_j));
+                    if (env->ExceptionCheck() || !picked) {
+                        if (env->ExceptionCheck()) env->ExceptionClear();
+                        result->error = "Could not open the file browser.";
+                    } else if (const char* utf = env->GetStringUTFChars(picked, nullptr)) {
+                        if (*utf) result->path = utf8_path(utf);
+                        env->ReleaseStringUTFChars(picked, utf);
+                    }
+                }
+                if (env->ExceptionCheck()) env->ExceptionClear();
+                env->PopLocalFrame(nullptr);
+            }
 #else
             std::string command;
             if (std::system("command -v zenity >/dev/null 2>&1") == 0)
@@ -292,8 +339,12 @@ PickerStatus poll_picker(SaveSelection& source, std::string& error) {
     if (!source.picker->error.empty()) error = source.picker->error;
     else if (source.picker->path.empty()) return PickerStatus::Cancelled;
     else {
-        source.slots = read_slots(source.picker->path);
-        if (!source.slots.empty()) return PickerStatus::Ready;
+        auto slots = read_slots(source.picker->path);
+        if (!slots.empty()) {
+            source.slots = std::move(slots);
+            source.row = 0;
+            return PickerStatus::Ready;
+        }
         error = "No Golden Sun Clear Data in this file.";
     }
     return PickerStatus::Error;
@@ -306,16 +357,20 @@ void begin_import() {
     if (g_seamless == Seamless::Close) g_seamless = Seamless::Done;
     // Only the new-game workflow may take Seamless's file automatically.
     if (g_seamless == Seamless::Done && !g_broken_seal_save.empty()) {
-        auto result = std::make_shared<PickerResult>();
-        result->path = g_broken_seal_save;
-        result->done.store(true, std::memory_order_release);
-        g_import_menu.source.picker = std::move(result);
+        g_import_menu.source.picker = ready_picker(g_broken_seal_save);
+    } else if (!g_headless) {
+        if (const fs::path detected = detect_save(base_dir()); !detected.empty()) {
+            const auto text = detected.u8string();
+            std::fprintf(stderr, "[gs-save-import] Auto-selected %s\n",
+                         reinterpret_cast<const char*>(text.c_str()));
+            g_import_menu.source.picker = ready_picker(detected);
+        } else {
+            g_import_menu.source.picker = browse_for_save();
+        }
     } else {
         g_import_menu.source.picker = browse_for_save();
-        if (g_headless) {
-            if (const char* wait = std::getenv("TLA_GS_SAVE_TEST_WAIT_FRAMES"))
-                g_import_menu.ready_frame += std::strtoull(wait, nullptr, 10);
-        }
+        if (const char* wait = std::getenv("TLA_GS_SAVE_TEST_WAIT_FRAMES"))
+            g_import_menu.ready_frame += std::strtoull(wait, nullptr, 10);
     }
 }
 
@@ -336,7 +391,7 @@ void menu_frame(gba::GbaBus& bus) {
         case PickerStatus::Waiting:
             return;
         case PickerStatus::Cancelled:
-            menu.stage = ImportStage::Finish;
+            menu.stage = !source.slots.empty() ? ImportStage::Slots : ImportStage::Finish;
             return;
         case PickerStatus::Error:
             fail(menu.error);
@@ -375,12 +430,24 @@ void menu_frame(gba::GbaBus& bus) {
         return; // Opening click must not also select a slot.
     }
     if (menu.stage == ImportStage::Slots) {
-        const auto count = unsigned(source.slots.size());
-        if (down & 0x40u) source.row = (source.row + count - 1) % count;
-        if (down & 0x80u) source.row = (source.row + 1) % count;
-        if (down & 1u) { menu.accepted = true; menu.stage = ImportStage::Finish; }
-        else if (down & 2u) menu.stage = ImportStage::Finish;
-    } else if (menu.stage == ImportStage::Error && (down & 3u)) menu.stage = ImportStage::Finish;
+        const auto slot_count = unsigned(source.slots.size());
+        const auto total = slot_count + (g_headless ? 0u : 1u);
+        if (down & 0x40u) source.row = (source.row + total - 1) % total;
+        if (down & 0x80u) source.row = (source.row + 1) % total;
+        if (down & 1u) {
+            if (source.row < slot_count) {
+                menu.accepted = true;
+                menu.stage = ImportStage::Finish;
+            } else {
+                menu.stage = ImportStage::File;
+                menu.ready_frame = runtime_current_frame();
+                source.picker = browse_for_save();
+            }
+        } else if (down & 2u) menu.stage = ImportStage::Finish;
+    } else if (menu.stage == ImportStage::Error && (down & 3u)) {
+        menu.stage = (!source.slots.empty() && g_seamless == Seamless::Off)
+            ? ImportStage::Slots : ImportStage::Finish;
+    }
 }
 
 int import_literal(std::uint32_t pc, std::uint32_t original, std::uint32_t* value) {
@@ -464,12 +531,19 @@ void draw_game_page() {
     ImGui::BeginDisabled(g_import_menu.stage != ImportStage::Idle || update_active());
     if (ImGui::Button(gbarecomp::ui_text("Update from The Broken Seal..."))) {
         g_update_menu = {};
-        g_update_menu.stage = UpdateStage::File;
         const auto* viewport = ImGui::GetWindowViewport();
         g_update_menu.viewport = viewport->ID;
-        // The SDL2 backend stores a window ID here, not an SDL_Window*.
-        const auto window_id = static_cast<Uint32>(reinterpret_cast<std::uintptr_t>(viewport->PlatformHandle));
-        g_update_menu.source.picker = browse_for_save(SDL_GetWindowFromID(window_id));
+        const fs::path detected = detect_save(base_dir());
+        auto slots = detected.empty() ? std::vector<gs_save::ClearSlot>{} : read_slots(detected);
+        if (!slots.empty()) {
+            g_update_menu.source.slots = std::move(slots);
+            g_update_menu.stage = UpdateStage::Slots;
+        } else {
+            g_update_menu.stage = UpdateStage::File;
+            // The SDL2 backend stores a window ID here, not an SDL_Window*.
+            const auto window_id = static_cast<Uint32>(reinterpret_cast<std::uintptr_t>(viewport->PlatformHandle));
+            g_update_menu.source.picker = browse_for_save(SDL_GetWindowFromID(window_id));
+        }
     }
     ImGui::EndDisabled();
     ImGui::TextUnformatted(gbarecomp::ui_text("Choose TBS Clear Data and a saved TLA slot to update."));
@@ -547,6 +621,10 @@ void draw_update_dialog() {
         case PickerStatus::Waiting:
             break;
         case PickerStatus::Cancelled:
+            if (!menu.source.slots.empty()) {
+                menu.stage = UpdateStage::Slots;
+                break;
+            }
             close_update();
             ImGui::EndPopup();
             return;
@@ -571,6 +649,12 @@ void draw_update_dialog() {
             if (gbarecomp::touch_ui::selectable(label.c_str(), menu.source.row == i)) menu.source.row = i;
         }
         if (ImGui::Button(gbarecomp::ui_text("Next: choose TLA slot"))) read_destinations();
+        gbarecomp::touch_ui::same_line_if_fits(ImGui::CalcTextSize(gbarecomp::ui_text("Other save file...")).x + 2 * ImGui::GetStyle().FramePadding.x);
+        if (ImGui::Button(gbarecomp::ui_text("Other save file..."))) {
+            menu.stage = UpdateStage::File;
+            const auto window_id = static_cast<Uint32>(reinterpret_cast<std::uintptr_t>(viewport->PlatformHandle));
+            menu.source.picker = browse_for_save(SDL_GetWindowFromID(window_id));
+        }
     } else if (menu.stage == UpdateStage::Destination) {
         ImGui::TextUnformatted(gbarecomp::ui_text("Which saved TLA adventure should receive it?"));
         for (const auto& s : menu.destinations) {
@@ -623,6 +707,8 @@ void tla_install_gs_save_import(gbarecomp::RunOptions& options, bool headless) {
     const char* file = std::getenv(sm::kSaveEnv);
     const char* slot = std::getenv(sm::kSlotEnv);
     if (file && *file) g_broken_seal_save = utf8_path(file);
+    if (options.launcher_save_path && *options.launcher_save_path)
+        g_tla_save_dir = utf8_path(options.launcher_save_path).parent_path();
     if (file && *file && slot && *slot) {
         g_seamless_slot = unsigned(std::strtoul(slot, nullptr, 10));
         g_seamless = Seamless::Intro;
@@ -712,16 +798,29 @@ bool tla_gs_save_import_paint(std::uint8_t* rgb, std::uint32_t width, std::uint3
     };
     text("Golden Sun Clear Data", 16);
     if (menu.stage == ImportStage::Slots || (menu.stage == ImportStage::Finish && menu.accepted)) {
-        for (unsigned i = 0; i < menu.source.slots.size(); ++i) {
-            const auto& s = menu.source.slots[i];
-            const std::string prefix = std::string(i == menu.source.row ? "> " : "  ") +
-                gsr::menu_text("Slot ") + std::to_string(s.slot) + ": ";
-            const std::string suffix = "  Lv." + std::to_string(s.level);
-            std::string name = s.name;
-            while (!name.empty() && tla_menu_text_width(prefix + name + suffix) > 208)
-                name.pop_back();
-            const std::string label = prefix + name + suffix;
-            tla_menu_paint_text(rgb, width, height, label, 16, 48 + int(i) * 24);
+        const auto slot_count = unsigned(menu.source.slots.size());
+        const auto total = slot_count + (g_headless ? 0u : 1u);
+        constexpr unsigned kVisibleRows = 5;
+        unsigned first = menu.source.row >= kVisibleRows ? menu.source.row - kVisibleRows + 1 : 0;
+        if (first + kVisibleRows > total) first = total > kVisibleRows ? total - kVisibleRows : 0;
+        const unsigned count = std::min(total - first, kVisibleRows);
+        for (unsigned vis = 0; vis < count; ++vis) {
+            const unsigned i = first + vis;
+            std::string label;
+            if (i < slot_count) {
+                const auto& s = menu.source.slots[i];
+                const std::string prefix = std::string(i == menu.source.row ? "> " : "  ") +
+                    gsr::menu_text("Slot ") + std::to_string(s.slot) + ": ";
+                const std::string suffix = "  Lv." + std::to_string(s.level);
+                std::string name = s.name;
+                while (!name.empty() && tla_menu_text_width(prefix + name + suffix) > 208)
+                    name.pop_back();
+                label = prefix + name + suffix;
+            } else {
+                label = std::string(i == menu.source.row ? "> " : "  ") +
+                    gsr::menu_text("Other save file...");
+            }
+            tla_menu_paint_text(rgb, width, height, label, 16, 44 + int(vis) * 18);
         }
         text("A: Select   B: Cancel", 136);
     } else if (menu.stage == ImportStage::Error) {

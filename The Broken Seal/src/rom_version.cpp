@@ -94,14 +94,10 @@ bool portuguese() { return std::strcmp(kRevisions[revision()].code, "pt") == 0; 
 bool polish() { return std::strcmp(kRevisions[revision()].code, "pl") == 0; }
 bool usa_europe_rom() { return revision() == 0; }
 
-// Where the Portuguese patch keeps its plain text. Measured from the patched
-// Func_15570, whose literals at ROM 0x08015594 and 0x08015598 name:
-//   - the offset table, 0x08800000, and
-//   - the text base, 0x0880A7F0.
-// (FACTS.md "Portuguese (Kyle the Runner)".) Dawn of Djinn's Func_15570 is
-// byte-identical and has the same literals (FACTS.md "Dawn of Djinn 2.0.5"),
-// as is Jenna Edition's (FACTS.md "Jenna Edition 1.0.0 Modern") and the
-// Polish translation's (FACTS.md "Polish translation").
+// Plain-text table addresses from the patched Func_15570 literals at ROM
+// 0x08015594 (offset table 0x08800000) and 0x08015598 (text base 0x0880A7F0).
+// Shared by the Portuguese, Dawn of Djinn, Jenna Edition and Polish patches,
+// all of which use the same Func_15570 layout.
 bool plain_text(std::uint32_t* offsets, std::uint32_t* base) {
     if (!portuguese() && !dawn_of_djinn() && !jenna_edition() && !polish()) return false;
     *offsets = 0x00800000u;

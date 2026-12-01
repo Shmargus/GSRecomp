@@ -2,9 +2,8 @@
 // (shared_game/battle_speed_level.h), set in Quality of Life or stepped with
 // Select in battle.
 //
-// Same design as the Broken Seal's, re-measured on this ROM (FACTS.md
-// "Battle speed-up"). The frame wait 0x080134B0 has two paths, chosen by the
-// byte 0x0300113A (`beq` at 0x080134B8):
+// Same design as The Broken Seal's, using TLA's addresses. The frame wait
+// 0x080134B0 has two paths, chosen by the byte 0x0300113A (`beq` at 0x080134B8):
 //   - 0 (taken): clears bit 0 of the VBlank flag 0x0300121C (mask 0xFFFE),
 //     runs the sound engine (0x081C0088, 0x08000630 / mixer 0x03000D40) and
 //     spins until the VBlank handler sets the bit.
@@ -87,34 +86,20 @@ constexpr unsigned kMinOverclock = 10u;
 bool g_was_casting = false;
 bool g_select_held = false;
 bool g_was_in_battle = false;
-int64_t g_arena_front = -1;
-int64_t g_arena_pending = -1;
-int64_t g_arena_restored = -1;
+gsr::battle_speed_level::IndexGuard<uint32_t> g_arena_guard;
 bool g_skip_this_pass = false;
 int g_skipped_run = 0;  // passes in a row that fell through
 bool g_drop_armed = false;
 std::atomic<unsigned long long> g_seen_frame{0};
-unsigned g_saved_overclock_q8 = 0;
+gsr::battle_speed_level::OverclockGuard g_overclock_guard;
 
 gba::GbaBus* bus() { return gbarecomp::active_bus(); }
 
 void hold_overclock(bool hold) {
-    constexpr unsigned kQ8 = 256u;
-    const unsigned minimum = kMinOverclock * kQ8;
-    const unsigned current = runtime_get_overclock_factor_q8();
-    if (hold) {
-        if (g_saved_overclock_q8 == 0u && current < minimum) {
-            g_saved_overclock_q8 = current;
-            runtime_set_overclock_factor_q8(minimum);
-        }
-    } else if (g_saved_overclock_q8 != 0u) {
-        if (current == minimum) runtime_set_overclock_factor_q8(g_saved_overclock_q8);
-        g_saved_overclock_q8 = 0u;
-    }
+    g_overclock_guard.hold(hold, kMinOverclock);
 }
 
-// Arena BG2CNT line tables (FACTS.md "Battle speed-up"). [0x03000028] points
-// to the block, with the index at +0 and the tables at +0x20 + index * 0x140.
+// Arena BG2CNT line tables: [0x03000028] points to the block, with the index at +0 and the tables at +0x20 + index * 0x140.
 // At VBlank, 0x08125C1E points HBlank DMA0 at the indexed table. The game
 // fills the other table and flips the index.
 // A skipped wait would let the next frame overwrite the active table, causing
@@ -131,26 +116,10 @@ uint32_t arena_index_address(gba::GbaBus* b) {
 }
 
 void keep_arena_table(gba::GbaBus* b) {
-    const uint32_t index = arena_index_address(b);
-    if (!index) {
-        g_arena_front = g_arena_pending = -1;
-        return;
-    }
-    if (!g_skip_this_pass) {
-        // This wait halts; the VBlank that follows scans out this index.
-        if (g_arena_pending >= 0 &&
-            b->read32(index) == static_cast<uint32_t>(g_arena_restored))
-            b->write32(index, static_cast<uint32_t>(g_arena_pending));
-        g_arena_pending = -1;
-        g_arena_front = b->read32(index);
-        return;
-    }
-    if (g_arena_front >= 0 &&
-        b->read32(index) != static_cast<uint32_t>(g_arena_front)) {
-        g_arena_pending = b->read32(index);
-        g_arena_restored = g_arena_front;
-        b->write32(index, static_cast<uint32_t>(g_arena_front));
-    }
+    g_arena_guard.on_wait(
+        g_skip_this_pass, arena_index_address(b),
+        [b](uint32_t addr) { return b->read32(addr); },
+        [b](uint32_t addr, uint32_t v) { b->write32(addr, v); });
 }
 
 // The OAM flush reloc_18b4 (ROM 0x080018B4) does the following:
@@ -224,10 +193,10 @@ bool entry_running(gba::GbaBus* b) {
 // {value, address, 0x20000}. An attack's teardown queues DISPCNT 0x1541
 // (effect layer BG1 off) and BG1CNT 0x1F83, and the layer's resting map goes
 // back into BG1's map (0x0600F800) directly. When the wait after the queueing
-// was a dropped one, that map showed on a BG1 still lit and blended: a
-// one-frame white flash after an attack at 4x (bug report 2026-11-26, F12
-// frame 97: queue holds both entries, map already back, DISPCNT still
-// 0x7741). A pass that leaves a DISPCNT write queued therefore keeps its wait.
+// was a dropped one, that map showed on a BG1 still lit and blended, causing
+// a one-frame white flash after an attack at 4x (queue holds both entries, map
+// already back, DISPCNT still 0x7741). A pass that leaves a DISPCNT write
+// queued therefore keeps its wait.
 constexpr uint32_t kVBlankQueueCount = 0x020038E0u;
 constexpr uint32_t kVBlankQueueEntries = 0x020038E4u;
 constexpr uint32_t kVBlankQueueEntrySize = 12u;
@@ -235,12 +204,9 @@ constexpr uint32_t kVBlankQueueMax = 32u;
 constexpr uint32_t kDispcnt = 0x04000000u;
 
 bool layer_switch_queued(gba::GbaBus* b) {
-    uint32_t count = b->read16(kVBlankQueueCount);
-    if (count > kVBlankQueueMax) count = kVBlankQueueMax;
-    for (uint32_t i = 0; i < count; ++i)
-        if (b->read32(kVBlankQueueEntries + i * kVBlankQueueEntrySize + 4u) == kDispcnt)
-            return true;
-    return false;
+    return gsr::battle_speed_level::vblank_queue_has_dispcnt(
+        *b, kVBlankQueueCount, kVBlankQueueEntries, kVBlankQueueMax,
+        kVBlankQueueEntrySize, kDispcnt);
 }
 
 // Once per frame wait: reads Select and decides whether this pass skips.
@@ -271,7 +237,7 @@ void decide_pass() {
     }
     gba::g_hblank_dma_latch.store(battle_2x, std::memory_order_relaxed);
     gba::g_hblank_dma_cpu_write_wins.store(battle_2x, std::memory_order_relaxed);
-    if (!battle_2x) g_arena_front = g_arena_pending = -1;
+    if (!battle_2x) g_arena_guard.reset();
     if (!battle_2x && !field_2x) {
         g_skip_this_pass = false;
         g_skipped_run = 0;
@@ -291,9 +257,8 @@ void decide_pass() {
     if (battle_2x) keep_arena_table(b);
 }
 
-// Reveal's range (0x080DD754, run every frame while Reveal is up; FACTS.md
-// "Battle speed-up"). It is The Broken Seal's routine on this ROM. With
-// S = [0x0300006C]:
+// Reveal's range (0x080DD754, run every frame while Reveal is up): same logic
+// as The Broken Seal's routine. With S = [0x0300006C]:
 //   - The countdown is at S+0xCA6 (600 at the cast), and the cast spot at
 //     S+0xCA8/+0xCAA.
 //   - r2 = dx*dx + dy*dy (dx scaled by 0xD105 >> 16) is compared against

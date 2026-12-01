@@ -347,16 +347,15 @@ void self_heal_write_report(const char* frag_path) {
         return;
     }
     std::fprintf(f,
-        "# recomp_master_misses.toml.frag — AUTO-GENERATED proposal.\n"
+        "# recomp_master_misses.toml.frag -- auto-generated proposal.\n"
         "# These guest PCs were reached by runtime_dispatch with no generated\n"
         "# function and were bridged through the interpreter this session.\n"
-        "# A HUMAN reviews these and merges the genuine ones into the binary's\n"
-        "# config; this file is NEVER auto-merged (PRINCIPLES.md \"Never\n"
-        "# auto-write game.toml\").\n"
+        "# Review these and merge the genuine ones into the binary's config;\n"
+        "# this file is never auto-merged.\n"
         "#\n"
         "# Proposal shapes:\n"
-        "#   [[extra_func]]  — a standalone missed function entry.\n"
-        "#   [[jump_table]]  — flagged in a comment when a tight run of\n"
+        "#   [[extra_func]]  - a standalone missed function entry.\n"
+        "#   [[jump_table]]  - flagged in a comment when a tight run of\n"
         "#       consecutive same-mode misses looks like a computed-jump\n"
         "#       switch's case targets. Sizing the table covers the whole\n"
         "#       switch in ONE entry; prefer it over the per-case [[extra_func]].\n"

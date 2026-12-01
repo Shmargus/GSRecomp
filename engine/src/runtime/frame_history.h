@@ -19,6 +19,8 @@
 //   capture_context.txt live CPU/pending returns at the press, not a past frame
 //   capture_trail.csv existing optional instruction log, when already enabled
 //   capture_info.txt timing, available evidence and file-write completeness
+//   report.state    loadable guest state at the next safe dispatch boundary
+//   report_state.txt result and guest frame of the savestate attempt
 //   <note file>     the caller's note, when it gave one
 // The folder prefix tells the games apart: "gpu_rewind_" (The Broken Seal),
 // "tla_rewind_" (The Lost Age); the launcher packs both into bug reports.
@@ -92,6 +94,14 @@ void frame_trace_note_held_scene(unsigned long long shown,
 // (the phone menu's Save capture: a phone has no F12).
 void frame_history_request_capture();
 
+struct ReportSavestateRequest {
+    std::string folder;
+    unsigned long long state_epoch;
+};
+
+// Consumed by the game thread after guest dispatch has returned.
+std::vector<ReportSavestateRequest> take_report_savestate_requests();
+
 class FrameHistory {
 public:
     enum class ReportNotice { None, Manual, Automatic };
@@ -119,7 +129,8 @@ public:
     // Writes the folder; returns its path, or empty on an incomplete write.
     // Partial evidence is retained and its folder is named in the log.
     std::string write(const std::string& note = {},
-                      const char* note_file = "note.txt") const;
+                      const char* note_file = "note.txt",
+                      bool request_savestate = false) const;
 
     // Call after recording the picture, before painting any report notice.
     ReportNotice update_report(const std::string* automatic_note,

@@ -3,97 +3,26 @@
 // are declared in runner_shared.h.
 
 #include <algorithm>
-#include <array>
 #include <atomic>
-#include <chrono>
 #include <cstdint>
-#include <cstdlib>
 #include <cstdio>
-#include <cstring>
-#include <deque>
 #include <filesystem>
-#include <map>
-#include <tuple>
 #include <string>
-#include <system_error>
-#include <unordered_map>
 #include <vector>
 
-#include "crc32.h"
-#include "env_flag.h"
-#include "game_exit.h"
-#include <memory>
-#include "frame_capture.h"
-#include "frame_history.h"
-#include "texture_readback_queue.h"
-#include "crash_handler.h"
-#include "game_ram_layout.h"
-#include "map_recorder.h"
-#include "obj_recorder.h"
-#include "battle_view.h"
-#include "field_scene.h"
-#include "obj_y_continuity.h"
-#include "effect_capture.h"
-#include "unpacker_catch.h"
-#include "../../shared_game/unpacker_guard.h"
-#include "field_scene_renderer.h"
-#include "intro_music.h"
-#include "world_map_source.h"
-#include "rain_margins.h"
-#include "tile_ring_redraw.h"
 #include "cheat_menu.h"
-#include "trackers_tbs.h"
 #include "hard_mode.h"
-#include "../../shared_game/custom_battle.h"
-#include "../../shared_game/custom_battle_panel.h"
-#include "custom_battle_tbs.h"
-#include "retreat_travel_tbs.h"
-#include "radial_psynergy_tbs.h"
-#include "random_psynergy_tbs.h"
-#include "random_weapons_tbs.h"
-#include "../../shared_game/held_palette_effect.h"
 #include "host_config_ui.h"
-#include "seamless_mode.h"
-#include "save_files_tbs.h"
-#include "gpu_surface.h"
 #include "view_config.h"
 #include "gba_bus.h"
 #include "gba_ppu.h"
-#include "gba_vram_trace.h"
-#include "recompiled.h"
-#include "relocatable_identity.h"
-#include "relocatable_writer_policy.h"
-#include "player_speed_cheat.h"
-#include "walk_through_walls.h"
-#include "developer_session.h"
-#include "text_speed_cheat.h"
 #include "settings_page.h"
-#include "../../shared_game/settings_help.h"
 #include "battle_speed.h"
-#include "../../shared_game/enemy_hp_bar.h"
 #include "../../shared_game/battle_retarget.h"
 #include "../../shared_game/battle_speed_level.h"
-#include "../../shared_game/field_character.h"
-#include "../../shared_game/challenge_mode.h"
-#include "../../shared_game/spanish_menu.h"
-#include "../../shared_game/menu_text.h"
-#include "../../shared_game/italian_menu.h"
-#include "../../shared_game/french_menu.h"
-#include "../../shared_game/german_menu.h"
-#include "obj_placements.h"
 #include "runtime.h"
-#include "memory_snapshot.h"
 #include "runtime_bus_bridge.h"
 #include "runtime_arm.h"
-#include "arm_cpu_bridge.h"
-#include "arm_decode.h"
-#include "interpreter.h"
-#include "thumb_decode.h"
-#include "overlay_loader.h"
-#include "self_heal.h"
-#include "sha1.h"
-#include "widescreen_policy.h"
-#include "field_game_profile.h"
 #include "rom_version.h"
 #include "runner_shared.h"
 #include "../../shared_game/quality_of_life.h"
@@ -108,11 +37,6 @@ std::atomic<bool> g_settings_font_loaded{false};
 // True from the settings screen's setup to its closing: Hard Mode's label
 // and help text are replaced only then, never in dialogue.
 bool g_settings_screen_text = false;
-// Set by the settings loop's first frame. Cleared by the next screen setup
-// and by a savestate load, which can leave the screen without closing it.
-// It is not a frame count, because a loop frame that runs late must not hide
-// the page.
-std::atomic<bool> g_settings_open{false};
 }  // namespace gsr_runner
 namespace gsr_runner {
 // Encounters: Normal / Half / Off, loaded from kOptionsFile at startup and
@@ -165,7 +89,6 @@ void load_menu_font() {
 
 void note_settings_loop_frame() {
     load_menu_font();
-    g_settings_open.store(true);
 }
 
 // Sound effects that our menus play with the game's own call (settings_page.h
@@ -194,8 +117,7 @@ int settings_page_repeat_keys(std::uint32_t*) {
 }
 
 // A word in the player's language (gbarecomp::ui_text), in the font's codes.
-// The text table is UTF-8 but the font is Latin-1 (á = 0xE1; FACTS.md
-// "Spanish ROM: menu text").
+// The text table is UTF-8, while the in-game font is Latin-1 (e.g. á = 0xE1).
 std::string settings_text(const char* english) {
     return gsr::menu_text(english);
 }
@@ -208,21 +130,8 @@ bool g_battle_skip_this_frame = false;
 // Passes in a row whose wait was dropped (src/battle_speed.h).
 int g_battle_skipped_run = 0;
 bool g_battle_halt_drop_armed = false;
-// The battle background table index the last real VBlank used, or -1.
-int g_battle_bg_front_index = -1;
-std::int64_t g_battle_arena_front_index = -1;
-// Set when the dropped wait put an index back. "pending" is the game's own
-// value that was replaced; "restored" is the value written (or -1).
-//
-// The game only fills and flips a table when the picture changes. If the pass
-// after the drop does not flip again, its VBlank must scan out the table the
-// dropped pass filled, not the restored one. Otherwise a settled world-map
-// battle camera kept the stale table for good, as comparing 2x with 1x
-// showed.
-int g_battle_bg_pending_index = -1;
-int g_battle_bg_restored_index = -1;
-std::int64_t g_battle_arena_pending_index = -1;
-std::int64_t g_battle_arena_restored_index = -1;
+gsr::battle_speed_level::IndexGuard<std::uint8_t> g_battle_bg_guard;
+gsr::battle_speed_level::IndexGuard<std::uint32_t> g_battle_arena_guard;
 
 // ---- Field Psynergy speed-up (src/battle_speed.h) ----------------------
 // Tracks a field Psynergy cast. It is read at the frame wait, and a cast is in
@@ -259,29 +168,10 @@ std::uint32_t battle_arena_index_address() {
 }
 // Last frame the speed-up ran in battle; the ">>" shows while it is recent.
 std::atomic<unsigned long long> g_battle_speed_seen_frame{0};
-// The overclock (q8) in effect before the speed-up raised it, or 0 when the
-// speed-up has not raised it.
-unsigned g_battle_speed_saved_overclock_q8 = 0;
+gsr::battle_speed_level::OverclockGuard g_battle_speed_overclock;
 
-// Two battle frames must finish inside one VBlank period. Otherwise the
-// VBlank handler commits a half-built second frame, seen as flicker with the
-// overclock at 1x. So while the speed-up runs, the guest CPU gets at least
-// kMinOverclock. The player's setting comes back when the battle ends or 2x
-// is turned off, unless they changed it meanwhile.
 void battle_speed_hold_overclock(bool hold) {
-    constexpr unsigned kQ8 = 256u;
-    const unsigned minimum = gsr::battle_speed::kMinOverclock * kQ8;
-    const unsigned current = runtime_get_overclock_factor_q8();
-    if (hold) {
-        if (g_battle_speed_saved_overclock_q8 == 0u && current < minimum) {
-            g_battle_speed_saved_overclock_q8 = current;
-            runtime_set_overclock_factor_q8(minimum);
-        }
-    } else if (g_battle_speed_saved_overclock_q8 != 0u) {
-        if (current == minimum)
-            runtime_set_overclock_factor_q8(g_battle_speed_saved_overclock_q8);
-        g_battle_speed_saved_overclock_q8 = 0u;
-    }
+    g_battle_speed_overclock.hold(hold, gsr::battle_speed::kMinOverclock);
 }
 
 // True while battle work paced by the display is running (the entry). 2x
@@ -297,13 +187,11 @@ bool battle_speed_display_paced() {
 // step (src/battle_speed.h).
 bool battle_speed_layer_switch_queued() {
     using namespace gsr::battle_speed;
-    std::uint32_t count = bus_read_u16(kVBlankQueueCount);
-    if (count > kVBlankQueueMax) count = kVBlankQueueMax;
-    for (std::uint32_t i = 0; i < count; ++i) {
-        const std::uint32_t entry = kVBlankQueueEntries + i * kVBlankQueueEntrySize;
-        if (bus_read_u32(entry + 4u) == kDispcnt) return true;
-    }
-    return false;
+    gba::GbaBus* bus = gbarecomp::active_bus();
+    if (!bus) return false;
+    return gsr::battle_speed_level::vblank_queue_has_dispcnt(
+        *bus, kVBlankQueueCount, kVBlankQueueEntries, kVBlankQueueMax,
+        kVBlankQueueEntrySize, kDispcnt);
 }
 
 }  // namespace
@@ -331,10 +219,8 @@ int battle_speed_wait_mask(std::uint32_t* out_value) {
     if (!battle_2x) {
         // Battle-only state: the per-line table restores and the HBlank DMA
         // latch belong to the battle's own drawing, never the field's.
-        g_battle_bg_front_index = -1;
-        g_battle_arena_front_index = -1;
-        g_battle_bg_pending_index = -1;
-        g_battle_arena_pending_index = -1;
+        g_battle_bg_guard.reset();
+        g_battle_arena_guard.reset();
         gba::g_hblank_dma_latch.store(false, std::memory_order_relaxed);
         gba::g_hblank_dma_cpu_write_wins.store(false, std::memory_order_relaxed);
     }
@@ -366,47 +252,9 @@ int battle_speed_wait_mask(std::uint32_t* out_value) {
     const std::uint32_t bg_index = battle_2x ? battle_bg_index_address() : 0u;
     const std::uint32_t arena_index =
         battle_2x ? battle_arena_index_address() : 0u;
-    if (!g_battle_skip_this_frame) {
-        // This wait halts. If the dropped pass's flip was put back and this
-        // pass did not flip again, first hand the game its own choice back,
-        // because that table is the complete one.
-        if (bg_index && g_battle_bg_pending_index >= 0 &&
-            bus_read_u8(bg_index) == g_battle_bg_restored_index) {
-            bus_write_u8(bg_index,
-                         static_cast<std::uint8_t>(g_battle_bg_pending_index));
-        }
-        if (arena_index && g_battle_arena_pending_index >= 0 &&
-            bus_read_u32(arena_index) ==
-                static_cast<std::uint32_t>(g_battle_arena_restored_index)) {
-            bus_write_u32(arena_index, static_cast<std::uint32_t>(
-                                           g_battle_arena_pending_index));
-        }
-        g_battle_bg_pending_index = -1;
-        g_battle_arena_pending_index = -1;
-        // The VBlank that follows scans out this index.
-        g_battle_bg_front_index =
-            bg_index ? static_cast<int>(bus_read_u8(bg_index)) : -1;
-        g_battle_arena_front_index =
-            arena_index ? static_cast<std::int64_t>(bus_read_u32(arena_index))
-                        : -1;
-        return 0;
-    }
-    if (bg_index && g_battle_bg_front_index >= 0 &&
-        bus_read_u8(bg_index) != g_battle_bg_front_index) {
-        g_battle_bg_pending_index = static_cast<int>(bus_read_u8(bg_index));
-        g_battle_bg_restored_index = g_battle_bg_front_index;
-        bus_write_u8(bg_index,
-                     static_cast<std::uint8_t>(g_battle_bg_front_index));
-    }
-    if (arena_index && g_battle_arena_front_index >= 0 &&
-        bus_read_u32(arena_index) !=
-            static_cast<std::uint32_t>(g_battle_arena_front_index)) {
-        g_battle_arena_pending_index =
-            static_cast<std::int64_t>(bus_read_u32(arena_index));
-        g_battle_arena_restored_index = g_battle_arena_front_index;
-        bus_write_u32(arena_index,
-                      static_cast<std::uint32_t>(g_battle_arena_front_index));
-    }
+    g_battle_bg_guard.on_wait(g_battle_skip_this_frame, bg_index, bus_read_u8, bus_write_u8);
+    g_battle_arena_guard.on_wait(g_battle_skip_this_frame, arena_index, bus_read_u32, bus_write_u32);
+    if (!g_battle_skip_this_frame) return 0;
     g_battle_halt_drop_armed = true;
     *out_value = kKeepFlagMask;
     return 1;
@@ -467,30 +315,9 @@ namespace {
 
 namespace gsr_runner {
 std::vector<gsr::qol_menu::Row> quality_of_life_rows() {
-    using namespace gsr::settings_page;
-    using gsr::qol::step;
-    std::vector<gsr::qol_menu::Row> rows;
-    rows.push_back({kRowLabels[kWalkSpeedRow], kRowHelp[kWalkSpeedRow],
-        [] { return std::string(kWalkingSpeedWords[walk_speed_index(runtime_get_mem_write_override_enabled())]); },
-        [](int direction) {
-            const int index = step(walk_speed_index(runtime_get_mem_write_override_enabled()), kWalkSpeedCount, direction);
-            runtime_set_mem_write_override_enabled(kWalkSpeedHalves[index]);
-        }});
-    rows.push_back({kRowLabels[kEncounterRow], kRowHelp[kEncounterRow],
-        [] { return std::string(kEncounterWords[g_encounter_rate.load()]); },
-        [](int direction) { g_encounter_rate.store(gsr::settings_labels::step_encounter(g_encounter_rate.load(), direction)); save_game_options(); }});
-    rows.push_back({kRowLabels[kScreenRow], kRowHelp[kScreenRow],
-        [] { return std::string(gbarecomp::kViewModeLabels[std::clamp(runtime_get_view_mode(), 0, gbarecomp::kViewModeCount - 1)]); },
-        [](int direction) { runtime_request_view_mode(step(runtime_get_view_mode(), gbarecomp::kViewModeCount, direction)); }});
-    rows.push_back(gsr::qol::aspect_row());
-    rows.push_back({kRowLabels[kNoSlowdownRow], kRowHelp[kNoSlowdownRow],
-        [] { return runtime_get_no_slowdown() ? "On" : "Off"; },
-        [](int) { runtime_request_no_slowdown(!runtime_get_no_slowdown()); }});
-    rows.push_back(gsr::field_psy::qol_row(kRowLabels[kFieldPsynergyRow], kRowHelp[kFieldPsynergyRow]));
-    rows.push_back(gsr::battle_speed_level::qol_row());
-    rows.push_back(gsr::battle_retarget::qol_row());
-    gsr::qol::append_switches(rows);
-    return rows;
+    return gsr::qol::build_standard_rows(
+        [] { return g_encounter_rate.load(); },
+        [](int v) { g_encounter_rate.store(v); save_game_options(); });
 }
 void install_quality_of_life() {
     static const gsr::qol::Game profile = {

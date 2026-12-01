@@ -20,9 +20,7 @@
 namespace gsr::custom_battle::tbs {
 namespace {
 
-// Measured, verified ROM; FACTS.md "Custom Battle Mode".
-//
-// The receptionist. She lives in the room code overlay rom_7fb4a8 at
+// The receptionist lives in the room code overlay rom_7fb4a8 at
 // 0x02008000. Her handler 0x02008B94 keeps text base 0x2930 in r6 (literal
 // 0x02008D48).
 //   1. Text 0x2935 "...Would you like to battle a monster?" is set with

@@ -824,7 +824,7 @@ if(GSR_BUILD_LOCAL_RUNNER)
     # (on Windows GoldenSunEngine.dll, run by GoldenSunRecomp.exe, below)
     # and the translated game code is GoldenSunGame.dll beside it, so a
     # release can ship the engine prebuilt and the player's PC builds only
-    # the DLL from their ROM (ROADMAP.md, "Player builder"). Windows joins
+    # the DLL from their ROM. Windows joins
     # the two when the game starts: the DLL exports the tables the engine
     # reads (GoldenSunGame.def, generated below) and the exe exports
     # everything the game code calls. It performs like the single LTO exe;
@@ -834,9 +834,8 @@ if(GSR_BUILD_LOCAL_RUNNER)
         # Windows: the engine is a plug-in, GoldenSunEngine.dll (target
         # GoldenSunRecomp, so the per-file object paths stay the same), run
         # by GoldenSunRecomp.exe, the small player program beside it (engine
-        # player_main.cpp). One window for both games (STATUS.md, "One
-        # program for both games"). Linux still builds the engine as the
-        # program itself.
+        # player_main.cpp), so both games share one player executable. Linux
+        # still builds the engine as the program itself.
         add_library(GoldenSunRecomp SHARED ${GSR_ENGINE_SOURCES}
             "${GBARECOMP_ROOT}/src/runtime/game_module.cpp")
         set_target_properties(GoldenSunRecomp PROPERTIES

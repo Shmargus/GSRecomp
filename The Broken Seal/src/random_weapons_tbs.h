@@ -2,7 +2,7 @@
 // shared_game/random_weapons.h and random_weapons_plan.h, one copy with The
 // Lost Age).
 //
-// Measured, verified ROMs (FACTS.md "Random Weapons"):
+// ROM table layout:
 // - Item records 0x0807B6A8 + id * 0x2C, ids 0..268 (269 and up are enemy text);
 //   51 weapons (type 1), byte-identical in all five ROMs (each revision's
 //   mapped table).

@@ -284,15 +284,15 @@ note = "Measured Germany counterpart; English evidence: rope coil: y > max skips
 
 [[conditional_branch_override]]
 addr = 0x080ea7f4
-note = "Measured Germany counterpart; English evidence: AGFE ROM Reveal range 0x080DD754: bge 0x080DD806 ends Reveal when r2 = dx*dx+dy*dy >= r1 = 0xE10 (movs #0xE1; lsls #4 at 0x080DD7EC/0x080DD7F0). State S = [0x0300006C], countdown S+0xCA6 measured 600 falling in F12 tla_rewind_0028. FACTS 2026-10-15."
+note = "Measured Germany counterpart; English evidence: AGFE ROM Reveal range 0x080DD754: bge 0x080DD806 ends Reveal when r2 = dx*dx+dy*dy >= r1 = 0xE10 (movs #0xE1; lsls #4 at 0x080DD7EC/0x080DD7F0). State S = [0x0300006C], countdown S+0xCA6 measured 600 falling in F12 tla_rewind_0028."
 
 [[conditional_branch_override]]
 addr = 0x0801410a
-note = "Measured Germany counterpart; English evidence: AGFE ROM depth-list insert 0x080140D8: cmp r1,#0xEF; bls 0x080140EA skips the clamp of key r1 to 0..239 (lists 0x02003010, bits 0x03001190). F12 tla_rewind_0026: six pillar/statue records all in list 239. FACTS 2026-10-15."
+note = "Measured Germany counterpart; English evidence: AGFE ROM depth-list insert 0x080140D8: cmp r1,#0xEF; bls 0x080140EA skips the clamp of key r1 to 0..239 (lists 0x02003010, bits 0x03001190). F12 tla_rewind_0026: six pillar/statue records all in list 239."
 
 [[conditional_branch_override]]
 addr = 0x0801415a
-note = "Measured Germany counterpart; English evidence: AGFE ROM depth-list insert 0x08014128: cmp r1,#0xFF; ble 0x08014132 skips the clamp of key r1 to 0..255 (same lists, literals 0x0801416C/0x08014170). FACTS 2026-10-15."
+note = "Measured Germany counterpart; English evidence: AGFE ROM depth-list insert 0x08014128: cmp r1,#0xFF; ble 0x08014132 skips the clamp of key r1 to 0..255 (same lists, literals 0x0801416C/0x08014170)."
 
 [[conditional_branch_override]]
 addr = 0x081c078e
@@ -356,15 +356,15 @@ note = "Measured Germany counterpart; English evidence: climb Up test: movs r0,#
 
 [[thumb_alu_immediate_override]]
 addr = 0x0804d3f6
-note = "Measured Germany counterpart; English evidence: AGFE ROM movs r3,#1 after frame wait 0x08013560 and ldr r2,[r6,#4]; A test exits at 0x0804D26C. Once-per-frame import UI polling, preserving music/game execution. FACTS 2026-10-11."
+note = "Measured Germany counterpart; English evidence: AGFE ROM movs r3,#1 after frame wait 0x08013560 and ldr r2,[r6,#4]; A test exits at 0x0804D26C. Once-per-frame import UI polling, preserving music/game execution."
 
 [[thumb_alu_immediate_override]]
 addr = 0x0804db56
-note = "Measured Germany counterpart; English evidence: AGFE ROM adds r0,r5,#0 after chooser cleanup 0x0804D118; prologue pushes 16+8 bytes and allocates 4, so saved r8=SP+4 and title return=SP+24. Rejoin measured common link importer 0x02008524 or question 0x020084B6. FACTS 2026-10-11."
+note = "Measured Germany counterpart; English evidence: AGFE ROM adds r0,r5,#0 after chooser cleanup 0x0804D118; prologue pushes 16+8 bytes and allocates 4, so saved r8=SP+4 and title return=SP+24. Rejoin measured common link importer 0x02008524 or question 0x020084B6."
 
 [[thumb_alu_immediate_override]]
 addr = 0x0804d7cc
-note = "Measured Germany counterpart; English evidence: AGFE ROM cmp r0,#0 in title routine 0x0804D5AC after save scan 0x080432A4 (r0 <0 handled at 0x0804D5B6); equal returns 0 = New Game at 0x0804D5C4 without the menu. Seamless mode compares r0 with itself once. FACTS 2026-10-15."
+note = "Measured Germany counterpart; English evidence: AGFE ROM cmp r0,#0 in title routine 0x0804D5AC after save scan 0x080432A4 (r0 <0 handled at 0x0804D5B6); equal returns 0 = New Game at 0x0804D5C4 without the menu. Seamless mode compares r0 with itself once."
 
 [[thumb_alu_immediate_override]]
 addr = 0x081c0772
@@ -500,11 +500,11 @@ note = "Measured Germany counterpart; English evidence: climb Down test: ldr r0,
 
 [[thumb_literal_override]]
 addr = 0x080381f8
-note = "Measured Germany counterpart; English evidence: AGFE veneer loads 0x0804D7FD from 0x080381FC; title overlay caller LR=0x020084DB. Starts file browser without bypassing chooser frame loop. FACTS 2026-10-11."
+note = "Measured Germany counterpart; English evidence: AGFE veneer loads 0x0804D7FD from 0x080381FC; title overlay caller LR=0x020084DB. Starts file browser without bypassing chooser frame loop."
 
 [[thumb_literal_override]]
 addr = 0x0804d3e6
-note = "Measured Germany counterpart; English evidence: AGFE ROM ldr r6,[pc,#0xAC] loads key block 0x03001150 from 0x0804D288. Native import UI uses real keys while original chooser reads measured no-keys ROM 0x080000AC. FACTS 2026-10-11."
+note = "Measured Germany counterpart; English evidence: AGFE ROM ldr r6,[pc,#0xAC] loads key block 0x03001150 from 0x0804D288. Native import UI uses real keys while original chooser reads measured no-keys ROM 0x080000AC."
 
 [[code_copy]]
 runtime_start = 0x03000100

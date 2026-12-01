@@ -1,7 +1,7 @@
 // Golden Sun: The Lost Age -- spell sparks past the console's canvas.
 //
-// The Broken Seal's skipped-spark capture, re-found
-// on this ROM (FACTS.md). Twelve battle spell routines (kLoops)
+// Same skipped-spark capture design as The Broken Seal, using TLA's addresses.
+// Twelve battle spell routines (kLoops)
 // move a particle record, then run bounds tests (x past the canvas, y < 0)
 // that jump straight to the instruction after the stamp call. A spark that
 // left the 128x128 canvas therefore keeps moving but is not drawn. Here the

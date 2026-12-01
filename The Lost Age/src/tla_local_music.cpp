@@ -3,8 +3,8 @@
 // of the game's songs (launcher cog, its first-run question, F1 > Audio).
 //
 // The Lost Age's m4a driver is a modified copy of Golden Sun 1's, so the
-// shared policy (engine/src/runtime/local_music_m4a.h) applies with this
-// ROM's own addresses (FACTS.md "Local music"):
+// shared policy (engine/src/runtime/local_music_m4a.h) applies with TLA's
+// ROM addresses:
 // - song table 0x081C4530, player table 0x081C44D0; music is player 1,
 //   info 0x02006A90, ten 0x50-byte tracks at 0x02006CE0 (literal pool at
 //   0x081C1FE4/0x081C1FE8; song table entries for BGM name player 1);
