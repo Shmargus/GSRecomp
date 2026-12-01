@@ -65,16 +65,22 @@ inline bool validate_rom(const fs::path& path, std::string* error,
     }
     const GameIdentity& other =
         std::string_view(game.header_code) == kGames[0].header_code ? kGames[1] : kGames[0];
+    const auto read_header_code = [](const fs::path& rom_path, char out[3]) {
+        std::ifstream file(rom_path, std::ios::binary);
+        return static_cast<bool>(file && file.seekg(0xAC) && file.read(out, 3));
+    };
+    const auto wrong_game_message = [&] {
+        return std::string("That is a ") + other.stem + " ROM.\n\nChoose your " + game.stem + " ROM.";
+    };
     if (any_rom) {
-        std::ifstream file(path, std::ios::binary);
         char code[3] = {};
-        if (!file || !file.seekg(0xAC) || !file.read(code, sizeof(code))) {
+        if (!read_header_code(path, code)) {
             *error = "The ROM could not be read.";
             return false;
         }
-        if (std::string_view(code, sizeof(code)) == game.header_code) return true;
-        *error = std::string_view(code, sizeof(code)) == other.header_code
-            ? std::string("That is a ") + other.stem + " ROM.\n\nChoose your " + game.stem + " ROM."
+        if (std::string_view(code, 3) == game.header_code) return true;
+        *error = std::string_view(code, 3) == other.header_code
+            ? wrong_game_message()
             : std::string("That is not a ") + game.stem + " ROM.";
         return false;
     }
@@ -84,15 +90,11 @@ inline bool validate_rom(const fs::path& path, std::string* error,
         return false;
     }
     if (!accepts_rom(game, actual)) {
-        bool is_other_game = accepts_rom(other, actual);
-        if (!is_other_game) {
-            std::ifstream file(path, std::ios::binary);
-            char code[3] = {};
-            is_other_game = file && file.seekg(0xAC) && file.read(code, sizeof(code)) &&
-                            std::string_view(code, sizeof(code)) == other.header_code;
-        }
+        char code[3] = {};
+        const bool is_other_game = accepts_rom(other, actual) ||
+            (read_header_code(path, code) && std::string_view(code, 3) == other.header_code);
         if (is_other_game) {
-            *error = std::string("That is a ") + other.stem + " ROM.\n\nChoose your " + game.stem + " ROM.";
+            *error = wrong_game_message();
             return false;
         }
         *error = std::string("That is not a supported ") + game.title +

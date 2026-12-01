@@ -344,8 +344,7 @@ done
 # includes every distinct #include line of the corpus, listed with -M.
 probe=$work/probe
 safe_remove "$probe"; mkdir -p "$probe"
-grep -rhE '^[[:space:]]*#[[:space:]]*include[[:space:]]*<' "$corpus" "$tla_corpus" --include='*.cpp' --include='*.h' \
-    | sed 's/^[[:space:]]*//' | sort -u > "$probe/all_includes.cpp"
+python3 "$root/scripts/release_include_lines.py" "$probe/all_includes.cpp" "$corpus" "$tla_corpus"
 cxxflags=(-O2 -g -DNDEBUG -std=c++20 -Og -g0 -DGBARECOMP_OUTLINE_BUS=1 -fPIC -fno-semantic-interposition)
 "$cxx" "${cxxflags[@]}" -I"$builder/engine/include" -M "$probe/all_includes.cpp" \
     | tr -d '\\' | tr ' ' '\n' | grep '^/usr/' | sort -u | while read -r h; do tc_copy "$h"; done

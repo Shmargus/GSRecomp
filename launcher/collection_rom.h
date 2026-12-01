@@ -338,19 +338,19 @@ inline bool prepare_rom(SDL_Window* window, const fs::path& collection, int choi
             if (!remembered.bad() && !text.empty() && rom_detail::validate(candidate, choice, any_rom, ignored, language)) selected = candidate;
         }
         if (remembered.is_open()) remembered.close();
+        const auto& game = gsr_launcher::kGames[choice];
         if (selected.empty() && !ask) {
-            const auto managed = managed_paths(root, choice == 0 ? "The Broken Seal" : "The Lost Age");
+            const auto managed = managed_paths(root, game.stem);
             std::string ignored;
             if (rom_detail::validate(managed.rom, choice, any_rom, ignored, language)) selected = managed.rom;
         }
         const bool picked = selected.empty();
         if (picked) {
-            const auto& game = gsr_launcher::kGames[choice];
-            const bool show_prompt = prompt_before_pick
 #ifdef __ANDROID__
-                || true
+            const bool show_prompt = true;
+#else
+            const bool show_prompt = prompt_before_pick;
 #endif
-                ;
             if (show_prompt) {
                 const std::string expected = "Golden Sun: " + std::string(game.stem) +
                                              " (" + game.rom_names[language] + ")";
@@ -375,7 +375,6 @@ inline bool prepare_rom(SDL_Window* window, const fs::path& collection, int choi
         // switches to it: its own ROM, saves and game build. The caller sees
         // the change in rom_language.
         if (picked) {
-            const auto& game = gsr_launcher::kGames[choice];
             std::string sha1;
             const int found = gsr_launcher::sha1_file(selected, &sha1) ? gsr_launcher::rom_revision_of(game, sha1) : -1;
             if (found >= 0 && found != language &&
@@ -385,7 +384,7 @@ inline bool prepare_rom(SDL_Window* window, const fs::path& collection, int choi
             }
         }
         ManagedFiles managed;
-        if (!import_selected_rom(root, selected, choice == 0 ? "The Broken Seal" : "The Lost Age", managed, error)) return false;
+        if (!import_selected_rom(root, selected, game.stem, managed, error)) return false;
         if (!rom_detail::validate(managed.rom, choice, any_rom, error, language)) return false;
         fs::create_directories(cache.parent_path());
         std::ofstream output(cache, std::ios::binary | std::ios::trunc);

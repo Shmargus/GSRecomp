@@ -8544,9 +8544,6 @@ int golden_sun_thumb_literal(std::uint32_t pc, std::uint32_t original,
         return 1;
     }
     if (pc == kSetupIconTableLiteralPc || pc == kRedrawIconTableLiteralPc) {
-        if (pc == kSetupIconTableLiteralPc) {
-            g_settings_open.store(false);
-        }
         if (original == kMessageSpeedIconTable) {
             g_blank_icons_pending =
                 pc == kSetupIconTableLiteralPc ? kSetupIconCount : 1u;
@@ -9014,7 +9011,6 @@ int main(int argc, char** argv) {
         g_history.clear();
         g_world_hold.forget();
         g_gpu_field_capture.reset();
-        g_settings_open.store(false);
         g_settings_screen_text = false;
         g_hard_prompt_open = false;
         g_seamless_phase = SeamlessPhase::Off;

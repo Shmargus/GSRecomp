@@ -202,6 +202,8 @@ uint32_t tla_menu_text_width(const std::string& text) {
 // does behind the game's own text.
 void tla_menu_draw_text(const std::string& text, int x, int y,
                         const std::function<void(int, int, uint8_t)>& put) {
+    tla_publish_menu_art();
+    if (!g_menu_art_loaded) return;
     for (const char c : tla_menu_label(text.c_str())) {
         const auto code = static_cast<unsigned char>(c);
         if (code < 0x20u) continue;
@@ -211,7 +213,7 @@ void tla_menu_draw_text(const std::string& text, int x, int y,
                 if (v == kTlaGlyphLetter || v == kTlaGlyphShadow) put(x + gx, y + gy, v);
             }
         }
-        x += static_cast<int>(tla_menu_text_width(std::string(1, c)));
+        x += g_menu_widths[code - 0x20u];
     }
 }
 

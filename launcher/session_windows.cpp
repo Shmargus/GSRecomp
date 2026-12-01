@@ -515,44 +515,28 @@ public:
 private:
     using EntryList = std::vector<std::wstring>;
 
+    static bool matches_entry(const std::wstring& entry, const std::wstring& name) {
+        const std::size_t equals = entry.find(L'=');
+        // Entries beginning with '=' are Windows' per-drive current-directory variables.
+        return equals != std::wstring::npos &&
+               equals != 0 &&
+               equals == name.size() &&
+               _wcsnicmp(entry.c_str(), name.c_str(), equals) == 0;
+    }
+
     EntryList::iterator find(const std::wstring& name) {
         return std::find_if(entries_.begin(), entries_.end(),
-                            [&name](const std::wstring& entry) {
-                                const std::size_t equals = entry.find(L'=');
-                                // Entries beginning with '=' are Windows'...
-                                // per-drive current-directory variables.
-                                return equals != std::wstring::npos &&
-                                       equals != 0 &&
-                                       equals == name.size() &&
-                                       _wcsnicmp(entry.c_str(), name.c_str(),
-                                                 equals) == 0;
-                            });
+                            [&name](const std::wstring& entry) { return matches_entry(entry, name); });
     }
 
     EntryList::const_iterator find(const std::wstring& name) const {
         return std::find_if(entries_.begin(), entries_.end(),
-                            [&name](const std::wstring& entry) {
-                                const std::size_t equals = entry.find(L'=');
-                                return equals != std::wstring::npos &&
-                                       equals != 0 &&
-                                       equals == name.size() &&
-                                       _wcsnicmp(entry.c_str(), name.c_str(),
-                                                 equals) == 0;
-                            });
+                            [&name](const std::wstring& entry) { return matches_entry(entry, name); });
     }
 
     void remove(const std::wstring& name) {
         entries_.erase(std::remove_if(entries_.begin(), entries_.end(),
-                                      [&name](const std::wstring& entry) {
-                                          const std::size_t equals =
-                                              entry.find(L'=');
-                                          return equals != std::wstring::npos &&
-                                                 equals != 0 &&
-                                                 equals == name.size() &&
-                                                 _wcsnicmp(entry.c_str(),
-                                                           name.c_str(),
-                                                           equals) == 0;
-                                      }),
+                                      [&name](const std::wstring& entry) { return matches_entry(entry, name); }),
                        entries_.end());
     }
 

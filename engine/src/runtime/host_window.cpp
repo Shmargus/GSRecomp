@@ -1940,46 +1940,23 @@ void HostWindow::present(const uint8_t* rgb888) {
                                      src, pixel_w, pixel_h, dst);
     };
     SDL_RenderClear(b->renderer);
-    if (!b->aspect_view_available && !b->expanded_view &&
-        !b->resize_driven_view) {
-        // Native 240x160: SDL's logical size scales this copy. A filter draws
-        // with raw GL in output pixels, so it is placed by the same layout.
-        int out_w = 0, out_h = 0;
-        SDL_GetRendererOutputSize(b->renderer, &out_w, &out_h);
-        float align_x = 0.5f, align_y = 0.5f;
-        touch_controls_screen_align(out_w, out_h, &align_x, &align_y);
-        const PresentationLayout layout = apply_screen_position(
-            compute_presentation_layout(
-                out_w, out_h, b->base_w, b->base_h,
-                b->integer_scale ? ScalingMode::IntegerLetterbox
-                                 : ScalingMode::AspectFill),
-            out_w, out_h, align_x, align_y);
-        if (out_w > 0 && out_h > 0 && layout.width > 0 && layout.height > 0) {
-            touch_controls_set_screen_rect(
-                static_cast<float>(layout.x) / static_cast<float>(out_w),
-                static_cast<float>(layout.y) / static_cast<float>(out_h),
-                static_cast<float>(layout.width) / static_cast<float>(out_w),
-                static_cast<float>(layout.height) / static_cast<float>(out_h));
-        }
-        const SDL_Rect whole = {0, 0, b->base_w, b->base_h};
-        const SDL_Rect destination = {
-            layout.x, layout.y, layout.width, layout.height};
-        bool filtered = false;
-        if (card_filter != ScreenFilter::Off) {
-            filtered = layout.width > 0 && layout.height > 0 &&
-                       draw_filtered(whole, b->base_w, b->base_h, destination);
-        }
-        if (!filtered && direct) {
-            // The texture is drawn in output pixels by the same layout.
-            filtered = layout.width > 0 && layout.height > 0 &&
-                gbarecomp::gpu_present_draw(b->renderer, *direct, whole, destination,
-                                            direct_blend);
-        }
-        if (!filtered)
-            SDL_RenderCopy(b->renderer, frame_texture, nullptr, nullptr);
+    const bool native_logical = !b->aspect_view_available && !b->expanded_view &&
+                                !b->resize_driven_view;
+    int drawable_w = 0, drawable_h = 0;
+    int shown_w = b->base_w;
+    int filter_w = b->base_w, filter_h = b->base_h;
+    SDL_Rect source = {0, 0, b->base_w, b->base_h};
+    SDL_Rect direct_source = source;
+    PresentationLayout base_layout{};
+    if (native_logical) {
+        // Native 240x160: SDL's logical size scales the plain copy. A filter or
+        // direct present draws with raw GL in output pixels, using the same layout.
+        SDL_GetRendererOutputSize(b->renderer, &drawable_w, &drawable_h);
+        base_layout = compute_presentation_layout(
+            drawable_w, drawable_h, b->base_w, b->base_h,
+            b->integer_scale ? ScalingMode::IntegerLetterbox
+                             : ScalingMode::AspectFill);
     } else {
-        int drawable_w = 0;
-        int drawable_h = 0;
         // Preserve the established renderer-output path for fixed-width
         // extended views (including MMZ). Resize-driven view uses the same
         // live client dimensions that selected its logical width, so the
@@ -1997,47 +1974,54 @@ void HostWindow::present(const uint8_t* rgb888) {
         // explicit destination rect, so it never goes through
         // SDL_RenderSetLogicalSize and SDL_RenderSetIntegerScale cannot reach
         // it.
-        const int shown_w = shown_width(b, frame_w, frame_h);
+        shown_w = shown_width(b, frame_w, frame_h);
+        filter_w = shown_width(b, b->base_w, b->base_h);
+        source = {(frame_w - shown_w) / 2, 0, shown_w, frame_h};
+        direct_source = shown_w < frame_w ? source : SDL_Rect{0, 0, frame_w, frame_h};
         const bool sharp_fill = b->aspect_view_available && b->widescreen &&
                                 b->aspect == ViewAspectMinimalSharpPixels;
-        float align_x = 0.5f, align_y = 0.5f;
-        touch_controls_screen_align(drawable_w, drawable_h, &align_x, &align_y);
-        const PresentationLayout layout = apply_screen_position(
-            sharp_fill
-                ? compute_minimal_sharp_layout(drawable_w, drawable_h,
-                                               b->base_w, b->base_h)
-                : compute_presentation_layout(
-                    drawable_w, drawable_h, shown_w, frame_h,
-                    b->integer_scale ? ScalingMode::IntegerLetterbox
-                                     : (b->aspect_view_available
-                                        ? ScalingMode::RoundedAspectFit : ScalingMode::AspectFill)),
-            drawable_w, drawable_h, align_x, align_y);
-        if (layout.width > 0 && layout.height > 0) {
-            if (drawable_w > 0 && drawable_h > 0) {
-                touch_controls_set_screen_rect(
-                    static_cast<float>(layout.x) / static_cast<float>(drawable_w),
-                    static_cast<float>(layout.y) / static_cast<float>(drawable_h),
-                    static_cast<float>(layout.width) / static_cast<float>(drawable_w),
-                    static_cast<float>(layout.height) / static_cast<float>(drawable_h));
+        base_layout = sharp_fill
+            ? compute_minimal_sharp_layout(drawable_w, drawable_h,
+                                           b->base_w, b->base_h)
+            : compute_presentation_layout(
+                drawable_w, drawable_h, shown_w, frame_h,
+                b->integer_scale ? ScalingMode::IntegerLetterbox
+                                 : (b->aspect_view_available
+                                    ? ScalingMode::RoundedAspectFit : ScalingMode::AspectFill));
+    }
+    float align_x = 0.5f, align_y = 0.5f;
+    touch_controls_screen_align(drawable_w, drawable_h, &align_x, &align_y);
+    const PresentationLayout layout = apply_screen_position(
+        base_layout, drawable_w, drawable_h, align_x, align_y);
+    const bool valid_layout = layout.width > 0 && layout.height > 0;
+    if (valid_layout && drawable_w > 0 && drawable_h > 0) {
+        touch_controls_set_screen_rect(
+            static_cast<float>(layout.x) / static_cast<float>(drawable_w),
+            static_cast<float>(layout.y) / static_cast<float>(drawable_h),
+            static_cast<float>(layout.width) / static_cast<float>(drawable_w),
+            static_cast<float>(layout.height) / static_cast<float>(drawable_h));
+    }
+    const SDL_Rect destination = {layout.x, layout.y, layout.width, layout.height};
+    const bool filtered = valid_layout &&
+        draw_filtered(source, filter_w, filter_h, destination);
+    const bool drawn_direct = !filtered && valid_layout && direct &&
+        gbarecomp::gpu_present_draw(b->renderer, *direct, direct_source,
+                                    destination, direct_blend);
+    if (!filtered && !drawn_direct) {
+        if (native_logical) {
+            const bool centered = std::abs(align_x - 0.5f) < 1e-4f &&
+                                  std::abs(align_y - 0.5f) < 1e-4f;
+            if (centered || !valid_layout) {
+                SDL_RenderCopy(b->renderer, frame_texture, nullptr, nullptr);
+            } else {
+                SDL_RenderSetLogicalSize(b->renderer, 0, 0);
+                SDL_RenderCopy(b->renderer, frame_texture, nullptr, &destination);
+                restore_logical_size(b);
             }
-            const SDL_Rect destination = {
-                layout.x, layout.y, layout.width, layout.height};
-            const SDL_Rect source = {(frame_w - shown_w) / 2, 0, shown_w,
-                                     frame_h};
-            // Test-only screen filter; falls back to the plain copy below
-            // whenever it cannot draw.
-            const bool filtered = draw_filtered(
-                source, shown_width(b, b->base_w, b->base_h), b->base_h, destination);
-            const bool drawn_direct = !filtered && direct &&
-                gbarecomp::gpu_present_draw(
-                    b->renderer, *direct,
-                    shown_w < frame_w ? source : SDL_Rect{0, 0, frame_w, frame_h},
-                    destination, direct_blend);
+        } else if (valid_layout) {
             // 3:2 copies the whole texture, exactly as before 4:3 existed.
-            if (!filtered && !drawn_direct)
-                SDL_RenderCopy(b->renderer, frame_texture,
-                               shown_w < frame_w ? &source : nullptr,
-                               &destination);
+            SDL_RenderCopy(b->renderer, frame_texture,
+                           shown_w < frame_w ? &source : nullptr, &destination);
         }
     }
     draw_screen_veil(b->renderer);
@@ -2910,34 +2894,37 @@ namespace {
 bool write_keybinds_ini(const std::string& dir, const SDL_Scancode* bind_sc,
                         const int* pad_bind, const int* pad_bind_alt) {
     const std::string path = dir + "/keybinds.ini";
-    std::FILE* f = std::fopen(path.c_str(), "wb");
-    if (!f) return false;
-    std::fprintf(f,
+    std::string text =
         "; Written by the in-game config menu (default F1).\n"
         "; Generic recomp-ui keybind format: SDL scancode names.\n"
-        "[player1]\n");
+        "[player1]\n";
     for (const auto& bk : kBindKeys) {
         SDL_Scancode sc = bind_sc[bk.bit];
         const char* name = (sc == SDL_SCANCODE_UNKNOWN)
             ? "None" : SDL_GetScancodeName(sc);
         if (!name || !*name) name = "None";
-        std::fprintf(f, "%s=%s\n", bk.name, name);
+        text += bk.name;
+        text += '=';
+        text += name;
+        text += '\n';
     }
     for (int slot = 0; slot < 2; ++slot) {
         const int* bindings = slot == 0 ? pad_bind : pad_bind_alt;
-        std::fprintf(f, "\n[%s]\n", slot == 0 ? "player1_pad" : "player1_pad_alt");
+        text += '\n';
+        text += slot == 0 ? "[player1_pad]\n" : "[player1_pad_alt]\n";
         for (const auto& pk : kPadKeys) {
             const int pb = bindings[pk.bit];
-            const char* name = (pb < 0) ? nullptr
-                : pad_synth_name(pb);
+            const char* name = (pb < 0) ? nullptr : pad_synth_name(pb);
             if (pb >= 0 && !name)
                 name = SDL_GameControllerGetStringForButton(
                     static_cast<SDL_GameControllerButton>(pb));
-            std::fprintf(f, "%s=%s\n", pk.name, (name && *name) ? name : "None");
+            text += pk.name;
+            text += '=';
+            text += (name && *name) ? name : "None";
+            text += '\n';
         }
     }
-    std::fclose(f);
-    return true;
+    return gba::replace_file(path, text.data(), text.size(), nullptr);
 }
 
 // config.ini as lines (no line endings); empty when the file is absent.
@@ -2958,12 +2945,12 @@ std::vector<std::string> read_ini_lines(const std::string& path) {
 
 bool write_ini_lines(const std::string& path,
                      const std::vector<std::string>& lines) {
-    std::FILE* out = std::fopen(path.c_str(), "wb");
-    if (!out) return false;
-    bool ok = true;
-    for (const std::string& line : lines)
-        if (std::fprintf(out, "%s\n", line.c_str()) < 0) ok = false;
-    return std::fclose(out) == 0 && ok;
+    std::string text;
+    for (const std::string& line : lines) {
+        text += line;
+        text += '\n';
+    }
+    return gba::replace_file(path, text.data(), text.size(), nullptr);
 }
 
 // Replace the keys of one named INI section in place, appending any of
@@ -3126,9 +3113,7 @@ bool write_video_ini(const Backend* b) {
     }
     rewrite_ini_section(lines, "Video", names.data(), values.data(),
                         static_cast<int>(names.size()));
-    std::string text;
-    for (const auto& line : lines) text += line + '\n';
-    return gba::replace_file(path, text.data(), text.size(), nullptr);
+    return write_ini_lines(path, lines);
 }
 
 void persist_video(Backend* b) {
@@ -3267,69 +3252,63 @@ bool write_cheats_ini(const std::string& dir, bool infinite_hp,
     const std::string path = dir + "/config.ini";
     std::vector<std::string> lines = read_ini_lines(path);
 
-    bool in_section = false;
-    bool seen_section = false;
-    bool wrote_hp = false;
-    bool wrote_pp = false;
-    bool wrote_player_speed = false;
-    std::size_t section_end = 0;
-    for (std::size_t i = 0; i < lines.size(); ++i) {
-        std::string t = lines[i];
+    // Migrate legacy PlayerWalkRun2x inside [Cheats]: rename the first one to
+    // PlayerWalkRunSpeedMultiplier if the new key is absent, and drop any
+    // remaining legacy lines without leaving blank lines.
+    bool in_cheats = false;
+    bool has_new_speed = false;
+    for (const std::string& t : lines) {
         const std::size_t a = t.find_first_not_of(" \t");
         if (a == std::string::npos) continue;
         if (t[a] == '[') {
-            in_section = SDL_strncasecmp(t.c_str() + a, "[Cheats]", 8) == 0;
-            if (in_section) { seen_section = true; section_end = i + 1; }
+            in_cheats = SDL_strncasecmp(t.c_str() + a, "[Cheats]", 8) == 0;
             continue;
         }
-        if (!in_section || t[a] == ';' || t[a] == '#') continue;
-        section_end = i + 1;
+        if (!in_cheats || t[a] == ';' || t[a] == '#') continue;
         const std::size_t eq = t.find('=');
         if (eq == std::string::npos) continue;
         std::string key = t.substr(a, eq - a);
-        while (!key.empty() && (key.back() == ' ' || key.back() == '\t'))
-            key.pop_back();
-        if (SDL_strcasecmp(key.c_str(), "InfiniteHP") == 0) {
-            lines[i] = std::string("InfiniteHP=") +
-                       (infinite_hp ? "true" : "false");
-            wrote_hp = true;
-        } else if (SDL_strcasecmp(key.c_str(), "InfinitePP") == 0) {
-            lines[i] = std::string("InfinitePP=") +
-                       (infinite_pp ? "true" : "false");
-            wrote_pp = true;
-        } else if (SDL_strcasecmp(
-                       key.c_str(), "PlayerWalkRunSpeedMultiplier") == 0 ||
-                   SDL_strcasecmp(key.c_str(), "PlayerWalkRun2x") == 0) {
-            if (!wrote_player_speed) {
-                lines[i] = std::string("PlayerWalkRunSpeedMultiplier=") +
-                    player_walk_run_speed_persisted_value(
-                        player_speed_multiplier);
-                wrote_player_speed = true;
-            } else {
-                lines[i].clear();
+        while (!key.empty() && (key.back() == ' ' || key.back() == '\t')) key.pop_back();
+        if (SDL_strcasecmp(key.c_str(), "PlayerWalkRunSpeedMultiplier") == 0)
+            has_new_speed = true;
+    }
+    in_cheats = false;
+    std::vector<std::string> cleaned;
+    cleaned.reserve(lines.size());
+    for (std::string& t : lines) {
+        const std::size_t a = t.find_first_not_of(" \t");
+        if (a != std::string::npos && t[a] == '[') {
+            in_cheats = SDL_strncasecmp(t.c_str() + a, "[Cheats]", 8) == 0;
+            cleaned.push_back(std::move(t));
+            continue;
+        }
+        if (in_cheats && a != std::string::npos && t[a] != ';' && t[a] != '#') {
+            const std::size_t eq = t.find('=');
+            if (eq != std::string::npos) {
+                std::string key = t.substr(a, eq - a);
+                while (!key.empty() && (key.back() == ' ' || key.back() == '\t')) key.pop_back();
+                if (SDL_strcasecmp(key.c_str(), "PlayerWalkRun2x") == 0) {
+                    if (!has_new_speed) {
+                        cleaned.push_back("PlayerWalkRunSpeedMultiplier=");
+                        has_new_speed = true;
+                    }
+                    continue;
+                }
             }
         }
+        cleaned.push_back(std::move(t));
     }
 
-    std::vector<std::string> add;
-    if (!seen_section) { add.push_back(""); add.push_back("[Cheats]"); }
-    if (!wrote_hp)
-        add.push_back(std::string("InfiniteHP=") +
-                      (infinite_hp ? "true" : "false"));
-    if (!wrote_pp)
-        add.push_back(std::string("InfinitePP=") +
-                      (infinite_pp ? "true" : "false"));
-    if (!wrote_player_speed)
-        add.push_back(std::string("PlayerWalkRunSpeedMultiplier=") +
-                      player_walk_run_speed_persisted_value(
-                          player_speed_multiplier));
-    if (!add.empty()) {
-        const std::size_t at = seen_section ? section_end : lines.size();
-        lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(at),
-                     add.begin(), add.end());
-    }
-
-    return write_ini_lines(path, lines);
+    static const char* const kNames[] = {
+        "InfiniteHP", "InfinitePP", "PlayerWalkRunSpeedMultiplier"
+    };
+    const std::string values[] = {
+        infinite_hp ? "true" : "false",
+        infinite_pp ? "true" : "false",
+        player_walk_run_speed_persisted_value(player_speed_multiplier)
+    };
+    rewrite_ini_section(cleaned, "Cheats", kNames, values, int(std::size(kNames)));
+    return write_ini_lines(path, cleaned);
 }
 
 // Update only [Audio], preserving launcher settings and unknown sections.
@@ -3341,10 +3320,7 @@ bool write_audio_ini(const std::string& dir, int volume, bool mute) {
     const std::string values[] = {std::to_string(volume),
                                   mute ? "true" : "false"};
     rewrite_ini_section(lines, "Audio", kNames, values, 2);
-
-    std::string text;
-    for (const auto& line : lines) text += line + '\n';
-    return gba::replace_file(path, text.data(), text.size(), nullptr);
+    return write_ini_lines(path, lines);
 }
 
 // Write [Audio] when it differs from what config.ini last recorded.

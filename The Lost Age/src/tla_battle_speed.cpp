@@ -87,30 +87,17 @@ constexpr unsigned kMinOverclock = 10u;
 bool g_was_casting = false;
 bool g_select_held = false;
 bool g_was_in_battle = false;
-int64_t g_arena_front = -1;
-int64_t g_arena_pending = -1;
-int64_t g_arena_restored = -1;
+gsr::battle_speed_level::IndexGuard<uint32_t> g_arena_guard;
 bool g_skip_this_pass = false;
 int g_skipped_run = 0;  // passes in a row that fell through
 bool g_drop_armed = false;
 std::atomic<unsigned long long> g_seen_frame{0};
-unsigned g_saved_overclock_q8 = 0;
+gsr::battle_speed_level::OverclockGuard g_overclock_guard;
 
 gba::GbaBus* bus() { return gbarecomp::active_bus(); }
 
 void hold_overclock(bool hold) {
-    constexpr unsigned kQ8 = 256u;
-    const unsigned minimum = kMinOverclock * kQ8;
-    const unsigned current = runtime_get_overclock_factor_q8();
-    if (hold) {
-        if (g_saved_overclock_q8 == 0u && current < minimum) {
-            g_saved_overclock_q8 = current;
-            runtime_set_overclock_factor_q8(minimum);
-        }
-    } else if (g_saved_overclock_q8 != 0u) {
-        if (current == minimum) runtime_set_overclock_factor_q8(g_saved_overclock_q8);
-        g_saved_overclock_q8 = 0u;
-    }
+    g_overclock_guard.hold(hold, kMinOverclock);
 }
 
 // Arena BG2CNT line tables (FACTS.md "Battle speed-up"). [0x03000028] points
@@ -131,26 +118,10 @@ uint32_t arena_index_address(gba::GbaBus* b) {
 }
 
 void keep_arena_table(gba::GbaBus* b) {
-    const uint32_t index = arena_index_address(b);
-    if (!index) {
-        g_arena_front = g_arena_pending = -1;
-        return;
-    }
-    if (!g_skip_this_pass) {
-        // This wait halts; the VBlank that follows scans out this index.
-        if (g_arena_pending >= 0 &&
-            b->read32(index) == static_cast<uint32_t>(g_arena_restored))
-            b->write32(index, static_cast<uint32_t>(g_arena_pending));
-        g_arena_pending = -1;
-        g_arena_front = b->read32(index);
-        return;
-    }
-    if (g_arena_front >= 0 &&
-        b->read32(index) != static_cast<uint32_t>(g_arena_front)) {
-        g_arena_pending = b->read32(index);
-        g_arena_restored = g_arena_front;
-        b->write32(index, static_cast<uint32_t>(g_arena_front));
-    }
+    g_arena_guard.on_wait(
+        g_skip_this_pass, arena_index_address(b),
+        [b](uint32_t addr) { return b->read32(addr); },
+        [b](uint32_t addr, uint32_t v) { b->write32(addr, v); });
 }
 
 // The OAM flush reloc_18b4 (ROM 0x080018B4) does the following:
@@ -235,12 +206,9 @@ constexpr uint32_t kVBlankQueueMax = 32u;
 constexpr uint32_t kDispcnt = 0x04000000u;
 
 bool layer_switch_queued(gba::GbaBus* b) {
-    uint32_t count = b->read16(kVBlankQueueCount);
-    if (count > kVBlankQueueMax) count = kVBlankQueueMax;
-    for (uint32_t i = 0; i < count; ++i)
-        if (b->read32(kVBlankQueueEntries + i * kVBlankQueueEntrySize + 4u) == kDispcnt)
-            return true;
-    return false;
+    return gsr::battle_speed_level::vblank_queue_has_dispcnt(
+        *b, kVBlankQueueCount, kVBlankQueueEntries, kVBlankQueueMax,
+        kVBlankQueueEntrySize, kDispcnt);
 }
 
 // Once per frame wait: reads Select and decides whether this pass skips.
@@ -271,7 +239,7 @@ void decide_pass() {
     }
     gba::g_hblank_dma_latch.store(battle_2x, std::memory_order_relaxed);
     gba::g_hblank_dma_cpu_write_wins.store(battle_2x, std::memory_order_relaxed);
-    if (!battle_2x) g_arena_front = g_arena_pending = -1;
+    if (!battle_2x) g_arena_guard.reset();
     if (!battle_2x && !field_2x) {
         g_skip_this_pass = false;
         g_skipped_run = 0;

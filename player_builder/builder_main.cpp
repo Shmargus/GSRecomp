@@ -74,6 +74,7 @@
 #include "../launcher/build_resources.h"
 #ifdef _WIN32
 #include "bundled_toolchain.h"
+#include "../launcher/windows_command_line.h"
 #endif
 
 namespace fs = std::filesystem;
@@ -239,19 +240,7 @@ std::wstring widen(const std::string& s) {
 }
 
 std::wstring quote(const std::wstring& a) {
-    if (!a.empty() && a.find_first_of(L" \t\"") == std::wstring::npos) return a;
-    std::wstring q = L"\"";
-    std::size_t backslashes = 0;
-    for (wchar_t c : a) {
-        if (c == L'\\') { ++backslashes; continue; }
-        if (c == L'"') { q.append(backslashes * 2 + 1, L'\\'); q.push_back(L'"'); backslashes = 0; continue; }
-        q.append(backslashes, L'\\');
-        backslashes = 0;
-        q.push_back(c);
-    }
-    q.append(backslashes * 2, L'\\');
-    q.push_back(L'"');
-    return q;
+    return gsr::quote_windows_command_arg(a);
 }
 
 // Environment for child processes: this one's, with PATH replaced so the

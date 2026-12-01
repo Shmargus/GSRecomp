@@ -5,101 +5,31 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <cstdint>
-#include <cstdlib>
 #include <cstdio>
 #include <cstring>
-#include <deque>
-#include <filesystem>
-#include <map>
-#include <tuple>
 #include <string>
-#include <system_error>
-#include <unordered_map>
 #include <vector>
 
-#include "crc32.h"
-#include "env_flag.h"
-#include "game_exit.h"
-#include <memory>
-#include "frame_capture.h"
-#include "frame_history.h"
-#include "texture_readback_queue.h"
-#include "crash_handler.h"
-#include "game_ram_layout.h"
-#include "map_recorder.h"
-#include "obj_recorder.h"
-#include "battle_view.h"
-#include "field_scene.h"
-#include "obj_y_continuity.h"
-#include "effect_capture.h"
-#include "unpacker_catch.h"
-#include "../../shared_game/unpacker_guard.h"
-#include "field_scene_renderer.h"
-#include "intro_music.h"
-#include "world_map_source.h"
-#include "rain_margins.h"
-#include "tile_ring_redraw.h"
 #include "cheat_menu.h"
-#include "trackers_tbs.h"
 #include "hard_mode.h"
-#include "../../shared_game/custom_battle.h"
-#include "../../shared_game/custom_battle_panel.h"
 #include "custom_battle_tbs.h"
-#include "retreat_travel_tbs.h"
-#include "radial_psynergy_tbs.h"
 #include "random_psynergy_tbs.h"
 #include "random_djinn_tbs.h"
 #include "random_weapons_tbs.h"
 #include "treasure_randomizer_tbs.h"
-#include "../../shared_game/run_code.h"
 #include "../../shared_game/code_box.h"
 #include "../../shared_game/new_game_flow.h"
-#include "../../shared_game/held_palette_effect.h"
+#include "../../shared_game/new_game_flow_paint.h"
+#include "../../shared_game/reward_cheats.h"
 #include "host_config_ui.h"
-#include "seamless_mode.h"
-#include "save_files_tbs.h"
-#include "gpu_surface.h"
-#include "view_config.h"
-#include "gba_bus.h"
 #include "gba_ppu.h"
-#include "gba_vram_trace.h"
-#include "recompiled.h"
-#include "relocatable_identity.h"
-#include "relocatable_writer_policy.h"
-#include "player_speed_cheat.h"
-#include "walk_through_walls.h"
-#include "developer_session.h"
-#include "text_speed_cheat.h"
 #include "settings_page.h"
-#include "../../shared_game/settings_help.h"
 #include "battle_speed.h"
-#include "../../shared_game/enemy_hp_bar.h"
-#include "../../shared_game/field_character.h"
 #include "../../shared_game/challenge_mode.h"
-#include "../../shared_game/spanish_menu.h"
-#include "../../shared_game/menu_text.h"
-#include "../../shared_game/italian_menu.h"
-#include "../../shared_game/french_menu.h"
-#include "../../shared_game/german_menu.h"
-#include "obj_placements.h"
 #include "runtime.h"
-#include "memory_snapshot.h"
-#include "runtime_bus_bridge.h"
 #include "runtime_arm.h"
-#include "arm_cpu_bridge.h"
-#include "arm_decode.h"
-#include "interpreter.h"
-#include "thumb_decode.h"
-#include "overlay_loader.h"
-#include "self_heal.h"
-#include "sha1.h"
-#include "widescreen_policy.h"
-#include "field_game_profile.h"
-#include "rom_version.h"
 #include "runner_shared.h"
-#include "../../shared_game/quality_of_life.h"
 
 namespace {
 using namespace gsr_runner;
@@ -575,107 +505,48 @@ namespace {
 // window.
 void paint_new_game_flow(std::uint8_t* rgb, std::uint32_t width, std::uint32_t height) {
     using namespace gsr::cheat_menu;
-    namespace rc = gsr::run_code;
-    constexpr int kTileX = 1, kTiles = 28;
-    constexpr int kInnerWidth = (kTiles - 2) * 8;
-    // Scrolling: the start of the text shows for kHoldFrames, then it moves
-    // one pixel every kStepFrames, coming round again after a kGap gap.
-    // TODO-EVIDENCE: starting values, not measured for reading comfort.
-    constexpr unsigned long long kHoldFrames = 60, kStepFrames = 2;
-    constexpr int kGap = 48;
+    if (!g_settings_font_loaded.load(std::memory_order_acquire)) return;
     const unsigned long long now = runtime_current_frame();
     const unsigned long long since = now >= g_check_row_since ? now - g_check_row_since : 0;
-    const gsr::new_game::View view = g_flow.view();
-    const std::string help = view.entry ? settings_text("A types, B erases, Start is OK.")
-        : view.cursor < static_cast<int>(view.rows.size()) ? view.rows[static_cast<std::size_t>(view.cursor)].help
-                                                         : std::string();
-
-    menu_window_paint(rgb, width, height, kTileX, 0, kTiles, 3,
-                      [&](auto& draw_text, auto& text_width, int inner_x,
-                          int inner_y, auto&) {
-        const int w = text_width(help);
-        if (w <= kInnerWidth) {
-            draw_text(help, inner_x + (kInnerWidth - w) / 2, inner_y);
-            return;
-        }
-        const int offset = since <= kHoldFrames ? 0
-            : static_cast<int>(((since - kHoldFrames) / kStepFrames) %
-                               static_cast<unsigned long long>(w + kGap));
-        const int left = inner_x, right = inner_x + kInnerWidth;
-        draw_text(help, left - offset, inner_y, left, right);
-        draw_text(help, left - offset + w + kGap, inner_y, left, right);
-    });
-
-    menu_window_paint(rgb, width, height, kTileX, kWindowTileY, kTiles, kWindowRows + 3,
-                      [&](auto& draw_text, auto& text_width, int inner_x,
-                          int inner_y, auto&) {
-        const auto centred = [&](const std::string& text, int y) {
-            draw_text(text, inner_x + (kInnerWidth - text_width(text)) / 2, inner_y + y);
-        };
-        if (view.entry) {
-            // Title (or the refusal), the typed code, four rows of eight
-            // symbols, the three actions; ">" marks the cursor.
-            const auto& e = *view.entry;
-            centred(settings_text(e.invalid ? "Not a valid seed." : "Type a seed"), 0);
-            centred(e.shown(), 16);
-            const int column_width = kInnerWidth / rc::kColumns;
-            for (int row = 0; row < rc::kGridRows; ++row)
-                for (int column = 0; column < rc::kColumns; ++column) {
-                    const int x = inner_x + column * column_width + column_width / 2;
-                    const int y = inner_y + 36 + row * 14;
-                    const std::string symbol(1, rc::kAlphabet[row * rc::kColumns + column]);
-                    if (e.row == row && e.column == column) draw_text(">", x - 8, y);
-                    draw_text(symbol, x - text_width(symbol) / 2 + 1, y);
+    const auto put = window_pixel_painter(rgb, width, height);
+    auto pixel_of = [&](unsigned char code, int gx, int gy) {
+        const std::uint8_t b = g_settings_font.tiles[code * 32u + gy * 4 + gx / 2];
+        return static_cast<std::uint8_t>((b >> (4 * (gx & 1))) & 0xFu);
+    };
+    auto draw_text = [&](const std::string& text, int x, int y, int clip_left, int clip_right) {
+        for (const char c : text) {
+            const auto code = static_cast<unsigned char>(c);
+            if (code < 0x20u) continue;
+            for (int gy = 0; gy < 8; ++gy) {
+                for (int gx = 0; gx < 8; ++gx) {
+                    const std::uint8_t v = pixel_of(code, gx, gy);
+                    if (x + gx < clip_left || x + gx >= clip_right) continue;
+                    if (v == gsr::settings_page::kGlyphLetter ||
+                        v == gsr::settings_page::kGlyphShadow)
+                        put(x + gx, y + gy, v);
                 }
-            const int action_width = kInnerWidth / rc::kActions;
-            for (int i = 0; i < rc::kActions; ++i) {
-                const std::string label = settings_text(rc::kActionLabels[i]);
-                const int x = inner_x + i * action_width + (action_width - text_width(label)) / 2;
-                if (e.row == rc::kGridRows && e.column == i) draw_text(">", x - 8, inner_y + 100);
-                draw_text(label, x, inner_y + 100);
             }
-            return;
+            x += g_settings_font.widths[code - 0x20u];
         }
-        const auto paint = window_pixel_painter(rgb, width, height);
-        // A 7x7 box in the letters' colour with their shadow below-right;
-        // ticked, a 3x3 block fills its middle; locked, in the shadow colour.
-        const auto checkbox = [&](int x, int y, bool ticked, bool locked) {
-            using gsr::settings_page::kGlyphLetter;
-            using gsr::settings_page::kGlyphShadow;
-            const auto ink = locked ? kGlyphShadow : kGlyphLetter;
-            for (int i = 0; i < 7; ++i) {
-                paint(x + i + 1, y + 7, kGlyphShadow);
-                paint(x + 7, y + i + 1, kGlyphShadow);
-            }
-            for (int i = 0; i < 7; ++i) {
-                paint(x + i, y, ink);
-                paint(x + i, y + 6, ink);
-                paint(x, y + i, ink);
-                paint(x + 6, y + i, ink);
-            }
-            if (ticked)
-                for (int dy = 2; dy < 5; ++dy)
-                    for (int dx = 2; dx < 5; ++dx) paint(x + dx, y + dy, ink);
-        };
-        centred(view.title, 0);
-        int first = 18;
-        if (!view.subtitle.empty()) {
-            centred(view.subtitle, 12);
-            first = 30;
+    };
+    auto text_width = [&](const std::string& text) {
+        int total = 0;
+        for (const char c : text) {
+            const auto code = static_cast<unsigned char>(c);
+            if (code >= 0x20u) total += g_settings_font.widths[code - 0x20u];
         }
-        constexpr int kPitch = 12, kGapY = 4;
-        for (int row = 0; row < static_cast<int>(view.rows.size()); ++row) {
-            const auto& r = view.rows[static_cast<std::size_t>(row)];
-            const int y = inner_y + first + row * kPitch + (view.gap_before >= 0 && row >= view.gap_before ? kGapY : 0);
-            if (row == view.cursor) draw_text(">", inner_x + kLabelX, y);
-            int x = inner_x + kLabelX + 10 + r.indent;
-            if (r.box >= 0) {
-                checkbox(x, y, r.box == 1, r.locked);
-                x += 12;
-            }
-            draw_text(r.label, x, y);
-        }
-    });
+        return total;
+    };
+    gsr::new_game::paint_flow_ui(
+        g_flow.view(), since,
+        [&](int tx, int ty, int tw, int th) {
+            menu_window_paint(rgb, width, height, tx, ty, tw, th,
+                              [](auto&, auto&, int, int, auto&) {});
+        },
+        draw_text, text_width, put,
+        [](const char* s) { return settings_text(s); },
+        gsr::settings_page::kGlyphLetter, gsr::settings_page::kGlyphShadow,
+        kWindowTileY, kWindowRows + 3, kLabelX);
 }
 
 }  // namespace
@@ -707,17 +578,8 @@ int cheat_reward_write(std::uint32_t pc, std::uint32_t addr,
     using namespace gsr::cheat_menu;
     if (pc != kCoinBonusStorePc && pc != kCoinStorePc && pc != kExpStorePc)
         return -1;
-    int step = gbarecomp::cheat_option_get(
-        pc == kExpStorePc ? kExpKey : kCoinKey, kNormalStep);
-    if (step < 0 || step >= kStepCount) step = kNormalStep;
-    if (!out_value || width != 4u || step == kNormalStep) return 0;
-    const std::uint32_t before = bus_read_u32(addr);
-    const std::uint64_t added = static_cast<std::uint32_t>(requested - before);
-    const std::uint64_t scaled = std::min<std::uint64_t>(
-        added * static_cast<std::uint64_t>(kStepHalves[step]) / 2u,
-        0xFFFFFFFFull - before);
-    *out_value = before + static_cast<std::uint32_t>(scaled);
-    return 1;
+    const char* key = pc == kExpStorePc ? kExpKey : kCoinKey;
+    return gsr::reward_cheats::scale_reward_store(key, bus_read_u32(addr), requested, width, out_value);
 }
 
 // The drop roll's BLE (taken = no drop), decided on the scaled threshold.
@@ -725,15 +587,7 @@ int cheat_drop_branch(std::uint32_t pc, std::uint32_t original,
                       std::uint32_t* out_decision) {
     using namespace gsr::cheat_menu;
     if (pc != kDropBranchPc) return -1;
-    int step = gbarecomp::cheat_option_get(kDropKey, kNormalStep);
-    if (step < 0 || step >= kDropStepCount) step = kNormalStep;
-    if (step == kNormalStep) return 0;
-    const std::int64_t threshold =
-        static_cast<std::int64_t>(static_cast<std::int32_t>(g_cpu.R[5])) *
-        kStepHalves[step] / 2;
-    const std::int64_t roll = static_cast<std::int32_t>(g_cpu.R[0]);
-    *out_decision = threshold <= roll ? 1u : 0u;
-    return *out_decision != original ? 1 : 0;
+    return gsr::reward_cheats::scale_drop_branch(g_cpu.R[5], g_cpu.R[0], original, out_decision);
 }
 
 // Seen in a captured frame: the casting canvas is already visible at (0, 0),

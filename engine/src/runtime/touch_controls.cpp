@@ -194,37 +194,44 @@ bool owns_finger(SDL_FingerID id) {
            (g_speed_shown && g_speed.held && g_speed.finger == id);
 }
 
+template <typename Fn>
+void for_each_touch_finger(float w, float h, Fn&& fn) {
+    for (int d = 0; d < SDL_GetNumTouchDevices(); ++d) {
+        const SDL_TouchID touch = SDL_GetTouchDevice(d);
+        for (int f = 0; f < SDL_GetNumTouchFingers(touch); ++f) {
+            const SDL_Finger* finger = SDL_GetTouchFinger(touch, f);
+            if (!finger) continue;
+            if (!fn(*finger, finger->x * w, finger->y * h)) return;
+        }
+    }
+}
+
 // Follow the finger on `fb`, or take a new touch on it. True when a tap
 // (not a drag) ends this frame.
 bool poll_float(FloatButton& fb, float w, float h, Uint64 now) {
     if (fb.last_used == 0) fb.last_used = now;
     bool finger_down = false;
-    for (int d = 0; d < SDL_GetNumTouchDevices(); ++d) {
-        const SDL_TouchID id = SDL_GetTouchDevice(d);
-        for (int f = 0; f < SDL_GetNumTouchFingers(id); ++f) {
-            const SDL_Finger* finger = SDL_GetTouchFinger(id, f);
-            if (!finger) continue;
-            const float x = finger->x * w, y = finger->y * h;
-            if (fb.held && finger->id == fb.finger) {
-                finger_down = true;
-                const float slop = kDragSlop * std::min(w, h);
-                if (!fb.dragging && std::hypot(x - fb.down_x, y - fb.down_y) > slop)
-                    fb.dragging = true;
-                fb.drag_x = x;
-                fb.drag_y = y;
-                fb.last_used = now;
-            } else if (!fb.held && !owns_finger(finger->id) &&
-                       in_circle(float_circle(fb, w, h), x, y, 1.2f)) {
-                fb.held = true;
-                fb.dragging = false;
-                fb.finger = finger->id;
-                fb.down_x = fb.drag_x = x;
-                fb.down_y = fb.drag_y = y;
-                fb.last_used = now;
-                finger_down = true;
-            }
+    for_each_touch_finger(w, h, [&](const SDL_Finger& finger, float x, float y) {
+        if (fb.held && finger.id == fb.finger) {
+            finger_down = true;
+            const float slop = kDragSlop * std::min(w, h);
+            if (!fb.dragging && std::hypot(x - fb.down_x, y - fb.down_y) > slop)
+                fb.dragging = true;
+            fb.drag_x = x;
+            fb.drag_y = y;
+            fb.last_used = now;
+        } else if (!fb.held && !owns_finger(finger.id) &&
+                   in_circle(float_circle(fb, w, h), x, y, 1.2f)) {
+            fb.held = true;
+            fb.dragging = false;
+            fb.finger = finger.id;
+            fb.down_x = fb.drag_x = x;
+            fb.down_y = fb.drag_y = y;
+            fb.last_used = now;
+            finger_down = true;
         }
-    }
+        return true;
+    });
     bool tapped = false;
     if (fb.held && !finger_down) {
         // On release, snap a drag to the nearer edge.
@@ -341,14 +348,44 @@ int control_at(const Layout& k, float x, float y) {
 }
 
 bool finger_is_down(SDL_FingerID id, float w, float h, float* x, float* y) {
-    for (int d = 0; d < SDL_GetNumTouchDevices(); ++d) {
-        const SDL_TouchID touch = SDL_GetTouchDevice(d);
-        for (int f = 0; f < SDL_GetNumTouchFingers(touch); ++f) {
-            const SDL_Finger* finger = SDL_GetTouchFinger(touch, f);
-            if (finger && finger->id == id) { *x = finger->x * w; *y = finger->y * h; return true; }
-        }
+    bool found = false;
+    for_each_touch_finger(w, h, [&](const SDL_Finger& finger, float fx, float fy) {
+        if (finger.id != id) return true;
+        *x = fx;
+        *y = fy;
+        found = true;
+        return false;
+    });
+    return found;
+}
+
+// Track the active bar-button press; returns the released BarButton, or -1.
+int poll_placing_bar_release(const Rect bar[kBarButtons], float w, float h) {
+    if (!g_bar.held) return -1;
+    float x = 0, y = 0;
+    if (finger_is_down(g_bar.finger, w, h, &x, &y)) {
+        g_bar.dx = x;
+        g_bar.dy = y;
+        return -1;
     }
-    return false;
+    g_bar.held = false;
+    // Acts on release over the same button, like any phone button.
+    return in_rect(bar[g_bar_target], g_bar.dx, g_bar.dy) ? g_bar_target : -1;
+}
+
+// If (x, y) hits one of the first `button_count` bar buttons, claim it if free
+// and return true so the caller skips further hit-testing for this finger.
+bool claim_placing_bar(const Rect bar[kBarButtons], int button_count,
+                       SDL_FingerID finger_id, float x, float y) {
+    int target = -1;
+    for (int b = 0; b < button_count; ++b)
+        if (in_rect(bar[b], x, y)) target = b;
+    if (target < 0) return false;
+    if (!g_bar.held) {
+        g_bar = {true, finger_id, x, y};
+        g_bar_target = target;
+    }
+    return true;
 }
 
 // One frame of placing: drag controls, tap Done or Reset. No game input.
@@ -365,63 +402,37 @@ void poll_placing(float w, float h) {
         g_placed[i].x = std::clamp((x - g.dx) / w, 0.0f, 1.0f);
         g_placed[i].y = std::clamp((y - g.dy) / h, 0.0f, 1.0f);
     }
-    if (g_bar.held) {
-        float x = 0, y = 0;
-        if (finger_is_down(g_bar.finger, w, h, &x, &y)) {
-            g_bar.dx = x;
-            g_bar.dy = y;
-        } else {
-            g_bar.held = false;
-            // Acts on release over the same button, like any phone button.
-            if (in_rect(bar[g_bar_target], g_bar.dx, g_bar.dy)) {
-                switch (g_bar_target) {
-                case kDone:
-                    g_placing = false;
-                    g_layout_changed = true;
-                    for (Grab& g : g_grab) g.held = false;
-                    break;
-                case kReset: for (Placed& p : g_placed) p = {}; break;
-                case kSmaller: resize_step(-1); break;
-                case kBigger: resize_step(+1); break;
-                case kAll: g_size_all = !g_size_all; break;
-                default: break;
-                }
-            }
-        }
+    switch (poll_placing_bar_release(bar, w, h)) {
+    case kDone:
+        g_placing = false;
+        g_layout_changed = true;
+        for (Grab& g : g_grab) g.held = false;
+        break;
+    case kReset: for (Placed& p : g_placed) p = {}; break;
+    case kSmaller: resize_step(-1); break;
+    case kBigger: resize_step(+1); break;
+    case kAll: g_size_all = !g_size_all; break;
+    default: break;
     }
     // New touches pick up a control or press Done / Reset.
-    for (int d = 0; d < SDL_GetNumTouchDevices(); ++d) {
-        const SDL_TouchID touch = SDL_GetTouchDevice(d);
-        for (int f = 0; f < SDL_GetNumTouchFingers(touch); ++f) {
-            const SDL_Finger* finger = SDL_GetTouchFinger(touch, f);
-            if (!finger) continue;
-            bool owned = g_bar.held && g_bar.finger == finger->id;
-            for (const Grab& g : g_grab) owned |= g.held && g.finger == finger->id;
-            if (owned) continue;
-            const float x = finger->x * w, y = finger->y * h;
-            int target = -1;
-            for (int b = 0; b < kBarButtons; ++b)
-                if (in_rect(bar[b], x, y)) target = b;
-            if (target >= 0) {
-                if (!g_bar.held) {
-                    g_bar = {true, finger->id, x, y};
-                    g_bar_target = target;
-                }
-                continue;
-            }
-            if (in_circle(float_circle(g_menu, w, h), x, y, 1.2f)) { g_selected = kMenuItem; continue; }
-            if (g_speed_shown && in_circle(float_circle(g_speed, w, h), x, y, 1.2f)) {
-                g_selected = kSpeedItem;
-                continue;
-            }
-            const int i = control_at(k, x, y);
-            if (i < 0 || g_grab[i].held) continue;
-            float cx, cy;
-            control_centre(k, i, &cx, &cy);
-            g_grab[i] = {true, finger->id, x - cx, y - cy};
-            g_selected = i;  // touching a control picks it for resizing
+    for_each_touch_finger(w, h, [&](const SDL_Finger& finger, float x, float y) {
+        bool owned = g_bar.held && g_bar.finger == finger.id;
+        for (const Grab& g : g_grab) owned |= g.held && g.finger == finger.id;
+        if (owned) return true;
+        if (claim_placing_bar(bar, kBarButtons, finger.id, x, y)) return true;
+        if (in_circle(float_circle(g_menu, w, h), x, y, 1.2f)) { g_selected = kMenuItem; return true; }
+        if (g_speed_shown && in_circle(float_circle(g_speed, w, h), x, y, 1.2f)) {
+            g_selected = kSpeedItem;
+            return true;
         }
-    }
+        const int i = control_at(k, x, y);
+        if (i < 0 || g_grab[i].held) return true;
+        float cx, cy;
+        control_centre(k, i, &cx, &cy);
+        g_grab[i] = {true, finger.id, x - cx, y - cy};
+        g_selected = i;  // touching a control picks it for resizing
+        return true;
+    });
 }
 
 void poll_placing_screen(float w, float h) {
@@ -446,51 +457,27 @@ void poll_placing_screen(float w, float h) {
             g_screen_grab.dy = y - new_y;
         }
     }
-    if (g_bar.held) {
-        float x = 0, y = 0;
-        if (finger_is_down(g_bar.finger, w, h, &x, &y)) {
-            g_bar.dx = x;
-            g_bar.dy = y;
-        } else {
-            g_bar.held = false;
-            if (in_rect(bar[g_bar_target], g_bar.dx, g_bar.dy)) {
-                if (g_bar_target == kDone) {
-                    g_placing_screen = false;
-                    g_layout_changed = true;
-                    g_screen_grab.held = false;
-                } else if (g_bar_target == kReset) {
-                    g_screen_pos[orient] = {};
-                    g_screen_grab.held = false;
-                }
-            }
-        }
+    const int released = poll_placing_bar_release(bar, w, h);
+    if (released == kDone) {
+        g_placing_screen = false;
+        g_layout_changed = true;
+        g_screen_grab.held = false;
+    } else if (released == kReset) {
+        g_screen_pos[orient] = {};
+        g_screen_grab.held = false;
     }
-    for (int d = 0; d < SDL_GetNumTouchDevices(); ++d) {
-        const SDL_TouchID touch = SDL_GetTouchDevice(d);
-        for (int f = 0; f < SDL_GetNumTouchFingers(touch); ++f) {
-            const SDL_Finger* finger = SDL_GetTouchFinger(touch, f);
-            if (!finger) continue;
-            if ((g_bar.held && g_bar.finger == finger->id) ||
-                (g_screen_grab.held && g_screen_grab.finger == finger->id))
-                continue;
-            const float x = finger->x * w, y = finger->y * h;
-            int target = -1;
-            if (in_rect(bar[kDone], x, y)) target = kDone;
-            else if (in_rect(bar[kReset], x, y)) target = kReset;
-            if (target >= 0) {
-                if (!g_bar.held) {
-                    g_bar = {true, finger->id, x, y};
-                    g_bar_target = target;
-                }
-                continue;
-            }
-            if (!g_screen_grab.held && (slack_x > 1.0f || slack_y > 1.0f)) {
-                const float cur_x = g_screen_rect.x * w;
-                const float cur_y = g_screen_rect.y * h;
-                g_screen_grab = {true, finger->id, x - cur_x, y - cur_y};
-            }
+    for_each_touch_finger(w, h, [&](const SDL_Finger& finger, float x, float y) {
+        if ((g_bar.held && g_bar.finger == finger.id) ||
+            (g_screen_grab.held && g_screen_grab.finger == finger.id))
+            return true;
+        if (claim_placing_bar(bar, 2, finger.id, x, y)) return true;
+        if (!g_screen_grab.held && (slack_x > 1.0f || slack_y > 1.0f)) {
+            const float cur_x = g_screen_rect.x * w;
+            const float cur_y = g_screen_rect.y * h;
+            g_screen_grab = {true, finger.id, x - cur_x, y - cur_y};
         }
-    }
+        return true;
+    });
 }
 
 }  // namespace
@@ -714,21 +701,17 @@ TouchControlsInput touch_controls_poll(int width, int height, bool menu_open) {
     }
 
     if (!menu_open && g_buttons_shown) {
-        for (int d = 0; d < SDL_GetNumTouchDevices(); ++d) {
-            const SDL_TouchID id = SDL_GetTouchDevice(d);
-            for (int f = 0; f < SDL_GetNumTouchFingers(id); ++f) {
-                const SDL_Finger* finger = SDL_GetTouchFinger(id, f);
-                if (!finger || owns_finger(finger->id)) continue;
-                const float x = finger->x * w, y = finger->y * h;
-                in.held |= dpad_bits(k.dpad, x, y);
-                if (in_circle(k.a, x, y)) in.held |= 1u << kA;
-                if (in_circle(k.b, x, y)) in.held |= 1u << kB;
-                if (in_circle(k.start, x, y)) in.held |= 1u << kStart;
-                if (in_circle(k.select, x, y)) in.held |= 1u << kSelect;
-                if (in_rect(k.l, x, y)) in.held |= 1u << kL;
-                if (in_rect(k.r, x, y)) in.held |= 1u << kR;
-            }
-        }
+        for_each_touch_finger(w, h, [&](const SDL_Finger& finger, float x, float y) {
+            if (owns_finger(finger.id)) return true;
+            in.held |= dpad_bits(k.dpad, x, y);
+            if (in_circle(k.a, x, y)) in.held |= 1u << kA;
+            if (in_circle(k.b, x, y)) in.held |= 1u << kB;
+            if (in_circle(k.start, x, y)) in.held |= 1u << kStart;
+            if (in_circle(k.select, x, y)) in.held |= 1u << kSelect;
+            if (in_rect(k.l, x, y)) in.held |= 1u << kL;
+            if (in_rect(k.r, x, y)) in.held |= 1u << kR;
+            return true;
+        });
     }
     g_held = in.held;
     return in;
@@ -760,6 +743,28 @@ void touch_controls_draw_overlay(float width, float height, bool menu_open) {
 
     const bool placing = g_placing && !menu_open;
     const bool placing_screen = g_placing_screen && !menu_open;
+    Rect bar[kBarButtons];
+    if (placing || placing_screen) placing_bar(width, height, bar);
+    const auto draw_bar_button = [&](int target, const char* text, float text_size,
+                                     bool enabled = true) {
+        const Rect& r = bar[target];
+        const bool down = g_bar.held && g_bar_target == target && in_rect(r, g_bar.dx, g_bar.dy);
+        const ImU32 colour = !enabled ? IM_COL32(110, 90, 50, 200)
+                           : down ? IM_COL32(240, 190, 70, 240) : IM_COL32(190, 140, 40, 230);
+        draw->AddRectFilled({r.x, r.y}, {r.x + r.w, r.y + r.h}, colour, r.h * 0.2f);
+        if (*text) label(r.x + r.w * 0.5f, r.y + r.h * 0.5f, text_size, text, r.w - r.h * 0.44f);
+    };
+    const auto draw_done_reset = [&]() {
+        const float pad_x = bar[kDone].h * 0.22f;
+        const float base = bar[kDone].h * 0.40f;
+        const char* done_text = ui_text("Done");
+        const char* reset_text = ui_text("Reset");
+        const float row1_size = std::min(
+            fit_size(done_text, base, bar[kDone].w - pad_x * 2.0f),
+            fit_size(reset_text, base, bar[kReset].w - pad_x * 2.0f));
+        draw_bar_button(kDone, done_text, row1_size);
+        draw_bar_button(kReset, reset_text, row1_size);
+    };
     if (placing_screen) {
         const float line = k.u * 0.008f;
         const float half = line * 0.5f;
@@ -769,24 +774,7 @@ void touch_controls_draw_overlay(float width, float height, bool menu_open) {
         const float sy1 = std::clamp((g_screen_rect.y + g_screen_rect.h) * height, half, height - half);
         const ImU32 gold = IM_COL32(190, 140, 40, 220), bright = IM_COL32(240, 190, 70, 255);
         draw->AddRect({sx0, sy0}, {sx1, sy1}, g_screen_grab.held ? bright : gold, 0, 0, line);
-        Rect bar[kBarButtons];
-        placing_bar(width, height, bar);
-        const float pad_x = bar[kDone].h * 0.22f;
-        const float base = bar[kDone].h * 0.40f;
-        const char* done_text = ui_text("Done");
-        const char* reset_text = ui_text("Reset");
-        const float text_size = std::min(
-            fit_size(done_text, base, bar[kDone].w - pad_x * 2.0f),
-            fit_size(reset_text, base, bar[kReset].w - pad_x * 2.0f));
-        const auto bar_button = [&](int target, const char* text) {
-            const Rect& r = bar[target];
-            const bool down = g_bar.held && g_bar_target == target && in_rect(r, g_bar.dx, g_bar.dy);
-            const ImU32 colour = down ? IM_COL32(240, 190, 70, 240) : IM_COL32(190, 140, 40, 230);
-            draw->AddRectFilled({r.x, r.y}, {r.x + r.w, r.y + r.h}, colour, r.h * 0.2f);
-            label(r.x + r.w * 0.5f, r.y + r.h * 0.5f, text_size, text, r.w - r.h * 0.44f);
-        };
-        bar_button(kDone, done_text);
-        bar_button(kReset, reset_text);
+        draw_done_reset();
         const float slack_x = std::max(0.0f, width - g_screen_rect.w * width);
         const float slack_y = std::max(0.0f, height - g_screen_rect.h * height);
         const char* hint = (slack_x > 1.0f || slack_y > 1.0f)
@@ -861,38 +849,20 @@ void touch_controls_draw_overlay(float width, float height, bool menu_open) {
                 draw->AddRect({r.x - pad, r.y - pad}, {r.x + r.w + pad, r.y + r.h + pad}, white, 0, 0, line);
             }
         }
-        Rect bar[kBarButtons];
-        placing_bar(width, height, bar);
         const bool can_resize = g_size_all || g_selected >= 0;
-        const float row1_pad_x = bar[kDone].h * 0.22f;
-        const float row1_base = bar[kDone].h * 0.40f;
         const float row2_pad_x = bar[kSmaller].h * 0.22f;
         const float row2_base = bar[kSmaller].h * 0.40f;
-        const char* done_text = ui_text("Done");
-        const char* reset_text = ui_text("Reset");
         const char* smaller_text = ui_text("Smaller");
         const char* bigger_text = ui_text("Bigger");
         const char* all_text = ui_text("All buttons");
-        const float row1_size = std::min(
-            fit_size(done_text, row1_base, bar[kDone].w - row1_pad_x * 2.0f),
-            fit_size(reset_text, row1_base, bar[kReset].w - row1_pad_x * 2.0f));
         const float row2_size = std::min(
             fit_size(smaller_text, row2_base, bar[kSmaller].w - row2_pad_x * 2.0f),
             fit_size(bigger_text, row2_base, bar[kBigger].w - row2_pad_x * 2.0f));
-        const auto bar_button = [&](int target, const char* text, float text_size, bool enabled) {
-            const Rect& r = bar[target];
-            const bool down = g_bar.held && g_bar_target == target && in_rect(r, g_bar.dx, g_bar.dy);
-            const ImU32 colour = !enabled ? IM_COL32(110, 90, 50, 200)
-                               : down ? IM_COL32(240, 190, 70, 240) : IM_COL32(190, 140, 40, 230);
-            draw->AddRectFilled({r.x, r.y}, {r.x + r.w, r.y + r.h}, colour, r.h * 0.2f);
-            if (*text) label(r.x + r.w * 0.5f, r.y + r.h * 0.5f, text_size, text, r.w - r.h * 0.44f);
-        };
-        bar_button(kDone, done_text, row1_size, true);
-        bar_button(kReset, reset_text, row1_size, true);
-        bar_button(kSmaller, smaller_text, row2_size, can_resize);
-        bar_button(kBigger, bigger_text, row2_size, can_resize);
+        draw_done_reset();
+        draw_bar_button(kSmaller, smaller_text, row2_size, can_resize);
+        draw_bar_button(kBigger, bigger_text, row2_size, can_resize);
         // "All buttons": a tick box and label centred together inside its button.
-        bar_button(kAll, "", 0.0f, true);
+        draw_bar_button(kAll, "", 0.0f, true);
         {
             const Rect& r = bar[kAll];
             const float box = r.h * 0.34f, box_gap = r.h * 0.15f;

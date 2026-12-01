@@ -204,20 +204,46 @@ bool init() {
     return true;
 }
 
+struct UnpackState {
+    GLint row_length = 0, skip_rows = 0, skip_pixels = 0, alignment = 4, buffer = 0;
+    UnpackState(GLint row_len, GLint skip_r, GLint skip_p, GLint align) {
+        glGetIntegerv(GL_UNPACK_ROW_LENGTH, &row_length);
+        glGetIntegerv(GL_UNPACK_SKIP_ROWS, &skip_rows);
+        glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &skip_pixels);
+        glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
+        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &buffer);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, row_len);
+        glPixelStorei(GL_UNPACK_SKIP_ROWS, skip_r);
+        glPixelStorei(GL_UNPACK_SKIP_PIXELS, skip_p);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, align);
+    }
+    ~UnpackState() {
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, row_length);
+        glPixelStorei(GL_UNPACK_SKIP_ROWS, skip_rows);
+        glPixelStorei(GL_UNPACK_SKIP_PIXELS, skip_pixels);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, static_cast<GLuint>(buffer));
+    }
+};
+
+// Replaces `*tex` with a fresh nearest/clamped 2D texture and leaves it bound.
+void create_nearest_texture(GLuint* tex, GLenum internal_format, int w, int h) {
+    if (*tex) glDeleteTextures(1, tex);
+    glGenTextures(1, tex);
+    glBindTexture(GL_TEXTURE_2D, *tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexStorage2D(GL_TEXTURE_2D, 1, internal_format, w, h);
+}
+
 bool ensure_history(int w, int h) {
     if (g.history_w == w && g.history_h == h && g.history[0]) return true;
     GLint previous = 0;
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous);
-    for (GLuint& t : g.history) {
-        if (t) glDeleteTextures(1, &t);
-        glGenTextures(1, &t);
-        glBindTexture(GL_TEXTURE_2D, t);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h);
-    }
+    for (GLuint& t : g.history) create_nearest_texture(&t, GL_RGBA8, w, h);
     glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previous));
     g.history_w = w;
     g.history_h = h;
@@ -274,14 +300,7 @@ bool upload_overlay(int w, int h) {
     if (!g_overlay.rgba || g_overlay.width != w || g_overlay.height != h) return false;
     const bool fresh = !g.overlay || g.overlay_w != w || g.overlay_h != h;
     if (fresh) {
-        if (g.overlay) glDeleteTextures(1, &g.overlay);
-        glGenTextures(1, &g.overlay);
-        glBindTexture(GL_TEXTURE_2D, g.overlay);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h);
+        create_nearest_texture(&g.overlay, GL_RGBA8, w, h);
         g.overlay_w = w;
         g.overlay_h = h;
         g_overlay.dirty_x = g_overlay.dirty_y = 0;
@@ -291,25 +310,10 @@ bool upload_overlay(int w, int h) {
         glBindTexture(GL_TEXTURE_2D, g.overlay);
     }
     if (g_overlay.dirty_w > 0 && g_overlay.dirty_h > 0) {
-        GLint row_length = 0, skip_rows = 0, skip_pixels = 0, alignment = 4, unpack = 0;
-        glGetIntegerv(GL_UNPACK_ROW_LENGTH, &row_length);
-        glGetIntegerv(GL_UNPACK_SKIP_ROWS, &skip_rows);
-        glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &skip_pixels);
-        glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
-        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpack);
-        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-        glPixelStorei(GL_UNPACK_ROW_LENGTH, w);
-        glPixelStorei(GL_UNPACK_SKIP_ROWS, g_overlay.dirty_y);
-        glPixelStorei(GL_UNPACK_SKIP_PIXELS, g_overlay.dirty_x);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        UnpackState unpack(w, g_overlay.dirty_y, g_overlay.dirty_x, 4);
         glTexSubImage2D(GL_TEXTURE_2D, 0, g_overlay.dirty_x, g_overlay.dirty_y,
                         g_overlay.dirty_w, g_overlay.dirty_h, GL_RGBA, GL_UNSIGNED_BYTE,
                         g_overlay.rgba);
-        glPixelStorei(GL_UNPACK_ROW_LENGTH, row_length);
-        glPixelStorei(GL_UNPACK_SKIP_ROWS, skip_rows);
-        glPixelStorei(GL_UNPACK_SKIP_PIXELS, skip_pixels);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
-        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, static_cast<GLuint>(unpack));
         g_overlay.dirty_w = g_overlay.dirty_h = 0;
     }
     return true;
@@ -320,36 +324,15 @@ bool upload_overlay(int w, int h) {
 bool upload_grade() {
     if (!g_grade_table || g_grade_id == 0) return false;
     if (!g.grade) {
-        glGenTextures(1, &g.grade);
-        glBindTexture(GL_TEXTURE_2D, g.grade);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGB8, 256, 128);
+        create_nearest_texture(&g.grade, GL_RGB8, 256, 128);
         g.grade_id = 0;
     } else {
         glBindTexture(GL_TEXTURE_2D, g.grade);
     }
     if (g.grade_id != g_grade_id) {
-        GLint row_length = 0, skip_rows = 0, skip_pixels = 0, alignment = 4, unpack = 0;
-        glGetIntegerv(GL_UNPACK_ROW_LENGTH, &row_length);
-        glGetIntegerv(GL_UNPACK_SKIP_ROWS, &skip_rows);
-        glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &skip_pixels);
-        glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
-        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpack);
-        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-        glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
-        glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        UnpackState unpack(0, 0, 0, 1);
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 128, GL_RGB, GL_UNSIGNED_BYTE,
                         g_grade_table);
-        glPixelStorei(GL_UNPACK_ROW_LENGTH, row_length);
-        glPixelStorei(GL_UNPACK_SKIP_ROWS, skip_rows);
-        glPixelStorei(GL_UNPACK_SKIP_PIXELS, skip_pixels);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
-        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, static_cast<GLuint>(unpack));
         g.grade_id = g_grade_id;
     }
     return true;
@@ -360,14 +343,7 @@ bool ensure_finished(int w, int h) {
     if (g.finished && g.finished_w == w && g.finished_h == h) return true;
     GLint previous = 0;
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous);
-    if (g.finished) glDeleteTextures(1, &g.finished);
-    glGenTextures(1, &g.finished);
-    glBindTexture(GL_TEXTURE_2D, g.finished);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h);
+    create_nearest_texture(&g.finished, GL_RGBA8, w, h);
     glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previous));
     if (!g.fbo_finished) glGenFramebuffers(1, &g.fbo_finished);
     GLint prev_draw = 0;

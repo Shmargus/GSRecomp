@@ -22,6 +22,7 @@ SDL 2.32.10 and LLVM 21.1.8 sources under %LOCALAPPDATA%\\Android.
 from __future__ import annotations
 
 import argparse
+import csv
 import os
 import re
 import shutil
@@ -119,9 +120,15 @@ def ninja() -> str:
 
 def no_other_build() -> None:
     """Only one build may run at a time: overlapping builds corrupt libraries."""
-    out = subprocess.run(["tasklist"], capture_output=True, text=True).stdout.lower()
-    busy = [n for n in ("ninja.exe", "cmake.exe", "cc1plus.exe", "clang++.exe",
-                        "clang.exe", "ld.lld.exe") if n in out]
+    watched = {
+        "cmake.exe", "ninja.exe", "make.exe", "mingw32-make.exe",
+        "gcc.exe", "g++.exe", "cc.exe", "c++.exe", "cc1.exe", "cc1plus.exe",
+        "clang.exe", "clang++.exe", "lto1.exe", "lto-wrapper.exe",
+        "ld.exe", "ld.lld.exe", "collect2.exe", "gsr_builder.exe", "tla_builder.exe",
+    }
+    out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout
+    running = {row[0].lower() for row in csv.reader(out.splitlines()) if row}
+    busy = sorted(watched & running)
     if busy:
         fail("another build is running (" + ", ".join(busy) + "). Wait for it to finish.")
 
@@ -324,11 +331,15 @@ def payload(path: Path, llvm_build: Path) -> None:
         add(ROOT / "assets" / asset, f"assets/{asset}")
     tbs_data(add)
     tla_data(add)
+    scripts_dir = str(ROOT / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from stage_release_headers import HEADERS as RELEASE_HEADERS
+    android_headers = dict.fromkeys(h for hs in RELEASE_HEADERS.values() for h in hs)
     for game in ("The Broken Seal", "The Lost Age"):
         # The overlay headers are for code the game builds in RAM while
         # playing (engine overlay_compile.cpp, compiled on the phone).
-        for header in ("src/armv4t/runtime_arm.h", "src/armv4t/runtime_arm_types.h",
-                       "src/runtime/overlay_runtime_arm.h", "src/runtime/overlay_abi.h"):
+        for header in android_headers:
             add(ROOT / "engine" / header, f"games/{game}/builder/engine/include/{Path(header).name}")
     # The C/C++ library the game code compiles and links against (the NDK's,
     # for 64-bit ARM only) and Clang's own headers from the phone's Clang.

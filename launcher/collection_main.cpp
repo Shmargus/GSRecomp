@@ -325,7 +325,7 @@ bool runtime_saves_in_saves(const fs::path& root, int choice, std::string& error
             if (tail.find(marker) != std::string::npos) return true;
             if (tail.size() >= marker.size()) tail.erase(0, tail.size() - marker.size() + 1);
         }
-        error = std::string(choice == 0 ? "The Broken Seal" : "The Lost Age") +
+        error = std::string(gsr_launcher::kGames[choice].stem) +
             " needs an updated game build before playing. Rebuild it so savestates are written only into Saves.";
         return false;
     }
@@ -1004,11 +1004,6 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     bool settings_open = preview_settings >= 0;
     int settings_game = preview_settings >= 0 ? preview_settings : 0;
     bool request_settings = settings_open;
-    // Each game's own options file (game_options.ini next to its program).
-    const auto game_options_file = [&](int game) {
-        return (gsr_session::engine(gsr_session::game_root(root, game), game).parent_path() /
-                "game_options.ini").string();
-    };
     // The Lost Age's Custom Battle switch, read when Settings opens.
     bool tla_custom_battle = false;
     Box settings_box{};
@@ -1558,7 +1553,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         for (int i = 0; i < 2; ++i) {
             const float x = width * (i ? 0.75f : 0.25f);
             cartridge_boxes[i] = {{i ? center : 0, 208 * scale}, {i ? width : center, footer}};
-            golden_title(draw, heading, 29 * scale, x, 232 * scale, i ? "The Lost Age" : "The Broken Seal");
+            golden_title(draw, heading, 29 * scale, x, 232 * scale, gsr_launcher::kGames[i].stem);
             const Texture& image = cartridges[i];
             const float base_width = std::min(width * 0.36f, 184 * scale * image.width / image.height);
             const float starting_scale = preview_insertion >= 0 ? pulse : insertion_scale;
@@ -1686,7 +1681,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             // or why it has gone quiet (collection_build.h build_feedback).
             const auto feedback = gsr_collection::build_feedback(build);
             const float text_width = width - 72 * scale;
-            const std::string title = "Building " + std::string(building_choice ? "The Lost Age" : "The Broken Seal");
+            const std::string title = "Building " + std::string(gsr_launcher::kGames[building_choice].stem);
             wrapped_centered_text(draw, body, 18 * scale, center, height - 103 * scale, text_width, 1,
                                   IM_COL32(241, 194, 78, 255), title + (build.stage.empty() ? "..." : ": " + build.stage));
             wrapped_centered_text(draw, body, 16 * scale, center, height - 80 * scale, text_width, 1,
@@ -1827,9 +1822,9 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 trackers[game] = gsr_collection::load_tracker_settings(directory);
             }
             if (preview.empty()) {
-                gbarecomp::game_options_load(game_options_file(1));
+                gbarecomp::game_options_load(options_file(1).string());
                 tla_custom_battle = gbarecomp::game_option_get(gsr::custom_battle::kOptionKey, gsr::custom_battle::kOptionDefault) != 0;
-                gbarecomp::game_options_load(game_options_file(0));
+                gbarecomp::game_options_load(options_file(0).string());
             }
             if (preview.empty()) refresh_music();
             ImGui::OpenPopup("Settings"); request_settings = false;
@@ -1872,7 +1867,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             ImGui::TextColored({0.95f, 0.76f, 0.31f, 1}, "Adventure settings");
             for (int game = 0; game < 2; ++game) {
                 if (game) ImGui::SameLine();
-                if (ImGui::Selectable(game ? "The Lost Age" : "The Broken Seal", settings_game == game, ImGuiSelectableFlags_DontClosePopups,
+                if (ImGui::Selectable(gsr_launcher::kGames[game].stem, settings_game == game, ImGuiSelectableFlags_DontClosePopups,
                                       {ImGui::GetContentRegionAvail().x / (game ? 1 : 2) - (game ? 0 : 8),
                                        std::max(28 * scale, gbarecomp::touch_ui::min_target(window))})) settings_game = selected = game;
             }
@@ -1891,11 +1886,9 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 // the file next to its program. It is loaded when this page
                 // opens, and again before each write so the game's other keys
                 // survive.
-                const auto options_file = (gsr_session::engine(gsr_session::game_root(root, 0), 0).parent_path() /
-                                           "game_options.ini").string();
                 bool seamless_on = gbarecomp::game_option_get(gbarecomp::seamless::kOptionKey, 0) != 0;
                 if (ImGui::Checkbox("Seamless mode", &seamless_on) && preview.empty()) {
-                    gbarecomp::game_options_load(options_file);
+                    gbarecomp::game_options_load(options_file(0).string());
                     gbarecomp::game_option_set(gbarecomp::seamless::kOptionKey, seamless_on ? 1 : 0);
                     if (seamless_on) {
                         const std::string warning = std::string(
@@ -1918,11 +1911,11 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                     ? gbarecomp::game_option_get(gsr::custom_battle::kOptionKey, gsr::custom_battle::kOptionDefault) != 0
                     : tla_custom_battle;
                 if (ImGui::Checkbox("Choose Battle Mode opponents", &custom_battle_on) && preview.empty()) {
-                    gbarecomp::game_options_load(game_options_file(settings_game));
+                    gbarecomp::game_options_load(options_file(settings_game).string());
                     gbarecomp::game_option_set(gsr::custom_battle::kOptionKey, custom_battle_on ? 1 : 0);
                     if (settings_game == 1) {
                         tla_custom_battle = custom_battle_on;
-                        gbarecomp::game_options_load(game_options_file(0));
+                        gbarecomp::game_options_load(options_file(0).string());
                     }
                 }
                 ImGui::TextWrapped(settings_game == 0
@@ -2199,7 +2192,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         if (ImGui::BeginPopup("Romhacks", ImGuiWindowFlags_NoSavedSettings)) {
             const int game = romhack_menu;
             const auto& identity = gsr_launcher::kGames[game >= 0 ? game : 0];
-            ImGui::TextColored({0.95f, 0.76f, 0.31f, 1}, "%s romhacks", game ? "The Lost Age" : "The Broken Seal");
+            ImGui::TextColored({0.95f, 0.76f, 0.31f, 1}, "%s romhacks", gsr_launcher::kGames[game].stem);
             ImGui::Separator();
             const float row = std::max(26 * scale, gbarecomp::touch_ui::min_target(window) * 0.6f);
             for (const int revision : gsr_collection::loaded_romhacks(root, game)) {

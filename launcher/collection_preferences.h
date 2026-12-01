@@ -38,18 +38,16 @@ inline LauncherAudioSettings load_launcher_audio_settings(const fs::path& root) 
     std::ifstream file(root / "local" / "launcher-settings.ini");
     if (!file) return settings;
 
-    bool in_audio = false;
     bool in_launcher = false;
     std::string line;
     while (std::getline(file, line)) {
         line = trim_setting(line);
         if (line.empty() || line[0] == '#' || line[0] == ';') continue;
         if (line.front() == '[' && line.back() == ']') {
-            in_audio = line == "[Audio]";
             in_launcher = line == "[Launcher]";
             continue;
         }
-        if (!in_audio && !in_launcher) continue;
+        if (!in_launcher) continue;
         const std::size_t equals = line.find('=');
         if (equals == std::string::npos) continue;
         const std::string key = trim_setting(line.substr(0, equals));

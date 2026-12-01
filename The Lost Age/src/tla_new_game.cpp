@@ -93,6 +93,7 @@
 #include "tla.h"
 #include "../../shared_game/autosave.h"
 #include "../../shared_game/challenge_mode.h"
+#include "../../shared_game/new_game_flow_paint.h"
 #include "../../shared_game/random_djinn.h"
 #include "../../shared_game/random_psynergy.h"
 #include "../../shared_game/random_weapons.h"
@@ -924,95 +925,24 @@ std::function<void(int, int, std::uint8_t)> clipped(
 //   - Inside it: title at 0 (a second line at 12), rows from 18 (30), 12 apart; eight
 //     rows and a gap end by 120.
 void paint_flow(std::uint8_t* rgb, std::uint32_t w, std::uint32_t h) {
-    namespace rc = gsr::run_code;
     const auto put = tla_menu_pixel_writer(rgb, w, h);
-    constexpr int kTileX = 1, kTiles = 28;
-    constexpr int kInnerX = (kTileX + 1) * 8, kInnerWidth = (kTiles - 2) * 8;
-    constexpr unsigned long long kHoldFrames = 60, kStepFrames = 2;
-    constexpr int kGap = 48;
     const unsigned long long now = runtime_current_frame();
     const unsigned long long since = now >= g_row_since ? now - g_row_since : 0;
-    const gsr::new_game::View view = g_flow.view();
-    const std::string help = view.entry ? tla_menu_label("A types, B erases, Start is OK.")
-        : view.cursor < static_cast<int>(view.rows.size()) ? view.rows[static_cast<std::size_t>(view.cursor)].help
-                                                         : std::string();
-    tla_menu_paint_window(rgb, w, h, kTileX, 0, kTiles, 3);
-    {
-        const int tw = static_cast<int>(tla_menu_text_width(help));
-        const int y = 8;
-        if (tw <= kInnerWidth) {
-            tla_menu_draw_text(help, kInnerX + (kInnerWidth - tw) / 2, y, put);
-        } else {
-            const int offset = since <= kHoldFrames ? 0
-                : static_cast<int>(((since - kHoldFrames) / kStepFrames) %
-                                   static_cast<unsigned long long>(tw + kGap));
-            const auto inside = clipped(put, kInnerX, kInnerX + kInnerWidth);
-            tla_menu_draw_text(help, kInnerX - offset, y, inside);
-            tla_menu_draw_text(help, kInnerX - offset + tw + kGap, y, inside);
-        }
-    }
-    constexpr int kTileY = 3, kWindowRows = 17;
-    tla_menu_paint_window(rgb, w, h, kTileX, kTileY, kTiles, kWindowRows);
-    const int top = (kTileY + 1) * 8;
-    const auto centred = [&](const std::string& text, int y) {
-        tla_menu_draw_text(text, kInnerX + (kInnerWidth - static_cast<int>(tla_menu_text_width(text))) / 2, y, put);
-    };
-    if (view.entry) {
-        const auto& e = *view.entry;
-        centred(tla_menu_label(e.invalid ? "Not a valid seed." : "Type a seed"), top);
-        centred(e.shown(), top + 16);
-        const int column_width = kInnerWidth / rc::kColumns;
-        for (int row = 0; row < rc::kGridRows; ++row)
-            for (int column = 0; column < rc::kColumns; ++column) {
-                const int x = kInnerX + column * column_width + column_width / 2;
-                const int y = top + 36 + row * 14;
-                const std::string symbol(1, rc::kAlphabet[row * rc::kColumns + column]);
-                if (e.row == row && e.column == column) tla_menu_draw_text(">", x - 8, y, put);
-                tla_menu_draw_text(symbol, x - static_cast<int>(tla_menu_text_width(symbol)) / 2 + 1, y, put);
-            }
-        const int action_width = kInnerWidth / rc::kActions;
-        for (int i = 0; i < rc::kActions; ++i) {
-            const std::string label = tla_menu_label(rc::kActionLabels[i]);
-            const int x = kInnerX + i * action_width + (action_width - static_cast<int>(tla_menu_text_width(label))) / 2;
-            if (e.row == rc::kGridRows && e.column == i) tla_menu_draw_text(">", x - 8, top + 100, put);
-            tla_menu_draw_text(label, x, top + 100, put);
-        }
-        return;
-    }
-    const auto checkbox = [&](int x, int y, bool ticked, bool locked) {
-        const std::uint8_t ink = locked ? kTlaGlyphShadow : kTlaGlyphLetter;
-        for (int i = 0; i < 7; ++i) {
-            put(x + i + 1, y + 7, kTlaGlyphShadow);
-            put(x + 7, y + i + 1, kTlaGlyphShadow);
-        }
-        for (int i = 0; i < 7; ++i) {
-            put(x + i, y, ink);
-            put(x + i, y + 6, ink);
-            put(x, y + i, ink);
-            put(x + 6, y + i, ink);
-        }
-        if (ticked)
-            for (int dy = 2; dy < 5; ++dy)
-                for (int dx = 2; dx < 5; ++dx) put(x + dx, y + dy, ink);
-    };
-    centred(view.title, top);
-    int first = 18;
-    if (!view.subtitle.empty()) {
-        centred(view.subtitle, top + 12);
-        first = 30;
-    }
-    constexpr int kPitch = 12, kGapY = 4, kLabelX = 8;
-    for (int row = 0; row < static_cast<int>(view.rows.size()); ++row) {
-        const auto& r = view.rows[static_cast<std::size_t>(row)];
-        const int y = top + first + row * kPitch + (view.gap_before >= 0 && row >= view.gap_before ? kGapY : 0);
-        if (row == view.cursor) tla_menu_draw_text(">", kInnerX + kLabelX, y, put);
-        int x = kInnerX + kLabelX + 10 + r.indent;
-        if (r.box >= 0) {
-            checkbox(x, y, r.box == 1, r.locked);
-            x += 12;
-        }
-        tla_menu_draw_text(r.label, x, y, put);
-    }
+    gsr::new_game::paint_flow_ui(
+        g_flow.view(), since,
+        [&](int tx, int ty, int tw, int th) {
+            tla_menu_paint_window(rgb, w, h, tx, ty, tw, th);
+        },
+        [&](const std::string& text, int x, int y, int clip_left, int clip_right) {
+            if (clip_left > -0x7FFF || clip_right < 0x7FFF)
+                tla_menu_draw_text(text, x, y, clipped(put, clip_left, clip_right));
+            else
+                tla_menu_draw_text(text, x, y, put);
+        },
+        [](const std::string& text) { return static_cast<int>(tla_menu_text_width(text)); },
+        put,
+        [](const char* s) { return tla_menu_label(s); },
+        kTlaGlyphLetter, kTlaGlyphShadow);
 }
 
 // The Djinn grant's hand-over, after 0x080B0B50 (Thumb return).
