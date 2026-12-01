@@ -70,6 +70,7 @@
 #include "gl_platform.h"
 #include "touch_controls.h"
 #include "gpu_present.h"
+#include "mali_capture.h"
 #include "gpu_fault_watch.h"
 #include "gpu_timing.h"
 
@@ -507,6 +508,10 @@ struct Backend {
     bool         turbo_uncapped = false;
     bool         turbo_mute_requested = false;
     bool         turbo_audio_muted = false;
+#ifdef __ANDROID__
+    bool         trace_controller = false;
+    uint16_t     traced_keyinput = 0x03FFu;
+#endif
     bool         strict_static = false;
     std::vector<HostWindow::FixedViewMode> fixed_view_modes;
     std::vector<const char*> fixed_view_mode_labels;
@@ -548,6 +553,7 @@ struct Backend {
     // hiding them when a controller first connected ([Video] TouchButtons,
     // ControllerAsked).
     bool         touch_buttons = true;
+    bool         hide_touch_menu = false;
     bool         touch_fast_forward = true;  // the >> button ([Video] TouchFastForward)
     bool         controller_asked = false;
     std::string  title;                 // base window title (readout restores it)
@@ -1065,6 +1071,10 @@ bool HostWindow::open(int scale, int base_w, int base_h, const char* title,
     b->resize_driven_view = resize_driven_view;
     b->linear_filter = linear_filter;
     b->scale = scale;
+#ifdef __ANDROID__
+    b->trace_controller = env_flag("GSR_CONTROLLER_LOG");
+    if (b->trace_controller) SDL_Log("GSRController native logging enabled");
+#endif
     b->strict_static = env_flag("GBARECOMP_STRICT_STATIC");
     b->title = title ? title : "gbarecomp";
     // Gamepad. A host-side convenience: if it fails to come up the emulator
@@ -1788,6 +1798,9 @@ void HostWindow::present(const uint8_t* rgb888) {
         if (direct && (direct->width != b->base_w || direct->height != b->base_h))
             direct = nullptr;
     }
+#if defined(__ANDROID__)
+    if (direct) mali_capture_field(direct->texture, direct->width, direct->height);
+#endif
     if (!direct) gbarecomp::gpu_present_reset_history();
     // "To the screen" for the GPU timing option (gpu_timing.h): from here to
     // the hand-over below.
@@ -1931,30 +1944,33 @@ void HostWindow::present(const uint8_t* rgb888) {
         !b->resize_driven_view) {
         // Native 240x160: SDL's logical size scales this copy. A filter draws
         // with raw GL in output pixels, so it is placed by the same layout.
-        bool filtered = false;
-        if (card_filter != ScreenFilter::Off) {
-            int out_w = 0, out_h = 0;
-            SDL_GetRendererOutputSize(b->renderer, &out_w, &out_h);
-            const PresentationLayout layout = compute_presentation_layout(
+        int out_w = 0, out_h = 0;
+        SDL_GetRendererOutputSize(b->renderer, &out_w, &out_h);
+        float align_x = 0.5f, align_y = 0.5f;
+        touch_controls_screen_align(out_w, out_h, &align_x, &align_y);
+        const PresentationLayout layout = apply_screen_position(
+            compute_presentation_layout(
                 out_w, out_h, b->base_w, b->base_h,
                 b->integer_scale ? ScalingMode::IntegerLetterbox
-                                 : ScalingMode::AspectFill);
-            const SDL_Rect whole = {0, 0, b->base_w, b->base_h};
-            const SDL_Rect destination = {
-                layout.x, layout.y, layout.width, layout.height};
+                                 : ScalingMode::AspectFill),
+            out_w, out_h, align_x, align_y);
+        if (out_w > 0 && out_h > 0 && layout.width > 0 && layout.height > 0) {
+            touch_controls_set_screen_rect(
+                static_cast<float>(layout.x) / static_cast<float>(out_w),
+                static_cast<float>(layout.y) / static_cast<float>(out_h),
+                static_cast<float>(layout.width) / static_cast<float>(out_w),
+                static_cast<float>(layout.height) / static_cast<float>(out_h));
+        }
+        const SDL_Rect whole = {0, 0, b->base_w, b->base_h};
+        const SDL_Rect destination = {
+            layout.x, layout.y, layout.width, layout.height};
+        bool filtered = false;
+        if (card_filter != ScreenFilter::Off) {
             filtered = layout.width > 0 && layout.height > 0 &&
                        draw_filtered(whole, b->base_w, b->base_h, destination);
         }
         if (!filtered && direct) {
             // The texture is drawn in output pixels by the same layout.
-            int out_w = 0, out_h = 0;
-            SDL_GetRendererOutputSize(b->renderer, &out_w, &out_h);
-            const PresentationLayout layout = compute_presentation_layout(
-                out_w, out_h, b->base_w, b->base_h,
-                b->integer_scale ? ScalingMode::IntegerLetterbox
-                                 : ScalingMode::AspectFill);
-            const SDL_Rect whole = {0, 0, b->base_w, b->base_h};
-            const SDL_Rect destination = {layout.x, layout.y, layout.width, layout.height};
             filtered = layout.width > 0 && layout.height > 0 &&
                 gbarecomp::gpu_present_draw(b->renderer, *direct, whole, destination,
                                             direct_blend);
@@ -1984,15 +2000,26 @@ void HostWindow::present(const uint8_t* rgb888) {
         const int shown_w = shown_width(b, frame_w, frame_h);
         const bool sharp_fill = b->aspect_view_available && b->widescreen &&
                                 b->aspect == ViewAspectMinimalSharpPixels;
-        const PresentationLayout layout = sharp_fill
-            ? compute_minimal_sharp_layout(drawable_w, drawable_h,
-                                           b->base_w, b->base_h)
-            : compute_presentation_layout(
-                drawable_w, drawable_h, shown_w, frame_h,
-                b->integer_scale ? ScalingMode::IntegerLetterbox
-                                 : (b->aspect_view_available
-                                    ? ScalingMode::RoundedAspectFit : ScalingMode::AspectFill));
+        float align_x = 0.5f, align_y = 0.5f;
+        touch_controls_screen_align(drawable_w, drawable_h, &align_x, &align_y);
+        const PresentationLayout layout = apply_screen_position(
+            sharp_fill
+                ? compute_minimal_sharp_layout(drawable_w, drawable_h,
+                                               b->base_w, b->base_h)
+                : compute_presentation_layout(
+                    drawable_w, drawable_h, shown_w, frame_h,
+                    b->integer_scale ? ScalingMode::IntegerLetterbox
+                                     : (b->aspect_view_available
+                                        ? ScalingMode::RoundedAspectFit : ScalingMode::AspectFill)),
+            drawable_w, drawable_h, align_x, align_y);
         if (layout.width > 0 && layout.height > 0) {
+            if (drawable_w > 0 && drawable_h > 0) {
+                touch_controls_set_screen_rect(
+                    static_cast<float>(layout.x) / static_cast<float>(drawable_w),
+                    static_cast<float>(layout.y) / static_cast<float>(drawable_h),
+                    static_cast<float>(layout.width) / static_cast<float>(drawable_w),
+                    static_cast<float>(layout.height) / static_cast<float>(drawable_h));
+            }
             const SDL_Rect destination = {
                 layout.x, layout.y, layout.width, layout.height};
             const SDL_Rect source = {(frame_w - shown_w) / 2, 0, shown_w,
@@ -2086,6 +2113,13 @@ void HostWindow::present(const uint8_t* rgb888) {
         }
     }
     gbarecomp::gpu_timing_end(gbarecomp::GpuTimingStep::Screen);
+#if defined(__ANDROID__)
+    // SDL's GLES backend may still have queued the last UI draw.
+    if (mali_window_capture_pending()) {
+        SDL_RenderFlush(b->renderer);
+        mali_capture_window(b->window);
+    }
+#endif
     SDL_RenderPresent(b->renderer);
     gbarecomp::gpu_timing_frame_done();
     gbarecomp::gpu_fault_watch_frame();
@@ -2119,7 +2153,7 @@ namespace {
 bool write_keybinds_ini(const std::string& dir, const SDL_Scancode* bind_sc,
                         const int* pad_bind, const int* pad_bind_alt);
 bool write_hotkeys_ini(const std::string& dir, const HotkeyBind* hotkeys);
-void ask_about_touch_buttons(Backend* b);
+void controller_connected(Backend* b);
 }
 
 void HostWindow::load_input_config(const char* dir) {
@@ -2164,12 +2198,16 @@ void HostWindow::load_input_config(const char* dir) {
             b->cfg.show_fps = on;
         } else if (SDL_strcasecmp(key, "TouchButtons") == 0) {
             b->touch_buttons = on;
+        } else if (SDL_strcasecmp(key, "HideTouchMenu") == 0) {
+            b->hide_touch_menu = on;
         } else if (SDL_strcasecmp(key, "TouchFastForward") == 0) {
             b->touch_fast_forward = on;
         } else if (SDL_strcasecmp(key, "ControllerAsked") == 0) {
             b->controller_asked = on;
         } else if (SDL_strcasecmp(key, "TouchLayout") == 0) {
             touch_controls_set_layout(val);
+        } else if (SDL_strcasecmp(key, "ScreenPosition") == 0) {
+            touch_controls_set_screen_position(val);
         } else if (SDL_strcasecmp(key, "VSync") == 0) {
             b->cfg.vsync = on;
         } else if (SDL_strcasecmp(key, "LinearFilter") == 0) {
@@ -2420,11 +2458,13 @@ void HostWindow::load_input_config(const char* dir) {
     set_fullscreen(b->cfg.fullscreen);
     set_fps_readout(b->cfg.show_fps);
     apply_vsync(b, b->cfg.vsync);
+    b->cfg.hide_touch_menu = b->hide_touch_menu;
+    touch_controls_set_menu_hidden(b->hide_touch_menu);
     b->cfg.touch_buttons = b->touch_buttons;
     touch_controls_set_buttons_shown(b->touch_buttons);
     b->cfg.touch_fast_forward = b->touch_fast_forward;
     touch_controls_set_fast_forward_shown(b->touch_fast_forward);
-    if (b->pad) ask_about_touch_buttons(b);  // connected before the game started
+    if (b->pad) controller_connected(b);  // connected before the game started
     b->linear_filter = b->cfg.linear_filter;
     SDL_SetTextureScaleMode(b->texture, b->linear_filter ? SDL_ScaleModeLinear
                                                       : SDL_ScaleModeNearest);
@@ -2928,8 +2968,7 @@ bool write_ini_lines(const std::string& path,
 
 // Replace the keys of one named INI section in place, appending any of
 // `names`/`values` not already present at the end of that section (creating
-// the section if it was absent). Used by the [KeyMap], [KeyMap.Pad], [Video],
-// [Audio] and [Logging] writers.
+// the section if it was absent).
 void rewrite_ini_section(std::vector<std::string>& lines, const char* section,
                          const char* const* names, const std::string* values,
                          int count) {
@@ -3066,7 +3105,7 @@ bool write_video_ini(const Backend* b) {
     std::vector<const char*> names = {
         "WindowScale", "Fullscreen", "VSync", "LinearFilter",
         "IntegerScale", "ScreenFilter", "ShowFPS", "TouchButtons", "ControllerAsked",
-        "TouchLayout", "TouchFastForward"
+        "TouchLayout", "ScreenPosition", "TouchFastForward", "HideTouchMenu"
     };
     std::vector<std::string> values = {
         std::to_string(b->scale), b->preferred_fullscreen ? "true" : "false",
@@ -3075,7 +3114,9 @@ bool write_video_ini(const Backend* b) {
         std::to_string(static_cast<int>(b->preferred_screen_filter)),
         b->fps_readout ? "true" : "false",
         b->touch_buttons ? "true" : "false", b->controller_asked ? "true" : "false",
-        touch_controls_layout(), b->touch_fast_forward ? "true" : "false"
+        touch_controls_layout(), touch_controls_screen_position(),
+        b->touch_fast_forward ? "true" : "false",
+        b->hide_touch_menu ? "true" : "false"
     };
     for (int i = 0; i < kScreenFilterParamCount; ++i) {
         char text[32];
@@ -3096,11 +3137,49 @@ void persist_video(Backend* b) {
                      b->config_dir.c_str());
 }
 
-// Phones: the first time a controller is
-// connected, the menu asks whether to hide the on-screen buttons. Asked once;
-// the Controls page turns them back on.
-void ask_about_touch_buttons(Backend* b) {
-    if (!touch_controls_enabled() || b->controller_asked || !b->cfg_ready) return;
+#ifdef __ANDROID__
+// SDL's Android fallback can use the physical Back button for B and leave
+// logical Back (our default Select binding) unmapped. Check the effective
+// mapping and both saved Select slots before suggesting a rebind.
+bool controller_select_needs_binding(SDL_GameController* pad, int primary, int alternate) {
+    if (primary != SDL_CONTROLLER_BUTTON_BACK && alternate != SDL_CONTROLLER_BUTTON_BACK)
+        return false;
+    if (SDL_GameControllerHasButton(pad, SDL_CONTROLLER_BUTTON_BACK) ||
+        !SDL_GameControllerHasButton(pad, SDL_CONTROLLER_BUTTON_B))
+        return false;
+    const int other = primary == SDL_CONTROLLER_BUTTON_BACK ? alternate : primary;
+    if (pad_is_stick(other)) {
+        static constexpr SDL_GameControllerAxis axes[] = {
+            SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY,
+            SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY
+        };
+        return !SDL_GameControllerHasAxis(pad, axes[(other - kPadLeftStickRight) / 2]);
+    }
+    return other < 0 || other >= SDL_CONTROLLER_BUTTON_MAX ||
+           !SDL_GameControllerHasButton(pad, static_cast<SDL_GameControllerButton>(other));
+}
+#endif
+
+void controller_connected(Backend* b) {
+    if (!b->cfg_ready) return;
+#ifdef __ANDROID__
+    if (b->trace_controller) {
+        char* mapping = SDL_GameControllerMapping(b->pad);
+        SDL_Log("GSRController selected instance=%d mapping=%s GBA B=%d/%d Select=%d/%d",
+                SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(b->pad)),
+                mapping ? mapping : "(none)", b->pad_bind[1], b->pad_bind_alt[1],
+                b->pad_bind[2], b->pad_bind_alt[2]);
+        SDL_free(mapping);
+    }
+    constexpr int select_bit = 2;
+    if (controller_select_needs_binding(b->pad, b->pad_bind[select_bit],
+                                        b->pad_bind_alt[select_bit])) {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, ui_text("Controller connected"),
+            ui_text("This controller has no separate Back input for Select. Open Controls, tap a Select binding, then press a spare controller button."),
+            b->window);
+    }
+#endif
+    if (!touch_controls_enabled() || b->controller_asked) return;
     b->controller_asked = true;
     persist_video(b);
     b->cfg.controller_prompt = true;
@@ -3123,44 +3202,7 @@ bool write_speed_ini(const std::string& dir, float multiplier,
         multiplier_text, mute_during_turbo ? "true" : "false",
         uncapped ? "true" : "false"
     };
-    bool written[3] = {};
-    bool in_speed = false;
-    bool seen_speed = false;
-    std::size_t speed_end = 0;
-    for (std::size_t i = 0; i < lines.size(); ++i) {
-        std::string t = lines[i];
-        const std::size_t a = t.find_first_not_of(" \t");
-        if (a == std::string::npos) continue;
-        if (t[a] == '[') {
-            in_speed = SDL_strncasecmp(t.c_str() + a, "[Speed]", 7) == 0;
-            if (in_speed) { seen_speed = true; speed_end = i + 1; }
-            continue;
-        }
-        if (!in_speed || t[a] == ';' || t[a] == '#') continue;
-        speed_end = i + 1;
-        const std::size_t eq = t.find('=');
-        if (eq == std::string::npos) continue;
-        std::string key = t.substr(a, eq - a);
-        while (!key.empty() && (key.back() == ' ' || key.back() == '\t'))
-            key.pop_back();
-        for (int k = 0; k < 3; ++k) {
-            if (SDL_strcasecmp(key.c_str(), names[k]) != 0) continue;
-            lines[i] = std::string(names[k]) + "=" + values[k];
-            written[k] = true;
-            break;
-        }
-    }
-
-    std::vector<std::string> add;
-    if (!seen_speed) { add.push_back(""); add.push_back("[Speed]"); }
-    for (int k = 0; k < 3; ++k) {
-        if (!written[k]) add.push_back(std::string(names[k]) + "=" + values[k]);
-    }
-    if (!add.empty()) {
-        const std::size_t at = seen_speed ? speed_end : lines.size();
-        lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(at),
-                     add.begin(), add.end());
-    }
+    rewrite_ini_section(lines, "Speed", names, values, int(std::size(names)));
 
     return write_ini_lines(path, lines);
 }
@@ -3174,73 +3216,18 @@ bool write_enhancements_ini(const std::string& dir, bool enhanced_timing,
     const std::string path = dir + "/config.ini";
     std::vector<std::string> lines = read_ini_lines(path);
 
-    bool in_section = false;
-    bool seen_section = false;
-    bool written = false;
-    const std::string overclock_value = std::to_string(overclock_factor);
-    bool written_overclock = false;
-    bool written_temporal_blend = false;
-    bool written_view_mode = false;
-    bool written_widescreen = false;
+    const char* const names[] = {
+        "EnhancedTiming", "CpuOverclock", "TemporalBlend", "ViewMode", "Widescreen"
+    };
     const int persisted_view_mode = std::max(0, view_mode);
-    const bool persisted_widescreen = persisted_view_mode != 0;
-    std::size_t section_end = 0;
-    for (std::size_t i = 0; i < lines.size(); ++i) {
-        std::string t = lines[i];
-        const std::size_t a = t.find_first_not_of(" \t");
-        if (a == std::string::npos) continue;
-        if (t[a] == '[') {
-            in_section =
-                SDL_strncasecmp(t.c_str() + a, "[Enhancements]", 14) == 0;
-            if (in_section) { seen_section = true; section_end = i + 1; }
-            continue;
-        }
-        if (!in_section || t[a] == ';' || t[a] == '#') continue;
-        section_end = i + 1;
-        const std::size_t eq = t.find('=');
-        if (eq == std::string::npos) continue;
-        std::string key = t.substr(a, eq - a);
-        while (!key.empty() && (key.back() == ' ' || key.back() == '\t'))
-            key.pop_back();
-        if (SDL_strcasecmp(key.c_str(), "EnhancedTiming") == 0) {
-            lines[i] = std::string("EnhancedTiming=") +
-                       (enhanced_timing ? "true" : "false");
-            written = true;
-        } else if (SDL_strcasecmp(key.c_str(), "CpuOverclock") == 0) {
-            lines[i] = "CpuOverclock=" + overclock_value;
-            written_overclock = true;
-        } else if (SDL_strcasecmp(key.c_str(), "TemporalBlend") == 0) {
-            lines[i] = "TemporalBlend=" + std::to_string(temporal_blend_index);
-            written_temporal_blend = true;
-        } else if (SDL_strcasecmp(key.c_str(), "ViewMode") == 0) {
-            lines[i] = "ViewMode=" + std::to_string(persisted_view_mode);
-            written_view_mode = true;
-        } else if (SDL_strcasecmp(key.c_str(), "Widescreen") == 0) {
-            lines[i] = std::string("Widescreen=") +
-                       (persisted_widescreen ? "true" : "false");
-            written_widescreen = true;
-        }
-    }
-
-    std::vector<std::string> add;
-    if (!seen_section) { add.push_back(""); add.push_back("[Enhancements]"); }
-    if (!written)
-        add.push_back(std::string("EnhancedTiming=") +
-                      (enhanced_timing ? "true" : "false"));
-    if (!written_overclock)
-        add.push_back("CpuOverclock=" + overclock_value);
-    if (!written_temporal_blend)
-        add.push_back("TemporalBlend=" + std::to_string(temporal_blend_index));
-    if (!written_view_mode)
-        add.push_back("ViewMode=" + std::to_string(persisted_view_mode));
-    if (!written_widescreen)
-        add.push_back(std::string("Widescreen=") +
-                      (persisted_widescreen ? "true" : "false"));
-    if (!add.empty()) {
-        const std::size_t at = seen_section ? section_end : lines.size();
-        lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(at),
-                     add.begin(), add.end());
-    }
+    const std::string values[] = {
+        enhanced_timing ? "true" : "false",
+        std::to_string(overclock_factor),
+        std::to_string(temporal_blend_index),
+        std::to_string(persisted_view_mode),
+        persisted_view_mode != 0 ? "true" : "false"
+    };
+    rewrite_ini_section(lines, "Enhancements", names, values, int(std::size(names)));
 
     return write_ini_lines(path, lines);
 }
@@ -3255,59 +3242,22 @@ bool write_picture_ini(const std::string& dir, int screen_kind,
     const std::string path = dir + "/config.ini";
     const char* vision_name = runtime::color_vision_name(
         static_cast<runtime::ColorVision>(vision));
-    const std::string keys[8] = {"ColorProfile", "ColorSaturation", "ColorHue",
-                                 "ColorBrightness", "ColorWarmth",
-                                 "ColorDarken", "AspectRatio", "ColorVision"};
-    const std::string rows[8] = {
-        keys[0] + "=" +
-            runtime::screen_kind_name(static_cast<runtime::ScreenKind>(screen_kind)),
-        keys[1] + "=" + std::to_string(custom.saturation),
-        keys[2] + "=" + std::to_string(custom.hue),
-        keys[3] + "=" + std::to_string(custom.brightness),
-        keys[4] + "=" + std::to_string(custom.warmth),
-        keys[5] + "=" + std::to_string(custom.darken),
-        keys[6] + "=" + kViewAspectKeys[std::clamp(aspect, 0, kViewAspectCount - 1)],
-        keys[7] + "=" + (vision_name ? vision_name : "normal")};
+    const char* const names[] = {
+        "ColorProfile", "ColorSaturation", "ColorHue", "ColorBrightness",
+        "ColorWarmth", "ColorDarken", "AspectRatio", "ColorVision"
+    };
+    const std::string values[] = {
+        runtime::screen_kind_name(static_cast<runtime::ScreenKind>(screen_kind)),
+        std::to_string(custom.saturation),
+        std::to_string(custom.hue),
+        std::to_string(custom.brightness),
+        std::to_string(custom.warmth),
+        std::to_string(custom.darken),
+        kViewAspectKeys[std::clamp(aspect, 0, kViewAspectCount - 1)],
+        vision_name ? vision_name : "normal"
+    };
     std::vector<std::string> lines = read_ini_lines(path);
-    bool in_section = false;
-    bool seen_section = false;
-    bool written[8] = {false, false, false, false, false, false, false, false};
-    std::size_t section_end = 0;
-    for (std::size_t i = 0; i < lines.size(); ++i) {
-        const std::string& t = lines[i];
-        const std::size_t a = t.find_first_not_of(" \t");
-        if (a == std::string::npos) continue;
-        if (t[a] == '[') {
-            in_section =
-                SDL_strncasecmp(t.c_str() + a, "[Enhancements]", 14) == 0;
-            if (in_section) { seen_section = true; section_end = i + 1; }
-            continue;
-        }
-        if (!in_section || t[a] == ';' || t[a] == '#') continue;
-        section_end = i + 1;
-        const std::size_t eq = t.find('=');
-        if (eq == std::string::npos) continue;
-        std::string key = t.substr(a, eq - a);
-        while (!key.empty() && (key.back() == ' ' || key.back() == '\t'))
-            key.pop_back();
-        for (int k = 0; k < 8; ++k) {
-            if (SDL_strcasecmp(key.c_str(), keys[k].c_str()) == 0) {
-                lines[i] = rows[k];
-                written[k] = true;
-            }
-        }
-    }
-    if (!seen_section) {
-        lines.push_back("");
-        lines.push_back("[Enhancements]");
-        section_end = lines.size();
-    }
-    for (int k = 0; k < 8; ++k) {
-        if (written[k]) continue;
-        lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(section_end),
-                     rows[k]);
-        ++section_end;
-    }
+    rewrite_ini_section(lines, "Enhancements", names, values, int(std::size(names)));
     return write_ini_lines(path, lines);
 }
 
@@ -3431,43 +3381,9 @@ bool write_debug_overlay_ini(const std::string& dir, bool debug_overlay) {
     const std::string path = dir + "/config.ini";
     std::vector<std::string> lines = read_ini_lines(path);
 
-    bool in_section = false;
-    bool seen_section = false;
-    bool written = false;
-    std::size_t section_end = 0;
-    for (std::size_t i = 0; i < lines.size(); ++i) {
-        const std::string& t = lines[i];
-        const std::size_t a = t.find_first_not_of(" \t");
-        if (a == std::string::npos) continue;
-        if (t[a] == '[') {
-            in_section = SDL_strncasecmp(t.c_str() + a, "[Debug]", 7) == 0;
-            if (in_section) { seen_section = true; section_end = i + 1; }
-            continue;
-        }
-        if (!in_section || t[a] == ';' || t[a] == '#') continue;
-        section_end = i + 1;
-        const std::size_t eq = t.find('=');
-        if (eq == std::string::npos) continue;
-        std::string key = t.substr(a, eq - a);
-        while (!key.empty() && (key.back() == ' ' || key.back() == '\t'))
-            key.pop_back();
-        if (SDL_strcasecmp(key.c_str(), "DebugOverlay") == 0) {
-            lines[i] = std::string("DebugOverlay=") +
-                       (debug_overlay ? "true" : "false");
-            written = true;
-        }
-    }
-
-    std::vector<std::string> add;
-    if (!seen_section) { add.push_back(""); add.push_back("[Debug]"); }
-    if (!written)
-        add.push_back(std::string("DebugOverlay=") +
-                      (debug_overlay ? "true" : "false"));
-    if (!add.empty()) {
-        const std::size_t at = seen_section ? section_end : lines.size();
-        lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(at),
-                     add.begin(), add.end());
-    }
+    const char* const names[] = {"DebugOverlay"};
+    const std::string values[] = {debug_overlay ? "true" : "false"};
+    rewrite_ini_section(lines, "Debug", names, values, int(std::size(names)));
 
     return write_ini_lines(path, lines);
 }
@@ -3691,6 +3607,29 @@ HostWindow::Events HostWindow::pump() {
                         : 0u;
             }
         };
+#ifdef __ANDROID__
+        if (b->trace_controller) {
+            if (e.type == SDL_CONTROLLERBUTTONDOWN || e.type == SDL_CONTROLLERBUTTONUP) {
+                const char* name = SDL_GameControllerGetStringForButton(
+                    static_cast<SDL_GameControllerButton>(e.cbutton.button));
+                SDL_Log("GSRController SDL pad instance=%d button=%s state=%u menu=%d",
+                        e.cbutton.which, name ? name : "unknown", e.cbutton.state, config_ui_visible());
+            } else if (e.type == SDL_JOYBUTTONDOWN || e.type == SDL_JOYBUTTONUP) {
+                SDL_Log("GSRController SDL joystick instance=%d button=%u state=%u",
+                        e.jbutton.which, e.jbutton.button, e.jbutton.state);
+            } else if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) &&
+                       (e.key.keysym.sym == SDLK_AC_BACK || e.key.keysym.sym == SDLK_ESCAPE)) {
+                SDL_Log("GSRController SDL key=%s state=%u menu=%d",
+                        SDL_GetKeyName(e.key.keysym.sym), e.key.state, config_ui_visible());
+            }
+        }
+        if (b->hide_touch_menu && (e.type == SDL_FINGERDOWN || e.type == SDL_FINGERUP ||
+                                   e.type == SDL_FINGERMOTION)) {
+            int w, h;
+            SDL_GetWindowSize(b->window, &w, &h);
+            touch_controls_menu_gesture(e.tfinger, w, h, quit_modal || config_ui_visible());
+        }
+#endif
         // Going to the background (Android Home, recents): stop the sound at
         // once. SDL pauses the device itself only a pump later, and the game
         // stalls meanwhile (its surface is going away), so the bridge's stall
@@ -3813,7 +3752,7 @@ HostWindow::Events HostWindow::pump() {
         }
         if (e.type == SDL_CONTROLLERDEVICEADDED && !b->pad) {
             b->pad = SDL_GameControllerOpen(e.cdevice.which);
-            if (b->pad) ask_about_touch_buttons(b);
+            if (b->pad) controller_connected(b);
         } else if (e.type == SDL_CONTROLLERDEVICEREMOVED && b->pad &&
                    SDL_GameControllerFromInstanceID(e.cdevice.which) == b->pad) {
             SDL_GameControllerClose(b->pad);
@@ -4001,6 +3940,13 @@ HostWindow::Events HostWindow::pump() {
         keys |= b->menu_held_keys;
     }
     ev.keyinput = keys;
+#ifdef __ANDROID__
+    if (b->trace_controller && b->traced_keyinput != keys) {
+        b->traced_keyinput = keys;
+        SDL_Log("GSRController GBA pressed=0x%03x B=%d Select=%d",
+                (~keys) & 0x03ff, !(keys & (1u << 1)), !(keys & (1u << 2)));
+    }
+#endif
 
     const uint64_t pump_apply_start = pump_timing ? host_pump_now_ns() : 0;
 
@@ -4048,6 +3994,7 @@ HostWindow::Events HostWindow::pump() {
             const bool video_settings_changed =
                 b->cfg.fullscreen != b->fullscreen || b->cfg.scale != b->scale ||
                 b->cfg.show_fps != b->fps_readout || b->cfg.vsync != b->vsync ||
+                b->cfg.hide_touch_menu != b->hide_touch_menu ||
                 b->cfg.touch_buttons != b->touch_buttons ||
                 b->cfg.touch_fast_forward != b->touch_fast_forward ||
                 b->cfg.linear_filter != b->linear_filter ||
@@ -4063,6 +4010,8 @@ HostWindow::Events HostWindow::pump() {
                 adjust_scale(b->cfg.scale - b->scale);
             set_fps_readout(b->cfg.show_fps);
             apply_vsync(b, b->cfg.vsync);
+            b->hide_touch_menu = b->cfg.hide_touch_menu;
+            touch_controls_set_menu_hidden(b->hide_touch_menu);
             b->touch_buttons = b->cfg.touch_buttons;
             touch_controls_set_buttons_shown(b->touch_buttons);
             // Hiding >> also stops a fast forward it started, so the

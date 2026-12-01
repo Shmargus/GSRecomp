@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <numeric>
 #include "view_config.h"
 
@@ -131,6 +132,27 @@ inline PresentationLayout compute_minimal_sharp_layout(
     const int height = logical_height * scale;
     return {(drawable_width - width) / 2, (drawable_height - height) / 2,
             width, height, scale};
+}
+
+// Shift a letterboxed destination within the drawable's empty space.
+// align_x/align_y are in [0, 1] (0.5 = centred, unchanged).
+inline PresentationLayout apply_screen_position(
+    PresentationLayout layout,
+    int drawable_width,
+    int drawable_height,
+    float align_x,
+    float align_y) {
+    const int slack_x = drawable_width - layout.width;
+    const int slack_y = drawable_height - layout.height;
+    if (slack_x > 0 && std::abs(align_x - 0.5f) >= 1e-4f) {
+        const float ax = std::clamp(align_x, 0.0f, 1.0f);
+        layout.x = std::clamp(static_cast<int>(std::lround(slack_x * ax)), 0, slack_x);
+    }
+    if (slack_y > 0 && std::abs(align_y - 0.5f) >= 1e-4f) {
+        const float ay = std::clamp(align_y, 0.0f, 1.0f);
+        layout.y = std::clamp(static_cast<int>(std::lround(slack_y * ay)), 0, slack_y);
+    }
+    return layout;
 }
 
 }  // namespace gbarecomp

@@ -822,73 +822,23 @@ void FunctionFinder::discover_one(uint32_t entry_addr, CpuMode entry_mode,
         ++stats_.auto_jump_tables;
     };
 
-    auto eval_dp_imm_pc_write = [&](const armv4t::Instr& i,
-                                    uint32_t* out) -> bool {
-        if (i.rd != 15 || i.op2.kind != armv4t::Op2::Kind::Imm) {
-            return false;
-        }
+    auto eval_dp_pc_write = [&](const armv4t::Instr& i,
+                                uint32_t* out) -> bool {
+        if (i.rd != 15) return false;
 
-        switch (i.op) {
-            case armv4t::IrOp::MOV:
-                *out = i.op2.imm_value;
-                return true;
-            case armv4t::IrOp::MVN:
-                *out = ~i.op2.imm_value;
-                return true;
-            default:
-                break;
-        }
-
-        uint32_t lhs = 0;
-        if (i.rn == 15) {
-            lhs = i.pc + (entry_mode == CpuMode::Thumb ? 4u : 8u);
-        } else if (i.rn < 16 && reg_const[i.rn].known) {
-            lhs = reg_const[i.rn].value;
+        uint32_t rhs = 0;
+        if (i.op2.kind == armv4t::Op2::Kind::Imm) {
+            rhs = i.op2.imm_value;
+        } else if (i.op2.kind == armv4t::Op2::Kind::Shifted &&
+                   !i.op2.shifted.by_register &&
+                   i.op2.shifted.imm_or_rs == 0 &&
+                   i.op2.shifted.rm < 16 &&
+                   reg_const[i.op2.shifted.rm].known) {
+            rhs = reg_const[i.op2.shifted.rm].value;
         } else {
             return false;
         }
 
-        uint32_t rhs = i.op2.imm_value;
-        switch (i.op) {
-            case armv4t::IrOp::ADD:
-                *out = lhs + rhs;
-                return true;
-            case armv4t::IrOp::SUB:
-                *out = lhs - rhs;
-                return true;
-            case armv4t::IrOp::RSB:
-                *out = rhs - lhs;
-                return true;
-            case armv4t::IrOp::AND:
-                *out = lhs & rhs;
-                return true;
-            case armv4t::IrOp::EOR:
-                *out = lhs ^ rhs;
-                return true;
-            case armv4t::IrOp::ORR:
-                *out = lhs | rhs;
-                return true;
-            case armv4t::IrOp::BIC:
-                *out = lhs & ~rhs;
-                return true;
-            default:
-                // ADC/SBC/RSC depend on CPSR.C; leave opaque.
-                return false;
-        }
-    };
-
-    auto eval_dp_reg_pc_write = [&](const armv4t::Instr& i,
-                                    uint32_t* out) -> bool {
-        if (i.rd != 15 ||
-            i.op2.kind != armv4t::Op2::Kind::Shifted ||
-            i.op2.shifted.by_register ||
-            i.op2.shifted.imm_or_rs != 0 ||
-            i.op2.shifted.rm >= 16 ||
-            !reg_const[i.op2.shifted.rm].known) {
-            return false;
-        }
-
-        uint32_t rhs = reg_const[i.op2.shifted.rm].value;
         switch (i.op) {
             case armv4t::IrOp::MOV:
                 *out = rhs;
@@ -932,6 +882,7 @@ void FunctionFinder::discover_one(uint32_t entry_addr, CpuMode entry_mode,
                 *out = lhs & ~rhs;
                 return true;
             default:
+                // ADC/SBC/RSC depend on CPSR.C; leave opaque.
                 return false;
         }
     };
@@ -1118,14 +1069,13 @@ void FunctionFinder::discover_one(uint32_t entry_addr, CpuMode entry_mode,
             // intentionally narrow so misses stay loud and false
             // positives stay rare.
             uint32_t resolved = 0;
-            if (eval_dp_imm_pc_write(ins, &resolved)) {
+            if (eval_dp_pc_write(ins, &resolved)) {
                 CpuMode target_mode = entry_mode;
-                if (ins.rn != 15 && (resolved & 1u)) {
+                if (ins.op2.kind == armv4t::Op2::Kind::Imm &&
+                    ins.rn != 15 && (resolved & 1u)) {
                     target_mode = CpuMode::Thumb;
                 }
                 enqueue_resolved_target(resolved, target_mode, "branch");
-            } else if (eval_dp_reg_pc_write(ins, &resolved)) {
-                enqueue_resolved_target(resolved, entry_mode, "branch");
             } else if (ins.op == armv4t::IrOp::LDR && ins.rd == 15) {
                 uint32_t ea = 0;
                 if (eval_mem_imm_addr(ins, &ea) && can_read_at(ea, 4)) {

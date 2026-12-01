@@ -183,6 +183,7 @@ struct ConfigUiState {
     // button stays either way. `controller_prompt`: the window asks to open
     // the "controller connected" question in the menu.
     bool  touch_buttons = true;
+    bool  hide_touch_menu = false;
     bool  touch_fast_forward = true;  // the >> button shown
     bool  controller_prompt = false;
 

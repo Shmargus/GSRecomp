@@ -63,6 +63,8 @@ inline bool validate_rom(const fs::path& path, std::string* error,
         *error = "That file could not be opened.";
         return false;
     }
+    const GameIdentity& other =
+        std::string_view(game.header_code) == kGames[0].header_code ? kGames[1] : kGames[0];
     if (any_rom) {
         std::ifstream file(path, std::ios::binary);
         char code[3] = {};
@@ -71,7 +73,6 @@ inline bool validate_rom(const fs::path& path, std::string* error,
             return false;
         }
         if (std::string_view(code, sizeof(code)) == game.header_code) return true;
-        const GameIdentity& other = &game == &kGames[0] ? kGames[1] : kGames[0];
         *error = std::string_view(code, sizeof(code)) == other.header_code
             ? std::string("That is a ") + other.stem + " ROM.\n\nChoose your " + game.stem + " ROM."
             : std::string("That is not a ") + game.stem + " ROM.";
@@ -83,6 +84,17 @@ inline bool validate_rom(const fs::path& path, std::string* error,
         return false;
     }
     if (!accepts_rom(game, actual)) {
+        bool is_other_game = accepts_rom(other, actual);
+        if (!is_other_game) {
+            std::ifstream file(path, std::ios::binary);
+            char code[3] = {};
+            is_other_game = file && file.seekg(0xAC) && file.read(code, sizeof(code)) &&
+                            std::string_view(code, sizeof(code)) == other.header_code;
+        }
+        if (is_other_game) {
+            *error = std::string("That is a ") + other.stem + " ROM.\n\nChoose your " + game.stem + " ROM.";
+            return false;
+        }
         *error = std::string("That is not a supported ") + game.title +
                  " ROM.\n\nExpected SHA-1:";
         for (const char* accepted : game.rom_sha1s)

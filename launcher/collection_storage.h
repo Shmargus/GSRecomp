@@ -9,6 +9,9 @@
 #include <string>
 #include <vector>
 #include "launcher_game.h"
+#ifdef __ANDROID__
+#include "android_host.h"
+#endif
 
 // Shared collection storage. External imports preserve originals and existing
 // progress. Legacy progress beside managed ROMs is verified and moved to Saves.
@@ -35,17 +38,15 @@ inline bool path_present(const fs::path& path) {
     return fs::exists(fs::symlink_status(path));
 }
 // A managed folder (ROMs, Saves) that is a real folder. On phones it may also
-// be the app's own link to the same folder in the visible "Golden Sun
-// Recompiled" folder (android_host.cpp link_shared_folders); any other link
-// is refused, so nothing is moved or removed somewhere unexpected.
+// be the app's own link to the corresponding folder in its shared storage.
 inline bool managed_folder(const fs::path& dir) {
     if (!fs::is_directory(dir)) return false;
     if (!fs::is_symlink(fs::symlink_status(dir))) return true;
 #ifdef __ANDROID__
     std::error_code ec;
     const auto target = fs::read_symlink(dir, ec);
-    return !ec && target.filename() == dir.filename() &&
-           target.parent_path().filename() == "Golden Sun Recompiled";
+    const auto shared = gsr_android::shared_root();
+    return !ec && !shared.empty() && target == shared / dir.filename();
 #else
     return false;
 #endif

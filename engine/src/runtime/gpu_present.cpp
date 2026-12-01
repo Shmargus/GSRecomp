@@ -11,9 +11,32 @@
 
 #include "gl_platform.h"
 #include "temporal_blend.h"
+#include "mali_capture.h"
+#include "gpu_timing.h"
+#include "../armv4t/env_flag.h"
+#include "runtime_bus_bridge.h"
+#include <map>
+#include <tuple>
 
 namespace gbarecomp {
 namespace {
+
+bool mali_enabled() {
+    static const bool enabled = env_flag("GSR_MALI_TEST");
+    return enabled;
+}
+bool mali_direct_window() {
+    static const bool enabled = env_flag("GSR_MALI_DIRECT_WINDOW");
+    return enabled;
+}
+std::string capture_dir;
+using ErrorKey = std::tuple<std::string, std::string, GLenum>;
+struct ErrorCount {
+    unsigned long long first_frame = 0, occurrences = 0;
+};
+std::map<ErrorKey, ErrorCount> gl_errors;
+bool field_saved = false, finished_saved = false;
+unsigned long long trigger_frame = 0;
 
 std::atomic<bool> g_accepting{false};
 bool g_offered = false;
@@ -372,11 +395,12 @@ bool render(SDL_Renderer* renderer, const GpuPresentFrame& frame,
     if (!init()) return false;
     const int index = std::clamp(blend_index, 0, kTemporalBlendItemCount - 1);
     if (index != 0 && !ensure_history(frame.width, frame.height)) return false;
+    const bool direct_to_window = !to_finished && mali_direct_window();
     // The blend, overlay and colours run once per frame pixel into the
     // finished picture; the window then only scales it. Running them per
     // window pixel did the same work 16 times over at 1920x1200 (measured on
     // the Galaxy Tab A9+: "to the screen" 4.3-4.9 ms with no filter).
-    if (!ensure_finished(frame.width, frame.height)) return false;
+    if (!direct_to_window && !ensure_finished(frame.width, frame.height)) return false;
 
     // Restore GL state on exit because SDL caches it.
     GLint program = 0, vao = 0, active = 0, viewport[4] = {};
@@ -436,32 +460,46 @@ bool render(SDL_Renderer* renderer, const GpuPresentFrame& frame,
     glUniform1i(g.u_grade_on, grade ? 1 : 0);
     glUniform1i(g.u_top_down, 0);
 
-    // Whole frame, rows flipped so GL row 0 is the top row (an SDL texture's
-    // layout): viewport row j samples frame row j.
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, g.fbo_finished);
-    glViewport(0, 0, frame.width, frame.height);
-    glUniform4f(g.u_source, 0.0f, static_cast<float>(frame.height),
-                static_cast<float>(frame.width), 0.0f);
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-
-    if (!to_finished) {
-        // Scale the finished picture into the window: the same shader with
-        // nothing left to do but pick each window pixel's frame pixel, so the
-        // nearest-pixel rule is the one the single pass used.
-        for (int u = 0; u < 5; ++u) {
-            glActiveTexture(GL_TEXTURE0 + u);
-            glBindTexture(GL_TEXTURE_2D, g.finished);
-        }
-        glUniform1i(g.u_mode, 0);
-        glUniform1i(g.u_overlay_on, 0);
-        glUniform1i(g.u_grade_on, 0);
-        glUniform1i(g.u_top_down, 1);
+    if (direct_to_window) {
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(draw_fbo));
         glViewport(dest.x, out_h - (dest.y + dest.h), dest.w, dest.h);
         glUniform4f(g.u_source, static_cast<float>(source.x), static_cast<float>(source.y),
                     static_cast<float>(source.x + source.w),
                     static_cast<float>(source.y + source.h));
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        mali_check_errors("direct window");
+    } else {
+        // Whole frame, rows flipped so GL row 0 is the top row (an SDL texture's
+        // layout): viewport row j samples frame row j.
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, g.fbo_finished);
+        glViewport(0, 0, frame.width, frame.height);
+        glUniform4f(g.u_source, 0.0f, static_cast<float>(frame.height),
+                    static_cast<float>(frame.width), 0.0f);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+
+        mali_check_errors("finish picture");
+        mali_capture_finished(g.finished, frame.width, frame.height);
+
+        if (!to_finished) {
+            // Scale the finished picture into the window: the same shader with
+            // nothing left to do but pick each window pixel's frame pixel, so the
+            // nearest-pixel rule is the one the single pass used.
+            for (int u = 0; u < 5; ++u) {
+                glActiveTexture(GL_TEXTURE0 + u);
+                glBindTexture(GL_TEXTURE_2D, g.finished);
+            }
+            glUniform1i(g.u_mode, 0);
+            glUniform1i(g.u_overlay_on, 0);
+            glUniform1i(g.u_grade_on, 0);
+            glUniform1i(g.u_top_down, 1);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(draw_fbo));
+            glViewport(dest.x, out_h - (dest.y + dest.h), dest.w, dest.h);
+            glUniform4f(g.u_source, static_cast<float>(source.x), static_cast<float>(source.y),
+                        static_cast<float>(source.x + source.w),
+                        static_cast<float>(source.y + source.h));
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            mali_check_errors("scale picture");
+        }
     }
 
     // History for the blend: N-1 becomes N-2, this frame becomes N-1, kept
@@ -497,6 +535,67 @@ bool render(SDL_Renderer* renderer, const GpuPresentFrame& frame,
     return true;
 }
 }  // namespace
+
+void mali_check_errors(const char* operation) {
+    if (!mali_enabled()) return;
+    for (GLenum e; (e = glGetError()) != GL_NO_ERROR;) {
+        const char* step = gpu_timing_current_step();
+        auto& count = gl_errors[{step, operation, e}];
+        if (count.occurrences++ == 0) {
+            count.first_frame = runtime_current_frame();
+            std::fprintf(stderr, "[mali] frame=%llu step=%s operation=%s GL error=0x%x\n",
+                         count.first_frame, step, operation, e);
+        }
+    }
+}
+
+void mali_request_capture(const std::string& directory) {
+    if (!mali_enabled()) return;
+    capture_dir = directory;
+    trigger_frame = runtime_current_frame();
+    field_saved = finished_saved = false;
+}
+
+void mali_capture_field(unsigned texture, int width, int height) {
+    if (!capture_dir.empty() && texture) {
+        mali_check_errors("before field readback");
+        field_saved = mali_write_pixels(capture_dir + "/mali-field.png", texture, width, height, false);
+    }
+}
+
+void mali_capture_finished(unsigned texture, int width, int height) {
+    if (!capture_dir.empty() && texture)
+        finished_saved = mali_write_pixels(capture_dir + "/mali-finished.png", texture, width, height, true);
+}
+
+bool mali_window_capture_pending() { return !capture_dir.empty(); }
+
+void mali_capture_window(SDL_Window* window) {
+    if (capture_dir.empty()) return;
+    int w = 0, h = 0;
+    SDL_GL_GetDrawableSize(window, &w, &h);
+    mali_check_errors("window and controls");
+    const bool window_saved = mali_write_pixels(capture_dir + "/mali-window.png", 0, w, h, false);
+    if (auto* f = std::fopen((capture_dir + "/mali-gpu.txt").c_str(), "w")) {
+        std::fprintf(f, "trigger_frame=%llu present_frame=%llu\nfield_saved=%d finished_saved=%d window_saved=%d\n",
+                     trigger_frame, runtime_current_frame(), field_saved, finished_saved, window_saved);
+        std::fprintf(f, "mali_toggles safe_gl=%d direct_window=%d direct_blend=%d simple_shaders=%d\n",
+                     env_flag("GSR_MALI_SAFE_GL") ? 1 : 0,
+                     mali_direct_window() ? 1 : 0,
+                     env_flag("GSR_MALI_DIRECT_BLEND") ? 1 : 0,
+                     env_flag("GSR_MALI_SIMPLE_SHADERS") ? 1 : 0);
+        std::fprintf(f, "distinct_gl_errors=%zu\n", gl_errors.size());
+        for (const auto& [key, count] : gl_errors) {
+            const auto& [step, operation, error] = key;
+            std::fprintf(f, "%s | %s | GL 0x%x | first frame %llu | count %llu\n",
+                         step.c_str(), operation.c_str(), error, count.first_frame, count.occurrences);
+        }
+        std::fclose(f);
+    }
+    std::fprintf(stderr, "[mali] capture %s field=%d finished=%d window=%d\n",
+                 capture_dir.c_str(), field_saved, finished_saved, window_saved);
+    capture_dir.clear();
+}
 
 bool gpu_present_draw(SDL_Renderer* renderer, const GpuPresentFrame& frame,
                       const SDL_Rect& source, const SDL_Rect& dest, int blend_index) {

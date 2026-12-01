@@ -577,6 +577,22 @@ bool parse_exclude_funcs(const toml::array& arr,
 
 // Cross-section structural validation.
 bool validate_cross_section(const Config& cfg) {
+    const auto in_code_image = [&cfg](std::uint64_t start, std::uint64_t end) {
+        const auto contains = [start, end](std::uint64_t image_start,
+                                          std::uint64_t image_size) {
+            return start >= image_start && end <= image_start + image_size;
+        };
+        if (contains(cfg.program.load_address, cfg.program.size)) {
+            return true;
+        }
+        for (const auto& cc : cfg.code_copies) {
+            if (contains(cc.runtime_start, cc.size)) {
+                return true;
+            }
+        }
+        return false;
+    };
+
     // exclude_func + extra_func at the same addr is contradictory.
     for (const auto& ex : cfg.exclude_funcs) {
         for (const auto& ef : cfg.extra_funcs) {
@@ -605,19 +621,7 @@ bool validate_cross_section(const Config& cfg) {
         }
     }
     for (const auto& entry : cfg.runtime_code_entries) {
-        const std::uint64_t program_start = cfg.program.load_address;
-        const std::uint64_t program_end =
-            program_start + static_cast<std::uint64_t>(cfg.program.size);
-        bool in_code_image = entry.addr >= program_start &&
-            entry.addr < program_end;
-        for (const auto& cc : cfg.code_copies) {
-            const std::uint64_t copy_start = cc.runtime_start;
-            const std::uint64_t copy_end =
-                copy_start + static_cast<std::uint64_t>(cc.size);
-            in_code_image = in_code_image ||
-                (entry.addr >= copy_start && entry.addr < copy_end);
-        }
-        if (!in_code_image) {
+        if (!in_code_image(entry.addr, static_cast<std::uint64_t>(entry.addr) + 1u)) {
             std::fprintf(stderr,
                 "%s[[runtime_code_entry]] 0x%08X is outside the program "
                 "image and declared [[code_copy]] spans\n",
@@ -654,18 +658,7 @@ bool validate_cross_section(const Config& cfg) {
         }
     }
     for (const auto& rr : cfg.resume_ranges) {
-        const std::uint64_t program_start = cfg.program.load_address;
-        const std::uint64_t program_end =
-            program_start + static_cast<std::uint64_t>(cfg.program.size);
-        bool in_code_image = rr.start >= program_start && rr.end <= program_end;
-        for (const auto& cc : cfg.code_copies) {
-            const std::uint64_t copy_start = cc.runtime_start;
-            const std::uint64_t copy_end =
-                copy_start + static_cast<std::uint64_t>(cc.size);
-            in_code_image = in_code_image ||
-                (rr.start >= copy_start && rr.end <= copy_end);
-        }
-        if (!in_code_image) {
+        if (!in_code_image(rr.start, rr.end)) {
             std::fprintf(stderr,
                 "%s[[resume_range]] [0x%08X,0x%08X) is outside the "
                 "program image and declared [[code_copy]] spans\n",
@@ -692,20 +685,7 @@ bool validate_cross_section(const Config& cfg) {
         }
     }
     for (const auto& imm : cfg.thumb_alu_immediate_overrides) {
-        const std::uint64_t program_start = cfg.program.load_address;
-        const std::uint64_t program_end =
-            program_start + static_cast<std::uint64_t>(cfg.program.size);
-        bool in_code_image = imm.addr >= program_start &&
-            static_cast<std::uint64_t>(imm.addr) + 2u <= program_end;
-        for (const auto& cc : cfg.code_copies) {
-            const std::uint64_t copy_start = cc.runtime_start;
-            const std::uint64_t copy_end =
-                copy_start + static_cast<std::uint64_t>(cc.size);
-            in_code_image = in_code_image ||
-                (imm.addr >= copy_start &&
-                 static_cast<std::uint64_t>(imm.addr) + 2u <= copy_end);
-        }
-        if (!in_code_image) {
+        if (!in_code_image(imm.addr, static_cast<std::uint64_t>(imm.addr) + 2u)) {
             std::fprintf(stderr,
                 "%s[[thumb_alu_immediate_override]] 0x%08X is outside "
                 "the program image and declared [[code_copy]] spans\n",
@@ -731,20 +711,7 @@ bool validate_cross_section(const Config& cfg) {
         }
     }
     for (const auto& lit : cfg.thumb_literal_overrides) {
-        const std::uint64_t program_start = cfg.program.load_address;
-        const std::uint64_t program_end =
-            program_start + static_cast<std::uint64_t>(cfg.program.size);
-        bool in_code_image = lit.addr >= program_start &&
-            static_cast<std::uint64_t>(lit.addr) + 2u <= program_end;
-        for (const auto& cc : cfg.code_copies) {
-            const std::uint64_t copy_start = cc.runtime_start;
-            const std::uint64_t copy_end =
-                copy_start + static_cast<std::uint64_t>(cc.size);
-            in_code_image = in_code_image ||
-                (lit.addr >= copy_start &&
-                 static_cast<std::uint64_t>(lit.addr) + 2u <= copy_end);
-        }
-        if (!in_code_image) {
+        if (!in_code_image(lit.addr, static_cast<std::uint64_t>(lit.addr) + 2u)) {
             std::fprintf(stderr,
                 "%s[[thumb_literal_override]] 0x%08X is outside "
                 "the program image and declared [[code_copy]] spans\n",
@@ -770,20 +737,7 @@ bool validate_cross_section(const Config& cfg) {
         }
     }
     for (const auto& branch : cfg.conditional_branch_overrides) {
-        const std::uint64_t program_start = cfg.program.load_address;
-        const std::uint64_t program_end =
-            program_start + static_cast<std::uint64_t>(cfg.program.size);
-        bool in_code_image = branch.addr >= program_start &&
-            static_cast<std::uint64_t>(branch.addr) + 2u <= program_end;
-        for (const auto& cc : cfg.code_copies) {
-            const std::uint64_t copy_start = cc.runtime_start;
-            const std::uint64_t copy_end =
-                copy_start + static_cast<std::uint64_t>(cc.size);
-            in_code_image = in_code_image ||
-                (branch.addr >= copy_start &&
-                 static_cast<std::uint64_t>(branch.addr) + 2u <= copy_end);
-        }
-        if (!in_code_image) {
+        if (!in_code_image(branch.addr, static_cast<std::uint64_t>(branch.addr) + 2u)) {
             std::fprintf(stderr,
                 "%s[[conditional_branch_override]] 0x%08X is outside "
                 "the program image and declared [[code_copy]] spans\n",
@@ -810,20 +764,7 @@ bool validate_cross_section(const Config& cfg) {
         }
     }
     for (const auto& imm : cfg.alu_immediate_overrides) {
-        const std::uint64_t program_start = cfg.program.load_address;
-        const std::uint64_t program_end =
-            program_start + static_cast<std::uint64_t>(cfg.program.size);
-        bool in_code_image = imm.addr >= program_start &&
-            static_cast<std::uint64_t>(imm.addr) + 2u <= program_end;
-        for (const auto& cc : cfg.code_copies) {
-            const std::uint64_t copy_start = cc.runtime_start;
-            const std::uint64_t copy_end =
-                copy_start + static_cast<std::uint64_t>(cc.size);
-            in_code_image = in_code_image ||
-                (imm.addr >= copy_start &&
-                 static_cast<std::uint64_t>(imm.addr) + 2u <= copy_end);
-        }
-        if (!in_code_image) {
+        if (!in_code_image(imm.addr, static_cast<std::uint64_t>(imm.addr) + 2u)) {
             std::fprintf(stderr,
                 "%s[[alu_immediate_override]] 0x%08X is outside the program "
                 "image and declared [[code_copy]] spans\n",

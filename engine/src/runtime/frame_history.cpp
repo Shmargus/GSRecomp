@@ -1,4 +1,5 @@
 #include "frame_history.h"
+#include "mali_capture.h"
 
 #include <algorithm>
 #include <atomic>
@@ -379,6 +380,9 @@ std::string FrameHistory::write(const std::string& note,
                      write_failures, write_failures ? 0 : 1);
         if (!close_file(f)) ++write_failures;
     } else ++write_failures;
+#if defined(__ANDROID__) && defined(GBARECOMP_HAVE_SDL2)
+    if (request_savestate) mali_request_capture(dir);
+#endif
     if (request_savestate)
         g_report_savestate_requests.push_back({dir, g_runtime_state_epoch});
     if (write_failures) {

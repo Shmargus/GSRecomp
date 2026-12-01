@@ -61,6 +61,7 @@ public abstract class GsrActivity extends SDLActivity {
 
     @Override
     protected String[] getArguments() {
+        if (getPackageName().endsWith(".mali")) nativeSetenv("GSR_MALI_TEST", "1");
         String[] extra = getIntent().getStringArrayExtra("args");
         if (extra == null) extra = new String[0];
         String[] args = new String[extra.length + 1];
@@ -286,10 +287,11 @@ public abstract class GsrActivity extends SDLActivity {
         });
     }
 
-    // ---- the visible "Golden Sun Recompiled" folder (ROMs, Saves, Music) ----
+    // ---- the visible app folder (ROMs, Saves, Music) ----
 
     public String sharedFolder() {
-        return new File(Environment.getExternalStorageDirectory(), "Golden Sun Recompiled").getPath();
+        String label = getApplicationInfo().loadLabel(getPackageManager()).toString();
+        return new File(Environment.getExternalStorageDirectory(), label).getPath();
     }
 
     public boolean hasFileAccess() {
@@ -328,7 +330,7 @@ public abstract class GsrActivity extends SDLActivity {
         runOnUiThread(new Runnable() {
             public void run() {
                 Uri folder = DocumentsContract.buildDocumentUri(
-                    "com.android.externalstorage.documents", "primary:Golden Sun Recompiled");
+                    "com.android.externalstorage.documents", "primary:" + new File(sharedFolder()).getName());
                 Intent view = new Intent(Intent.ACTION_VIEW);
                 view.setDataAndType(folder, DocumentsContract.Document.MIME_TYPE_DIR);
                 view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);

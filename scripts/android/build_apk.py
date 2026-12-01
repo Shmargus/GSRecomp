@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the Android launcher app (APK) that builds both games on the phone.
 
-    python scripts/android/build_apk.py [--check-games] [--package-only]
+    python scripts/android/build_apk.py [--check-games] [--package-only] [--mali-test]
 
 The same end result as the PC player release, for Android: the APK carries
 only our own code (the launcher, both engines, the player builders, the
@@ -63,6 +63,7 @@ OUTPUT = ROOT / "Releases" / "android" / "GoldenSunRecompiled.apk"
 # session runs the cost probe and present cadence and writes the frame
 # timing CSVs beside its log (session_linux.cpp). Debuggable, for simpleperf.
 PROFILING_OUTPUT = ROOT / "Releases" / "android" / "GoldenSunRecompiled-profiling.apk"
+MALI_TEST_OUTPUT = ROOT / "Releases" / "android" / "GoldenSunRecompiled-mali-test.apk"
 # Test builds let adb read the app's own files (run-as) and logs; set False
 # for an APK that is shared.
 DEBUGGABLE = True
@@ -407,8 +408,11 @@ def app_icon(res: Path) -> None:
         '</adaptive-icon>\n', encoding="utf-8")
 
 
-def package(llvm: Path) -> Path:
-    stage = TBS_BUILD / "apk"
+def package(llvm: Path, *, mali_test: bool = False) -> Path:
+    stage = TBS_BUILD / ("apk-mali-test" if mali_test else "apk")
+    package_name = f"{PACKAGE}.mali" if mali_test else PACKAGE
+    label = "GSR Mali test" if mali_test else LABEL
+    output = MALI_TEST_OUTPUT if mali_test else OUTPUT
     if stage.exists():
         shutil.rmtree(stage)
     (stage / "java").mkdir(parents=True)
@@ -430,7 +434,7 @@ def package(llvm: Path) -> Path:
 
     manifest = (HERE / "AndroidManifest.xml.in").read_text(encoding="utf-8")
     (stage / "AndroidManifest.xml").write_text(
-        manifest.replace("@PACKAGE@", PACKAGE).replace("@LABEL@", LABEL)
+        manifest.replace("@PACKAGE@", package_name).replace("@LABEL@", label)
         .replace("@DEBUGGABLE@", "true" if DEBUGGABLE else "false"), encoding="utf-8")
     res = stage / "res"
     app_icon(res)
@@ -472,12 +476,12 @@ def package(llvm: Path) -> Path:
     aligned = stage / "aligned.apk"
     run([BUILD_TOOLS / "zipalign.exe", "-P", "16", "-f", "4", unsigned, aligned])
     ensure_keystore()
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+    output.parent.mkdir(parents=True, exist_ok=True)
     run([BUILD_TOOLS / "apksigner.bat", "sign", "--ks", KEYSTORE, "--ks-key-alias", KEY_ALIAS,
          "--ks-pass", f"pass:{KEY_PASSWORD}", "--key-pass", f"pass:{KEY_PASSWORD}",
-         "--out", OUTPUT, aligned], env=env)
-    run([BUILD_TOOLS / "apksigner.bat", "verify", OUTPUT], env=env)
-    return OUTPUT
+         "--out", output, aligned], env=env)
+    run([BUILD_TOOLS / "apksigner.bat", "verify", output], env=env)
+    return output
 
 
 def main() -> None:
@@ -492,9 +496,13 @@ def main() -> None:
                         help="an APK to share: not open to adb's debugging (make_release.ps1 -Android)")
     parser.add_argument("--profiling", action="store_true",
                         help="developer launcher: cost probe, present cadence and frame timing CSVs in every session")
+    parser.add_argument("--mali-test", action="store_true",
+                        help="install a separate GSR Mali test app with game GPU diagnostics")
     args = parser.parse_args()
     if args.profiling and (args.release or args.package_only):
         fail("--profiling builds the launcher; it cannot be used with --release or --package-only")
+    if args.mali_test and (args.release or args.profiling):
+        fail("--mali-test cannot be used with --release or --profiling")
     missing = missing_tools()
     if args.check_tools:
         for path in missing:
@@ -521,7 +529,7 @@ def main() -> None:
         llvm = PHONE_LLVM_BUILD / "bin" / "llvm"
     if args.release_progress:
         print("@release-stage Android: packing and signing the APK", flush=True)
-    apk = package(llvm)
+    apk = package(llvm, mali_test=args.mali_test)
     print(f"\nDone: {apk} ({apk.stat().st_size / (1 << 20):.0f} MB)")
     print("Copy it to the phone and open it to install.")
 

@@ -971,7 +971,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     bool play_after_build = false;
     // When both games need building, the player may build the other one
     // too: it is built straight after, then play_game starts.
-    int then_build = -1, play_game = -1;
+    int then_build = -1, built_previous = -1, play_game = -1;
     bool checking_build_result = false;
     auto settings = preview.empty() ? gsr_collection::load_settings(root) : gsr_collection::CollectionSettings{};
     std::array<gsr_session::LauncherAudioSettings, 2> preferences{};
@@ -1043,6 +1043,20 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     float window_opacity = 1;
     bool alive = true, hidden = false;
     std::string error;
+#ifdef __ANDROID__
+    const auto controller_log_file = root / "local" / "controller-log.enabled";
+    bool controller_log = fs::exists(controller_log_file);
+    const char* mali_env = std::getenv("GSR_MALI_TEST");
+    const bool mali_test = mali_env && mali_env[0] != '\0' && mali_env[0] != '0';
+    const auto mali_safe_gl_file = root / "local" / "mali-safe-gl.enabled";
+    const auto mali_direct_window_file = root / "local" / "mali-direct-window.enabled";
+    const auto mali_direct_blend_file = root / "local" / "mali-direct-blend.enabled";
+    const auto mali_simple_shaders_file = root / "local" / "mali-simple-shaders.enabled";
+    bool mali_safe_gl = mali_test && fs::exists(mali_safe_gl_file);
+    bool mali_direct_window = mali_test && fs::exists(mali_direct_window_file);
+    bool mali_direct_blend = mali_test && fs::exists(mali_direct_blend_file);
+    bool mali_simple_shaders = mali_test && fs::exists(mali_simple_shaders_file);
+#endif
     const auto fullscreen_file = root / "local" / "launcher-fullscreen.txt";
     const auto launcher_fullscreen = [&] {
         return (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
@@ -1160,6 +1174,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                     play_after_build = false; then_build = play_game = -1;
                     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Save conversion", error.c_str(), window);
                 } else if (then_build >= 0) {
+                    built_previous = choice;
                     build_choice = then_build; then_build = -1;
                     continue;
                 } else if (play_after_build) pending_choice = play_game;
@@ -1419,7 +1434,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                                            automatic ? buttons : buttons + 1, nullptr};
             int answer = 0;
             if (SDL_ShowMessageBox(&dialog, &answer) == 0 && answer > 0) {
-                pending_choice = build_choice = -1;
+                pending_choice = build_choice = built_previous = -1;
                 if (answer == 2) {
                     update_download.start(root, release);
                     continue;
@@ -1444,9 +1459,10 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 reduced_build = false; request_build_dialog = true;
             } else {
                 fs::path rom;
+                const bool skip_rom_check = gsr_collection::skip_rom_check_on(root, choice);
                 // "Skip the ROM check": ask for the ROM to play every time.
                 const bool prepared = gsr_collection::prepare_rom(window, root, choice, rom, error,
-                        gsr_collection::skip_rom_check_on(root, choice), "The ROM to PLAY - ");
+                        skip_rom_check, skip_rom_check ? "The ROM to PLAY - " : "", true);
                 if (prepared && gsr_collection::rom_language(root, choice) != rom_language[choice]) {
                     // The picked ROM switched revision (Reloaded or back):
                     // that one has its own build, so check it, then play.
@@ -1464,13 +1480,15 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         }
         if (!downloading_update && build_choice >= 0 && !build.running && building_choice < 0 && preview.empty()) {
             const int choice = build_choice; build_choice = -1;
+            const int finished = built_previous; built_previous = -1;
             fs::path rom, clean;
             error.clear();
             // "Skip the ROM check": the clean ROM is asked for first, the
             // played ROM after; the build uses the clean one.
             if (gsr_collection::clean_build_rom(window, root, choice, clean, error) &&
                 gsr_collection::prepare_rom(window, root, choice, rom, error, !clean.empty(),
-                                            "Step 2 of 2 - the ROM to PLAY (patched or clean) - ")) {
+                                            !clean.empty() ? "Step 2 of 2 - the ROM to PLAY (patched or clean) - " : "",
+                                            clean.empty(), finished)) {
                 // A picked ROM that switched revision (Reloaded) is itself a
                 // supported ROM: the build comes from it, not the clean one.
                 const int revision = gsr_collection::rom_language(root, choice);
@@ -1976,6 +1994,31 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 preview.empty(), error);
 #endif
             if (two_columns) ImGui::EndTable();
+#ifdef __ANDROID__
+            const auto flag_toggle = [&](const char* label, const fs::path& file, bool& state, const char* what) {
+                if (!ImGui::Checkbox(label, &state)) return;
+                std::error_code ec;
+                if (state) {
+                    if (!gba::replace_file(file, "1", 1, nullptr)) {
+                        state = false;
+                        error = std::string("Could not enable ") + what + ".";
+                    }
+                } else {
+                    fs::remove(file, ec);
+                    if (ec) {
+                        state = true;
+                        error = std::string("Could not disable ") + what + ".";
+                    }
+                }
+            };
+            flag_toggle("Log controller input (both games)", controller_log_file, controller_log, "controller logging");
+            if (mali_test) {
+                flag_toggle("0.9.1 graphics calls (Mali test)", mali_safe_gl_file, mali_safe_gl, "0.9.1 graphics calls");
+                flag_toggle("Draw straight to window (Mali test)", mali_direct_window_file, mali_direct_window, "direct window drawing");
+                flag_toggle("Direct blend settings (Mali test)", mali_direct_blend_file, mali_direct_blend, "direct blend settings");
+                flag_toggle("Unbatched sprites & BG shader (Mali test)", mali_simple_shaders_file, mali_simple_shaders, "unbatched sprites and single BG shader");
+            }
+#endif
             if (ImGui::Checkbox("Detailed bug reports", &game.detailed_reports) &&
                 preview.empty() && !gsr_collection::save_settings(root, settings))
                 error = "Could not save the bug report setting.";

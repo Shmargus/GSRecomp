@@ -951,7 +951,9 @@ void draw_controls_page(ConfigUiState* st) {
         section("On-screen buttons");
         if (setting_checkbox("Show on-screen buttons", &st->touch_buttons))
             st->video_changed = true;
-        caption("The menu button stays either way.");
+        if (setting_checkbox("Hide menu button", &st->hide_touch_menu))
+            st->video_changed = true;
+        caption("Double-tap empty space to show the hidden menu button briefly.");
         if (setting_checkbox("Show speed-up button", &st->touch_fast_forward))
             st->video_changed = true;
         caption("The >> button switches Fast Forward on and off.");
@@ -1236,6 +1238,13 @@ void draw_video_page(ConfigUiState* st) {
             if (setting_checkbox("Show FPS", &st->show_fps)) st->video_changed = true;
             caption("Shows frames drawn per second and game speed in the corner of "
                     "the screen. 100% is full speed.");
+            if (touch_ui::kEnabled) {
+                if (native_button("Place game screen")) {
+                    touch_controls_begin_placing_screen();
+                    config_ui_set_visible(false);
+                }
+                caption("Drag the game picture into any empty space on screen, then tap Done.");
+            }
         }
         if (groups) ImGui::TableNextColumn();
         {
@@ -2189,12 +2198,11 @@ void draw_phone_menu(ConfigUiState* st) {
         draw_menu_frame(ImGui::GetWindowPos(), ImGui::GetWindowSize());
         const ImGuiStyle& style = ImGui::GetStyle();
         if (st->controller_prompt) {
-            // A controller was connected for the first time (host_window
-            // ask_about_touch_buttons): hide the on-screen buttons?
+            // On the first controller connection, ask whether to hide
+            // the on-screen buttons.
             ImGui::TextColored(kGold, "%s", ui_text("Controller connected"));
             ImGui::Spacing();
-            ImGui::TextWrapped("%s", ui_text("Hide the on-screen buttons? The menu button "
-                                             "stays. You can show them again in Controls."));
+            ImGui::TextWrapped("%s", ui_text("Hide the on-screen buttons? You can show them again in Controls."));
             ImGui::Spacing();
             ImGui::Spacing();
             const float gap = style.ItemSpacing.x * 2;

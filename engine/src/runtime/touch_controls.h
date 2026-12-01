@@ -16,6 +16,10 @@
 #include <cstdint>
 #include <string>
 
+#if defined(__ANDROID__) && defined(GBARECOMP_HAVE_SDL2)
+struct SDL_TouchFingerEvent;
+#endif
+
 namespace gbarecomp {
 
 bool touch_controls_enabled();
@@ -30,7 +34,12 @@ struct TouchControlsInput {
 // while the menu is open.
 TouchControlsInput touch_controls_poll(int width, int height, bool menu_open);
 
-// Show or hide the GBA buttons. The menu button stays visible during play.
+void touch_controls_set_menu_hidden(bool hidden);
+#if defined(__ANDROID__) && defined(GBARECOMP_HAVE_SDL2)
+void touch_controls_menu_gesture(const SDL_TouchFingerEvent& e, int w, int h, bool blocked);
+#endif
+
+// Show or hide the GBA buttons.
 void touch_controls_set_buttons_shown(bool shown);
 
 // Whether fast forward is running, for the >> button's look.
@@ -50,6 +59,19 @@ bool touch_controls_take_layout_changed();
 // defaults). One item per button, ';' between: "x,y" or "-", then "*size".
 std::string touch_controls_layout();
 void touch_controls_set_layout(const char* text);
+
+// Placing the game screen within empty letterbox space (portrait and landscape
+// are stored separately so moving the picture in portrait does not shift it
+// when rotated back to landscape).
+void touch_controls_begin_placing_screen();
+bool touch_controls_placing_screen();
+void touch_controls_set_screen_rect(float nx, float ny, float nw, float nh);
+void touch_controls_screen_align(int drawable_w, int drawable_h,
+                                 float* align_x, float* align_y);
+// Saved in config.ini [Video] ScreenPosition ("": centred in both orientations,
+// otherwise "lx,ly;px,py" with each value in [0, 1]).
+std::string touch_controls_screen_position();
+void touch_controls_set_screen_position(const char* text);
 
 // Draw the buttons in the current ImGui frame using window coordinates.
 // Skip drawing while the menu is open.

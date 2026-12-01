@@ -34,6 +34,7 @@
 // two write passes simple colour output, and the resolve pass does all of
 // the arithmetic in one place, matching the reference exactly.
 #include "field_scene_renderer.h"
+#include "../armv4t/env_flag.h"
 #include "field_game_profile.h"
 #include "gpu_timing.h"
 #include "world_map_agreement.h"
@@ -1224,7 +1225,11 @@ const char* kObjectVertex =
     "in float a_depth;\n"
     "in vec4 a_tint;\n"
     "uniform mat4 u_transform;\n"
+    "#ifdef GSR_OBJECT_SINGLE\n"
+    "uniform ivec4 u_rec[3];\n"         // single-sprite fallback (Mali test)
+    "#else\n"
     "uniform ivec4 u_rec[144];\n"       // kObjectRecords * 3
+    "#endif\n"
     "uniform vec4 u_transforms[32];\n"  // PA, PB, PC, PD per transform group
     "out vec2 v_local;\n"
     "out vec2 v_screen;\n"
@@ -1233,10 +1238,16 @@ const char* kObjectVertex =
     "flat out ivec4 v_rec2;\n"
     "flat out vec4 v_pd;\n"
     "void main() {\n"
+    "#ifdef GSR_OBJECT_SINGLE\n"
+    "  v_rec0 = u_rec[0];\n"
+    "  v_rec1 = u_rec[1];\n"
+    "  v_rec2 = u_rec[2];\n"
+    "#else\n"
     "  int r = int(a_tint.x) * 3;\n"
     "  v_rec0 = u_rec[r];\n"
     "  v_rec1 = u_rec[r + 1];\n"
     "  v_rec2 = u_rec[r + 2];\n"
+    "#endif\n"
     "  v_pd = u_transforms[(v_rec0.y >> 8) & 31];\n"
     // a_uv carries the pixel offset inside the sprite.
     "  v_local = a_uv;\n"
@@ -1460,6 +1471,10 @@ const char* kResolveFragment =
     "uniform int u_red_rows;\n"       // 16-pixel rows from y0, 0 = off
     "uniform int u_window_on;\n"      // 1: window masks are active this frame
     "uniform int u_has_second;\n"     // 1: pass 2 ran this frame
+    "uniform int u_direct_blend;\n"   // 1: all rows share one blend setting
+    "uniform int u_direct_bldcnt;\n"
+    "uniform int u_direct_bldalpha;\n"
+    "uniform int u_direct_bldy;\n"
     "out vec4 o_colour;\n"
     "\n"
     "uint row_u16(int row, int offset) {\n"
@@ -1481,14 +1496,23 @@ const char* kResolveFragment =
     // applies one row's fade to all 160, which is a battle arena going black
     // behind sprites that look completely normal.
     "  int reg_row = clamp(int(floor(v_screen.y + u_camera.y)), 0, 159);\n"
-    "  int bldcnt = int(row_u16(reg_row, 0x50));\n"
-    "  int bldalpha = int(row_u16(reg_row, 0x52));\n"
+    "  int bldcnt;\n"
+    "  int bldalpha;\n"
+    "  int u_bldy;\n"
+    "  if (u_direct_blend != 0) {\n"
+    "    bldcnt = u_direct_bldcnt;\n"
+    "    bldalpha = u_direct_bldalpha;\n"
+    "    u_bldy = min(u_direct_bldy & 0x1F, 16);\n"
+    "  } else {\n"
+    "    bldcnt = int(row_u16(reg_row, 0x50));\n"
+    "    bldalpha = int(row_u16(reg_row, 0x52));\n"
+    "    u_bldy = min(int(row_u16(reg_row, 0x54)) & 0x1F, 16);\n"
+    "  }\n"
     "  int u_first_targets = bldcnt & 0x3F;\n"
     "  int u_second_targets = (bldcnt >> 8) & 0x3F;\n"
     "  int u_effect = (bldcnt >> 6) & 3;\n"
     "  int u_eva = min(bldalpha & 0x1F, 16);\n"
     "  int u_evb = min((bldalpha >> 8) & 0x1F, 16);\n"
-    "  int u_bldy = min(int(row_u16(reg_row, 0x54)) & 0x1F, 16);\n"
     "  vec4 t = gsr_raw_fetch(u_top, ivec2(gl_FragCoord.xy), 0);\n"
     "  int ta = int(round(t.a * 255.0));\n"
     "  int top_color = int(round(t.r * 255.0)) | (int(round(t.g * 255.0)) << 8);\n"
@@ -1830,8 +1854,15 @@ bool FieldSceneRenderer::init(gbarecomp::GpuSurface* surface) {
         }
     }
 
+    std::string obj_vs = kObjectVertex;
+    if (gbarecomp::env_flag("GSR_MALI_SIMPLE_SHADERS")) {
+        static const char kVer[] = "#version 130\n";
+        if (obj_vs.compare(0, sizeof(kVer) - 1, kVer) == 0)
+            obj_vs.insert(sizeof(kVer) - 1, "#define GSR_OBJECT_SINGLE 1\n");
+    }
+
     const std::string object_fragment = std::string(kObjectSampling) + kObjectFragment;
-    object_ = surface_->create_program(kObjectVertex, object_fragment.c_str(),
+    object_ = surface_->create_program(obj_vs.c_str(), object_fragment.c_str(),
                                        log, sizeof log);
     if (!object_) {
         std::fprintf(stderr, "field_scene_renderer: object shader: %s\n", log);
@@ -1848,7 +1879,7 @@ bool FieldSceneRenderer::init(gbarecomp::GpuSurface* surface) {
     }
 
     const std::string object_window_fragment = std::string(kObjectSampling) + kObjectWindowFragment;
-    obj_window_ = surface_->create_program(kObjectVertex, object_window_fragment.c_str(),
+    obj_window_ = surface_->create_program(obj_vs.c_str(), object_window_fragment.c_str(),
                                            log, sizeof log);
     if (!obj_window_) {
         std::fprintf(stderr, "field_scene_renderer: object window shader: %s\n",
@@ -4476,7 +4507,8 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
     // the rows mix video modes (see layer_wanted above).
     auto draw_background_as = [&](int bg, bool second_pass, bool affine,
                                   const std::vector<gbarecomp::GpuQuad>& quads) {
-        const gbarecomp::GpuProgram prog = affine ? background_ : background_regular_;
+        static const bool simple_shaders = gbarecomp::env_flag("GSR_MALI_SIMPLE_SHADERS");
+        const gbarecomp::GpuProgram prog = (affine || simple_shaders) ? background_ : background_regular_;
         const SceneLayer& L = scene.layers[bg];
         static const SceneMarginLayer kNoMargin;
         const SceneMarginLayer& margin = margins_ ? margins_->layers[bg] : kNoMargin;
@@ -4491,7 +4523,8 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
                     std::abs(rest_dy) >= 4 ? rest_dy : 0));
         surface_->set_uniform_int(prog, "u_compare_top",
                                   second_pass ? 1 : 0);
-        if (affine) surface_->set_uniform_int(prog, "u_affine", 1);
+        if (prog == background_)
+            surface_->set_uniform_int(prog, "u_affine", affine ? 1 : 0);
         surface_->set_uniform_int(prog, "u_row_mode_filter",
                                   row_modes_mixed ? 1 : 0);
         bool use_room =
@@ -4864,12 +4897,16 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
     };
     // The record index for a quad's a_tint.x: the last record when it is the
     // same, else a new one (drawing the batch first when it is full).
+    static const std::size_t max_object_records =
+        gbarecomp::env_flag("GSR_MALI_SIMPLE_SHADERS")
+            ? 1u
+            : static_cast<std::size_t>(kObjectRecords);
     auto object_use_record = [&](const ObjectRecord& rec) -> float {
         const std::size_t n = object_records_.size() / kObjectRecordInts;
         if (n > 0 && std::equal(rec.begin(), rec.end(),
                                 object_records_.end() - kObjectRecordInts))
             return static_cast<float>(n - 1);
-        if (n >= static_cast<std::size_t>(kObjectRecords)) flush_objects();
+        if (n >= max_object_records) flush_objects();
         object_records_.insert(object_records_.end(), rec.begin(), rec.end());
         return static_cast<float>(object_records_.size() / kObjectRecordInts - 1);
     };
@@ -5270,6 +5307,32 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
     surface_->set_uniform_int(resolve_, "u_red_y1", red_y1_);
     surface_->set_uniform_int(resolve_, "u_window_on", any_window_on ? 1 : 0);
     surface_->set_uniform_int(resolve_, "u_has_second", needs_second ? 1 : 0);
+    static const bool direct_blend_opt = gbarecomp::env_flag("GSR_MALI_DIRECT_BLEND");
+    bool direct_blend = false;
+    int direct_bldcnt = 0, direct_bldalpha = 0, direct_bldy = 0;
+    if (direct_blend_opt) {
+        auto read_u16 = [](const std::uint8_t* r, int off) -> int {
+            return static_cast<int>(r[off]) | (static_cast<int>(r[off + 1]) << 8);
+        };
+        const std::uint8_t* r0 = scene.registers_for_row(0);
+        direct_bldcnt = read_u16(r0, 0x50);
+        direct_bldalpha = read_u16(r0, 0x52);
+        direct_bldy = read_u16(r0, 0x54);
+        direct_blend = true;
+        for (int y = 1; y < FieldScene::kRows; ++y) {
+            const std::uint8_t* ry = scene.registers_for_row(y);
+            if (read_u16(ry, 0x50) != direct_bldcnt ||
+                read_u16(ry, 0x52) != direct_bldalpha ||
+                read_u16(ry, 0x54) != direct_bldy) {
+                direct_blend = false;
+                break;
+            }
+        }
+    }
+    surface_->set_uniform_int(resolve_, "u_direct_blend", direct_blend ? 1 : 0);
+    surface_->set_uniform_int(resolve_, "u_direct_bldcnt", direct_bldcnt);
+    surface_->set_uniform_int(resolve_, "u_direct_bldalpha", direct_bldalpha);
+    surface_->set_uniform_int(resolve_, "u_direct_bldy", direct_bldy);
     const gbarecomp::GpuTexture resolve_textures[4] = {
         top_, second_, window_control_, cur_row_io};
     gbarecomp::GpuQuad full;
