@@ -44,6 +44,7 @@ inline Picker current;
 // The game's frame routine reads the open menus again after an attachment.
 // A view's first snapshot waits for that, or briefly if the game is not running it.
 inline unsigned read_view = 0;
+inline unsigned long long read_epoch = 0; // the loaded state `current` was read in
 inline bool menus_read(unsigned view) {
     if (read_view == view) return true;
     using Clock = std::chrono::steady_clock;
@@ -368,6 +369,7 @@ inline void frame(Layout layout, std::uint32_t spell_draw, std::uint32_t command
         current = {};
         return;
     }
+    read_epoch = g_runtime_state_epoch;
     read_view = view; // the shop and town menus are read just before this
     const auto sp = g_cpu.R[13];
     const auto lr = g_cpu.R[14] & ~1u;

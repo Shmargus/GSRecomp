@@ -7460,6 +7460,9 @@ void gpu_field_capture_hook() {
     // The latest completed effect copy, including fading history.
     capture->effects = gsr::effect_capture_take();
     capture->scene = scene;
+#ifdef __ANDROID__
+    capture->clear_top = gsr::battle_clear_top::sample(scene, bus->vram_ptr());
+#endif
     capture->vram.assign(bus->vram_ptr(), bus->vram_ptr() +
         gba::GbaBus::kNativeVram + (bus->obj_extra() ? gba::GbaBus::kObjExtraVram : 0));
     build_room_vram(capture->vram, scene.palette,
@@ -7657,6 +7660,13 @@ bool draw_gpu_field_capture(gsr::FieldSceneRenderer& renderer,
         drawn = renderer.draw_world_margin(capture.scene);
     } else {
         renderer.set_world_compose(compose);
+#ifdef __ANDROID__
+        if (capture.clear_top) {
+            gsr::FieldScene scene = capture.scene;
+            gsr::battle_clear_top::apply(scene, capture.clear_top);
+            drawn = renderer.draw(scene);
+        } else
+#endif
         drawn = renderer.draw(capture.scene);
         renderer.set_world_compose({});
     }

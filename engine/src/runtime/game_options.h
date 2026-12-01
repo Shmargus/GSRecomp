@@ -25,6 +25,8 @@ inline constexpr const char* kOptionDebugRooms = "DebugRoomsInRetreat";
 inline constexpr const char* kOptionMusicMod = "MusicMod";
 inline constexpr const char* kOptionAreaMusic = "AreaMusic";
 inline constexpr const char* kOptionConfirmQuit = "ConfirmQuit";
+// Android: hide the battle menus on the top screen while the companion shows them.
+inline constexpr const char* kOptionClearTopInBattle = "ClearTopInBattle";
 
 void game_options_load(const std::string& path);
 int game_option_get(const char* key, int fallback);

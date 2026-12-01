@@ -1575,6 +1575,12 @@ void draw_game_page() {
     bool confirm_quit = game_option_get(kOptionConfirmQuit, 1) != 0;
     if (setting_checkbox("Confirm before quitting", &confirm_quit))
         game_option_set(kOptionConfirmQuit, confirm_quit ? 1 : 0);
+#ifdef __ANDROID__
+    bool clear_top = game_option_get(kOptionClearTopInBattle, 1) != 0;
+    if (setting_checkbox("Clear top screen in battle", &clear_top))
+        game_option_set(kOptionClearTopInBattle, clear_top ? 1 : 0);
+    caption("With the second screen in use, hide the battle menus on the top screen while you choose.");
+#endif
     for (int i = 0; i < g_game_switch_count; ++i) {
         const GameOptionSwitch& s = g_game_switches[i];
         if (std::strcmp(s.key, walk_through_walls::kOptionKey) == 0) continue;

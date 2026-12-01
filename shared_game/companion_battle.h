@@ -48,6 +48,15 @@ inline bool battle_block(std::uint32_t address, unsigned bytes) {
 // The frame hook and VBlank sampler both run on the emulation thread.
 // Only one side owns the picker at a time. Index by unit ID on that side.
 inline std::array<int, std::max<unsigned>(hp::kPartyUnits, kSlots)> targets{};
+// The open picker's gem cursors share this tile. Both games build them in the same picker locals.
+struct Gem {
+    unsigned tile = 0;
+    bool ally = false;
+    std::uint32_t caller_slot = 0, caller = 0; // the picker's saved return address
+    unsigned view = 0; // the attachment and loaded state it was read in
+    unsigned long long epoch = 0;
+};
+inline Gem gem;
 
 // Both games draw their range markers from the same picker locals. The list
 // starts with the center, followed by the other units in reach. Input can
@@ -102,6 +111,9 @@ inline std::uint16_t poll_cursor(const hp::Game& game, std::uint32_t sp, std::ui
         preview = {};
         return unit;
     }
+    constexpr unsigned kGemAttributeSp = 0xf4, kCallerSp = 0x160;
+    gem = {bus_read_u16(sp + kGemAttributeSp) & 0x3ffu, unit < hp::kPartyUnits, sp + kCallerSp,
+           bus_read_u32(sp + kCallerSp), android_companion_view(), g_runtime_state_epoch};
     // Range 0xff (all targets) bypasses the game's directional-input handler.
     constexpr unsigned kRangeSp = 0x54, kFlagsSp = 0x38;
     const auto range = bus_read_u32(sp + kRangeSp);
