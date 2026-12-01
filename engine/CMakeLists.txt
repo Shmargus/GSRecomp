@@ -575,8 +575,8 @@ else()
                    "skipping test_rom_thumb target")
 endif()
 
-# bios_smoke: Phase 2.1 canary. Loads bios/gba_bios.bin, runs the
-# interpreter from PC=0 for N instructions, prints a trace.
+# bios_smoke: Loads bios/gba_bios.bin, runs the interpreter from PC=0
+# for N instructions, and prints a trace.
 add_executable(bios_smoke tools/bios_smoke/main.cpp
                           tools/bios_smoke/dispatch_stub.cpp)
 target_link_gbarecomp_runtime_stack(bios_smoke)
@@ -671,8 +671,8 @@ target_link_libraries(ppu_smoke_tests PRIVATE gbarecomp_gba)
 add_test(NAME ppu_smoke_tests COMMAND ppu_smoke_tests)
 
 # These tests keep whole GbaBus/GbaPpu objects (hundreds of KB each) on the
-# stack. Clang lays them out without sharing slots and overflowed Windows'
-# default 1 MB (measured, 2026-11-26); give them the games' 16 MB stack.
+# stack. Clang lays them out without sharing slots and overflows Windows'
+# default 1 MB stack, so give them the games' 16 MB stack.
 if(MINGW)
     foreach(big_stack_test bus_tests ppu_smoke_tests)
         target_link_options(${big_stack_test} PRIVATE -Wl,--stack,16777216)

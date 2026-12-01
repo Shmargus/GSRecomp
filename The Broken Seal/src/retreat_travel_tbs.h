@@ -1,5 +1,4 @@
-// The Broken Seal's native world-map routes. Evidence: FACTS.md "Retreat visited-town list";
-// these are entry aliases, NOT actor IDs.
+// The Broken Seal's native world-map routes (entry aliases, not actor IDs).
 #pragma once
 #include "../../shared_game/retreat_travel.h"
 #include "rom_version.h"
@@ -13,14 +12,14 @@ inline constexpr Town towns[] = {
     {"Tolbi", 40, 23}, {"Suhalla", 51, 27}, {"Lalivero", 55, 30},
 };
 // Leftover test rooms, in every supported ROM (identical room-table rows).
-// Names are the game's own location names. FACTS.md "Debug rooms in Retreat".
+// Names come from the game's own location table.
 inline constexpr DebugRoom debug_rooms[] = {
     {"Test 0", 191}, {"Test 1", 192}, {"Test 2", 193}, {"Test 3", 194},
     {"Test 4", 195}, {"Test 5", 196}, {"Test 6", 197}, {"Test 7", 198},
     {"Increase item and level", 199}, {"Menu test", 200},
 };
-// The party leader is field actor 0 on the world map (measured, FACTS.md
-// "Debug rooms in Retreat"): field state [0x03001EBC] + 0x14.
+// The party leader is field actor 0 on the world map: field state
+// [0x03001EBC] + 0x14.
 inline std::uint32_t leader(gba::GbaBus* b) {
     return b->read32(b->read32(game->state_slot) + 0x14u);
 }

@@ -1,12 +1,7 @@
-// Custom Battle story progress rules extracted from the authored guide data:
-// each room's earliest guide section, and the flag/room/state conditions
-// that decide the furthest section reached by a save in EWRAM.
-// Frozen tables, extracted once (27 November 2026) from the retired
-// Adventure Guide (Archive/2026-11-27-adventure-guide/) and checked equal to
-// it over all 65,536 room IDs and 7,862 recorded states. Do not hand-edit
-// without repeating that check against the archived guide. Repeated conditions
-// (the same flag at two indices) are the guide's own and harmless.
-// No guest writes.
+// Custom Battle story progress rules: each room's earliest story section,
+// and the flag/room/state conditions that determine the furthest section
+// reached by a save in EWRAM. Repeated conditions (the same flag at two
+// indices) are harmless. No guest writes.
 #pragma once
 
 #include "../../shared_game/flag_bank.h"

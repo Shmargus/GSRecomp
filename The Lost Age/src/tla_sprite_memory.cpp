@@ -1,5 +1,5 @@
-// Golden Sun: The Lost Age -- a second sprite page for the people on the
-// field in the expanded view (FACTS.md "OBJ tile allocator").
+// Golden Sun: The Lost Age -- a second sprite page for field characters
+// in the expanded view (OBJ tile allocator override).
 //
 // How the game allocates sprite memory. It hands out its 32 KB of sprite
 // memory through 0x080142D4 (owner r0, bytes r1):

@@ -90,9 +90,8 @@ struct ClassTable {
 constexpr std::uint32_t kClassBytes = 0x54u, kLearnList = 0x10u;
 constexpr int kLearnEntries = 16;
 
-// Where the game keeps its enemies (each game's FACTS.md "Enemy skills"):
-// `count` records of `stride` bytes from `address`, level byte +0xF, 8 ability
-// halfwords at `abilities`.
+// Enemy stat table layout: `count` records of `stride` bytes starting at
+// `address`, level byte at +0xF, and 8 ability halfwords at `abilities`.
 struct EnemyTable {
     std::uint32_t address;
     int count;

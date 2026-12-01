@@ -1,9 +1,9 @@
 # Windows programs run with UTF-8 as their code page (activeCodePage in
 # windows_utf8.manifest, Windows 10 1903 and later), so argv, getenv and the
 # narrow file, process and library calls take the same UTF-8 paths as
-# std::filesystem. The collection then works from a folder with any name
-# (measured 2026-10-27: from a Cyrillic folder every narrow call failed
-# without it and worked with it). Older Windows ignore the setting.
+# std::filesystem. This lets the collection run from folders with non-ASCII
+# names (e.g. Cyrillic) where narrow Windows API calls would otherwise fail.
+# Older Windows versions ignore the setting.
 #
 #   include(../scripts/windows_utf8.cmake)
 #   gsr_windows_utf8(<target>...)   # executables only; others are skipped

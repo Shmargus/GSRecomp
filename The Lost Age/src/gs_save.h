@@ -1,5 +1,4 @@
-// Broken Seal battery-save parsing. Layout measured from its own save/load routines;
-// no cartridge data is embedded here. See FACTS.md.
+// Broken Seal battery-save parsing. No cartridge data is embedded here.
 #pragma once
 #include <array>
 #include <cstdint>

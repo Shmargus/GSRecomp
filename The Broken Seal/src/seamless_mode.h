@@ -11,8 +11,7 @@
 // The Lost Age (engine seamless.h). The credits are skipped; the game's own
 // save screen handles slot selection and overwrite confirmation.
 //
-// Measured, verified ROM (FACTS.md "Ending and Clear Data save",
-// and "Seamless mode: our own save"):
+// Key ROM routines:
 //
 //   0x0808AB48  loads the code of the room 0x02000400 names; the ship room
 //               requests room 0 entrance 9, the credits, next.

@@ -28,8 +28,7 @@
 namespace gsr {
 
 struct FieldGameProfile {
-    // ---- EWRAM addresses (field state block, evidence in each game's
-    // profile file and FACTS.md) ----
+    // ---- EWRAM addresses (field state block, configured per game) ----
     std::uint32_t room_rect_addr = 0;      // min_x,max_x,min_y,max_y (16.16 max)
     std::uint32_t clamp_min_x_addr = 0;    // integer half of the clamp min x
     std::uint32_t clamp_min_y_addr = 0;    // integer half of the clamp min y

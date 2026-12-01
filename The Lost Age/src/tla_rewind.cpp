@@ -69,10 +69,10 @@ bool present(uint8_t* rgb, uint32_t width, uint32_t height) {
         !gbarecomp::gpu_present_accepting();
     // Only painters that read the picture need it copied back from the card.
     // Everything else goes to the overlay layer (g_overlay_layer), so a phone
-    // can show the card's picture directly (gpu_present.h). Copying back made
-    // the game wait on the GPU for over half its time on an Adreno 619 tablet
-    // (TLA FACTS "Tablet session profile"). The card turns red save files
-    // red itself (FieldSceneRenderer::set_window_red).
+    // can show the card's picture directly (gpu_present.h). Copying back stalls
+    // the game thread on the GPU (over half the frame time on mobile GPUs like
+    // Adreno 619). The GPU turns red save files red itself
+    // (FieldSceneRenderer::set_window_red).
     const bool cpu_paint = (held_frame || retreat_hold) && !held_on_card;
     bool drawn = tla_gpu_field_present(rgb, width, height, frame, synchronous, !cpu_paint,
                                        held_on_card ? g_history.back(0).scene.get() : nullptr);

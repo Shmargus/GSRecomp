@@ -1,6 +1,6 @@
 // Does the spark stamper reproduce the rules measured off the game?
 //
-// The three that matter, all from FACTS.md, 2026-09-18:
+// The three core rules:
 //   * a spark is drawn from its CENTRE, at position - size/2;
 //   * pixels ADD and saturate at 63, which is what makes a burst glow;
 //   * a spark that falls partly outside is drawn for the part that fits.

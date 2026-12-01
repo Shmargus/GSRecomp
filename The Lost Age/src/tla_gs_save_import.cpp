@@ -97,8 +97,6 @@ int (*g_next_alu)(std::uint32_t, std::uint32_t, std::uint32_t*) = nullptr;
 //   5. The import takes that file and slot without asking.
 // The picture stays black (engine set_screen_veil) except while Felix is
 // named, and again from the end of the import, so only the naming shows.
-// FACTS.md "Seamless mode" and "Seamless mode: straight to the
-// naming".
 enum class Seamless { Off, Intro, Title, Naming, Question, Close, Done };
 Seamless g_seamless = Seamless::Off;
 // The Broken Seal's save, from the launcher; empty when it gave none.
@@ -218,7 +216,6 @@ std::string shell_quote(const std::string& value) {
 std::shared_ptr<PickerResult> browse_for_save(SDL_Window* owner_window = nullptr) {
     auto result = std::make_shared<PickerResult>();
     // Headless import checks use TLA_GS_SAVE_TEST_FILE, _SLOT and _WAIT_FRAMES.
-    // See "Golden Sun save import" in FACTS.md.
     if (g_headless) {
         if (const char* file = std::getenv("TLA_GS_SAVE_TEST_FILE")) result->path = utf8_path(file);
         result->done.store(true, std::memory_order_release);

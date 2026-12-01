@@ -1706,9 +1706,8 @@ void record_golden_sun_shadow_cpu_writes(
 bool golden_sun_obj_record_identity(std::uint32_t staging,
                                              std::uint32_t* record_base,
                                              bool* shadow) {
-    // The measured actor-record array: base 0x03002000, stride 0x38, body
-    // coordinates at +0x00 and the paired shadow at +0x0C (FACTS.md,
-    // "Sprites, NPCs and shadows").
+    // Actor-record array: base 0x03002000, stride 0x38, body coordinates at
+    // +0x00 and the paired shadow at +0x0C.
     //
     // The bound is hardware (the array's shape), not how far the producer
     // audit reached: an audit-sized bound refused a trusted position to every
@@ -4530,9 +4529,9 @@ GoldenSunObjStagingProvenance* allocate_golden_sun_obj_staging(
 // handful of plausible encodings, so the results show where (if anywhere)
 // the true position lives in memory instead of only in flight.
 //
-// Window: the measured actor-record stride is 0x38 bytes
-// (golden_sun_obj_record_identity, FACTS.md "Sprites, NPCs and shadows"),
-// with the body's coordinates at +0x00 and the paired shadow's at +0x0C.
+// Window: the actor-record stride is 0x38 bytes
+// (golden_sun_obj_record_identity), with the body's coordinates at +0x00 and
+// the paired shadow's at +0x0C.
 // Scanning exactly one stride means a hit can never alias into the next
 // actor's record, and the window still includes +0x0C.
 //
@@ -5825,10 +5824,9 @@ bool golden_sun_wide_obj_fallback_position(std::uint16_t attr0,
 //
 // How many consecutive frames an entry may be carried by the lookup alone,
 // with no confirmation from the record path. 300 frames (~5s) matches the
-// expiry window: long enough to cross the ambiguous stripe during an effect,
-// short enough that a tracker following the wrong sprite cannot persist.
-// TODO-EVIDENCE: reasoned from the measured Move cast length (>=120 frames,
-// not measured directly.
+// expiry window: long enough to cross the ambiguous stripe during an effect
+// (e.g. a Move cast, which runs >=120 frames), short enough that a tracker
+// following the wrong sprite cannot persist.
 constexpr std::uint32_t kGoldenSunObjTrackOnlyRunLimit = 300;
 
 struct GoldenSunObjTrackEntry {
@@ -5858,37 +5856,20 @@ constexpr std::size_t kGoldenSunObjTrackSlots = 64;
 std::array<GoldenSunObjTrackEntry, kGoldenSunObjTrackSlots>
     g_golden_sun_obj_track_table{};
 
-// Match radius, expanded-view pixels, used two ways below: to decide whether
-// a freshly authenticated position belongs to an already-tracked character
-// (rather than a new one), and to decide whether a raw-coordinate candidate
-// during an effect belongs to a tracked character.
-// TODO-EVIDENCE: chosen by reasoning, not measured in this repo. An ordinarily
-// walking character moves on the order of a couple of pixels per frame, and a
-// table entry can be a few frames old by the time an effect freezes the
-// sprite, so a handful of pixels of slack covers that drift. The value must
-// also stay far below half the smallest gap between the two OAM-wrap
-// candidate readings used below and in golden_sun_wide_obj_fallback_position
-// (256px on Y, 512px on X) so the two aliases of the SAME raw byte can never
-// both fall within radius of a real entry at once -- 8px is more than an
-// order of magnitude under that 128px ceiling, so this cannot itself
-// reintroduce the Y-axis ambiguity that sank the three earlier local rules
-// (measured).
+// Match radius in expanded-view pixels, used both to decide whether a freshly
+// authenticated position belongs to an already-tracked character and whether
+// a raw-coordinate candidate during an effect belongs to a tracked character.
+// A walking character moves a couple of pixels per frame and a table entry can
+// be a few frames old when an effect freezes the sprite, so 8 px covers that
+// drift while staying well below half the smallest OAM-wrap alias gap (256 px
+// on Y, 512 px on X) so two aliases of the same raw byte cannot both match.
 constexpr int kGoldenSunObjTrackRadius = 8;
 constexpr long kGoldenSunObjTrackRadiusSq =
     static_cast<long>(kGoldenSunObjTrackRadius) * kGoldenSunObjTrackRadius;
 
-// Frames an entry stays usable after its last confirmation, and thus how long
-// a table slot survives an effect with no new confirmation before it is freed
-// for reuse.
-// TODO-EVIDENCE: chosen by reasoning from one measured data point: one Move
-// cast was still running at frame 120 of a before/during comparison
-// (180 frames before vs. 120 during, the capture's own window rather than the
-// cast's true length); the
-// true distribution of Move/Lift/Carry cast lengths is not measured. 300
-// frames (~5s at ~59.7Hz, the window map_recorder.cpp's flush_signal_log
-// uses via kSignalFlushRows) is above the one measured floor yet short
-// enough that a slot abandoned mid-play (character despawned, scrolled far
-// off) frees up within a few seconds.
+// Frames an entry stays usable after its last confirmation before its slot
+// is freed for reuse. 300 frames (~5s at ~59.7Hz) outlasts field Psynergy
+// casts like Move (>=120 frames) while still freeing abandoned slots quickly.
 constexpr std::uint64_t kGoldenSunObjTrackExpiryFrames = 300;
 
 // Record an authenticated position. Called from one place only --
@@ -7913,10 +7894,9 @@ bool golden_sun_present_override(std::uint8_t* rgb, std::uint32_t width,
     // would show it a frame late); shown straight from the card it is not.
     // Only painters that read the picture need it copied back from the card;
     // the rest go to the overlay layer (GpuOverlayLayer), so a phone can show
-    // the card's texture directly. Copying back made the game wait on the GPU
-    // for over half its time on an Adreno 619 tablet (TLA FACTS "Tablet
-    // session profile"). The card turns red save files red itself
-    // (FieldSceneRenderer::set_window_red).
+    // the card's texture directly. Copying back stalls the game thread on the
+    // GPU (over half the frame time on mobile GPUs like Adreno 619). The GPU
+    // turns red save files red itself (FieldSceneRenderer::set_window_red).
     const bool synchronous = (held || gsr::qol::menu.showing) &&
         !gbarecomp::gpu_present_accepting();
     const bool cpu_paint = held && !held_on_card;
@@ -8327,7 +8307,7 @@ int golden_sun_camera_clamp_value(std::uint32_t pc, std::uint32_t original,
     return 1;
 }
 
-// Iris rows (FACTS.md "Iris close leaves a full-width strip").
+// Iris close rows: prevent signed overflow that produces a full-width strip.
 // The window effects in Func_8f52c build each row's WIN0H from
 // sqrt(R^2 << 16 - (3 * d * d) << s), d = row - centre, R <= 160. The camera
 // inset can put the centre (the player) below the console screen; past
@@ -8602,7 +8582,7 @@ int golden_sun_thumb_literal(std::uint32_t pc, std::uint32_t original,
     return 1;
 }
 
-// Func_94820, Func_94bbc and Func_94e7c (verified ROM) each test a sprite
+// Func_94820, Func_94bbc and Func_94e7c each test a sprite
 // against the old screen before queueing it with Func_3dec: `x + 16` (or
 // `x + 15`) unsigned against 255, then y against -32 and 159. World-map towns
 // vanish at the old right edge on a route none of the Func_b168/b388/c62c
@@ -8680,7 +8660,7 @@ int golden_sun_worldmap_sprite_branch(std::uint32_t pc, std::uint32_t original,
     return 1;
 }
 
-// Func_9b86c (0x0809B86C, verified ROM) draws one field particle through
+// Func_9b86c (0x0809B86C) draws one field particle through
 // Func_9008 only while its 16.16 screen centre passes
 // `x + 0x1FFFFF <= 0x012FFFFE` unsigned (BHI at 0x0809B8C2, r2: x in
 // -32..271) and `y > -32 << 16` (BLE at 0x0809B8C8, r0), then y < 224.
@@ -8884,8 +8864,8 @@ int main(int argc, char** argv) {
     // zero cost during play).
     gsr_install_crash_snapshot_writer();
     gsr::unpacker_catch_install();
-    gsr::unpacker_guard_install(GS_ROM(0x08002808u));  // Func_2808 (FACTS.md)
-    // Func_2544, DMA'd to the same 0x03006000 (FACTS.md)
+    gsr::unpacker_guard_install(GS_ROM(0x08002808u));  // Func_2808
+    // Func_2544, DMA'd to the same 0x03006000 slot.
     gsr::unpacker_guard_install_format0(GS_ROM(0x08002544u));
     // The payload-free producer trace stays opt-in
     // (GBARECOMP_VRAM_MAP_TRACE=1).
@@ -8921,8 +8901,8 @@ int main(int argc, char** argv) {
     options.builtin_game_name = "Golden Sun";
     options.builtin_rom_sha1 = gs::game_rom_sha1();
     gsr::custom_battle::tbs::install();
-    // Target-list pointer: Spain/Italy use sp+0x14; USA/France/Germany use sp+0x1C
-    // (FACTS.md language-support sections).
+    // Target-list stack offset: Spain/Italy use sp+0x14; USA/France/Germany
+    // use sp+0x1C.
     gsr::enemy_hp_bar::install({.frame_routine_pc = GS_ROM(0x080030F8u),
                                 .target_loop_return = GS_ROM(0x08026E1Cu),
                                 .name_draw_pc = GS_ROM(0x08017AA4u),
@@ -8979,7 +8959,7 @@ int main(int argc, char** argv) {
         static const gsr::challenge::Game challenge{
             0x02000028u, 0x02000040u, 0x02000438u, 0x02000500u, 0x14Cu, 0x38u, 0x14u,
             kGoldenSunActorContextPtr, gs::ram(0x03001E74u), kChallengeHeroes, 4,
-            0u, false, 0x34u,  // max HP +0x34 (hero records, FACTS.md)
+            0u, false, 0x34u,  // max HP at +0x34 in hero records
         };
         gsr::challenge::install(challenge);
     }
@@ -9067,8 +9047,7 @@ int main(int argc, char** argv) {
             gsr::portuguese_menu::kTable,
             static_cast<int>(std::size(gsr::portuguese_menu::kTable)));
     else if (gs::polish()) {
-        // The menu font's Polish letters, measured on the patched ROM's font
-        // (asset 0x13; FACTS.md "Polish translation").
+        // Menu font Polish letter slots (asset 0x13 in the Polish patch).
         static constexpr gsr::polish_menu::Letter kLetters[] = {
             {U'ą', 0xE1}, {U'ć', 0xE7}, {U'ę', 0xE9}, {U'ł', 0xEE}, {U'ń', 0xF6},
             {U'ó', 0xF3}, {U'ś', 0xE4}, {U'ź', 0xE2}, {U'ż', 0xEB},

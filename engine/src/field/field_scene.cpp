@@ -1,8 +1,8 @@
 // field_scene.cpp -- see field_scene.h.
 //
-// Every register offset and bit meaning below is GBA hardware, not a Golden
-// Sun guess. The Golden Sun part is only which rooms and modes are supported,
-// and where the room and camera come from (FACTS.md).
+// Every register offset and bit meaning below is GBA hardware. The game-
+// specific part is only which rooms and modes are supported, and where the
+// room and camera state live in EWRAM.
 #include "field_scene.h"
 
 #include <array>

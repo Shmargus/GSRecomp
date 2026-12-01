@@ -29,8 +29,7 @@ struct Destination {
     bool debug = false;  // F1 > Cheats "Debug rooms in Retreat"
 };
 // A leftover test room, named as the game's own location table names it.
-// Every one has a single entrance, 0 (FACTS.md "Debug rooms in
-// Retreat"), so travel asks for that.
+// Every one has a single entrance (0), so travel always uses that.
 struct DebugRoom { const char* name; std::uint16_t room; };
 // Where a debug-room warp left the world map, so Retreat inside the room
 // puts the party back on that exact spot. Both games keep a scene snapshot

@@ -72,7 +72,7 @@ bool g_skip_opening_pending = false;        // "Skip Prologue & Sol Sanctum" cho
 // Frame the highlighted row was entered: its help text waits, then scrolls.
 unsigned long long g_check_row_since = 0;
 
-// The naming loop (FACTS.md "New Game onboarding").
+// The New Game naming loop:
 //   - The title overlay names heroes 0..r5-1 by calling 0x08020BD8(index)
 //     (veneer 0x08015320).
 //   - r5 becomes 4 when the overlay halfword 0x020096B2 (Spain, Italy
@@ -271,7 +271,7 @@ void question_hold_naming_entry() {
 }  // namespace gsr_runner
 namespace {
 
-// Skip the opening (FACTS.md "Skip the opening").
+// Skip the opening prologue and Sol Sanctum.
 //
 // After Func_77f40, the new-game overlay rom_7795e8 (0x0200855E..0x02008576)
 // sets room 0x02000400 = 8 and entrance 0x02000402 = 0x14. That is the
@@ -291,8 +291,8 @@ namespace {
 //  - The room/entrance history 0x02000400..0x0200040D comes from the same
 //    file: room 2 (rom_77a7c8, the world map), entered by entrance 1 from
 //    Vale.
-//  - Flint is given as after his lesson (FACTS.md "Skip past the Djinn
-//    lesson"). The world-map event (rom_77a7c8 0x02009CA4) gives him with
+//  - Flint is granted as if his Djinn lesson had already completed. The
+//    world-map event (rom_77a7c8 0x02009CA4) gives him with
 //    0x0807A1B4(id, 0, 0) and 0x0807A458(id, 0, 0), to id 0. Here he goes to
 //    the leader (Challenge Mode: the first pick). His event-table record
 //    (0x0200E3F4: kind 2, trigger 0x5A, flag 0x30) is gated on flag 0x30,

@@ -1,6 +1,4 @@
-// world_map_source.cpp -- see world_map_source.h. Addresses and the piece
-// format: (FACTS.md "The L-button zoom-out's broken left edge is the game's
-// world-map ring running out").
+// world_map_source.cpp -- see world_map_source.h.
 #include "world_map_source.h"
 
 #include <cstdio>

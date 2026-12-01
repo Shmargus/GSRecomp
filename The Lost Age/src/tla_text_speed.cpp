@@ -1,8 +1,8 @@
 // Golden Sun: The Lost Age -- Instant text, a fourth Message-speed choice.
 //
 // Message speed is the byte 0x0200046C (save block 0x02000240 + 0x22C):
-// 0 Slow, 1 Normal, 2 Fast; Instant is 3. Measured addresses are in FACTS.md
-// "Message speed and the dialogue routine"; the hook sites are declared in config/tla/main.toml.
+// 0 Slow, 1 Normal, 2 Fast; Instant is 3. Hook sites are declared in
+// config/tla/main.toml.
 //
 // The dialogue routine 0x08039864 draws until a per-call allowance at
 // [sp+0x20] runs out. It seeds it from the table {1,1,10} (store at

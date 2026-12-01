@@ -9,8 +9,7 @@
 //     transferred from Golden Sun.
 //   - Picks start at Felix's level.
 //
-// Measured, verified ROMs (FACTS.md "Challenge Mode and Random Psynergy").
-// Addresses below are the English ROM's; the others are in
+// Addresses below are the English ROM's; other revisions are mapped in
 // tla_rom_addresses.inc.
 //
 // Checklist
@@ -134,8 +133,7 @@ bool story_flag(gba::GbaBus& b, std::uint32_t flag) {
 // The pool is every ability that a character class (type 1..14) of the 244
 // classes teaches, with the earliest level at which any class teaches it
 // (154 abilities, the latest at 54). It is read from the player's ROM
-// (shared_game/random_psynergy.h pool()); FACTS "Challenge Mode and Random
-// Psynergy".
+// (shared_game/random_psynergy.h pool()).
 // The class table is byte-identical in all five ROMs, at these addresses:
 //   - English 0x080C15F4
 //   - Spain 0x080CA600
@@ -151,7 +149,7 @@ constexpr rp::Key kKeys[] = {
     {12, kStarters}, {24, kStarters}, {33, kStarters}, {78, kStarters}, {185, kStarters},
 };
 
-// Enemy skills (FACTS.md "Enemy skills").
+// Enemy skills:
 //   - Enemy records are at 0x080B9E7C + (id - 8) * 0x4C, 0x17B of them (row
 //     0x17B is the 0xFF end; the getter 0x080AD3A8 itself allows 1000), with
 //     abilities at +0x2E.
@@ -310,9 +308,9 @@ const rp::Game& rp_game() {
 }
 
 // --- Random Djinn: this game's places ---------------------------------------------
-// FACTS.md "Random Djinn". The field routine join 0x080D7788(r0, element,
-// index) hands out a Djinni (index 0x13 takes a RAM table's Djinni; the lesson
-// flag 0x16E only sets the flag). It:
+// The field routine join 0x080D7788(r0, element, index) hands out a Djinni
+// (index 0x13 takes a RAM table's Djinni; the lesson flag 0x16E only sets
+// the flag). It:
 //   1. calls the grant through the veneer 0x080AD248 at 0x080D77D4 (return
 //      0x080D77D8),
 //   2. plays the element's scene, and
@@ -322,9 +320,9 @@ const rp::Game& rp_game() {
 // The grant's other caller, 0x080AE98E, deals The Broken Seal's Djinn to
 // Isaac's party and is left alone.
 // The shuffled set is this game's own 44 Djinn, index 7..17 of each element
-// (0..6 are The Broken Seal's; FACTS "Djinn Tracker").
+// (0..6 are The Broken Seal's).
 //
-// Scrolling names (shared_game/name_scroll.h; FACTS "Scrolling names").
+// Scrolling names (shared_game/name_scroll.h):
 //   - The printer is 0x08042010 (veneer 0x08038080).
 //   - The window block is at [0x0300003C]: tilemap shadow +8, mode byte +7,
 //     colour +0xF3E (the glyph routine is 0x080416CC).
@@ -359,7 +357,7 @@ const gsr::random_djinn::Game& rd_game() {
         TLA_ROM(0x08016CE4u), TLA_ROM(0x080B0AE8u), TLA_ROM(0x08016CFCu), TLA_ROM(0x080B0B64u),
         kRecords, kRecordSize, 8,
         djinn.data(), static_cast<int>(djinn.size()),
-        // The look (FACTS "Random Djinn"):
+        // Map sprite appearance:
         //   - Join's caller 0x080D7940.. finds the map Djinni among ids 8..0x4F through
         //     the object lookup 0x080CCCB8 (context [0x0300006C]).
         //   - The sprite is at actor +0x50. Djinni sprites are 243..246. The records are
@@ -375,7 +373,7 @@ const gsr::random_djinn::Game& rd_game() {
 }
 
 // --- Random Equipment (first Random Weapons): this game's places -----------------
-// Measured, verified ROMs (FACTS.md "Random Weapons").
+// ROM table layout:
 //   - Item records are at 0x080B2364 + id * 0x2C (ids 0..460). There are 111
 //     weapons (type 1), byte-identical in all five ROMs. The Rusty forge
 //     pieces 417..427 stay as they are.
@@ -401,7 +399,7 @@ const rw::Game& rw_game() {
 }
 
 // --- F1 > Cheats > Save editor (shared_game/save_editor.h) -----------------------
-// Verified English ROM (FACTS.md "Save editor routines").
+// Save editor routines and addresses:
 //   - Coins are at 0x02000250, clamped to 999,999 by the adder 0x080AFEB0.
 //   - Joined bits are in the story flags. Level is at +0xF, experience at
 //     +0x124.
@@ -441,7 +439,7 @@ constexpr const char* kHeroNames[8] = {"Isaac", "Garet", "Ivan", "Mia",
 const gsr::run_sheet::Game& sheet_game() {
     // Class names: text 0xB63 + class (0xB64 Squire; the nine code literals
     // 0xB63 pair with 0xD30 in Spain, Italy, France and Germany).
-    // Djinni names: 0x6D3 + element*20 + index (FACTS "Djinn Tracker").
+    // Djinni names: text 0x6D3 + element*20 + index.
     static const gsr::run_sheet::Game g{&rp_game(), &rw_game(), kHeroNames, &gsr::treasure::tla::sheet_lines,
                                         TLA_TEXT(0xB63u), &rd_game(), TLA_TEXT(0x6D3u)};
     return g;
@@ -460,8 +458,8 @@ bool g_skip_opening_pending = false;
 bool g_early = false, g_chosen = false;
 gsr::new_game::Result g_chosen_result{};
 
-// The naming loops (FACTS "New Game onboarding"). The title overlay names
-// heroes with 0x080382F8(index) in two loops:
+// New Game naming loops: the title overlay names heroes with 0x080382F8(index)
+// in two loops:
 //   - Felix's party, 4..r7-1, before the transfer question (0x0200847C; r7 is
 //     5, becoming 8);
 //   - without a transfer, Isaac's party, 0..r7-1, after it (0x02008578; r7 is
@@ -657,10 +655,9 @@ void apply_levels() {
     }
 }
 
-// Skip the opening: start where a recorded game stands, on the world map just
-// outside Idejima (FACTS "Skip the opening"). It acts at the opening's room
-// request 0x080D2AA4(0, 8), after the new game is built and the choices are
-// applied. It leaves the state that Venus Lighthouse and Idejima would:
+// Skip the opening: start on the world map just outside Idejima. It acts at
+// the opening's room request 0x080D2AA4(0, 8), after the new game is built and
+// the choices are applied. It leaves the state that Venus Lighthouse and Idejima would:
 //  - Sheba joins through the game's join 0x080AFDD8 (Challenge Mode's rules
 //    apply, as when the story adds her). Felix and Jenna were joined by the
 //    new game.
@@ -784,7 +781,7 @@ void skip_opening(std::uint32_t args[4]) {
     // pick instead when Felix is left out):
     //   1. hand-over 0x080B0B78(id, element, index),
     //   2. set 0x080B0E04(id, element, index),
-    //   3. then its obtained flag 0x30 + element * 20 + index (FACTS).
+    //   3. then its obtained flag 0x30 + element * 20 + index.
     // The picks otherwise join on the first field frame, after this. Join them now so
     // a challenge without Felix has someone to take it (a tested save: Solo Piers, no
     // Echo).
@@ -1020,7 +1017,7 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
         //   - Waiting: those after the first 4, none when it is set.
         //   - Record +0x12A = 2 per member.
         // With the picks first in the order, the lists stay its prefix, as the switch
-        // write-back 0x081195EC needs (FACTS.md).
+        // write-back 0x081195EC expects.
         gba::GbaBus* b = bus();
         const ch::Config c = ch::current();
         if (!b || c.size == 0) return false;

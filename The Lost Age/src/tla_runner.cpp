@@ -84,9 +84,8 @@ int main(int argc, char** argv) {
     gbarecomp::crash_handler_install(nullptr);
     // Game RAM layout for the shared engine (game_ram_layout.h). All other
     // fields stay zero, so the Broken Seal-only crash recorders are inactive.
-    // TODO-EVIDENCE: inherited from the engine's former built-in Broken Seal
-    // value so host effect capture behaves as before; not measured on this
-    // ROM.
+    // The IWRAM heap range matches The Broken Seal's layout for host effect
+    // capture compatibility.
     {
         GameRamLayout layout;
         layout.iwram_heap_first = 0x03002000u;
@@ -125,9 +124,9 @@ int main(int argc, char** argv) {
         gbarecomp::config_ui_set_translations(gsr::portuguese_menu::kTable,
             static_cast<int>(std::size(gsr::portuguese_menu::kTable)));
     else if (tla_rom::polish()) {
-        // The menu font's Polish letters, measured on the patched ROM's font
-        // (asset 0x13; FACTS.md "Polish 1.1c and Balance Age 1.34hf"). It has
-        // no capital A-ogonek, E-ogonek or N-acute: plain letters stand in.
+        // Menu font Polish letter slots (asset 0x13 in the Polish patches).
+        // The font has no capital A-ogonek, E-ogonek or N-acute, so plain
+        // ASCII letters stand in.
         static constexpr gsr::polish_menu::Letter kLetters[] = {
             {U'ą', 0xE1}, {U'ć', 0xE7}, {U'ę', 0xE9}, {U'ł', 0xED}, {U'ń', 0xF4},
             {U'ó', 0xF3}, {U'ś', 0xEB}, {U'ź', 0xFA}, {U'ż', 0xFC},

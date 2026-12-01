@@ -18,8 +18,8 @@
 //   - after a jump of more than one strip within the same map, and
 //   - for the field (its state is in EWRAM, video mode 0).
 //
-// The addresses are the game's own, measured per game (The Broken Seal
-// runner_main.cpp, The Lost Age tla_widescreen.cpp); see each game's FACTS.md.
+// The addresses are game-specific (configured in runner_main.cpp for The
+// Broken Seal and tla_widescreen.cpp for The Lost Age).
 #pragma once
 
 #include <array>

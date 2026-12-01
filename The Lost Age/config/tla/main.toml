@@ -8078,7 +8078,7 @@ note = "ROM scan: dispatcher mov pc at 0x0818C9C2 (ldr rT,[rT,rB] form), count f
 # ---------------------------------------------------------------------------
 # Instant text (src/tla_text_speed.cpp): a fourth Message-speed choice.
 # Message speed is the byte 0x0200046C (save block 0x02000240 + 0x22C);
-# FACTS.md, 2026-10-03. Only these sites call the runner's hooks.
+# Only these sites call the runner's hooks.
 
 # Settings screen setup stores each row's choice count; Message speed's is
 # `movs r3,#3` stored to struct + 0x59B. 4 makes value 3 reachable (the
@@ -8249,7 +8249,7 @@ note = "Settings redraw: Message-speed icon table 0x0805EA7C, loaded once per ic
 # Battle speed-up (src/tla_battle_speed.cpp). Frame wait 0x080134B0:
 # `beq` on the byte 0x0300113A picks the full path (clear VBlank bit, sound
 # engine, spin) or the short one (clear with the mask built at 0x080134BE..
-# 0x080134C2, spin). FACTS.md, 2026-10-03.
+# 0x080134C2, spin).
 [[conditional_branch_override]]
 addr = 0x080134B8
 note = "Frame wait: beq to the full path (sound engine) when [0x0300113A] == 0"
@@ -8267,8 +8267,7 @@ addr = 0x080134C2
 note = "Frame wait short path: adds r2,#0xfe builds the VBlank-bit clear mask 0xFFFE"
 
 # ---------------------------------------------------------------------------
-# Settings page two: Walk Speed (src/tla_settings_page.cpp; FACTS.md,
-# 2026-10-04).
+# Settings page two: Walk Speed (src/tla_settings_page.cpp).
 
 # Settings loop, after its frame wait: `ldr r5,=0x03001150`, the key block
 # whose [+4] (pressed) and [+0xC] (repeat) the loop tests 0x080403C6..0x0804047E.
@@ -8353,7 +8352,7 @@ note = "settings: Auto-Sleep value clear x 0xA0"
 # the idle count that sleeps at 0xA8 << 6 + 0x30 = 10800 frames. Settings
 # close 0x080404B0..0x080404D8: Auto-Sleep turned on shows text 0x1161 ("In
 # Sleep Mode, press Select and the L and R Buttons...") unless the screen's
-# value != 1 (`bne 0x080404DC`). FACTS.md, 2026-10-07.
+# value != 1 (`bne 0x080404DC`).
 [[conditional_branch_override]]
 addr = 0x08013616
 note = "beq past the auto-sleep idle count when [0x03001200] == 0"
@@ -8385,8 +8384,7 @@ note = "settings redraw: Auto-Sleep icon table 0x0805EA81"
 
 # Cheat menu Drop Chance (src/tla_cheat_menu.cpp): the per-enemy reward
 # tally 0x0812824C rolls its drop with r5 = 0x20000 >> rate and r0 = random
-# & 0xFFFF, then `cmp r5, r0; ble 0x081284B2` (taken = no drop). FACTS.md,
-# 2026-10-08.
+# & 0xFFFF, then `cmp r5, r0; ble 0x081284B2` (taken = no drop).
 [[conditional_branch_override]]
 addr = 0x08044176
 note = "SHA-1 verified ROM: nine save files, file box 0x08043CD8 Up: empty file BEQ to the row step at 0x080441E0: stop on every file (src/tla_save_files.cpp)"
@@ -8485,7 +8483,7 @@ note = "Djinn effect routine (pointer 0x080D81ED at 0x080D847C)"
 # skips an object unless x + 0x20 <= 0x130 and y + 0x20 <= 0xF0 (projected
 # position at [sp+0x1C]); then stores attr0/attr1 to [r7+4] at 0x080226AE
 # (write watch on the record value 0x84FF214B, F6 state 5 walking left,
-# frame 21988; FACTS.md 2026-10-08).
+# frame 21988).
 [[conditional_branch_override]]
 addr = 0x08022592
 note = "affine builder: bls keeps x + 0x20 <= 0x130"
@@ -8513,7 +8511,7 @@ note = "world-map projection: blt hides near points; r1 is signed 16.16 depth, r
 addr = 0x080157A2
 note = "world-map projection: bgt hides points beyond the far depth"
 
-# Spell sparks past the canvas (FACTS.md, 2026-10-08; src/tla_spell_sparks.cpp):
+# Spell sparks past the canvas (src/tla_spell_sparks.cpp):
 # bounds tests that jump past a spark loop's stamp call (`bl lr`). Plasma from
 # the battle bench (state 2 with Plasma), the rest by the same shape over the ROM.
 
@@ -8718,7 +8716,7 @@ note = "rope coil: max y 0x00DFFFFF"
 addr = 0x080D8AFA
 note = "rope coil: y > max skips; not taken = placed (record the placement)"
 
-# Climbing (action 0x1B, 0x080290F4; FACTS 2026-10-15): the two end-of-climb
+# Climbing (action 0x1B, 0x080290F4): the two end-of-climb
 # tests, read-only, so Walk Speed can drop back to the game's own speed while
 # one faster step could reach the top or bottom. r3 = ground height ahead
 # minus the player's height at both.
@@ -8786,38 +8784,38 @@ note = "pointer at 0x080F34EC; push after pop {..,pc}; run missed x6"
 # GS1 save import: keep TLA's chooser frame loop running while browsing.
 [[thumb_literal_override]]
 addr = 0x080381F8
-note = "AGFE veneer loads 0x0804D7FD from 0x080381FC; title overlay caller LR=0x020084DB. Starts file browser without bypassing chooser frame loop. FACTS 2026-10-11."
+note = "AGFE veneer loads 0x0804D7FD from 0x080381FC; title overlay caller LR=0x020084DB. Starts file browser without bypassing chooser frame loop."
 
 [[thumb_literal_override]]
 addr = 0x0804D1DA
-note = "AGFE ROM ldr r6,[pc,#0xAC] loads key block 0x03001150 from 0x0804D288. Native import UI uses real keys while original chooser reads measured no-keys ROM 0x080000AC. FACTS 2026-10-11."
+note = "AGFE ROM ldr r6,[pc,#0xAC] loads key block 0x03001150 from 0x0804D288. Native import UI uses real keys while original chooser reads measured no-keys ROM 0x080000AC."
 
 [[thumb_alu_immediate_override]]
 addr = 0x0804D1EA
-note = "AGFE ROM movs r3,#1 after frame wait 0x08013560 and ldr r2,[r6,#4]; A test exits at 0x0804D26C. Once-per-frame import UI polling, preserving music/game execution. FACTS 2026-10-11."
+note = "AGFE ROM movs r3,#1 after frame wait 0x08013560 and ldr r2,[r6,#4]; A test exits at 0x0804D26C. Once-per-frame import UI polling, preserving music/game execution."
 
 [[thumb_alu_immediate_override]]
 addr = 0x0804D94A
-note = "AGFE ROM adds r0,r5,#0 after chooser cleanup 0x0804D118; prologue pushes 16+8 bytes and allocates 4, so saved r8=SP+4 and title return=SP+24. Rejoin measured common link importer 0x02008524 or question 0x020084B6. FACTS 2026-10-11."
+note = "AGFE ROM adds r0,r5,#0 after chooser cleanup 0x0804D118; prologue pushes 16+8 bytes and allocates 4, so saved r8=SP+4 and title return=SP+24. Rejoin measured common link importer 0x02008524 or question 0x020084B6."
 
 # Seamless mode: the title routine's own no-saves path returns New Game.
 [[thumb_alu_immediate_override]]
 addr = 0x0804D5C0
-note = "AGFE ROM cmp r0,#0 in title routine 0x0804D5AC after save scan 0x080432A4 (r0 <0 handled at 0x0804D5B6); equal returns 0 = New Game at 0x0804D5C4 without the menu. Seamless mode compares r0 with itself once. FACTS 2026-10-15."
+note = "AGFE ROM cmp r0,#0 in title routine 0x0804D5AC after save scan 0x080432A4 (r0 <0 handled at 0x0804D5B6); equal returns 0 = New Game at 0x0804D5C4 without the menu. Seamless mode compares r0 with itself once."
 
 # Better Field Psy: Reveal lasts to twice the distance.
 [[conditional_branch_override]]
 addr = 0x080DD7F4
-note = "AGFE ROM Reveal range 0x080DD754: bge 0x080DD806 ends Reveal when r2 = dx*dx+dy*dy >= r1 = 0xE10 (movs #0xE1; lsls #4 at 0x080DD7EC/0x080DD7F0). State S = [0x0300006C], countdown S+0xCA6 measured 600 falling in F12 tla_rewind_0028. FACTS 2026-10-15."
+note = "AGFE ROM Reveal range 0x080DD754: bge 0x080DD806 ends Reveal when r2 = dx*dx+dy*dy >= r1 = 0xE10 (movs #0xE1; lsls #4 at 0x080DD7EC/0x080DD7F0). State S = [0x0300006C], countdown S+0xCA6 measured 600 falling in F12 tla_rewind_0028."
 
 # Expanded view: the depth lists cover the margins (src/tla_widescreen.cpp).
 [[conditional_branch_override]]
 addr = 0x080140DE
-note = "AGFE ROM depth-list insert 0x080140D8: cmp r1,#0xEF; bls 0x080140EA skips the clamp of key r1 to 0..239 (lists 0x02003010, bits 0x03001190). F12 tla_rewind_0026: six pillar/statue records all in list 239. FACTS 2026-10-15."
+note = "AGFE ROM depth-list insert 0x080140D8: cmp r1,#0xEF; bls 0x080140EA skips the clamp of key r1 to 0..239 (lists 0x02003010, bits 0x03001190). F12 tla_rewind_0026: six pillar/statue records all in list 239."
 
 [[conditional_branch_override]]
 addr = 0x0801412E
-note = "AGFE ROM depth-list insert 0x08014128: cmp r1,#0xFF; ble 0x08014132 skips the clamp of key r1 to 0..255 (same lists, literals 0x0801416C/0x08014170). FACTS 2026-10-15."
+note = "AGFE ROM depth-list insert 0x08014128: cmp r1,#0xFF; ble 0x08014132 skips the clamp of key r1 to 0..255 (same lists, literals 0x0801416C/0x08014170)."
 
 # Local music (src/tla_local_music.cpp, launcher "Local music"): the gain
 # helper 0x081C077A (callers 0x081C0962, 0x081C0B9A; channel R4, track R5)

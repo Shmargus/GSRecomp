@@ -4,8 +4,7 @@
 // (runner_main.cpp installs it through gbarecomp::config_ui_set_translations).
 // Keys are the English text exactly as the menu shows it; anything missing
 // stays English. Wording follows the Spanish game's own menus: PV for HP,
-// Sí/No, Psinergía, Revelar, "Cambia/Ajusta ..." help lines (FACTS.md
-// "Spanish ROM: menu text").
+// Sí/No, Psinergía, Revelar, and "Cambia/Ajusta ..." help lines.
 
 #include "djinn_tracker.h"
 #include "developer_session.h"

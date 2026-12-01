@@ -12,8 +12,8 @@
 //   - +0x18: a texture offset.
 // It draws into the 128x128 canvas named by slot 0x03000060 and clips at its
 // edges, so what lies past them never existed for the margins.
-// Seven variants live in ROM (FACTS.md), one routine with a different pixel
-// step each. The last one draws a 64x64 canvas and is left alone.
+// Seven variants live in ROM, one routine with a different pixel step each.
+// The last one draws a 64x64 canvas and is left alone.
 //
 // What we do. At the entry, for each neighbouring 128x128 square that the
 // expanded view shows, the same routine runs here, natively. rasterize() is

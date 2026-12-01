@@ -64,9 +64,9 @@ struct EffectSpark {
     bool flip_y = false;
 };
 
-// The game's own spark geometry, read from ROM tables at 0x080C3620 and
-// 0x080C3604 (FACTS.md). Index 0 is a single pixel; 4, 5 and 6 are
-// all 4x4 and differ only in which artwork they point at.
+// Spark geometry from the ROM tables at 0x080C3620 and 0x080C3604.
+// Index 0 is a single pixel; 4, 5 and 6 are all 4x4 and differ only in
+// which artwork they point at.
 inline constexpr int kSpriteCount = 7;
 inline constexpr int kSpriteSizes[kSpriteCount] = {1, 2, 3, 4, 4, 4, 4};
 inline constexpr int kSpriteOffsets[kSpriteCount] = {0, 1, 5, 14, 30, 46, 62};

@@ -99,10 +99,8 @@ std::uint16_t ewram_u16(const std::uint8_t* ewram, std::size_t bytes,
                                       (static_cast<unsigned>(ewram[off + 1]) << 8));
 }
 
-// Same "is this a real room" rule as the archived room_buffer.cpp (Archive/2026-11-27-retire-direct3d)
-// rect_is_room: reject
-// the all-zero between-rooms marker (falls out of max_x<=min_x below) and the
-// world map's constant (0,1,8,256); accept any rect with real 16px extent.
+// Reject the all-zero between-rooms marker (falls out of max_x<=min_x below)
+// and the world map's constant (0,1,8,256); accept any rect with real 16px extent.
 //
 // This rule tells one room from another. It CANNOT tell a real room from
 // memory that no room has been written to yet, because a rect of
@@ -3661,8 +3659,7 @@ bool FieldSceneRenderer::upload_room(const std::uint8_t* ewram,
     for (std::size_t i = 0; i < room_ids_.size(); ++i) {
         const std::uint32_t addr = prof().id_grid_addr + static_cast<std::uint32_t>(i) * 4u;
         // Low 12 bits of the 32-bit grid word are the metatile id; the
-        // low 16 bits already contain them whole (FACTS.md, "The upper bits
-        // of the metatile word are not unused" -- those live above bit 15).
+        // upper bits above bit 15 carry other flags, so a 16-bit read suffices.
         room_ids_[i] = ewram_u16(ewram, ewram_bytes, addr) & 0x0FFFu;
     }
     if (uploaded_room_ids_ != room_ids_) {

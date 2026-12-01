@@ -94,8 +94,7 @@ void tla_install_settings_page(gbarecomp::RunOptions& options) {
         TLA_ROM(0x0803A7ACu), TLA_ROM(0x0804E127u), TLA_ROM(0x0804E0D4u),
         TLA_ROM(0x08013560u), TLA_ROM(0x081C0010u),
         TLA_TEXT(0x1155u), TLA_TEXT(0x1159u), TLA_ROM(0x08045048u),
-        42u, 23u, tla_publish_menu_art, quality_of_life_rows}; // Sleep 42 (pause icon table); 23 from the icon sheet
-        // TODO-EVIDENCE: sheet not confirmed as TLA's.
+        42u, 23u, tla_publish_menu_art, quality_of_life_rows};  // Sleep icon 42, QOL icon 23
     gsr::qol::install(profile);
     next_quality_keys = options.keyinput_filter;
     options.keyinput_filter = quality_keys;

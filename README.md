@@ -2,16 +2,18 @@
 
 Native PC ports of **Golden Sun** (The Broken Seal) and **Golden Sun: The Lost
 Age** for the Game Boy Advance, made by static recompilation, for Windows,
-Linux (including the Steam Deck) and Android. Each game's ARM/Thumb code is translated
-ahead of time into C++ by the shared engine in `engine/` (an edited copy of
-gbarecomp), then compiled into native code without requiring a GBA BIOS.
-Code first discovered during play can temporarily run through an interpreter
-while it is compiled into native code.
+Linux (including the Steam Deck) and Android (phones, tablets and Android TV).
+Each game's ARM/Thumb code is translated ahead of time into C++ by the shared
+engine in `engine/` (an edited copy of gbarecomp), then compiled into native
+code without requiring a GBA BIOS. Code first discovered during play can
+temporarily run through an interpreter while it is compiled into native code.
 
 No game data is in this repository or in the releases. You supply your own
-legally obtained USA/Europe ROMs; the game code is generated from them on your
-machine. The launcher checks each ROM's SHA-1 unless you enable
-**Skip the ROM check**; the supported ROMs remain the USA/Europe versions.
+legally obtained ROMs; the game code is generated from them on your machine.
+English (USA/Europe), Spanish, Italian, French and German ROMs are supported,
+along with the Brazilian Portuguese and Polish fan translations and several
+romhacks (listed below). The launcher checks each ROM's SHA-1 unless you enable
+**Skip the ROM check**.
 
 > [!WARNING]
 > **Work in progress.** Both games are in public testing (pre-release
@@ -21,15 +23,17 @@ machine. The launcher checks each ROM's SHA-1 unless you enable
 
 1. Download the Windows or Linux zip from
    [Releases](https://github.com/Shmargus/GSRecomp/releases) and unzip it.
-   On Android 9 or newer, install the `.apk` from the same page instead; the
-   phone app works like the PC launcher and builds the game on the phone.
+   On Android 9 or newer (phones, tablets and Android TV), install the `.apk`
+   from the same page instead; the Android app works like the PC launcher and
+   builds the game on the device.
 2. Start `GoldenSunLauncher` (`GoldenSunLauncher.exe` on Windows), pick The
    Broken Seal or The Lost Age, and choose that game's ROM. It remembers each.
 3. On first start, and after an update, the launcher builds the game code from
    your ROM with a progress bar. A compiler is included; Linux needs SDL2 and
    OpenGL from the system.
 4. Select the cartridge to play. Settings are in the launcher's gold cog and
-   in-game on F1.
+   in-game on F1. When a new version comes out, the launcher notifies you and
+   can download and install the update directly.
 
 If something goes wrong, press **F12** in the game right after it: the game
 keeps the last two seconds, and the launcher packs a bug report you can send

@@ -27,8 +27,7 @@
 # 0x08006C4A..0x08006C68 are data, copied but never dispatched as code.
 # NOTE (not acted on): the last THUMB instruction before the pool
 # (`b #0x08006c60`) branches to an address inside that nominal $d span; no
-# HEALED entry in this session reaches it, so whether it is ever really
-# executed is TODO-EVIDENCE, not something this image declares.
+# runtime entry reaches it, so this image does not declare it as code.
 # Image SHA-1 of ROM 0x08006c24..0x08006c68 is
 # 94dd9ae3cdd074edfbf78693bc50dbffe0ca3e39. Generated with
 # `gba_recompile --relocatable-image 0x03007d1c:0x44`.

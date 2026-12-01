@@ -1589,7 +1589,7 @@ bool HostWindow::drawable_size(int* width, int* height) const {
     if (s_fd_w > 0) { *width = s_fd_w; *height = s_fd_h; return true; }
     // Adaptive sizing and presentation both use physical drawable pixels.
     // OpenGL's window drawable remains authoritative even when an SDL target
-    // reports its old size; Direct3D uses the renderer with no logical transform.
+    // reports its old size.
     if (b->aspect_view_available) {
         if (b->renderer_is_opengl) {
             SDL_GL_GetDrawableSize(b->window, width, height);

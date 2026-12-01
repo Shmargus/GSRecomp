@@ -2,9 +2,8 @@
 // (shared_game/battle_speed_level.h), set in Quality of Life or stepped with
 // Select in battle.
 //
-// Same design as the Broken Seal's, re-measured on this ROM (FACTS.md
-// "Battle speed-up"). The frame wait 0x080134B0 has two paths, chosen by the
-// byte 0x0300113A (`beq` at 0x080134B8):
+// Same design as The Broken Seal's, using TLA's addresses. The frame wait
+// 0x080134B0 has two paths, chosen by the byte 0x0300113A (`beq` at 0x080134B8):
 //   - 0 (taken): clears bit 0 of the VBlank flag 0x0300121C (mask 0xFFFE),
 //     runs the sound engine (0x081C0088, 0x08000630 / mixer 0x03000D40) and
 //     spins until the VBlank handler sets the bit.
@@ -100,8 +99,7 @@ void hold_overclock(bool hold) {
     g_overclock_guard.hold(hold, kMinOverclock);
 }
 
-// Arena BG2CNT line tables (FACTS.md "Battle speed-up"). [0x03000028] points
-// to the block, with the index at +0 and the tables at +0x20 + index * 0x140.
+// Arena BG2CNT line tables: [0x03000028] points to the block, with the index at +0 and the tables at +0x20 + index * 0x140.
 // At VBlank, 0x08125C1E points HBlank DMA0 at the indexed table. The game
 // fills the other table and flips the index.
 // A skipped wait would let the next frame overwrite the active table, causing
@@ -195,10 +193,10 @@ bool entry_running(gba::GbaBus* b) {
 // {value, address, 0x20000}. An attack's teardown queues DISPCNT 0x1541
 // (effect layer BG1 off) and BG1CNT 0x1F83, and the layer's resting map goes
 // back into BG1's map (0x0600F800) directly. When the wait after the queueing
-// was a dropped one, that map showed on a BG1 still lit and blended: a
-// one-frame white flash after an attack at 4x (bug report 2026-11-26, F12
-// frame 97: queue holds both entries, map already back, DISPCNT still
-// 0x7741). A pass that leaves a DISPCNT write queued therefore keeps its wait.
+// was a dropped one, that map showed on a BG1 still lit and blended, causing
+// a one-frame white flash after an attack at 4x (queue holds both entries, map
+// already back, DISPCNT still 0x7741). A pass that leaves a DISPCNT write
+// queued therefore keeps its wait.
 constexpr uint32_t kVBlankQueueCount = 0x020038E0u;
 constexpr uint32_t kVBlankQueueEntries = 0x020038E4u;
 constexpr uint32_t kVBlankQueueEntrySize = 12u;
@@ -259,9 +257,8 @@ void decide_pass() {
     if (battle_2x) keep_arena_table(b);
 }
 
-// Reveal's range (0x080DD754, run every frame while Reveal is up; FACTS.md
-// "Battle speed-up"). It is The Broken Seal's routine on this ROM. With
-// S = [0x0300006C]:
+// Reveal's range (0x080DD754, run every frame while Reveal is up): same logic
+// as The Broken Seal's routine. With S = [0x0300006C]:
 //   - The countdown is at S+0xCA6 (600 at the cast), and the cast spot at
 //     S+0xCA8/+0xCAA.
 //   - r2 = dx*dx + dy*dy (dx scaled by 0xD105 >> 16) is compared against

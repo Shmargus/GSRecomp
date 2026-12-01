@@ -295,7 +295,7 @@ void config_ui_set_edition_badge(const char* bitmap_path, const char* caption,
                                  const char* flourish);
 
 // Publish 256 4bpp tiles (8192 bytes), 224 character advances for codes
-// 32..255, and 16 BGR555 colors copied from the verified ROM. Inputs are
+// 32..255, and 16 BGR555 colors copied from the loaded ROM. Inputs are
 // copied immediately; artwork is retained only in memory.
 void config_ui_set_menu_art(const uint8_t* tiles, const uint8_t* widths,
                             const uint16_t* palette);

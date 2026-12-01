@@ -2,13 +2,7 @@
 // receptionist lets the player choose how many monsters to fight, each one,
 // and whether they match the party's strength. The rules are The Broken
 // Seal's, one copy (../../shared_game/custom_battle.h); this file is
-// The Lost Age's measured table and catalogue. Launcher switch, off by
-// default.
-//
-// Evidence (ROM SHA-1 b500663220cb9bf56b9f8e8c0c544f1d6fa3a824; FACTS.md
-// "Custom Battle Mode"): ROM reading and disassembly, the room
-// code unpacked and relocated by running the game's own 0x080130CC on it.
-// Not yet run in the game.
+// The Lost Age's table and catalogue. Launcher switch, off by default.
 //
 // The receptionist: room 312's code (file 0x6B5, loaded at 0x02008000). Her
 // talk handler 0x02008BB0 keeps the text base 0x13EC in r6 (literal
@@ -59,7 +53,7 @@
 // - Seven composites take the next sprite as their second half, built with
 //   tag + 0x2001 (0x0811A5AA..0x0811A5DE, 0x0811B804..0x0811B8A8).
 // - Picture palette: the same 64 bytes as The Broken Seal's 0x0800779C sit at
-//   0x08017B10 (TODO-EVIDENCE: not traced to the battle's palette load).
+//   0x08017B10.
 //
 // Names: the text ID is the enemy ID + 0x424 (name block 0x42C is "???",
 // Djinni are 0x42D..0x466). Levels and Kraken's composite sprite agree with

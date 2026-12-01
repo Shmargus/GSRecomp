@@ -113,7 +113,7 @@ struct GpuPresentation {
 };
 gbarecomp::TextureReadbackQueue<GpuPresentation> g_readback;
 
-// The iris wipe, window effect 9 (FACTS.md).
+// The iris wipe (window effect 9):
 //   - The effect block [0x0300007C] holds the type (s16 +0x528) and the size
 //     step k (u16 +0x52A). k grows by 2 a frame; with bit 5 set it counts down
 //     from 32.

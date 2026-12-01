@@ -1,8 +1,6 @@
 // The Lost Age's half of nine save files (shared_game/save_files_picker.h
 // runs the file screens; this is the game's description and save layer).
 //
-// Measured, verified ROM (FACTS.md "Nine save files").
-//
 // A file is one group of three 0x1000-byte flash sectors (0x3000 bytes):
 //   - "CAMELOT" at the start,
 //   - +7 the slot,

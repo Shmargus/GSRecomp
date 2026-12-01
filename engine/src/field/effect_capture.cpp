@@ -29,8 +29,8 @@ struct {
     int max_width = 0, max_height = 0;
 } g_counts;
 
-// Func_cd260's canvas modes, which use the same block layout in both games
-// (FACTS.md). The mode is at +0x7780 and takes effect while +0x7824 is 1.
+// Func_cd260's canvas modes share the same block layout in both games.
+// The mode is at +0x7780 and takes effect while +0x7824 is 1.
 // Mode 1 is the plain copy followed by a fill of the canvas with the param.
 constexpr std::uint32_t kCanvasModeOffset = 0x7780u;
 constexpr std::uint32_t kCanvasActiveOffset = 0x7824u;

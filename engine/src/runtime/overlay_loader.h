@@ -121,8 +121,8 @@ void overlay_counters(uint64_t* healed_native, uint64_t* native_calls_total,
 bool overlay_enabled();
 
 // Synthetic-test seam: alias an already-healed PIC RAM body to another live
-// address. Production never calls this; Phase 1 uses it to prove relocation
-// semantics before any content-indexed reuse is introduced.
+// address. Production never calls this; unit tests use it to verify relocation
+// semantics independently of content-indexed reuse.
 bool overlay_alias_relocatable_for_test(uint32_t from_pc, uint32_t to_pc,
                                         bool thumb);
 void overlay_relocatable_alias_counters(uint64_t* hits, uint64_t* misses);

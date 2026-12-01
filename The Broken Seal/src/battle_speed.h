@@ -9,7 +9,7 @@
 // Quality of Life or stepped with Select in battle; ">>" or ">>>" shows at the
 // top left.
 //
-// Measured addresses, verified ROM:
+// Key ROM/RAM addresses:
 //
 //   0x080030F8  frame routine: runs the frame's work, then waits for the
 //               next VBlank. The wait clears bit 0 of the game's VBlank
@@ -47,7 +47,7 @@ const std::uint32_t kBattleHeapSlot = gs::ram(0x03001F00u);
 const std::uint32_t kBattleBgTablesSlot = gs::ram(0x03001ED8u);
 constexpr std::uint32_t kBattleBgIndexOffset = 0xF00u;
 
-// The arena's BG2CNT line table, the same scheme (verified ROM):
+// The arena's BG2CNT line table uses the same double-buffering scheme:
 // block at [0x03001E78] ([0x03001F00] - 0x88), index word at +0. The
 // VBlank-time setup 0x080C0130 points DMA0 (HBlank, dest BG2CNT) at
 // block + 0x20 + index * 0x140 and copies block + 0x10 to BG2PA..BG2Y;

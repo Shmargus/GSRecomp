@@ -117,8 +117,7 @@ int settings_page_repeat_keys(std::uint32_t*) {
 }
 
 // A word in the player's language (gbarecomp::ui_text), in the font's codes.
-// The text table is UTF-8 but the font is Latin-1 (á = 0xE1; FACTS.md
-// "Spanish ROM: menu text").
+// The text table is UTF-8, while the in-game font is Latin-1 (e.g. á = 0xE1).
 std::string settings_text(const char* english) {
     return gsr::menu_text(english);
 }

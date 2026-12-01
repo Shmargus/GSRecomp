@@ -6,10 +6,9 @@
 // missing stays English. Wording follows the fan translation's own menus:
 // Psynergia, Djinny, Monety, Sanktuarium, Ustawienia, Tak/Nie, Wł/Wył.
 //
-// The menus draw the ROM's own font by character code, and the Polish patches
-// redrew Latin-1 slots as Polish letters, each game in its own slots
-// (measured: both FACTS "Polish ... menu font"). The table is written in real
-// Polish (UTF-8); install moves each letter to the loaded game's slot.
+// The menus draw the ROM's own font by character code, and each Polish patch
+// remaps Latin-1 slots to Polish letters in its own layout. The table is
+// written in UTF-8; install() maps each letter to the loaded game's slot.
 
 #include <cstddef>
 #include <string>

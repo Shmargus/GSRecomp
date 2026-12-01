@@ -1,4 +1,4 @@
-// runtime_arm.h — C-ABI surface that generated recompiled cart code
+// runtime_arm.h -- C-ABI surface that generated recompiled cart code
 // calls into.
 //
 // Generated code is .cpp but uses C linkage on these symbols so the
@@ -9,7 +9,7 @@
 // ABI principle: the symbols declared here are the ONLY interface
 // between gba_recompile's generated output and the runtime. If new
 // codegen needs an operation, declare a helper here and implement
-// once — never inline runtime-internal types into generated code.
+// once; never inline runtime-internal types into generated code.
 
 #pragma once
 
@@ -259,8 +259,8 @@ extern RuntimeRamImageDispatchProbe g_runtime_ram_image_dispatch_probe;
 
 // Base address a POSITION-INDEPENDENT RAM code image is currently executing
 // at. A relocatable corpus (gba_recompile --relocatable-image) derives every
-// guest address it owns — PC pipeline values, literal-pool bases, branch
-// targets, link registers — from this instead of baking the address the
+// guest address it owns (PC pipeline values, literal-pool bases, branch
+// targets, link registers) from this instead of baking the address the
 // corpus was generated at. The RAM dispatch hook sets it to the verified base
 // immediately before calling into the image; each generated image function
 // snapshots it on entry, and restores it before calling a sibling, so a
@@ -310,7 +310,7 @@ static inline uint32_t cpsr_z(void) { return (g_cpu.cpsr & CPSR_Z_BIT) ? 1u : 0u
 static inline uint32_t cpsr_c(void) { return (g_cpu.cpsr & CPSR_C_BIT) ? 1u : 0u; }
 static inline uint32_t cpsr_v(void) { return (g_cpu.cpsr & CPSR_V_BIT) ? 1u : 0u; }
 
-// ARM condition-code evaluators — true if the cond passes given
+// ARM condition-code evaluators: true if the cond passes given
 // the current CPSR. cond is the 4-bit code from the instruction
 // encoding. AL (1110) is unconditional (true); NV (1111) is "never"
 // on ARMv4T.
@@ -758,7 +758,7 @@ void runtime_mutable_ram_code_miss(uint32_t entry_pc, int thumb);
 
 // Whole-program force-interpreter backend (co-simulation "interp" side). When
 // g_force_interp != 0, the main run loop calls runtime_force_interp_step() once
-// per guest instruction instead of dispatching generated code — interpreting the
+// per guest instruction instead of dispatching generated code, interpreting the
 // main thread while reusing runtime_tick / runtime_swi for the device/IRQ/BIOS
 // path (so both co-sim backends share everything but instruction execution). Set
 // from GBARECOMP_FORCE_INTERP at startup.
@@ -836,7 +836,7 @@ uint32_t runtime_trace_total(void);
 // once armed (armed at machine reset from GBARECOMP_INSN_TRACE, or via the TCP
 // `insn_trace` command) and bounded by eviction; a targeted dump pulls the
 // window of interest. This is the substrate for diffing the recomp against the
-// bios_smoke interp oracle at identical cycle counts — the FIRST fingerprint
+// bios_smoke interpreter at identical cycle counts: the first fingerprint
 // that differs (pc or any register) localizes the first real divergence.
 // Disarmed (default) it costs one not-taken branch per instruction. When
 // GBARECOMP_BIOS_PC_LOG is set, the same seam records only the compact BIOS
@@ -860,13 +860,13 @@ uint32_t runtime_fp_save_file(const char* path);
 // execution history leading into a freeze is on disk with no live interaction
 // (n==0 → whole ring). Requires GBARECOMP_INSN_TRACE armed. Returns records.
 uint32_t runtime_fp_save_tail_csv(const char* path, uint32_t n);
-// Cycle-anchor sampler (Axis 2 — accuracy burndown): filter the always-on
-// insn-fingerprint ring by guest PC, writing up to `max_hits` cumulative
-// g_runtime_cycles stamps (oldest-first) for every recorded execution of `pc`
-// into `out_cycles`. Returns the number written. The Δ between consecutive hits
-// is the offset-cancelled cycle "ruler" peer to the NBA oracle's cyc_anchor.
-// Requires GBARECOMP_INSN_TRACE armed (the ring is the only always-on
-// per-instruction (pc,cycle) source); returns 0 when the ring is empty.
+// Cycle-anchor sampler: filter the always-on insn-fingerprint ring by guest PC,
+// writing up to `max_hits` cumulative g_runtime_cycles stamps (oldest-first)
+// for every recorded execution of `pc` into `out_cycles`. Returns the number
+// written. The delta between consecutive hits gives an offset-independent cycle
+// period for timing comparisons. Requires GBARECOMP_INSN_TRACE armed (the ring
+// is the only always-on per-instruction (pc,cycle) source); returns 0 when the
+// ring is empty.
 uint32_t runtime_fp_query_pc(uint32_t pc, uint32_t max_hits,
                              unsigned long long* out_cycles);
 
@@ -915,12 +915,11 @@ extern uint32_t g_runtime_resume_pc;
 void runtime_irq_log_record(uint32_t src, uint32_t ret, uint32_t cpsr);
 uint32_t runtime_irq_log_save_file(const char* path);
 extern uint32_t g_runtime_irq_from_halt;
-// Live TCP query peer of the IRQ-vector log (Axis 3 — accuracy burndown). The
-// ring records the IRQ TAKE point (vectoring): cycle stamp, active source mask
-// (IE & IF), return address, saved CPSR, and the from-HALT flag. Raise-time (the
-// IF-set instant) is NOT separately recorded — this is take-time only; that gap
-// is noted in the burndown. Recording is always-on (Release too); the env
-// GBARECOMP_IRQ_LOG only governs the on-exit CSV dump.
+// Live TCP query peer of the IRQ-vector log. The ring records the IRQ take
+// point (vectoring): cycle stamp, active source mask (IE & IF), return address,
+// saved CPSR, and the from-HALT flag. Raise-time (when IF was set) is not
+// separately recorded; this is take-time only. Recording is always-on (Release
+// too); GBARECOMP_IRQ_LOG only governs the on-exit CSV dump.
 typedef struct RuntimeIrqLogEntry {
     unsigned long long cycles;
     uint32_t src;
@@ -953,7 +952,7 @@ unsigned long long runtime_bios_pc_log_sample_count(void);
 // GBARECOMP_FUNC_COVERAGE=<path> opt-in (armed once at machine reset, from
 // runtime_trace_reset()). Records, as a single hit/no-hit bit, every
 // dispatch-table (BIOS or cart) entry whose generated function executes at
-// least once — via the existing general function-entry hook every generated
+// least once, via the existing general function-entry hook every generated
 // function prologue already calls (g_runtime_fn_entry_hook above), so an
 // unarmed run pays nothing beyond the null-pointer check that is already
 // there. Write the recorded set as a deterministic, address-sorted text
@@ -967,7 +966,7 @@ uint32_t runtime_trace_copy_recent(RuntimeTraceEntry* out,
 void runtime_tick(uint32_t cycles);
 // Real-elapsed-hardware-time door into the master clock: used ONLY by the
 // halt/idle pump (never by executed-instruction call sites). Unlike
-// runtime_tick, this NEVER applies GBARECOMP_CPU_OVERCLOCK scaling — halt
+// runtime_tick, this NEVER applies GBARECOMP_CPU_OVERCLOCK scaling: halt
 // time is real hardware time, not CPU work, and must stay faithful to true
 // rate regardless of the overclock setting. See runtime_bus_bridge.cpp.
 void runtime_tick_realtime(uint32_t cycles);
@@ -1034,8 +1033,8 @@ uint32_t runtime_stm_u32(uint32_t pc, uint32_t addr, uint32_t value,
 // backed by a relaxed atomic, no lock, no getenv. factor < 1 is clamped to 1
 // (off). The env var supplies only the process-start default; a host UI
 // control that calls this overrides it live and is expected to. The host UI
-// exposes this as an Off/On control: Off pins 1x, On pins 50x — see
-// kOverclockFactors in host_config_ui.h.
+// exposes this as an Off/On control: Off pins 1x, On pins 50x (see
+// kOverclockFactors in host_config_ui.h).
 void runtime_set_overclock_factor(unsigned factor);
 unsigned runtime_get_overclock_factor(void);
 
@@ -1086,7 +1085,7 @@ int  runtime_get_no_slowdown(void);
 // runtime_bus_bridge.cpp / overlay_loader.cpp / runner_main.cpp (guest-PC
 // sampler, phase profiler, frame-events CSV, relocatable profile/log,
 // blitter-shadow observer, dynamic-RAM probe, transient-identity verbose
-// report). Each site keeps its OWN env var as an explicit override — this
+// report). Each site keeps its OWN env var as an explicit override; this
 // toggle is consulted only when that env var is unset, so existing scripts
 // and repro recipes keep working unchanged. Excluded: GBARECOMP_HOST_PROF
 // (suspends/resumes the emulation thread, qualitatively costlier, stays
@@ -1107,8 +1106,8 @@ int gsr_additional_debug_logging(void);
 // (memory write, MMIO read, IRQ, or serviced device event) occurred between
 // them, the loop is provably idle until an external agent changes its watched
 // state. It then fast-forwards the Stage-1 master clock by whole loop periods
-// to one period before the next scheduled event (g_event_budget horizon) —
-// servicing NO event inside the hook — and returns with the CPU positioned at
+// to one period before the next scheduled event (g_event_budget horizon),
+// servicing NO event inside the hook, and returns with the CPU positioned at
 // the loop header, so the final event-crossing iterations run normally and the
 // IRQ is delivered at the exact baseline cycle. Bit-identical by construction.
 void runtime_idle_backedge(uint32_t header_pc);
@@ -1125,8 +1124,8 @@ extern unsigned long long g_idle_disturb_epoch;
 extern unsigned long long g_runtime_state_epoch;
 // Cumulative guest-cycle clock. Incremented by runtime_tick on EVERY tick
 // (per-instruction exec ticks AND halt-pump chunks), so it is the authoritative
-// total-cycle count — unlike runtime.cpp's `cycles_elapsed`, which only tallies
-// the halt path. Reset to 0 at machine reset (runtime_trace_reset). Stamped
+// total-cycle count (unlike runtime.cpp's `cycles_elapsed`, which only tallies
+// the halt path). Reset to 0 at machine reset (runtime_trace_reset). Stamped
 // onto every ring entry so the recomp and interp oracle can be aligned by
 // identical cycle counts.
 extern unsigned long long g_runtime_cycles;
@@ -1160,8 +1159,8 @@ void runtime_irq(uint32_t return_address);
 // dispatches the recompiled BIOS, byte-identical to a build without HLE. When
 // installed (by gba::bios_hle_set_mode(), see src/runtime/bios_hle.h),
 // runtime_swi consults it BEFORE the SVC-mode entry with the decoded SWI number
-// (0..0xFF). The hook returns 1 if it fully serviced the call — guest resumes at
-// LR, no BIOS dispatch — or 0 to fall through to the recompiled BIOS (the case
+// (0..0xFF). The hook returns 1 if it fully serviced the call (guest resumes at
+// LR, no BIOS dispatch) or 0 to fall through to the recompiled BIOS (the case
 // for every SWI the HLE layer does not implement). LLE stays load-bearing and
 // remains the verification oracle; HLE never becomes the oracle. This is the
 // one opt-in exception to running the real BIOS; it reverts to LLE.
@@ -1215,8 +1214,8 @@ void runtime_restore_cpsr_from_spsr(void);
 
 // ── Codegen gap (NOT a dispatch miss) ──────────────────────────────
 // Emitted for IrOps codegen hasn't lowered yet. The runtime ALWAYS
-// aborts here — this is a CODEGEN gap, not a dispatch miss, so it is
-// NOT recovered at run time; codegen must be completed for it. (Analogous
+// aborts here: this is a codegen gap, not a dispatch miss, so it is
+// not recovered at run time; codegen must be completed for it. (Analogous
 // to the interpreter's own NotImplemented gate, which also stays loud.
 // Dispatch misses, by contrast, are compiled at run time.)
 

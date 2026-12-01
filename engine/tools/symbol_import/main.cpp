@@ -1,12 +1,11 @@
-// symbol_import: STUB.
+// symbol_import: placeholder stub.
 //
-// Eventually: read symbol output from a disassembler / decomp (e.g.
-// zeldaret/tmc) and emit a normalized symbols TSV that game configs
-// reference.
+// Intended to read symbol output from a disassembler or decompilation and
+// emit a normalized symbols TSV that game configs reference.
 
 #include <cstdio>
 
 int main(int /*argc*/, char** /*argv*/) {
-    std::printf("symbol_import: stub. See docs/GBA_REFERENCE_NOTES.md.\n");
+    std::printf("symbol_import: placeholder stub.\n");
     return 0;
 }

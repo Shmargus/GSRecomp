@@ -221,8 +221,7 @@ Needs Android 9 and OpenGL ES 3.1. The app icon is made from
 `launcher_message.txt` on GitHub's `main` branch each time the launcher
 starts, so it changes without a release: edit that file and push. The
 built-in copy (`kBuiltInMessageFromJim` in `launcher/collection_main.cpp`)
-shows until it arrives and when offline; before a release, ask Jimmy whether
-it should change.
+shows until it arrives and when offline; update it before a release if needed.
 
 Open Build Studio's **Releases** page and select any combination of Windows x64,
 Linux x64, Linux ARM64 and Android. The page shows the active build stage,
