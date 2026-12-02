@@ -28,11 +28,13 @@ final class CompanionSkin {
     final String set, standby, recovering, trade;
     final String changeOrder, choosePair, swapWith, frontLine, reserves, done, psynergyShortcuts, cast;
     final String recover, wounded, downed, ppRecovery, oneAlly, use, noRecovery;
-    final String tapToContinue, tapToConfirm;
+    final String tapToContinue, tapToConfirm, agility, luck, broken;
     final String liveMap, browseDoorways, showAll, equipment, attack, defense, repair, coins, fieldPuzzleHints;
     final String[] elements;
-    private final Bitmap atlas, gold;
-    private final byte[] advances;
+    // Text inks: white, the cursor's gold and the game's red 0x001F and yellow 0x03FF.
+    static final int WHITE = 0, GOLDEN = 1, RED = 2, YELLOW = 3;
+    private final Bitmap atlas, gold, red, yellow;
+    private final byte[] advances, tiles;
     private final boolean[] printable = new boolean[256];
     private final Paint pixels = new Paint();
 
@@ -123,9 +125,15 @@ final class CompanionSkin {
         fieldPuzzleHints = labels[74];
         tapToContinue = labels[75];
         tapToConfirm = labels[76];
+        agility = labels[77];
+        luck = labels[78];
+        broken = labels[79];
         palette = colors(raw);
         advances = widths;
+        this.tiles = tiles;
         int[] normal = new int[128 * 128], selected = new int[normal.length];
+        int[] reds = new int[normal.length], yellows = new int[normal.length];
+        int[] inks = colors(new short[] {0x001F, 0x03FF});
         for (int tile = 0; tile < 256; tile++) {
             for (int p = 0; p < 64; p++) {
                 int ink = (tiles[tile * 32 + p / 2] >> ((p & 1) * 4)) & 15;
@@ -133,12 +141,16 @@ final class CompanionSkin {
                 int at = ((tile / 16) * 8 + p / 8) * 128 + (tile % 16) * 8 + p % 8;
                 normal[at] = palette[ink];
                 selected[at] = ink == 1 ? GOLD : palette[ink];
+                reds[at] = ink == 1 ? inks[0] : palette[ink];
+                yellows[at] = ink == 1 ? inks[1] : palette[ink];
                 printable[tile] = true;
             }
         }
         printable[' '] = true;
         atlas = Bitmap.createBitmap(normal, 128, 128, Bitmap.Config.ARGB_8888);
         gold = Bitmap.createBitmap(selected, 128, 128, Bitmap.Config.ARGB_8888);
+        red = Bitmap.createBitmap(reds, 128, 128, Bitmap.Config.ARGB_8888);
+        yellow = Bitmap.createBitmap(yellows, 128, 128, Bitmap.Config.ARGB_8888);
         pixels.setFilterBitmap(false);
     }
 
@@ -150,6 +162,15 @@ final class CompanionSkin {
         int x = (code % 16) * 8, y = (code / 16) * 8;
         from.set(x, y, x + 8, y + 8);
         c.drawBitmap(source, from, to, pixels);
+    }
+
+    // One 8x8 tile of the font, such as an element's orb (1 + element), in `colours`
+    // by index (16, 0 transparent) or else the window's.
+    Bitmap glyph(int code, int[] colours) {
+        if (colours == null) return Bitmap.createBitmap(atlas, (code % 16) * 8, (code / 16) * 8, 8, 8);
+        int[] picture = new int[64];
+        for (int p = 0; p < 64; p++) picture[p] = colours[(tiles[code * 32 + p / 2] >> ((p & 1) * 4)) & 15];
+        return Bitmap.createBitmap(picture, 8, 8, Bitmap.Config.ARGB_8888);
     }
 
     // The longest word's width, in the font's own pixels.
@@ -278,6 +299,11 @@ final class CompanionSkin {
     }
 
     void text(TextView view, String value, boolean selected) {
+        text(view, value, selected ? GOLDEN : WHITE);
+    }
+
+    void text(TextView view, String value, int ink) {
+        Bitmap face = ink == GOLDEN ? gold : ink == RED ? red : ink == YELLOW ? yellow : atlas;
         int scale = Math.max(1, Math.round(view.getTextSize() / 8f));
         SpannableString s = new SpannableString(value);
         float spaceScale = (advances[0] & 255) * scale / view.getPaint().measureText(" ");
@@ -290,7 +316,7 @@ final class CompanionSkin {
             } else if (hasGlyph(code)) {
                 int start = i++;
                 while (i < value.length() && hasGlyph(value.charAt(i))) ++i;
-                s.setSpan(new Word(scale, selected), start, i, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                s.setSpan(new Word(scale, face), start, i, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             } else {
                 ++i; // Let the TextView render an unsupported character or a line break.
             }
@@ -306,9 +332,9 @@ final class CompanionSkin {
         final int scale;
         final Bitmap face;
         final Rect src = new Rect(), dst = new Rect();
-        Word(int scale, boolean active) {
+        Word(int scale, Bitmap face) {
             this.scale = scale;
-            face = active ? gold : atlas;
+            this.face = face;
         }
         @Override public int getSize(Paint paint, CharSequence s, int a, int b, Paint.FontMetricsInt fm) {
             if (fm != null) {

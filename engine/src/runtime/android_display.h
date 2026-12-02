@@ -43,15 +43,22 @@ struct CompanionBattleRows {
     std::vector<std::string> names;
     std::vector<int> values;
 };
+// `rows` are the open list's, with `texts` their descriptions; `detail` is per layout.
 bool android_set_battle_panel(const std::vector<int>& state, const std::string& action, const CompanionBattleRows& commands,
-                              const CompanionBattleRows& enemies, const CompanionBattleRows& heroes);
+                              const CompanionBattleRows& enemies, const CompanionBattleRows& heroes,
+                              const CompanionBattleRows& rows, const std::vector<std::string>& texts,
+                              const CompanionBattleRows& detail);
 // Pictures in row order, BGR555 with bit 15 set where they are opaque. An ID for each:
-// 32 x 32 portraits by character, 24 x 24 icons by command.
+// 32 x 32 portraits by character, 24 x 24 icons by command, and 16 x 16 icons
+// by item icon, Psynergy icon and condition icon. `orb_colours`: the 16 OBJ colours the
+// font's element orbs (tiles 1-4) are drawn in, empty when unknown.
 struct CompanionBattleArt {
     std::vector<int> ids;
     std::vector<std::uint16_t> pixels;
 };
-bool android_set_battle_art(const CompanionBattleArt& portraits, const CompanionBattleArt& icons);
+bool android_set_battle_art(const CompanionBattleArt& portraits, const CompanionBattleArt& icons,
+                            const CompanionBattleArt& items, const CompanionBattleArt& psynergy,
+                            const CompanionBattleArt& conditions, const std::vector<std::uint16_t>& orb_colours);
 
 // Sell and Repair share the owner picker (-1) and open bag. Sell also
 // publishes the highlighted hero and exact copy, including a pending bag selection.

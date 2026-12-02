@@ -259,10 +259,12 @@ public class GameActivity extends CompanionActivity {
 
     // The panel takes the Map's place in battle. It comes back for each new picker.
     public void setBattlePanel(int[] state, String action, String[] commands, int[] icons,
-                               String[] enemies, int[] enemyValues, String[] heroes, int[] heroValues) {
+                               String[] enemies, int[] enemyValues, String[] heroes, int[] heroValues,
+                               String[] rows, int[] rowValues, String[] texts, String[] detailNames, int[] detail) {
         runOnUiThread(() -> {
             boolean was = battlePanel.active();
-            battlePanel = new CompanionBattlePanel.State(state, action, commands, icons, enemies, enemyValues, heroes, heroValues);
+            battlePanel = new CompanionBattlePanel.State(state, action, commands, icons, enemies, enemyValues, heroes, heroValues,
+                    rows, rowValues, texts, detailNames, detail);
             boolean active = battlePanel.active(), picker = battlePanel.picker() && battlePanel.opening() != lastPicker;
             if (picker) lastPicker = battlePanel.opening();
             CompanionView.Tab tab = selectedTab;
@@ -274,9 +276,11 @@ public class GameActivity extends CompanionActivity {
         });
     }
 
-    public void setBattleArt(int[] heroes, short[] portraits, int[] commands, short[] icons) {
+    public void setBattleArt(int[] heroes, short[] portraits, int[] commands, short[] icons, int[] itemIds, short[] items,
+                             int[] psynergyIds, short[] psynergy, int[] conditionIds, short[] conditions, short[] orbColours) {
         runOnUiThread(() -> {
-            battleArt = new CompanionBattlePanel.Art(heroes, portraits, commands, icons);
+            battleArt = new CompanionBattlePanel.Art(heroes, portraits, commands, icons, itemIds, items,
+                    psynergyIds, psynergy, conditionIds, conditions, orbColours);
             if (companionView != null) companionView.battleArt(battleArt);
         });
     }

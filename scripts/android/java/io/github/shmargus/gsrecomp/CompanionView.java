@@ -150,7 +150,6 @@ final class CompanionView extends LinearLayout {
     }
 
     void setBattleList(int kind, int actor, int cursor, int opening, String[] names, int[] listMembers) {
-        if (battle != null) battle.list(kind, cursor, opening, names);
         if (party != null) party.setBattleList(kind, actor, cursor, opening, names, listMembers);
     }
 

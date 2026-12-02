@@ -3,8 +3,13 @@ package io.github.shmargus.gsrecomp;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.ColorFilter;
 import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
 import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
 import android.util.SparseArray;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -23,17 +28,26 @@ import java.util.function.IntConsumer;
 final class CompanionBattlePanel extends LinearLayout {
     // One snapshot from companion_battle_panel.h, which has the layouts and marks.
     static final class State {
-        static final int CLOSED_LAYOUT = 0, ROUND = 1, OPENING = 2, COMMAND = 3, LIST = 4, ENEMY_TARGET = 5, PARTY = 6;
+        static final int CLOSED_LAYOUT = 0, ROUND = 1, OPENING = 2, COMMAND = 3, LIST = 4, ENEMY_TARGET = 5, PARTY = 6,
+                ALLY_TARGET = 7, RESERVE = 8;
         static final int CURSOR = 1, AFFECTED = 2, AIMED = 4;
-        static final int ENEMY_WORDS = 4, HERO_WORDS = 6;
-        static final State CLOSED = new State(new int[] {0, 0, 0, 0, -1, -1, 0}, "", new String[0], new int[0],
-                new String[0], new int[0], new String[0], new int[0]);
-        private final int[] state, icons, enemyValues, heroValues;
+        static final int CONDITIONS = 8, ENEMY_WORDS = 4 + CONDITIONS, HERO_WORDS = 7 + CONDITIONS, ROW_WORDS = 9;
+        // List kinds (state word 7), companion_battle_opening.h Kind.
+        static final int PSYNERGY = 1, ITEM = 2, DJINN = 3, SUMMON = 4;
+        // Row colours and flags.
+        static final int WHITE = 0, RED = 1, YELLOW = 2;
+        static final int EQUIPPED = 1, BROKEN = 2, REFUSED = 4, UNUSABLE = 8, SET = 16, STANDBY = 32, RECOVERING = 64,
+                QUEUED = 128;
+        static final State CLOSED = new State(new int[] {0, 0, 0, 0, -1, -1, 0, 0}, "", new String[0], new int[0],
+                new String[0], new int[0], new String[0], new int[0], new String[0], new int[0], new String[0],
+                new String[0], new int[0]);
+        private final int[] state, icons, enemyValues, heroValues, rowValues, detail;
         private final String action;
-        private final String[] commands, enemies, heroes;
+        private final String[] commands, enemies, heroes, rows, texts, detailNames;
 
         State(int[] state, String action, String[] commands, int[] icons, String[] enemies, int[] enemyValues,
-              String[] heroes, int[] heroValues) {
+              String[] heroes, int[] heroValues, String[] rows, int[] rowValues, String[] texts,
+              String[] detailNames, int[] detail) {
             this.state = state;
             this.action = action;
             this.commands = commands;
@@ -42,6 +56,11 @@ final class CompanionBattlePanel extends LinearLayout {
             this.enemyValues = enemyValues;
             this.heroes = heroes;
             this.heroValues = heroValues;
+            this.rows = rows;
+            this.rowValues = rowValues;
+            this.texts = texts;
+            this.detailNames = detailNames;
+            this.detail = detail;
         }
 
         boolean active() { return layout() != CLOSED_LAYOUT; }
@@ -53,15 +72,44 @@ final class CompanionBattlePanel extends LinearLayout {
         int actor() { return state[4]; }
         int cursor() { return state[5]; }
         boolean aimed() { return state[6] != 0; }
+        int listKind() { return state[7]; }
         int enemy(int i, int word) { return enemyValues[i * ENEMY_WORDS + word]; }
+        int[] enemyConditions(int i) { return conditions(enemyValues, i * ENEMY_WORDS + 4); }
         boolean hidesHp() { return enemyValues.length == 0 || enemy(0, 3) < 0; }
         int hero(int i, int word) { return heroValues[i * HERO_WORDS + word]; }
+        int heroTarget(int i) { return hero(i, 5); }
+        int heroMarks(int i) { return hero(i, 6); }
+        int[] heroConditions(int i) { return conditions(heroValues, i * HERO_WORDS + 7); }
+        int rowCount() { return rows.length; }
+        String rowName(int i) { return rows[i]; }
+        String rowText(int i) { return texts[i]; }
+        int row(int i, int word) { return rowValues[i * ROW_WORDS + word]; }
+        int rowId(int i) { return row(i, 0); }
+        int rowIcon(int i) { return row(i, 1); }
+        int rowValue(int i) { return row(i, 2); }
+        int rowColour(int i) { return row(i, 3); }
+        int rowFlags(int i) { return row(i, 4); }
+        // Summon: Djinn cost per element; Reserve: HP, maximum HP, PP, maximum PP.
+        int rowExtra(int i, int word) { return row(i, 5 + word); }
+        // Summon: standby Djinn per element. Djinn: row, then six stats before and six after.
+        int[] detail() { return detail; }
+        String[] detailNames() { return detailNames; }
+        private static int[] conditions(int[] values, int from) {
+            int count = 0;
+            while (count < CONDITIONS && values[from + count] >= 0) count++;
+            return Arrays.copyOfRange(values, from, from + count);
+        }
         boolean sameRows(State other) {
             return (layout() == OPENING) == (other.layout() == OPENING) &&
                     Arrays.equals(commands, other.commands) && Arrays.equals(icons, other.icons);
         }
         boolean sameEnemies(State other) {
             return hidesHp() == other.hidesHp() && Arrays.equals(enemies, other.enemies);
+        }
+        // The rows' views stay while the picker shows the same rows.
+        boolean sameList(State other) {
+            return layout() == other.layout() && opening() == other.opening() && listKind() == other.listKind() &&
+                    Arrays.equals(rows, other.rows) && Arrays.equals(rowValues, other.rowValues);
         }
         boolean sameHeroes(State other) {
             if (!Arrays.equals(heroes, other.heroes)) return false;
@@ -73,12 +121,21 @@ final class CompanionBattlePanel extends LinearLayout {
 
     // Pictures from the player's cartridge, one for each ID.
     static final class Art {
-        static final int PORTRAIT = 32, ICON = 24;
-        final SparseArray<Bitmap> portraits, icons;
+        static final int PORTRAIT = 32, ICON = 24, SMALL_ICON = 16;
+        final SparseArray<Bitmap> portraits, icons, items, psynergy, conditions;
+        final int[] orbColours; // null when unknown
 
-        Art(int[] heroes, short[] portraits, int[] commands, short[] icons) {
+        Art(int[] heroes, short[] portraits, int[] commands, short[] icons, int[] itemIds, short[] items,
+            int[] psynergyIds, short[] psynergy, int[] conditionIds, short[] conditions, short[] orbColours) {
+            int[] orbs = orbColours.length == 16 ? CompanionSkin.colors(orbColours) : null;
+            // Index 14 is the orb tiles' background: the row shows through it, as through 0.
+            if (orbs != null) orbs[0] = orbs[14] = 0;
+            this.orbColours = orbs;
             this.portraits = cut(heroes, portraits, PORTRAIT);
             this.icons = cut(commands, icons, ICON);
+            this.items = cut(itemIds, items, SMALL_ICON);
+            this.psynergy = cut(psynergyIds, psynergy, SMALL_ICON);
+            this.conditions = cut(conditionIds, conditions, SMALL_ICON);
         }
 
         private static SparseArray<Bitmap> cut(int[] ids, short[] raw, int side) {
@@ -105,12 +162,18 @@ final class CompanionBattlePanel extends LinearLayout {
     private TextView back, actorName, actorLine, title, hint;
     private ImageView actorFace;
     private CompanionScrollView scroll;
-    private CompanionBattleChoices choices;
-    private int listKind, listCursor = -1, listOpening;
-    private String[] listNames = {};
+    // List and Reserve rows, and the List's description below the scroll.
+    private LinearLayout list, strip, compare, standby;
+    private TextView described;
+    private final TextView[] stats = new TextView[6];
+    private final int[] statMarks = new int[6];
+    private int[] standbyShown = {};
+    private TextView[][] rowTexts = {};
+    private int[] rowInks = {};
+    private int revealed = -1;
     // The gesture in progress. Its requests carry the opening seen at its start.
-    private int seen;
-    private boolean alive;
+    private int seen, rowSeen;
+    private boolean alive, fingerDown;
     private float downX, downY;
 
     CompanionBattlePanel(Context context, CompanionSkin skin, Runnable showTabs) {
@@ -138,22 +201,6 @@ final class CompanionBattlePanel extends LinearLayout {
         now = state;
         if (state.active()) partyPage = state.layout() == State.PARTY;
         if (scale != 0 && state.active()) refresh();
-    }
-
-    // Other pickers and a closed list leave the last list alone until the layout changes.
-    void list(int kind, int cursor, int opening, String[] names) {
-        if (kind < 1 || kind > 4) return; // Psynergy to Summon in companion_battle_list::Kind
-        listKind = kind;
-        listCursor = cursor;
-        listOpening = opening;
-        listNames = names;
-        if (drawn != null && drawn.layout() == State.LIST) showList();
-    }
-
-    private void showList() {
-        choices.show(listKind, listCursor, listOpening, listNames);
-        choices.heading("");
-        if (listCursor >= 0) choices.reveal(listCursor);
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
@@ -220,9 +267,33 @@ final class CompanionBattlePanel extends LinearLayout {
         hint.setPadding(0, 6 * scale, 0, 0);
         middle.addView(title, -1, -2);
         middle.addView(hint, -1, -2);
-        choices = new CompanionBattleChoices(scroll, skin);
-        choices.setPadding(4 * scale, 0, 4 * scale, 0);
-        middle.addView(choices, -1, -2);
+        list = column();
+        list.setPadding(4 * scale, 0, 4 * scale, 0);
+        middle.addView(list, -1, -2);
+        rowTexts = new TextView[0][];
+        // The cursor row's description: never scrolled, it wraps in full.
+        strip = column();
+        strip.setPadding(4 * scale, 2 * scale, 4 * scale, 2 * scale);
+        described = text(Gravity.START);
+        strip.addView(described, -1, -2);
+        compare = column();
+        for (int i = 0; i < 3; i++) {
+            LinearLayout pair = line();
+            for (int side = 0; side < 2; side++) {
+                TextView stat = text(Gravity.START);
+                stat.setCompoundDrawablePadding(2 * scale);
+                stats[side * 3 + i] = stat; // HP, PP, Attack, then Defense, Agility, Luck
+                pair.addView(stat, new LayoutParams(0, -2, 1));
+            }
+            compare.addView(pair, -1, -2);
+        }
+        strip.addView(compare, -1, -2);
+        standby = line();
+        standby.setGravity(Gravity.CENTER_VERTICAL);
+        strip.addView(standby, -1, -2);
+        Arrays.fill(statMarks, 2);
+        standbyShown = new int[0];
+        addView(strip, -1, -2);
         heroes = column();
         addView(heroes, -1, -2);
         drawn = null;
@@ -237,22 +308,24 @@ final class CompanionBattlePanel extends LinearLayout {
         if (layout == State.OPENING || layout == State.COMMAND) {
             if (moved || !drawn.sameRows(now)) buildCommands();
         }
+        boolean listed = layout == State.LIST || layout == State.RESERVE;
+        if (listed && (moved || !drawn.sameList(now))) buildRows();
         drawn = now;
         if (moved) {
             partyPage = layout == State.PARTY;
             int rows = partyPage ? GONE : VISIBLE;
-            enemies.setVisibility(rows);
+            // A List needs the room; its enemies stay in view on the top screen.
+            enemies.setVisibility(layout == State.LIST ? GONE : rows);
             scroll.setVisibility(rows);
             heroes.setVisibility(rows);
             boolean buttons = layout == State.OPENING || layout == State.COMMAND;
             commands.setVisibility(buttons ? VISIBLE : GONE);
+            list.setVisibility(listed ? VISIBLE : GONE);
             scroll.scrollTo(0, 0);
         }
-        if (layout == State.LIST) {
-            if (moved) showList();
-        } else {
-            choices.setVisibility(GONE);
-        }
+        if (listed) showRows();
+        strip.setVisibility(layout == State.LIST && now.rowCount() > 0 ? VISIBLE : GONE);
+        if (layout == State.LIST) showStrip();
         showBar(layout);
         showMessage(layout);
         showEnemies();
@@ -274,20 +347,34 @@ final class CompanionBattlePanel extends LinearLayout {
             for (int i = 0; i < now.heroes.length; i++)
                 if (now.hero(i, 0) == now.actor()) hero = i;
         Bitmap face = hero < 0 ? null : portrait(hero);
-        draw(actorFace, face);
+        String name = hero < 0 ? "" : now.heroes[hero];
         String values = hero < 0 ? "" : skin.hp + " " + now.hero(hero, 1) + "/" + now.hero(hero, 2) + "\n" +
                 skin.pp + " " + now.hero(hero, 3) + "/" + now.hero(hero, 4);
-        set(actorName, hero < 0 ? "" : now.heroes[hero], true);
-        set(actorLine, layout == State.PARTY && !now.action.isEmpty() ? now.action : values, false);
+        if (layout == State.RESERVE) {
+            // The Lost Age previews the waiting row in the outgoing hero's place: native names who leaves.
+            int cursor = now.cursor();
+            face = art == null ? null : art.portraits.get(now.actor());
+            name = now.action;
+            values = cursor >= 0 && cursor < now.rowCount() ? "→ " + now.rowName(cursor) : "";
+        }
+        draw(actorFace, face);
+        set(actorName, name, true);
+        // A Djinn comparison's class change takes the HP/PP line, which the actor's card below shows.
+        String change = !comparing() || now.detailNames().length == 0 ? "" : now.detailNames().length == 1 ?
+                now.detailNames()[0] : now.detailNames()[0] + " → " + now.detailNames()[1];
+        set(actorLine, layout == State.PARTY && !now.action.isEmpty() ? now.action : !change.isEmpty() ? change : values, false);
         actorFace.setVisibility(face == null ? GONE : VISIBLE);
     }
 
     private void showMessage(int layout) {
-        boolean target = layout == State.ENEMY_TARGET, round = layout == State.ROUND;
-        boolean empty = layout == State.LIST && listNames.length == 0;
+        boolean target = layout == State.ENEMY_TARGET || layout == State.ALLY_TARGET, round = layout == State.ROUND;
+        boolean empty = layout == State.LIST && now.rowCount() == 0;
         if (target) {
             set(title, now.action, true);
-            set(hint, now.aimed() ? skin.tapToConfirm : skin.chooseTarget, false);
+            // A recovery nobody can take (Revive with everyone standing): only Back.
+            boolean none = layout == State.ALLY_TARGET;
+            for (int i = 0; none && i < now.heroes.length; i++) none = now.heroTarget(i) < 0;
+            set(hint, none ? skin.none : now.aimed() ? skin.tapToConfirm : skin.chooseTarget, false);
         } else if (round) {
             set(title, skin.tapToContinue, now.message());
         } else if (empty) {
@@ -326,6 +413,9 @@ final class CompanionBattlePanel extends LinearLayout {
                 hp.setTag("hp");
                 cell.addView(hp, -1, -2);
             }
+            Conditions icons = new Conditions();
+            icons.setTag("conditions");
+            cell.addView(icons, -1, -2);
             int row = i;
             touch(cell, null, opening -> {
                 if (now.opening() == opening && row < now.enemies.length && now.enemy(row, 0) != 0)
@@ -353,9 +443,15 @@ final class CompanionBattlePanel extends LinearLayout {
             int marks = now.enemy(i, 1);
             boolean cursor = (marks & State.CURSOR) != 0;
             ((CompanionSkin.Cell) cell.getBackground()).mark(cursor, (marks & State.AIMED) != 0, (marks & State.AFFECTED) != 0);
+            cell.setSelected(cursor); // for a screen reader
             set(cell.findViewWithTag("name"), now.enemies[i], cursor);
             TextView hp = cell.findViewWithTag("hp");
             if (hp != null) set(hp, (headHp ? skin.hp + " " : "") + now.enemy(i, 2) + "/" + now.enemy(i, 3), false);
+            int[] conditions = now.enemyConditions(i);
+            ((Conditions) cell.findViewWithTag("conditions")).show(conditions);
+            // Down from its icon (16): a hidden HP reads 0.
+            cell.setContentDescription(describe(now.enemies[i], hp == null ? "" : skin.hp + " " + now.enemy(i, 2) +
+                    "/" + now.enemy(i, 3), Arrays.stream(conditions).anyMatch(icon -> icon == 16), conditions));
         }
     }
 
@@ -381,9 +477,21 @@ final class CompanionBattlePanel extends LinearLayout {
             body.addView(face, centred(Art.PORTRAIT));
             TextView stats = text(across ? Gravity.END : Gravity.START);
             stats.setTag("stats");
-            TextView status = text(across ? Gravity.CENTER : Gravity.START);
-            status.setTag("status");
+            // The Downed text, then the condition icons in the game's order.
+            LinearLayout status = line();
+            status.setGravity(across ? Gravity.CENTER : Gravity.START | Gravity.CENTER_VERTICAL);
+            TextView downed = text(Gravity.CENTER);
+            downed.setTag("status");
+            status.addView(downed, -2, -2);
+            Conditions icons = new Conditions();
+            icons.setTag("conditions");
+            status.addView(icons, -2, -2);
             card.addView(body, -1, -2);
+            int row = i;
+            touch(card, null, opening -> {
+                if (now.opening() == opening && row < now.heroes.length && now.heroTarget(row) >= 0)
+                    CompanionView.requestBattle(opening, CompanionView.BATTLE_TAP, now.heroTarget(row));
+            });
             if (across) {
                 stats.setMinWidth(28 * scale); // four digits
                 body.addView(stats);
@@ -405,19 +513,321 @@ final class CompanionBattlePanel extends LinearLayout {
         String gap = heroesAcross ? "\n" : " ";
         for (int i = 0; i < now.heroes.length; i++) {
             View card = heroes.findViewWithTag(i);
-            boolean acting = now.layout() != State.ROUND && now.layout() != State.OPENING && now.hero(i, 0) == now.actor();
+            boolean pick = now.layout() == State.ALLY_TARGET, target = pick && now.heroTarget(i) >= 0;
+            boolean acting = !pick && now.layout() != State.ROUND && now.layout() != State.OPENING && now.hero(i, 0) == now.actor();
             boolean down = now.hero(i, 1) == 0;
-            ((CompanionSkin.Cell) card.getBackground()).mark(acting, false, false);
-            set(card.findViewWithTag("name"), now.heroes[i], acting);
+            // An ally pick marks the heroes as the enemy cells are; one it cannot take looks the same.
+            int marks = pick ? now.heroMarks(i) : acting ? State.CURSOR : 0;
+            boolean cursor = (marks & State.CURSOR) != 0;
+            if (!target) card.setPressed(false);
+            card.setEnabled(target);
+            ((CompanionSkin.Cell) card.getBackground()).mark(cursor, (marks & State.AIMED) != 0, (marks & State.AFFECTED) != 0);
+            card.setSelected(pick && cursor); // for a screen reader
+            set(card.findViewWithTag("name"), now.heroes[i], cursor);
             ImageView face = card.findViewWithTag("face");
             Bitmap portrait = portrait(i);
             draw(face, portrait);
             face.setVisibility(portrait == null ? GONE : VISIBLE);
             face.setAlpha(down ? .5f : 1f);
             set(card.findViewWithTag("stats"), skin.hp + gap + now.hero(i, 1) + "\n" + skin.pp + gap + now.hero(i, 3), false);
-            // Keep the line, so a status does not move the panel.
-            set(card.findViewWithTag("status"), down ? skin.downed : now.hero(i, 5) != 0 ? skin.poisoned : " ", false);
+            int[] conditions = now.heroConditions(i);
+            // Languages without the status icons keep the Poisoned word.
+            boolean poisonWord = !down && Arrays.stream(conditions).anyMatch(icon ->
+                    (icon == 1 || icon == 2) && (art == null || art.conditions.get(icon) == null));
+            TextView downed = card.findViewWithTag("status");
+            downed.setVisibility(down || poisonWord ? VISIBLE : GONE);
+            set(downed, down ? skin.downed : poisonWord ? skin.poisoned : "", false);
+            // The Downed text stands for the down icon (16), so the card keeps one line.
+            ((Conditions) card.findViewWithTag("conditions")).show(down ?
+                    Arrays.stream(conditions).filter(icon -> icon != 16).toArray() : conditions);
+            card.setContentDescription(describe(now.heroes[i], skin.hp + " " + now.hero(i, 1) + "/" + now.hero(i, 2) +
+                    ", " + skin.pp + " " + now.hero(i, 3) + "/" + now.hero(i, 4), down, conditions));
         }
+    }
+
+    // List rows or the Switch reserve's cards. A finger down aims at a row and
+    // lifting it on the same row takes it; sliding off or scrolling sends nothing more.
+    private void buildRows() {
+        scroll.cancelTap();
+        list.removeAllViews();
+        int count = now.rowCount();
+        boolean reserve = now.layout() == State.RESERVE;
+        rowTexts = new TextView[count][];
+        rowInks = new int[count];
+        Arrays.fill(rowInks, -1);
+        for (int i = 0; i < count; i++) {
+            LinearLayout row = line();
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(CompanionSkin.dp(getContext(), 48));
+            row.setPadding(6 * scale, 3 * scale, 6 * scale, 3 * scale);
+            row.setBackground(skin.new Cell(8 * scale, true));
+            rowTexts[i] = reserve ? reserveCard(row, i) : listRow(row, i);
+            int index = i;
+            scroll.onTap(row, () -> {
+                rowSeen = now.opening();
+                if (rowSeen != 0) CompanionView.requestBattle(rowSeen, CompanionView.BATTLE_AIM, index);
+            }, () -> rowSeen = 0, v -> {
+                // A screen reader's click has no finger down: it aims first.
+                boolean touched = rowSeen != 0;
+                int opening = touched ? rowSeen : now.opening();
+                rowSeen = 0;
+                if (opening == 0 || !v.isShown()) return;
+                if (!touched) CompanionView.requestBattle(opening, CompanionView.BATTLE_AIM, index);
+                CompanionView.requestBattle(opening, CompanionView.BATTLE_ACCEPT, index);
+            });
+            list.addView(row, -1, -2);
+        }
+        revealed = -1;
+        scroll.scrollTo(0, 0);
+    }
+
+    private TextView[] listRow(LinearLayout row, int i) {
+        int kind = now.listKind(), icon = now.rowIcon(i), flags = now.rowFlags(i);
+        ImageView picture = picture();
+        Bitmap face = null;
+        if (kind == State.DJINN && icon >= 0) {
+            face = orb(icon);
+            picture.setPadding(4 * scale, 4 * scale, 4 * scale, 4 * scale);
+        } else if (art != null && icon >= 0) {
+            face = (kind == State.ITEM ? art.items : art.psynergy).get(icon);
+        }
+        draw(picture, face);
+        if ((flags & State.BROKEN) != 0) picture.setForeground(new Broken());
+        row.addView(picture, centred(Art.SMALL_ICON));
+        TextView name = text(Gravity.START);
+        name.setPadding(4 * scale, 0, 4 * scale, 0);
+        name.setText(now.rowName(i));
+        // The stroke on the icon is not read.
+        if ((flags & State.BROKEN) != 0) name.setContentDescription(now.rowName(i) + ", " + skin.broken);
+        row.addView(name, new LayoutParams(0, -2, 1));
+        if (kind == State.SUMMON) {
+            // The Djinn the summon needs, by element.
+            TextView[] texts = {name, null, null, null, null};
+            for (int e = 0; e < 4; e++) {
+                int cost = now.rowExtra(i, e);
+                if (cost <= 0) continue;
+                texts[1 + e] = orb(row, e, cost);
+            }
+            return texts;
+        }
+        int value = now.rowValue(i);
+        String shown = value < 0 ? "" : kind == State.PSYNERGY ? value + " " + skin.pp : String.valueOf(value);
+        if ((flags & State.EQUIPPED) != 0) shown = shown.isEmpty() ? "[E]" : shown + " [E]";
+        TextView end = text(Gravity.END);
+        end.setText(shown);
+        row.addView(end, -2, -2);
+        return new TextView[] {name, end};
+    }
+
+    private TextView[] reserveCard(LinearLayout row, int i) {
+        ImageView face = picture();
+        draw(face, art == null ? null : art.portraits.get(now.rowId(i)));
+        row.addView(face, centred(Art.PORTRAIT));
+        LinearLayout about = column();
+        about.setPadding(4 * scale, 0, 0, 0);
+        TextView name = text(Gravity.START);
+        name.setText(now.rowName(i));
+        TextView values = text(Gravity.START);
+        values.setText(skin.hp + " " + now.rowExtra(i, 0) + "/" + now.rowExtra(i, 1) + "\n" +
+                skin.pp + " " + now.rowExtra(i, 2) + "/" + now.rowExtra(i, 3));
+        about.addView(name);
+        about.addView(values);
+        row.addView(about, new LayoutParams(0, -2, 1));
+        return new TextView[] {name, values};
+    }
+
+    // An element's orb and a number after it.
+    // The element's orb from the font, in the game's colours when they are known.
+    private Bitmap orb(int element) {
+        return skin.glyph(1 + element, art == null ? null : art.orbColours);
+    }
+
+    private TextView orb(LinearLayout group, int element, int count) {
+        ImageView picture = picture();
+        draw(picture, orb(element));
+        LayoutParams size = new LayoutParams(8 * scale, 8 * scale);
+        size.gravity = Gravity.CENTER_VERTICAL;
+        size.leftMargin = 2 * scale;
+        group.addView(picture, size);
+        TextView number = text(Gravity.START);
+        number.setText(String.valueOf(count));
+        number.setContentDescription(count + " " + skin.elements[element]); // the orb beside it is not read
+        number.setPadding(scale, 0, 0, 0);
+        group.addView(number, -2, -2);
+        return number;
+    }
+
+    private void showRows() {
+        int cursor = now.cursor();
+        for (int i = 0; i < rowTexts.length; i++) {
+            View row = list.getChildAt(i);
+            boolean chosen = i == cursor;
+            ((CompanionSkin.Cell) row.getBackground()).mark(chosen, false, false);
+            row.setSelected(chosen); // for a screen reader
+            int colour = now.rowColour(i);
+            // A warning colour stays on the cursor row, whose cell is marked.
+            int ink = colour == State.RED ? CompanionSkin.RED : colour == State.YELLOW ? CompanionSkin.YELLOW :
+                    chosen ? CompanionSkin.GOLDEN : CompanionSkin.WHITE;
+            if (ink == rowInks[i]) continue;
+            rowInks[i] = ink;
+            for (TextView text : rowTexts[i])
+                if (text != null) skin.text(text, text.getText().toString(), ink);
+        }
+        // Follow a cursor the buttons moved. One a finger moved is already under it.
+        if (cursor == revealed || cursor < 0 || cursor >= rowTexts.length) return;
+        revealed = cursor;
+        if (fingerDown) return;
+        View row = list.getChildAt(cursor);
+        row.post(() -> {
+            if (row.isShown() && revealed == list.indexOfChild(row))
+                row.requestRectangleOnScreen(new Rect(0, 0, row.getWidth(), row.getHeight()), true);
+        });
+    }
+
+    // The game has compared the Djinn under the List's cursor.
+    private boolean comparing() {
+        int cursor = now.cursor();
+        return now.layout() == State.LIST && now.listKind() == State.DJINN && cursor >= 0 && cursor < now.rowCount() &&
+                now.detail().length >= 13 && now.detail()[0] == cursor;
+    }
+
+    private void showStrip() {
+        int cursor = now.cursor(), kind = now.listKind();
+        boolean has = cursor >= 0 && cursor < now.rowCount();
+        set(described, has ? now.rowText(cursor) : "", false);
+        int[] detail = now.detail();
+        // Djinn: the stats before and after (the class is on the bar), once the game has compared the cursor row.
+        boolean djinn = comparing();
+        compare.setVisibility(djinn ? VISIBLE : GONE);
+        String[] labels = {skin.hp, skin.pp, skin.attack, skin.defense, skin.agility, skin.luck};
+        for (int i = 0; djinn && i < 6; i++) {
+            int before = detail[1 + i], after = detail[7 + i];
+            set(stats[i], labels[i] + " " + before + " → " + after, false);
+            int mark = after > before ? 1 : after < before ? -1 : 0;
+            if (mark == statMarks[i]) continue;
+            statMarks[i] = mark;
+            stats[i].setCompoundDrawablesRelative(null, null, mark == 0 ? null : new Rise(mark > 0), null);
+        }
+        // Summon: the actor's Djinn on standby per element.
+        int[] counts = kind == State.SUMMON && detail.length >= 4 ? Arrays.copyOf(detail, 4) : new int[0];
+        if (!Arrays.equals(counts, standbyShown)) {
+            standbyShown = counts;
+            standby.removeAllViews();
+            boolean any = false;
+            for (int e = 0; e < counts.length; e++) {
+                if (counts[e] < 0) continue;
+                if (!any) {
+                    TextView label = text(Gravity.START);
+                    set(label, skin.standby, false);
+                    standby.addView(label, -2, -2);
+                    any = true;
+                }
+                TextView number = orb(standby, e, counts[e]);
+                skin.text(number, number.getText().toString(), false);
+            }
+            standby.setVisibility(any ? VISIBLE : GONE);
+        }
+    }
+
+    // What a screen reader says for a hero or enemy: the conditions shown as icons are named where the skin has a word.
+    private String describe(String name, String values, boolean down, int[] conditions) {
+        StringBuilder said = new StringBuilder(name);
+        if (!values.isEmpty()) said.append(", ").append(values);
+        if (down) said.append(", ").append(skin.downed);
+        for (int icon : conditions)
+            if (icon == 1 || icon == 2) {
+                said.append(", ").append(skin.poisoned);
+                break;
+            }
+        return said.toString();
+    }
+
+    // The condition icons in order, as many to a line as fit; one line is kept when there are none.
+    private final class Conditions extends View {
+        private final Paint paint = new Paint();
+        private final Rect to = new Rect();
+        private int[] icons = new int[0];
+
+        Conditions() {
+            super(CompanionBattlePanel.this.getContext());
+            paint.setFilterBitmap(false);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        void show(int[] next) {
+            if (Arrays.equals(icons, next)) return;
+            icons = next;
+            requestLayout();
+            invalidate();
+        }
+
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            int side = Art.SMALL_ICON * scale, wanted = Math.max(1, icons.length) * side;
+            int mode = MeasureSpec.getMode(widthSpec), size = MeasureSpec.getSize(widthSpec);
+            int width = mode == MeasureSpec.EXACTLY ? size : mode == MeasureSpec.AT_MOST ? Math.min(size, wanted) : wanted;
+            int across = Math.max(1, width / side), lines = Math.max(1, (icons.length + across - 1) / across);
+            setMeasuredDimension(width, lines * side);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            if (art == null) return;
+            int side = Art.SMALL_ICON * scale, across = Math.max(1, getWidth() / side);
+            for (int i = 0; i < icons.length; i++) {
+                Bitmap icon = art.conditions.get(icons[i]);
+                if (icon == null) continue;
+                int line = i / across, inLine = Math.min(across, icons.length - line * across);
+                int left = (getWidth() - inLine * side) / 2 + (i % across) * side, top = line * side;
+                to.set(left, top, left + side, top + side);
+                canvas.drawBitmap(icon, null, to, paint);
+            }
+        }
+    }
+
+    // A stat that the Djinn raises or lowers: a small triangle after the value.
+    private final class Rise extends Drawable {
+        private final boolean up;
+        private final Paint ink = new Paint();
+        private final Path shape = new Path();
+
+        Rise(boolean up) {
+            this.up = up;
+            ink.setColor(skin.palette[1]);
+            setBounds(0, 0, 6 * scale, 8 * scale);
+        }
+
+        @Override public void draw(Canvas c) {
+            Rect b = getBounds();
+            float top = b.top + 2 * scale, bottom = b.bottom - scale;
+            shape.reset();
+            shape.moveTo(b.left, up ? bottom : top);
+            shape.lineTo(b.right, up ? bottom : top);
+            shape.lineTo(b.exactCenterX(), up ? top : bottom);
+            shape.close();
+            c.drawPath(shape, ink);
+        }
+        @Override public int getIntrinsicWidth() { return 6 * scale; }
+        @Override public int getIntrinsicHeight() { return 8 * scale; }
+        @Override public void setAlpha(int alpha) {}
+        @Override public void setColorFilter(ColorFilter filter) {}
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
+    // A broken item: a red stroke across its icon.
+    private final class Broken extends Drawable {
+        private final Paint ink = new Paint();
+
+        Broken() {
+            ink.setColor(CompanionSkin.colors(new short[] {0x001F})[0]);
+            ink.setStrokeWidth(2 * scale);
+        }
+
+        @Override public void draw(Canvas c) {
+            Rect b = getBounds();
+            c.drawLine(b.right - 2 * scale, b.top + 2 * scale, b.left + 2 * scale, b.bottom - 2 * scale, ink);
+        }
+        @Override public void setAlpha(int alpha) {}
+        @Override public void setColorFilter(ColorFilter filter) {}
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
     private void buildCommands() {
@@ -559,6 +969,14 @@ final class CompanionBattlePanel extends LinearLayout {
             if (!alive) v.setPressed(false);
             return true;
         });
+    }
+
+    // A row under a finger is not scrolled to.
+    @Override public boolean dispatchTouchEvent(MotionEvent e) {
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) fingerDown = true;
+        else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) fingerDown = false;
+        return super.dispatchTouchEvent(e);
     }
 
     // A touch anywhere but on the corner button answers the message.

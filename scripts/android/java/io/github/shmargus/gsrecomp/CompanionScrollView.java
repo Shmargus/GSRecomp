@@ -9,7 +9,7 @@ import android.widget.ScrollView;
 class CompanionScrollView extends ScrollView {
     private final int touchSlop;
     private float downX, downY;
-    private boolean dragged;
+    private boolean dragged, left;
 
     CompanionScrollView(Context context) {
         super(context);
@@ -45,9 +45,17 @@ class CompanionScrollView extends ScrollView {
     final void onTap(View view, Runnable down, Runnable cancel, OnClickListener listener) {
         view.setOnClickListener(listener);
         view.setOnTouchListener((v, e) -> {
-            if (e.getActionMasked() == MotionEvent.ACTION_DOWN && down != null) down.run();
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                left = false;
+                if (down != null) down.run();
+            } else {
+                // Stacked rows: a finger lifted on the next one does not take this one.
+                for (int i = 0; i < e.getHistorySize(); i++)
+                    left |= outside(v, e.getHistoricalX(i), e.getHistoricalY(i));
+                left |= outside(v, e.getX(), e.getY());
+            }
             if (e.getActionMasked() == MotionEvent.ACTION_CANCEL && cancel != null) cancel.run();
-            if (e.getActionMasked() != MotionEvent.ACTION_UP || !dragged) return false;
+            if (e.getActionMasked() != MotionEvent.ACTION_UP || !(dragged || left)) return false;
             if (cancel != null) cancel.run();
             // Cancel only a child that still owns the gesture. Scroll containers
             // receive their regular release, including fling velocity.
@@ -57,6 +65,10 @@ class CompanionScrollView extends ScrollView {
             cancelEvent.recycle();
             return true;
         });
+    }
+
+    private static boolean outside(View v, float x, float y) {
+        return x < 0 || y < 0 || x >= v.getWidth() || y >= v.getHeight();
     }
 
     private boolean moved(float x, float y) {

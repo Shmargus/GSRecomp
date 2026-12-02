@@ -6,6 +6,7 @@
 #include "battle_retarget.h"
 #include "companion_battle_list.h"
 #include "companion_battle_opening.h"
+#include "companion_battle_rows.h"
 #include "challenge_mode.h"
 #include "companion_party_actions.h"
 #include "enemy_hp_bar.h"
@@ -68,6 +69,8 @@ struct Preview {
     unsigned units = 0;
     std::uint16_t center = hp::kNoUnit;
     Recovery recovery = Recovery::None;
+    bool group = false; // range 0xFF: the pick takes the whole side
+    bool healing = false; // group HP recovery: `units` are the heroes it marks
 };
 inline Preview preview;
 
@@ -81,6 +84,7 @@ inline Preview read_preview(std::uint32_t sp, unsigned range, bool ally) {
         if (range == 1 && (mode == unsigned(Recovery::CurePoison) || mode == unsigned(Recovery::Revive)))
             result.recovery = static_cast<Recovery>(mode);
         if (range != 0xff || mode != 1) return result;
+        result.healing = true;
     }
     const auto count = bus_read_u32(sp + kMarkerCountSp);
     if (range <= 1 || count > kSlots) return result;
@@ -125,6 +129,7 @@ inline void target_frame() {
     const auto range = bus_read_u32(sp + kRangeSp);
     const bool ally = unit < hp::kPartyUnits;
     preview = unit != hp::kNoUnit ? read_preview(sp, range, ally) : Preview{};
+    preview.group = unit != hp::kNoUnit && range == 0xff;
     candidates = 0;
     // A clears the flags and leaves its result in the cursor index, then waits here once more.
     if (!bus_read_u32(sp + kFlagsSp)) return;
@@ -201,6 +206,7 @@ inline void frame(companion_battle_list::Layout layout, std::uint32_t spell_draw
     opening::begin(held_word);
     target_frame();
     companion_battle_list::frame(layout, spell_draw, command_check);
+    companion_battle_rows::frame();
     opening::message_frame();
     if (!android_companion_view()) preview = {};
     opening::end();
@@ -254,6 +260,7 @@ inline Battle read(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t e
 }
 
 inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t enemy_slot) {
+    if (companion_party::djinn::moving) return; // a Djinn comparison holds a toggled record
     using Clock = std::chrono::steady_clock;
     static Clock::time_point next{};
     const auto now = Clock::now();

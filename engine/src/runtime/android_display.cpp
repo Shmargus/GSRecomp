@@ -168,8 +168,12 @@ bool android_set_battle_list(int kind, int actor, int cursor, int opening, const
 }
 
 bool android_set_battle_panel(const std::vector<int>& state, const std::string& action, const CompanionBattleRows& commands,
-                              const CompanionBattleRows& enemies, const CompanionBattleRows& heroes) {
-    return companion_call("setBattlePanel", "([ILjava/lang/String;[Ljava/lang/String;[I[Ljava/lang/String;[I[Ljava/lang/String;[I)V",
+                              const CompanionBattleRows& enemies, const CompanionBattleRows& heroes,
+                              const CompanionBattleRows& rows, const std::vector<std::string>& texts,
+                              const CompanionBattleRows& detail) {
+    return companion_call("setBattlePanel",
+        "([ILjava/lang/String;[Ljava/lang/String;[I[Ljava/lang/String;[I[Ljava/lang/String;[I"
+        "[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;[I)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto type = env->FindClass("java/lang/String");
             auto picker = type ? integers(env, state) : nullptr;
@@ -180,17 +184,33 @@ bool android_set_battle_panel(const std::vector<int>& state, const std::string& 
             auto marks = foes ? integers(env, enemies.values) : nullptr;
             auto party = marks ? strings(env, type, heroes.names) : nullptr;
             auto stats = party ? integers(env, heroes.values) : nullptr;
-            if (stats) env->CallVoidMethod(activity, method, picker, chosen, captions, icons, foes, marks, party, stats);
+            auto labels = stats ? strings(env, type, rows.names) : nullptr;
+            auto words = labels ? integers(env, rows.values) : nullptr;
+            auto lines = words ? strings(env, type, texts) : nullptr;
+            auto extra = lines ? strings(env, type, detail.names) : nullptr;
+            auto numbers = extra ? integers(env, detail.values) : nullptr;
+            if (numbers) env->CallVoidMethod(activity, method, picker, chosen, captions, icons, foes, marks, party, stats,
+                                             labels, words, lines, extra, numbers);
         });
 }
 
-bool android_set_battle_art(const CompanionBattleArt& portraits, const CompanionBattleArt& icons) {
-    return companion_call("setBattleArt", "([I[S[I[S)V", [&](JNIEnv* env, jobject activity, jmethodID method) {
+bool android_set_battle_art(const CompanionBattleArt& portraits, const CompanionBattleArt& icons,
+                            const CompanionBattleArt& items, const CompanionBattleArt& psynergy,
+                            const CompanionBattleArt& conditions, const std::vector<std::uint16_t>& orb_colours) {
+    return companion_call("setBattleArt", "([I[S[I[S[I[S[I[S[I[S[S)V", [&](JNIEnv* env, jobject activity, jmethodID method) {
         auto heroes = integers(env, portraits.ids);
         auto faces = heroes ? colors(env, portraits.pixels.data(), portraits.pixels.size()) : nullptr;
         auto commands = faces ? integers(env, icons.ids) : nullptr;
         auto pictures = commands ? colors(env, icons.pixels.data(), icons.pixels.size()) : nullptr;
-        if (pictures) env->CallVoidMethod(activity, method, heroes, faces, commands, pictures);
+        auto bag = pictures ? integers(env, items.ids) : nullptr;
+        auto bag_pictures = bag ? colors(env, items.pixels.data(), items.pixels.size()) : nullptr;
+        auto spells = bag_pictures ? integers(env, psynergy.ids) : nullptr;
+        auto spell_pictures = spells ? colors(env, psynergy.pixels.data(), psynergy.pixels.size()) : nullptr;
+        auto states = spell_pictures ? integers(env, conditions.ids) : nullptr;
+        auto state_pictures = states ? colors(env, conditions.pixels.data(), conditions.pixels.size()) : nullptr;
+        auto orbs = state_pictures ? colors(env, orb_colours.data(), orb_colours.size()) : nullptr;
+        if (orbs) env->CallVoidMethod(activity, method, heroes, faces, commands, pictures, bag, bag_pictures,
+                                      spells, spell_pictures, states, state_pictures, orbs);
     });
 }
 

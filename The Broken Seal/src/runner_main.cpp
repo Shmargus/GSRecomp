@@ -7375,8 +7375,14 @@ void gpu_field_capture_hook() {
         gsr::companion_map::tbs::update(*bus);
         gsr::companion_party::sample(*bus, kGoldenSunMapNumber);
         gsr::companion_battle::sample(*bus, gs::ram(0x03001E74u), gs::ram(0x03001F28u));
-        gsr::companion_battle_panel::sample(*bus, gs::ram(0x03001E74u), gs::ram(0x03001F28u),
-            {GS_ROM(0x08320000u), GS_ROM(0x0800779Cu), 0xF0u, 0xF1u});
+        // Icon tables, the item check and these message lines are measured in the USA ROM only.
+        static const gsr::companion_battle_art::Source art = [] {
+            const bool usa = gs::usa_europe_rom();
+            return gsr::companion_battle_art::Source{GS_ROM(0x08320000u), GS_ROM(0x0800779Cu), 0xF0u, 0xF1u,
+                usa ? 0x08029EE4u : 0u, 255u, usa ? 0x080308A0u : 0u, usa ? 0x08025180u : 0u,
+                gs::text(0x741u), usa ? 0x899u : 0u, usa ? 0x8EFu : 0u, usa ? 0x8EEu : 0u};
+        }();
+        gsr::companion_battle_panel::sample(*bus, gs::ram(0x03001E74u), gs::ram(0x03001F28u), art);
     }
 #endif
     if (!gpu_field_enabled()) return;

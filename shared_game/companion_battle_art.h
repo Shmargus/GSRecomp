@@ -1,5 +1,7 @@
 // Android battle panel art, read from the player's cartridge: the heroes'
-// portraits and the command icons. A picture that does not decode is left out.
+// portraits, the command icons and the item, Psynergy and status icons. A
+// picture that does not decode is left out, and so is a table whose address
+// the running language does not give.
 #pragma once
 
 #include "android_display.h"
@@ -12,13 +14,21 @@
 
 namespace gsr::companion_battle_art {
 
+// Per title. Fields after `commands` are zero where the running language's are unknown.
 struct Source {
     std::uint32_t assets;      // the asset pointer table
     std::uint32_t obj_palette; // 224 colours
     unsigned portraits, commands; // indices of the assets that hold them
+    std::uint32_t item_icons = 0;   // u32 pointers to packed 16 x 16 icons, by item record +6
+    unsigned item_icon_count = 0;
+    std::uint32_t status_icons = 0; // u32 pointers, by condition icon id
+    std::uint32_t item_refusal = 0; // the game's (actor, item word) battle-use check
+    // Text lines: class name 0, "Ready to summon.", "Cannot use the same Djinni twice.",
+    // "Cannot be used during battle."
+    std::uint32_t class_names = 0, djinn_ready = 0, djinn_queued = 0, item_unusable = 0;
 };
 
-inline constexpr unsigned kPortraitSide = 32, kIconSide = 24;
+inline constexpr unsigned kPortraitSide = 32, kIconSide = 24, kSmallIconSide = 16, kStatusIcons = 19;
 
 // A container starts with the offsets of its entries, from its own start.
 struct Container {
@@ -88,12 +98,36 @@ inline CompanionBattleArt icons(gba::GbaBus& bus, const Source& source) {
     return art;
 }
 
+// Packed 16 x 16 icons from a pointer table, each id below `count`, in a 16-colour palette.
+inline CompanionBattleArt packed(gba::GbaBus& bus, std::uint32_t table, unsigned count, std::uint32_t palette) {
+    CompanionBattleArt art;
+    const auto rom_end = 0x08000000u + static_cast<std::uint32_t>(bus.rom_size());
+    if (!table || !palette || table < 0x08000000u || table >= rom_end || rom_end - table < 4 * count) return art;
+    for (unsigned id = 0; id < count; ++id) {
+        const auto at = bus.read32(table + 4 * id);
+        std::array<std::uint8_t, kSmallIconSide * kSmallIconSide> pixels{};
+        if (at < 0x08000000u || at >= rom_end || !radial_psynergy::decode_icon(bus, at, pixels, rom_end)) continue;
+        art.ids.push_back(static_cast<int>(id));
+        for (const auto index : pixels) art.pixels.push_back(colour(bus, palette, index & 0xfu));
+    }
+    return art;
+}
+
 // Once for each companion view.
 inline void publish(gba::GbaBus& bus, const Source& source) {
     static unsigned shown = 0;
     const unsigned view = android_companion_view();
     if (shown == view) return;
-    if (android_set_battle_art(portraits(bus, source), icons(bus, source))) shown = view;
+    const auto* game = radial_psynergy::game;
+    // The text's element orbs are drawn in the first 16 OBJ colours, not the window's.
+    std::vector<std::uint16_t> orb_colours;
+    for (unsigned i = 0; source.obj_palette && i < 16; ++i) orb_colours.push_back(colour(bus, source.obj_palette, i));
+    // Item and status icons take the first 16 OBJ colours; Psynergy its runner's palette.
+    if (android_set_battle_art(portraits(bus, source), icons(bus, source),
+                               packed(bus, source.item_icons, source.item_icon_count, source.obj_palette),
+                               game ? packed(bus, game->icons, game->icon_count, game->icon_palette) : CompanionBattleArt{},
+                               packed(bus, source.status_icons, kStatusIcons, source.obj_palette), orb_colours))
+        shown = view;
 }
 
 } // namespace gsr::companion_battle_art

@@ -172,6 +172,11 @@ inline int select_row(Layout layout, const List& list, unsigned page, unsigned r
     const auto request = opening::pending();
     if (request.action != CompanionBattleRequest::Aim && request.action != CompanionBattleRequest::Accept) return -1;
     const bool listed = static_cast<unsigned>(request.value) < list.count;
+    // A picker can ignore A in the frame it redraws a moved row (The Lost Age's reserve and
+    // Djinn): every list moves first and presses at the next hook.
+    if (listed && request.action == CompanionBattleRequest::Accept && list.kind != Kind::Status &&
+        request.value != current.cursor)
+        return current.cursor = request.value;
     // Status only shows its units.
     if (listed && request.action == CompanionBattleRequest::Accept && list.kind != Kind::Status &&
         !opening::press(opening::kA)) return -1;
@@ -422,6 +427,7 @@ inline void status_frame(Layout layout, std::uint32_t sp) {
 
 // Returns with `current` as it was when no list waits here. Its opening decides whether it has closed.
 inline void serve(Layout layout, Kind kind, std::uint32_t sp, std::uint32_t lr);
+inline unsigned served = 0; // counts the hooks a picker's own wait was served at, with its stack in sp
 inline void frame(Layout layout, std::uint32_t spell_draw, std::uint32_t command_check) {
     const unsigned view = android_companion_view();
     read_epoch = g_runtime_state_epoch;
@@ -431,6 +437,7 @@ inline void frame(Layout layout, std::uint32_t spell_draw, std::uint32_t command
     const auto kind = open_list(layout, lr, sp, spell_draw, command_check);
     if (kind == Kind::Closed || !radial::game) return;
     serve(layout, kind, sp, lr);
+    ++served;
     // A picker found by its caller whose state does not validate is left to the stock game.
     if (current.list.kind == Kind::Closed) leave_to_stock();
 }
