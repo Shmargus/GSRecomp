@@ -3816,7 +3816,7 @@ HostWindow::Events HostWindow::pump() {
             Uint16 mods = e.key.keysym.mod;
 #ifdef __ANDROID__
             // The stock menu and its modals already had first refusal above.
-            if (sym == SDLK_AC_BACK && android_companion_back()) {
+            if (sym == SDLK_AC_BACK && android_companion_back(e.key.timestamp)) {
                 finish_event();
                 continue;
             }
@@ -3981,13 +3981,15 @@ HostWindow::Events HostWindow::pump() {
         keys = 0x03FFu;
 #ifdef __ANDROID__
         android_take_party_request();
-        android_take_battle_target();
+        android_drop_battle_input();
 #endif
     } else {
         keys |= b->menu_held_keys;
     }
     ev.keyinput = keys;
 #ifdef __ANDROID__
+    if (ev.load_slot) android_drop_battle_input(); // made in the game being replaced
+    ev.keyinput = keys = android_battle_keys(keys);
     if (b->trace_controller && b->traced_keyinput != keys) {
         b->traced_keyinput = keys;
         log_controller_trace("GSRController GBA pressed=0x%03x B=%d Select=%d",

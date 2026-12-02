@@ -935,6 +935,8 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"One ally", "Un allié"},
     {"Use", "Utiliser"},
     {"No recovery available", "Aucun soin disponible"},
+    {"Tap to continue", "Touchez pour continuer"},
+    {"Tap again to confirm", "Touchez encore pour confirmer"},
     {"Psynergy shortcuts", "Raccourcis de Psynergie"},
     {"Change order", "Changer l'ordre"},
     {"Choose two members to swap.", "Choisissez deux personnages à permuter."},

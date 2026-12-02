@@ -25,18 +25,33 @@ bool android_set_djinn_tracker(const std::string& title, const std::vector<std::
 bool android_set_treasure(int location, const std::string& area, const std::string& progress,
                           const std::vector<std::string>& rows, const std::vector<int>& keys, int selected, bool open_map);
 bool android_browsing_treasure();
-// Rows in formation order. A nonzero target identifies a row in the open picker.
+// Rows in formation order. A nonzero target is the unit ID of a row that can be chosen in the open pick.
 // For a ranged move, bit i of affected_rows marks row i. HP is empty when hidden.
-// Ally keys and the group heal mask are indexed by character ID.
-// During Revive and Cure Poison, only fighters who can benefit receive keys.
-bool android_set_battle(bool active, int selected, int affected_rows, const std::vector<std::string>& names,
+// Ally targets and the group heal are masks by character ID.
+// During Revive and Cure Poison, only fighters who can benefit are targets.
+bool android_set_battle(bool active, int opening, int selected, int affected_rows, const std::vector<std::string>& names,
                         const std::vector<int>& targets, const std::vector<int>& hp,
-                        int ally_cursor, const std::vector<int>& ally_targets, int heal_targets, int recovery);
+                        int ally_cursor, int ally_targets, int heal_targets, int recovery);
 
-// A tap sends first_key minus the row index through the battle target queue.
+// A tap names the list by its opening, with the row index as its value.
 // Status and Switch identify roster rows by member ID. For Switch, actor is the outgoing member.
-bool android_set_battle_list(int kind, int actor, int cursor, int first_key, const std::vector<std::string>& names,
+bool android_set_battle_list(int kind, int actor, int cursor, int opening, const std::vector<std::string>& names,
                              const std::vector<int>& list_members);
+
+// The battle panel (companion_battle_panel.h has the meaning of each value).
+struct CompanionBattleRows {
+    std::vector<std::string> names;
+    std::vector<int> values;
+};
+bool android_set_battle_panel(const std::vector<int>& state, const std::string& action, const CompanionBattleRows& commands,
+                              const CompanionBattleRows& enemies, const CompanionBattleRows& heroes);
+// Pictures in row order, BGR555 with bit 15 set where they are opaque. An ID for each:
+// 32 x 32 portraits by character, 24 x 24 icons by command.
+struct CompanionBattleArt {
+    std::vector<int> ids;
+    std::vector<std::uint16_t> pixels;
+};
+bool android_set_battle_art(const CompanionBattleArt& portraits, const CompanionBattleArt& icons);
 
 // Sell and Repair share the owner picker (-1) and open bag. Sell also
 // publishes the highlighted hero and exact copy, including a pending bag selection.
@@ -114,6 +129,17 @@ struct CompanionPartyRequest {
     int offered = -1, returned = -1, ticket = 0;
     bool confirm = false;
 };
+// A touch on a battle opening (companion_battle_opening.h).
+struct CompanionBattleRequest {
+    enum {
+        Aim = 1,  // move the cursor to value, a row or a unit ID
+        Accept,   // move the cursor to the row and press A
+        Tap,      // aim the target, or press A if it is aimed already
+        Back,     // press B
+        Continue, // press A in a message
+    };
+    int opening = 0, action = 0, value = 0;
+};
 struct CompanionMapRequest { int location = 0, route = -1; }; // route zero returns to the party
 bool android_read_djinn_event(const SDL_Event& event);
 int android_take_djinn_show_all();
@@ -122,14 +148,28 @@ CompanionMapRequest android_take_map_request();
 bool android_read_party_event(const SDL_Event& event);
 CompanionPartyRequest android_take_party_request();
 bool android_read_battle_event(const SDL_Event& event);
-int android_take_battle_target();
+CompanionBattleRequest android_peek_battle_request();
+CompanionBattleRequest android_take_battle_request();
+// The opening that Android Back steps out of, or zero.
+void android_set_battle_back(int opening);
+// The key pressed for a touch. Hold 0 to let it up. Returns the key held before.
+std::uint16_t android_hold_battle_key(std::uint16_t key);
+// The key held now, or zero.
+std::uint16_t android_held_battle_key();
+// The held key has outlived its press and is let go at the next chance.
+bool android_battle_key_expired();
+// Adds the held key to the player's keys (KEYINPUT bits, zero is pressed).
+std::uint16_t android_battle_keys(std::uint16_t keys);
+std::uint16_t android_player_keys();
+void android_drop_battle_input();
 
 bool android_take_audio_event(const SDL_Event& event, int& volume, bool& mute);
 bool android_set_companion_audio(int volume, bool mute, int max_volume);
 
 namespace gbarecomp { struct ConfigUiState; }
 bool android_take_display_event(const SDL_Event& event, gbarecomp::ConfigUiState& settings);
-bool android_companion_back();
+// `timestamp` is the Back keydown's SDL time, from which a Back request expires.
+bool android_companion_back(std::uint32_t timestamp);
 
 struct CompanionDisplayState {
     bool show_fps, sharp_pixels, sharp_locked, vsync;

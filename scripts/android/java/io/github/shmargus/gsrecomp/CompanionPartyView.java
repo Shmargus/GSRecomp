@@ -209,13 +209,13 @@ final class CompanionPartyView extends CompanionScrollView {
     private Member targeting;
     private final CompanionBattleChoices battleList;
     private final CompanionBattleView enemies;
-    private int listActor = -1, listCursor = -1, firstListKey;
+    private int listActor = -1, listCursor = -1, listOpening;
     private int[] listMembers = {};
     private int allyCursor = -1, healTargets;
     // Single-target modes in companion_battle::Recovery.
     private static final int CURE_POISON = 3, REVIVE = 5;
     private int recovery;
-    private int[] allyTargets = {};
+    private int allyTargets, targetOpening;
     // Bit values from companion_party::FieldTarget.
     private static final int HEAL_TARGET = 1, POISON_TARGET = 2, REVIVE_TARGET = 4,
             PP_TARGET = 8, HEAL_PARTY = 32, USE_IN_FIELD = 64;
@@ -359,14 +359,27 @@ final class CompanionPartyView extends CompanionScrollView {
         TableRow row = addRow();
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setBackground(skin.frame(c, true));
-        onTap(row, v -> {
+        // The click can run after a picker update: it sends only for the member and opening touched.
+        // A screen reader's click has no touch (member NO_TOUCH) and uses what is shown.
+        final int NO_TOUCH = -2;
+        int[] touched = {NO_TOUCH, 0, 0}; // member, list opening, target opening
+        onTap(row, () -> {
+            touched[0] = row.getTag() instanceof Integer ? (Integer) row.getTag() : -1;
+            touched[1] = listOpening;
+            touched[2] = targetOpening;
+        }, () -> touched[0] = NO_TOUCH, v -> {
+            int down = touched[0];
+            touched[0] = NO_TOUCH;
             if (healTargets != 0 || (listActor >= 0 && listMembers.length == 0)) return;
             int id = (Integer) v.getTag();
+            boolean same = down == NO_TOUCH || down == id;
             if (listMembers.length > 0) {
                 int index = memberListIndex(id);
-                if (index >= 0) CompanionView.requestBattleTarget(firstListKey - index);
+                if (index >= 0 && same && (down == NO_TOUCH || listOpening == touched[1]))
+                    CompanionView.requestBattle(listOpening, CompanionView.BATTLE_AIM, index);
             } else if (allyCursor >= 0) {
-                if (allyTargets[id] != 0) CompanionView.requestBattleTarget(allyTargets[id]);
+                if ((allyTargets & (1 << id)) != 0 && same && (down == NO_TOUCH || targetOpening == touched[2]))
+                    CompanionView.requestBattle(targetOpening, CompanionView.BATTLE_AIM, id);
             } else if (transfer != null) {
                 for (Member member : members)
                     if (member.id == id) chooseDjinnRecipient(member);
@@ -1192,14 +1205,14 @@ final class CompanionPartyView extends CompanionScrollView {
         return -1;
     }
 
-    void setBattleList(int kind, int actor, int cursor, int firstKey, String[] names, int[] listMembers) {
-        if (firstKey != firstListKey) {
-            firstListKey = firstKey;
+    void setBattleList(int kind, int actor, int cursor, int opening, String[] names, int[] listMembers) {
+        if (opening != listOpening) {
+            listOpening = opening;
             // Put encounter-wide choices above the browsable roster. An actor's list follows their row.
             if (kind == CompanionBattleChoices.COMMAND && actor < 0) columns.bringToFront();
             else battleList.bringToFront();
         }
-        battleList.show(kind, cursor, firstKey, names);
+        battleList.show(kind, cursor, opening, names);
         battleList.heading("");
         listActor = actor;
         listCursor = cursor;
@@ -1209,14 +1222,15 @@ final class CompanionPartyView extends CompanionScrollView {
         if (cursor >= 0) revealBattleTarget();
     }
 
-    void battleTargets(boolean active, int cursor, int[] targets, int healTargets, int recovery) {
-        boolean changedPicker = this.recovery != recovery || this.healTargets != healTargets || !Arrays.equals(allyTargets, targets);
+    void battleTargets(boolean active, int opening, int cursor, int targets, int healTargets, int recovery) {
+        boolean changedPicker = this.recovery != recovery || this.healTargets != healTargets || allyTargets != targets || targetOpening != opening;
         if (cursor == allyCursor && !changedPicker && active == inBattle) return;
         if (inBattle && !active) scrollTo(0, 0); // Bring Recover back into reach after victory.
         inBattle = active;
         if (changedPicker) cancelTap();
         allyCursor = cursor;
         allyTargets = targets;
+        targetOpening = opening;
         this.healTargets = healTargets;
         this.recovery = recovery;
         if (cursor >= 0 || healTargets != 0) targeting = null;
@@ -1224,7 +1238,7 @@ final class CompanionPartyView extends CompanionScrollView {
         if (healTargets != 0) scrollTo(0, 0);
     }
 
-    void enemyTargets(boolean active, String[] names, int cursor, int affected, int[] targets, int[] hp) {
+    void enemyTargets(boolean active, int opening, String[] names, int cursor, int affected, int[] targets, int[] hp) {
         // A whole-formation spell has range markers without a movable center.
         boolean picking = active && (cursor >= 0 || affected != 0);
         if (picking != (enemies.getVisibility() == VISIBLE)) {
@@ -1232,7 +1246,7 @@ final class CompanionPartyView extends CompanionScrollView {
             enemies.setVisibility(picking ? VISIBLE : GONE);
             if (picking) scrollTo(0, 0);
         }
-        if (picking) enemies.show(names, cursor, affected, targets, hp);
+        if (picking) enemies.show(opening, names, cursor, affected, targets, hp);
     }
 
     void show(Member[] members, int selectedId, int field) {
@@ -1345,7 +1359,7 @@ final class CompanionPartyView extends CompanionScrollView {
             boolean selected = !previewHeal && !fieldHeal && member.id == highlightedId;
             boolean recovers = previewHeal && (healTargets & (1 << member.id)) != 0 && member.accepts(HEAL_TARGET);
             if (fieldHeal) recovers = member.accepts(HEAL_PARTY);
-            if (previewRecovery) recovers = allyTargets[member.id] != 0;
+            if (previewRecovery) recovers = (allyTargets & (1 << member.id)) != 0;
             anyRecovery |= recovers;
             if (switching) {
                 if (member.id == listActor) outgoing = member.name;
@@ -1354,7 +1368,7 @@ final class CompanionPartyView extends CompanionScrollView {
             if (!Integer.valueOf(member.id).equals(row.getTag())) cancelTap();
             row.setTag(member.id);
             row.setSelected(selected);
-            boolean available = aiming ? allyTargets[member.id] != 0 : targeting == null || member.accepts(requiredTarget);
+            boolean available = aiming ? (allyTargets & (1 << member.id)) != 0 : targeting == null || member.accepts(requiredTarget);
             if (transfer != null) available = member.id != transfer.sender.id;
             if (gift != null) available = gift.sender.giveOptions(gift.slot, member.id) != 0;
             setAvailable(row, listed && available);

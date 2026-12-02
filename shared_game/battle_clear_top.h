@@ -48,8 +48,13 @@ inline bool red_box_text(const std::uint8_t* io, const std::uint8_t* vram) {
     return red;
 }
 
-// At capture: empty for the stock picture.
-inline std::optional<Cut> sample(const FieldScene& scene, const std::uint8_t* vram) {
+// Both screens hold a picker's picture until the next one opens or the round starts.
+struct Hold {
+    bool choosing = false; // also while the Status page closes
+    bool panel = false;    // a picker other than Status, or the black panel between two
+};
+
+inline Hold hold(std::uint16_t dispcnt, std::uint16_t bg0cnt, const std::uint8_t* vram) {
     using companion_battle_list::Kind;
     static bool choosing = false, status = false;
     static unsigned view = 0;
@@ -57,7 +62,7 @@ inline std::optional<Cut> sample(const FieldScene& scene, const std::uint8_t* vr
     if (view != android_companion_view() || epoch != g_runtime_state_epoch) choosing = status = false;
     view = android_companion_view();
     epoch = g_runtime_state_epoch;
-    if (!view || !battle::is_battle_frame(scene.dispcnt)) {
+    if (!view || !battle::is_battle_frame(dispcnt)) {
         choosing = status = false;
         return {};
     }
@@ -67,12 +72,18 @@ inline std::optional<Cut> sample(const FieldScene& scene, const std::uint8_t* vr
     // Status hides the other fighters in The Lost Age and has no lower-screen page.
     if (kind == Kind::Status) {
         choosing = status = true;
-        return {};
+        return {true, false};
     }
     // The target routine's stack still holds its return address while it waits elsewhere,
     // as when the cursor moves. The next list overwrites it.
     auto& gem = companion_battle::gem;
-    if (kind != Kind::Closed) gem.view = 0;
+    auto& stock = companion_battle::stock;
+    if (kind != Kind::Closed) gem.view = stock.view = 0;
+    // A picker left to the stock game shows its own HUD, not the list before it.
+    if (stock.view == view && stock.epoch == epoch) {
+        choosing = status = false;
+        return {};
+    }
     const bool read = gem.view == view && gem.epoch == epoch;
     const bool cursor = read && enemy_hp_bar::cursor_unit() != enemy_hp_bar::kNoUnit;
     const bool picker = kind != Kind::Closed || cursor;
@@ -81,15 +92,24 @@ inline std::optional<Cut> sample(const FieldScene& scene, const std::uint8_t* vr
     // rows. The battle message window replaces it, so the panel's bottom left cell
     // tells a change of picker from the first frame of a message.
     constexpr unsigned kPanelRow = 19, kPanelCell = 0xf07f;
-    const auto* io = scene.registers_for_row(FieldScene::kRows - 1);
     std::uint16_t cell = 0;
-    std::memcpy(&cell, vram + (io[9] & 31u) * 0x800u + kPanelRow * 64, sizeof cell);
+    std::memcpy(&cell, vram + (bg0cnt >> 8 & 31u) * 0x800u + kPanelRow * 64, sizeof cell);
     if (!picker && !(choosing && cell == kPanelCell)) {
         // The closing Status page returns to the panel.
         choosing = choosing && status;
-        return {};
+        return {choosing, false};
     }
     choosing = true;
+    return {true, true};
+}
+
+// At capture: empty for the stock picture.
+inline std::optional<Cut> sample(const FieldScene& scene, const std::uint8_t* vram) {
+    const auto* io = scene.registers_for_row(FieldScene::kRows - 1);
+    if (!hold(scene.dispcnt, io[8] | io[9] << 8, vram).panel) return {};
+    const auto& gem = companion_battle::gem;
+    const bool read = gem.view == android_companion_view() && gem.epoch == g_runtime_state_epoch;
+    const bool cursor = read && enemy_hp_bar::cursor_unit() != enemy_hp_bar::kNoUnit;
     Cut cut;
     if (cursor || (read && bus_read_u32(gem.caller_slot) == gem.caller)) {
         cut.gem = gem.tile;

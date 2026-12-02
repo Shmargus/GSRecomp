@@ -35,7 +35,7 @@ final class CompanionBattleView extends LinearLayout {
         super.onMeasure(widthSpec, heightSpec);
     }
 
-    void show(String[] names, int cursor, int affected, int[] targets, int[] hp) {
+    void show(int opening, String[] names, int cursor, int affected, int[] targets, int[] hp) {
         Context c = getContext();
         int pad = CompanionSkin.dp(c, 8);
         removeAllViews();
@@ -60,7 +60,7 @@ final class CompanionBattleView extends LinearLayout {
             slot.setBackground(skin.frame(c, true));
             slot.setSelected(selected);
             int target = targets[i];
-            if (target != 0) scroll.onTap(slot, v -> CompanionView.requestBattleTarget(target));
+            if (target != 0) scroll.onTap(slot, v -> CompanionView.requestBattle(opening, CompanionView.BATTLE_AIM, target));
             addView(slot);
 
             // Put the range marker above the name so it never displaces a target

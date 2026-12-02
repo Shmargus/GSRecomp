@@ -30,17 +30,15 @@ final class CompanionView extends LinearLayout {
     private CompanionPartyView party;
     private CompanionSettingsView settings;
     private CompanionMapView exploration;
-    private CompanionBattleView battle;
-    private CompanionScrollView monsters;
-    private CompanionBattleChoices monsterChoices;
-    private CompanionPartyView.Member[] roster = {};
-    private int listActor = -1;
+    private final Runnable showTabs;
+    private HorizontalScrollView strip;
+    private CompanionBattlePanel battle;
     private boolean inBattle;
     private CompanionJournalView journal;
 
     CompanionView(Context context, CompanionMapView.Viewport viewport, Consumer<Tab> tab, IntConsumer member, IntConsumer slot,
                   Consumer<CompanionJournalView.Page> journalPage, Consumer<CompanionSettingsView.Page> page,
-                  Runnable chooseScreen, Consumer<CompanionView> restore) {
+                  Runnable chooseScreen, Runnable showTabs, Consumer<CompanionView> restore) {
         super(context);
         this.viewport = viewport;
         selectTab = tab;
@@ -49,6 +47,7 @@ final class CompanionView extends LinearLayout {
         selectJournal = journalPage;
         selectPage = page;
         this.chooseScreen = chooseScreen;
+        this.showTabs = showTabs;
         this.restore = restore;
         setOrientation(VERTICAL);
         setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
@@ -71,9 +70,7 @@ final class CompanionView extends LinearLayout {
         removeAllViews();
         Context c = getContext();
         setBackground(skin.frame(c, false));
-        int inset = CompanionSkin.dp(c, 12);
-        setPadding(inset, inset, inset, inset);
-        HorizontalScrollView strip = new HorizontalScrollView(c);
+        strip = new HorizontalScrollView(c);
         strip.setHorizontalScrollBarEnabled(false);
         LinearLayout row = new LinearLayout(c);
         strip.addView(row);
@@ -87,17 +84,8 @@ final class CompanionView extends LinearLayout {
         }
         exploration = new CompanionMapView(c, skin, viewport);
         addView(exploration, -1, -1);
-        monsters = new CompanionScrollView(c);
-        LinearLayout encounter = new LinearLayout(c);
-        encounter.setOrientation(VERTICAL);
-        battle = new CompanionBattleView(monsters, skin);
-        monsterChoices = new CompanionBattleChoices(monsters, skin);
-        int pad = CompanionSkin.dp(c, 8);
-        encounter.setPadding(pad, pad, pad, pad);
-        encounter.addView(battle, -1, -2);
-        encounter.addView(monsterChoices, -1, -2);
-        monsters.addView(encounter);
-        addView(monsters, -1, -1);
+        battle = new CompanionBattlePanel(c, skin, showTabs);
+        addView(battle, -1, -1);
         party = new CompanionPartyView(c, skin, selectMember);
         addView(party, -1, -1);
         journal = new CompanionJournalView(c, skin, selectJournal, selectDjinni);
@@ -119,51 +107,54 @@ final class CompanionView extends LinearLayout {
                 new Rect(0, 0, active.getWidth(), active.getHeight()), true));
         if (selected != Tab.Map || inBattle) exploration.clearSelection();
         exploration.setVisibility(selected == Tab.Map && !inBattle ? VISIBLE : GONE);
-        monsters.setVisibility(selected == Tab.Map && inBattle ? VISIBLE : GONE);
-        party.setVisibility(selected == Tab.Party ? VISIBLE : GONE);
+        // The battle panel takes the whole pane, above the roster for the picks made there.
+        boolean panel = selected == Tab.Map && inBattle;
+        int inset = panel ? 0 : CompanionSkin.dp(getContext(), 12);
+        setPadding(inset, inset, inset, inset);
+        strip.setVisibility(panel ? GONE : VISIBLE);
+        battle.setVisibility(panel ? VISIBLE : GONE);
+        battle.setLayoutParams(new LayoutParams(-1, battle.usesParty() ? -2 : -1));
+        party.setVisibility(selected == Tab.Party || (panel && battle.usesParty()) ? VISIBLE : GONE);
         if (selected == Tab.Journal && journal.getVisibility() != VISIBLE) journal.revealTreasure();
         journal.setVisibility(selected == Tab.Journal ? VISIBLE : GONE);
         settings.setVisibility(selected == Tab.Settings ? VISIBLE : GONE);
     }
 
-    static native void requestBattleTarget(int target);
+    // Actions from CompanionBattleRequest in android_display.h.
+    static final int BATTLE_AIM = 1, BATTLE_ACCEPT = 2, BATTLE_TAP = 3, BATTLE_BACK = 4, BATTLE_CONTINUE = 5;
+    static native void requestBattle(int opening, int action, int value);
 
-    void battle(boolean active, int cursor, int affected, String[] names, int[] targets, int[] hp,
-                int allyCursor, int[] allyTargets, int healTargets, int recovery, Tab selected) {
-        if (active != inBattle) {
-            inBattle = active;
-            tab(selected);
-        }
-        if (battle != null) battle.show(names, cursor, affected, targets, hp);
+    void battle(boolean active, int opening, int cursor, int affected, String[] names, int[] targets, int[] hp,
+                int allyCursor, int allyTargets, int healTargets, int recovery) {
         if (party != null) {
-            party.enemyTargets(active, names, cursor, affected, targets, hp);
-            party.battleTargets(active, allyCursor, allyTargets, healTargets, recovery);
+            party.enemyTargets(active, opening, names, cursor, affected, targets, hp);
+            party.battleTargets(active, opening, allyCursor, allyTargets, healTargets, recovery);
         }
+    }
+
+    void battlePanel(CompanionBattlePanel.State state, Tab selected) {
+        boolean was = inBattle;
+        inBattle = state.active();
+        if (battle == null) return;
+        boolean party = battle.usesParty(), shown = battle.getVisibility() == VISIBLE;
+        battle.show(state);
+        if (was != inBattle || party != battle.usesParty() || shown != (inBattle && selected == Tab.Map)) tab(selected);
+    }
+
+    void battleArt(CompanionBattlePanel.Art art) {
+        if (battle != null) battle.art(art);
     }
 
     void setDjinnPreview(int field, int ticket, String[] changes) {
         if (party != null) party.setDjinnPreview(field, ticket, changes);
     }
 
-    void setBattleList(int kind, int actor, int cursor, int firstKey, String[] names, int[] listMembers) {
-        listActor = actor;
-        if (monsterChoices != null) {
-            monsterChoices.show(kind, cursor, firstKey, names);
-            monsterChoices.heading(actorName());
-            if (cursor >= 0 && names.length > 0) monsterChoices.reveal(cursor);
-        }
-        if (party != null) party.setBattleList(kind, actor, cursor, firstKey, names, listMembers);
-    }
-
-    private String actorName() {
-        for (CompanionPartyView.Member member : roster)
-            if (member.id == listActor) return member.name;
-        return "";
+    void setBattleList(int kind, int actor, int cursor, int opening, String[] names, int[] listMembers) {
+        if (battle != null) battle.list(kind, cursor, opening, names);
+        if (party != null) party.setBattleList(kind, actor, cursor, opening, names, listMembers);
     }
 
     void party(CompanionPartyView.Member[] members, int selectedId, int field, int[] shortcutWords, String[] shortcutNames, CompanionPartyView.ShopOffer offer) {
-        roster = members;
-        if (monsterChoices != null) monsterChoices.heading(actorName());
         if (party != null) {
             party.setShopOffer(offer, members);
             party.setShortcuts(shortcutWords, shortcutNames);

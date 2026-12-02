@@ -35,7 +35,7 @@
 #ifdef __ANDROID__
 #include "tla_companion_map.h"
 #include "../../shared_game/companion_party.h"
-#include "../../shared_game/companion_battle.h"
+#include "../../shared_game/companion_battle_panel.h"
 #endif
 #include "tla_rom_version.h"
 
@@ -154,6 +154,8 @@ void tla_trackers_sample() {
     gsr::companion_map::tla::update(*bus);
     gsr::companion_party::sample(*bus, kTlaMapIdAddr);
     gsr::companion_battle::sample(*bus, kTlaBattleSlot, 0x030000D8u);
+    gsr::companion_battle_panel::sample(*bus, kTlaBattleSlot, 0x030000D8u,
+                                        {TLA_ROM(0x08680000u), TLA_ROM(0x08017B10u), 0x1D6u, 0x1D7u});
 #endif
 }
 

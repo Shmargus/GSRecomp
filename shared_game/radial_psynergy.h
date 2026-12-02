@@ -183,8 +183,12 @@ inline std::atomic<unsigned> hotkey_down{0}, hotkey_held{0};
 // same 0x278 bytes at 0x08038B18): LSB-first bits, a 16-entry move-to-front
 // history (two words of nibbles), 256 pixel indices. Checked equal to the
 // original routine for all 160 / 260 Psynergy icons and 371 The Lost Age item icons.
-inline bool decode_icon(gba::GbaBus& b, std::uint32_t src, std::array<std::uint8_t, 256>& out) {
+// With `end`, a code that reads a word past it fails.
+template<std::size_t Pixels>
+inline bool decode_icon(gba::GbaBus& b, std::uint32_t src, std::array<std::uint8_t, Pixels>& out,
+                        std::uint32_t end = 0xFFFFFFFFu) {
     std::uint32_t ip = 1, at = src;
+    bool past = false;
     if (src & 3u) {
         const std::uint32_t w = b.read32(src & ~3u);
         at = (src & ~3u) + 4u;
@@ -194,7 +198,8 @@ inline bool decode_icon(gba::GbaBus& b, std::uint32_t src, std::array<std::uint8
         bool c = ip & 1u;
         ip >>= 1;
         if (!ip) {
-            const std::uint32_t w = b.read32(at);
+            past |= at > end || end - at < 4u;
+            const std::uint32_t w = past ? 0 : b.read32(at);
             at += 4u;
             c = w & 1u;
             ip = 0x80000000u | (w >> 1);
@@ -216,7 +221,7 @@ inline bool decode_icon(gba::GbaBus& b, std::uint32_t src, std::array<std::uint8
         rest = k < 7u ? ror((high >> (4u * k + 4u)) | (high << (32u - 4u * k)), 28u - 4u * k)
                       : high << 4;
     };
-    for (int guard = 0; guard < 4096; ++guard) {
+    for (int guard = 0; guard < 4096 && !past; ++guard) {
         // One code: 0 repeats the current value; 1 then a choice of history slot.
         bool front_from_high = false;
         if (!bit()) {
@@ -243,7 +248,7 @@ inline bool decode_icon(gba::GbaBus& b, std::uint32_t src, std::array<std::uint8
             else if (!bit()) { if (!bit()) from_high(2); else from_high(3); }
             else if (!bit()) from_high(4);
             else if (!bit()) { if (!bit()) from_high(5); else from_high(6); }
-            else if (bit()) return n == out.size();
+            else if (bit()) return !past && n == out.size();
             else from_high(7);
         }
         if (front_from_high) {

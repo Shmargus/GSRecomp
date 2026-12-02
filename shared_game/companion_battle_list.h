@@ -2,6 +2,7 @@
 #pragma once
 
 #include "android_display.h"
+#include "companion_battle_opening.h"
 #include "radial_psynergy.h"
 #include "random_weapons.h"
 #include "runtime_arm.h"
@@ -10,14 +11,13 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
-#include <limits>
 
 namespace gsr::companion_battle_list {
 
 namespace radial = radial_psynergy;
 
-// Values also identify the list heading in CompanionPartyView.
-enum class Kind { Closed, Psynergy, Item, Djinn, Summon, Command, Status, SwitchReserve };
+namespace opening = companion_battle_opening;
+using opening::Kind;
 inline constexpr unsigned kPageSize = 5;
 inline constexpr unsigned kSummonPageSize = 4;
 inline constexpr unsigned kSummonEnd = 0x20; // terminates the stock list of summon indices
@@ -31,12 +31,13 @@ struct List {
     unsigned count = 0;
     std::array<std::uint16_t, kDjinnSlots> ids{};
     std::uint32_t summon_table = 0; // ids index these cartridge records for Summon
+    std::array<std::uint8_t, 6> commands{}; // the icons of a Command list, whose ids are text lines
     bool operator==(const List&) const = default;
 };
 
 struct Picker {
     List list;
-    int first_key = 0, cursor = -1;
+    int opening = 0, cursor = -1; // the cursor stays -1 in an empty list
     bool operator==(const Picker&) const = default;
 };
 inline Picker current;
@@ -59,6 +60,19 @@ inline bool menus_read(unsigned view) {
 
 enum class Layout { Seal, Age };
 
+// Where each picker's frame keeps its saved return address.
+inline constexpr std::uint32_t caller_offset(Layout layout, Kind kind) {
+    switch (kind) {
+    case Kind::Psynergy: return 0x148;
+    case Kind::Item: return 0x14c;
+    case Kind::Djinn: return 0xfc;
+    case Kind::Summon: return 0x190;
+    case Kind::Status: return layout == Layout::Age ? 0x300 : 0x17c;
+    case Kind::SwitchReserve: return 0x4c;
+    default: return 0x58; // Command
+    }
+}
+
 // At the input wait each picker branches back to redraw the row and page.
 // The teardown waits in the same routines fall through instead.
 inline std::uint32_t loop_start(std::uint32_t lr) {
@@ -73,11 +87,12 @@ inline std::uint32_t loop_start(std::uint32_t lr) {
 
 inline Kind open_list(Layout layout, std::uint32_t lr, std::uint32_t sp, std::uint32_t spell_draw,
                       std::uint32_t command_check) {
+    const auto saved_return = [&](Kind kind) { return bus_read_u32(sp + caller_offset(layout, kind)) & ~1u; };
     // Switch starts in the ordinary ally target picker. Its reserve preview
     // resumes by indexing the waiting list, then checks B before A or Left/Right.
     if (layout == Layout::Age && lr < command_check && command_check - lr < 0xc00 &&
         bus_read_u16(lr) == 0x9906 && bus_read_u16(lr + 2) == 0x9a00 && bus_read_u16(lr + 6) == 0x5a8b) {
-        const auto caller = bus_read_u32(sp + 0x4c) & ~1u;
+        const auto caller = saved_return(Kind::SwitchReserve);
         if (caller > lr && caller < command_check && bus_read_u16(caller) == 0x1c06 &&
             bus_read_u16(caller + 2) == 0x42ae) return Kind::SwitchReserve;
     }
@@ -89,7 +104,7 @@ inline Kind open_list(Layout layout, std::uint32_t lr, std::uint32_t sp, std::ui
     const bool age = layout == Layout::Age;
     if (bus_read_u16(lr - 0xc) == (age ? 0x9324 : 0x4692) &&
         bus_read_u16(lr - 0xe) == (age ? 0x206f : 0x9315)) {
-        const auto caller = bus_read_u32(sp + (age ? 0x300 : 0x17c)) & ~1u;
+        const auto caller = saved_return(Kind::Status);
         if (caller > command_check - 0x600 && caller < command_check &&
             bus_read_u16(caller - 6) == 0x1c29 && bus_read_u16(caller) == (age ? 0x1c38 : 0x1c30))
             return Kind::Status;
@@ -98,7 +113,7 @@ inline Kind open_list(Layout layout, std::uint32_t lr, std::uint32_t sp, std::ui
     if (!loop) return Kind::Closed;
     if (lr < spell_draw - 0x1800) {
         // Both battle callers use the icon menu's count and cursor pointers.
-        const auto caller = bus_read_u32(sp + 0x58) & ~1u;
+        const auto caller = saved_return(Kind::Command);
         if (bus_read_u16(loop - 4) != 0x9704 || bus_read_u16(loop - 2) != 0x9106 ||
             caller <= command_check - 0x600 || caller >= command_check)
             return Kind::Closed;
@@ -114,23 +129,23 @@ inline Kind open_list(Layout layout, std::uint32_t lr, std::uint32_t sp, std::ui
         // Summon's redraw compares the live page (r11) with the last page
         // drawn (r9). Only the battle command's call supplies an acting hero.
         if (bus_read_u16(loop) == 0x45cb) {
-            const auto caller = bus_read_u32(sp + 0x190) & ~1u;
+            const auto caller = saved_return(Kind::Summon);
             if (caller > command_check && caller - command_check < 0x900 &&
                 bus_read_u16(caller) == 0x1c06) return Kind::Summon;
         }
         // The Djinn arm passes (actor, 1). The redraw compares its previous
         // row at sp+0x40 with the live row in r10.
-        const auto caller = bus_read_u32(sp + 0xfc) & ~1u;
+        const auto caller = saved_return(Kind::Djinn);
         if (caller > command_check && caller - command_check < 0x900 &&
             bus_read_u16(caller - 8) == 0x2101 && bus_read_u16(caller - 6) == 0x9810 &&
             bus_read_u16(loop + 6) == 0x9910 && bus_read_u16(loop + 8) == 0x458a)
             return Kind::Djinn;
     } else if (lr > spell_draw) {
-        const auto caller = bus_read_u32(sp + 0x148) & ~1u;
+        const auto caller = saved_return(Kind::Psynergy);
         if (loop < spell_draw && caller < command_check && command_check - caller <= 0x40)
             return Kind::Psynergy;
     } else {
-        const auto caller = bus_read_u32(sp + 0x14c) & ~1u;
+        const auto caller = saved_return(Kind::Item);
         // The Item arm comes later in the same command handler. Its list
         // redraw compares the previous page at sp+40 with the live page in r9.
         if (caller > command_check && caller - command_check < 0x900 &&
@@ -145,24 +160,24 @@ inline bool valid_cursor(unsigned count, unsigned page, unsigned row, unsigned p
 }
 
 // Publish the game cursor and return a different row only for a tap on this opening.
-inline int select_row(const List& list, unsigned page, unsigned row) {
-    const unsigned count = list.count;
-    // Unit target keys are positive. Give every list opening its
-    // own negative keys, including when B reopens it from target selection.
-    static int next_key = -1;
-    if (list != current.list) {
-        if (next_key < std::numeric_limits<int>::min() + static_cast<int>(count)) next_key = -1;
-        current.first_key = next_key;
-        next_key -= static_cast<int>(count);
-        current.list = list;
-    }
-    current.cursor = static_cast<int>(page + row);
-    const int request = android_take_battle_target();
-    if (request > current.first_key || request <= current.first_key - static_cast<int>(count)) return -1;
-    const auto index = static_cast<unsigned>(current.first_key - request);
-    if (index == page + row) return -1;
-    current.cursor = static_cast<int>(index);
-    return current.cursor;
+// The row is redrawn before the game reads an A pressed here.
+inline int select_row(Layout layout, const List& list, unsigned page, unsigned row) {
+    const auto slot = g_cpu.R[13] + caller_offset(layout, list.kind);
+    // B on the opening menu is read by The Lost Age only.
+    const bool back = list.kind != Kind::Command || list.actor >= 0 || layout == Layout::Age;
+    opening::wait(list.kind, slot, bus_read_u32(slot), back, list == current.list);
+    current.list = list;
+    current.opening = opening::current.id;
+    current.cursor = list.count ? static_cast<int>(page + row) : -1;
+    const auto request = opening::pending();
+    if (request.action != CompanionBattleRequest::Aim && request.action != CompanionBattleRequest::Accept) return -1;
+    const bool listed = static_cast<unsigned>(request.value) < list.count;
+    // Status only shows its units.
+    if (listed && request.action == CompanionBattleRequest::Accept && list.kind != Kind::Status &&
+        !opening::press(opening::kA)) return -1;
+    android_take_battle_request();
+    if (!listed || request.value == current.cursor) return -1;
+    return current.cursor = request.value;
 }
 
 // Both caption painters load a cartridge-specific text base, add it to the
@@ -177,12 +192,53 @@ inline unsigned command_text_base(std::uint32_t lr) {
     return 0;
 }
 
-inline void command_frame(std::uint32_t sp, std::uint32_t lr) {
+// A battle that plays itself replaces the keys in Command, Djinn, Summon and
+// Target while word 0xd8 of its control block is set. Each picker reads the
+// block from the same slot; the target picker's read before its frame wait
+// gives it: `ldr r3, =slot` (Seal) or `r3 = 0x03000000 + imm` (Age), then
+// `ldr r2, [r3]; adds r3, r2, #0; adds r3, #0xd8; ldr r3, [r3]`.
+inline std::uint32_t scripted_slot = 0; // zero when the code does not match: then always scripted
+inline void find_scripted_slot(std::uint32_t target_return) {
+    for (auto pc = target_return - 2; target_return && pc > target_return - 0x400; pc -= 2) {
+        if (bus_read_u16(pc) != 0x681a || bus_read_u16(pc + 2) != 0x1c13 || bus_read_u16(pc + 4) != 0x33d8 ||
+            bus_read_u16(pc + 6) != 0x681b) continue;
+        const auto load = bus_read_u16(pc - 2);
+        if ((load & 0xff00) == 0x4b00)
+            scripted_slot = bus_read_u32(((pc + 2) & ~3u) + 4 * (load & 0xff));
+        else if ((load & 0xff00) == 0x3300 && bus_read_u16(pc - 6) == 0x23c0 && bus_read_u16(pc - 4) == 0x049b)
+            scripted_slot = 0x03000000u + (load & 0xff);
+        return;
+    }
+}
+inline bool scripted() {
+    const auto block = scripted_slot ? bus_read_u32(scripted_slot) : 0;
+    const bool ram = (block >= 0x02000000u && block < 0x02040000u - 0xdc) ||
+                     (block >= 0x03000000u && block < 0x03008000u - 0xdc);
+    return !ram || (block & 3u) || bus_read_u32(block + 0xd8);
+}
+// A picker left to the stock game, in the attachment and loaded state it was seen in.
+struct Stock {
+    unsigned view = 0;
+    unsigned long long epoch = 0;
+};
+inline Stock stock;
+// A picker the companion does not serve keeps the stock top screen and Back
+// until a recognised one opens.
+inline void leave_to_stock() { stock = {android_companion_view(), g_runtime_state_epoch}; }
+inline bool refuse_scripted() {
+    if (!scripted()) return false;
+    leave_to_stock();
+    return true;
+}
+
+inline void command_frame(Layout layout, std::uint32_t sp, std::uint32_t lr) {
     const auto menu = g_cpu.R[9];
-    // r8 points to the flag that gives scripted battles control of the icons.
     if (menu < 0x02000000u || menu > 0x02040000u - 0x1e0 || (menu & 3u) ||
-        bus_read_u32(sp + 0x10) != menu + 0x1b0 || bus_read_u32(sp + 0x18) != menu + 0x1c0 ||
-        bus_read_u32(g_cpu.R[8])) {
+        bus_read_u32(sp + 0x10) != menu + 0x1b0 || bus_read_u32(sp + 0x18) != menu + 0x1c0) {
+        current = {};
+        return;
+    }
+    if (refuse_scripted()) {
         current = {};
         return;
     }
@@ -211,18 +267,19 @@ inline void command_frame(std::uint32_t sp, std::uint32_t lr) {
             return;
         }
         list.ids[i] = text_base + command;
+        list.commands[i] = command;
     }
-    const int index = select_row(list, 0, cursor);
+    const int index = select_row(layout, list, 0, cursor);
     if (index >= 0) bus_write_u32(menu + 0x1c0, index);
 }
 
-inline void djinn_frame(std::uint32_t sp) {
+inline void djinn_frame(Layout layout, std::uint32_t sp) {
     const auto actor = bus_read_u32(sp + 0x4c);
     const auto count = bus_read_u32(sp + 0x34);
     const auto entries = bus_read_u32(sp + 0x38);
     auto& row = g_cpu.R[10];
     auto& page = g_cpu.R[11];
-    if (actor >= radial::kCasters || count > kDjinnSlots || !valid_cursor(count, page, row) ||
+    if (refuse_scripted() || actor >= radial::kCasters || count > kDjinnSlots || (count && !valid_cursor(count, page, row)) ||
         entries < 0x02000000u || entries > 0x02040000u - 4 * count || (entries & 3u)) {
         current = {};
         return;
@@ -243,21 +300,21 @@ inline void djinn_frame(std::uint32_t sp) {
         // Both games draw Djinni names from ability-name line 300 onward.
         list.ids[i] = 300 + element * kDjinnPerElement + number;
     }
-    const int index = select_row(list, page, row);
+    const int index = select_row(layout, list, page, row);
     if (index < 0) return;
     row = index % kPageSize;
     page = index - row;
     bus_write_u32(sp + 0x24, row); // preferred row when paging with left/right
 }
 
-inline void summon_frame(std::uint32_t sp) {
+inline void summon_frame(Layout layout, std::uint32_t sp) {
     const auto actor = bus_read_u32(sp + 0x194 + 0x40); // battle command's actor
     const auto count = bus_read_u32(sp + 0x50);
     const auto entries = bus_read_u32(sp + 0x20); // sorted indices in the picker's stack frame
     auto& row = g_cpu.R[10];
     auto& page = g_cpu.R[11];
     const auto drawn_page = g_cpu.R[9];
-    if (actor >= radial::kCasters || count > kSummonEnd ||
+    if (refuse_scripted() || actor >= radial::kCasters || count > kSummonEnd ||
         entries != sp + 0xf0 || bus_read_u8(entries + count) != kSummonEnd ||
         !valid_cursor(count, page, row, kSummonPageSize) ||
         !valid_cursor(count, drawn_page, 0, kSummonPageSize)) {
@@ -285,7 +342,7 @@ inline void summon_frame(std::uint32_t sp) {
         current = {};
         return;
     }
-    const int index = select_row(list, page, row);
+    const int index = select_row(layout, list, page, row);
     if (index < 0) return;
     row = index % kSummonPageSize;
     page = index - row;
@@ -293,7 +350,7 @@ inline void summon_frame(std::uint32_t sp) {
     bus_write_u32(sp + 0x10, 2 * row); // hand and tile highlight
 }
 
-inline void switch_reserve_frame(std::uint32_t sp) {
+inline void switch_reserve_frame(Layout layout, std::uint32_t sp) {
     const auto count = g_cpu.R[11];
     const auto cursor = bus_read_u32(sp + 0x14);
     const auto entries = sp + 0x24;
@@ -315,7 +372,7 @@ inline void switch_reserve_frame(std::uint32_t sp) {
         }
         list.ids[i] = id;
     }
-    const int index = select_row(list, 0, cursor);
+    const int index = select_row(layout, list, 0, cursor);
     if (index < 0) return;
     // Match Left/Right. The game previews this member in the outgoing slot,
     // restores it on B and updates party order only when the player presses A.
@@ -355,7 +412,7 @@ inline void status_frame(Layout layout, std::uint32_t sp) {
         current = {};
         return;
     }
-    const int index = select_row(list, 0, cursor);
+    const int index = select_row(layout, list, 0, cursor);
     if (index < 0) return;
     bus_write_u32(cursor_slot, index);
     bus_write_u32(unit_slot, list.ids[index]);
@@ -363,27 +420,28 @@ inline void status_frame(Layout layout, std::uint32_t sp) {
     else g_cpu.R[10] = 1; // Seal keeps the redraw flag in r10 across the frame wait
 }
 
+// Returns with `current` as it was when no list waits here. Its opening decides whether it has closed.
+inline void serve(Layout layout, Kind kind, std::uint32_t sp, std::uint32_t lr);
 inline void frame(Layout layout, std::uint32_t spell_draw, std::uint32_t command_check) {
     const unsigned view = android_companion_view();
-    if (!view) {
-        current = {};
-        return;
-    }
     read_epoch = g_runtime_state_epoch;
     read_view = view; // the shop and town menus are read just before this
     const auto sp = g_cpu.R[13];
     const auto lr = g_cpu.R[14] & ~1u;
     const auto kind = open_list(layout, lr, sp, spell_draw, command_check);
-    if (kind == Kind::Closed || !radial::game) {
-        current = {};
-        return;
-    }
+    if (kind == Kind::Closed || !radial::game) return;
+    serve(layout, kind, sp, lr);
+    // A picker found by its caller whose state does not validate is left to the stock game.
+    if (current.list.kind == Kind::Closed) leave_to_stock();
+}
+
+inline void serve(Layout layout, Kind kind, std::uint32_t sp, std::uint32_t lr) {
     if (kind == Kind::Djinn) {
-        djinn_frame(sp);
+        djinn_frame(layout, sp);
         return;
     }
     if (kind == Kind::Command) {
-        command_frame(sp, lr);
+        command_frame(layout, sp, lr);
         return;
     }
     if (kind == Kind::Status) {
@@ -391,11 +449,11 @@ inline void frame(Layout layout, std::uint32_t spell_draw, std::uint32_t command
         return;
     }
     if (kind == Kind::SwitchReserve) {
-        switch_reserve_frame(sp);
+        switch_reserve_frame(layout, sp);
         return;
     }
     if (kind == Kind::Summon) {
-        summon_frame(sp);
+        summon_frame(layout, sp);
         return;
     }
     const bool items = kind == Kind::Item;
@@ -411,7 +469,7 @@ inline void frame(Layout layout, std::uint32_t spell_draw, std::uint32_t command
     if (count > (items ? random_weapons::kItemSlots : radial::kAbilitySlots) ||
         ids < 0x02000000u || ids > 0x02040000u - 2 * count || (ids & 1u) ||
         record_offset >= radial::kCasters * radial::kRecordSize || record_offset % radial::kRecordSize ||
-        !valid_cursor(count, page, row)) {
+        (count && !valid_cursor(count, page, row))) {
         current = {};
         return;
     }
@@ -427,7 +485,7 @@ inline void frame(Layout layout, std::uint32_t spell_draw, std::uint32_t command
     list.count = count;
     for (unsigned i = 0; i < count; ++i) list.ids[i] = bus_read_u16(ids + 2 * i);
 
-    const int index = select_row(list, page, row);
+    const int index = select_row(layout, list, page, row);
     if (index < 0) return;
     const auto new_page = index - index % kPageSize;
     row = index % kPageSize;

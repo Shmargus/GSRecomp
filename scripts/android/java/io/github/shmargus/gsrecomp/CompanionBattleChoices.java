@@ -6,13 +6,13 @@ import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-// Both battle tabs move the same stock menu cursor. A new menu gets fresh keys.
+// Both battle tabs move the same stock menu cursor. A new menu gets a fresh opening.
 final class CompanionBattleChoices extends LinearLayout {
     static final int COMMAND = 5;
     private final CompanionSkin skin;
     private final CompanionScrollView scroll;
     private final TextView heading;
-    private int firstKey, kind;
+    private int opening, kind;
 
     CompanionBattleChoices(CompanionScrollView scroll, CompanionSkin skin) {
         super(scroll.getContext());
@@ -40,18 +40,19 @@ final class CompanionBattleChoices extends LinearLayout {
         if (!label.contentEquals(heading.getText())) skin.text(heading, label, false);
     }
 
-    void show(int kind, int cursor, int key, String[] names) {
+    void show(int kind, int cursor, int opening, String[] names) {
         this.kind = kind;
-        if (key != firstKey) {
+        if (opening != this.opening) {
             scroll.cancelTap();
-            firstKey = key;
+            this.opening = opening;
             removeViews(1, getChildCount() - 1);
             Context c = getContext();
             for (int i = 0; i < names.length; i++) {
                 TextView row = skin.label(c, 18, true);
-                int target = key - i;
+                int index = i;
+                int action = kind == COMMAND ? CompanionView.BATTLE_ACCEPT : CompanionView.BATTLE_AIM;
                 scroll.onTap(row, v -> {
-                    if (firstKey == key && v.isShown()) CompanionView.requestBattleTarget(target);
+                    if (this.opening == opening && v.isShown()) CompanionView.requestBattle(opening, action, index);
                 });
                 addView(row);
             }

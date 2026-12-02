@@ -190,7 +190,7 @@ inline void publish_battle_list(gba::GbaBus& bus) {
         names.push_back(std::move(label));
     }
     if (android_set_battle_list(static_cast<int>(picker.list.kind), picker.list.actor,
-                                picker.cursor, picker.first_key, names, list_members)) {
+                                picker.cursor, picker.opening, names, list_members)) {
         last = picker;
         shown = view;
     }
@@ -266,11 +266,12 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     const auto* game = party_window_fade::game;
     const unsigned view = android_companion_view();
     static unsigned polled = 0, shown = 0;
-    if (!game || !view || !companion_battle_list::menus_read(view) || djinn::moving || (now < next && view == polled)) return;
+    if (!game || !view || !companion_battle_list::menus_read(view)) return;
+    publish_battle_list(bus); // ahead of the panel layout that shows it
+    if (djinn::moving || (now < next && view == polled)) return;
     polled = view;
     next = now + std::chrono::milliseconds(100);
 
-    publish_battle_list(bus);
     Party party;
     party.field = field_session();
     party.visit = companion_town::current;

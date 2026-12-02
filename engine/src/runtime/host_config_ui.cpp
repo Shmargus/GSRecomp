@@ -303,7 +303,7 @@ void publish_companion_skin() {
              ui_text("One ally"), ui_text("Use"), ui_text("No recovery available"),
              ui_text("Live map"), ui_text("Browse doorways"), ui_text("Show all"),
              ui_text("Equipment"), ui_text("Attack"), ui_text("Defense"), ui_text("Repair"), ui_text("Coins"),
-             ui_text("Field puzzle hints")})) g_companion_skin_view = view;
+             ui_text("Field puzzle hints"), ui_text("Tap to continue"), ui_text("Tap again to confirm")})) g_companion_skin_view = view;
 }
 #endif
 

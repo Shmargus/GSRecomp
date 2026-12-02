@@ -103,7 +103,7 @@ jbyteArray bytes(JNIEnv* env, const std::uint8_t* src, int size) {
 }
 jshortArray colors(JNIEnv* env, const std::uint16_t* src, int count) {
     auto out = env->NewShortArray(count);
-    if (out) env->SetShortArrayRegion(out, 0, count, reinterpret_cast<const jshort*>(src));
+    if (out && count) env->SetShortArrayRegion(out, 0, count, reinterpret_cast<const jshort*>(src));
     return out;
 }
 jintArray integers(JNIEnv* env, const std::vector<int>& values) {
@@ -142,30 +142,56 @@ bool android_set_treasure(int location, const std::string& area, const std::stri
         });
 }
 
-bool android_set_battle(bool active, int selected, int affected_rows, const std::vector<std::string>& names,
+bool android_set_battle(bool active, int opening, int selected, int affected_rows, const std::vector<std::string>& names,
                         const std::vector<int>& targets, const std::vector<int>& hp,
-                        int ally_cursor, const std::vector<int>& ally_targets, int heal_targets, int recovery) {
-    return companion_call("setBattle", "(ZII[Ljava/lang/String;[I[II[III)V",
+                        int ally_cursor, int ally_targets, int heal_targets, int recovery) {
+    return companion_call("setBattle", "(ZIII[Ljava/lang/String;[I[IIIII)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto type = env->FindClass("java/lang/String");
             auto rows = type ? strings(env, type, names) : nullptr;
-            auto keys = rows ? integers(env, targets) : nullptr;
-            auto values = keys ? integers(env, hp) : nullptr;
-            auto allies = values ? integers(env, ally_targets) : nullptr;
-            if (allies) env->CallVoidMethod(activity, method, active, selected, affected_rows, rows, keys, values,
-                                            ally_cursor, allies, heal_targets, recovery);
+            auto units = rows ? integers(env, targets) : nullptr;
+            auto values = units ? integers(env, hp) : nullptr;
+            if (values) env->CallVoidMethod(activity, method, active, opening, selected, affected_rows, rows, units, values,
+                                            ally_cursor, ally_targets, heal_targets, recovery);
         });
 }
 
-bool android_set_battle_list(int kind, int actor, int cursor, int first_key, const std::vector<std::string>& names,
+bool android_set_battle_list(int kind, int actor, int cursor, int opening, const std::vector<std::string>& names,
                              const std::vector<int>& list_members) {
     return companion_call("setBattleList", "(IIII[Ljava/lang/String;[I)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto type = env->FindClass("java/lang/String");
             auto rows = type ? strings(env, type, names) : nullptr;
             auto members = rows ? integers(env, list_members) : nullptr;
-            if (members) env->CallVoidMethod(activity, method, kind, actor, cursor, first_key, rows, members);
+            if (members) env->CallVoidMethod(activity, method, kind, actor, cursor, opening, rows, members);
         });
+}
+
+bool android_set_battle_panel(const std::vector<int>& state, const std::string& action, const CompanionBattleRows& commands,
+                              const CompanionBattleRows& enemies, const CompanionBattleRows& heroes) {
+    return companion_call("setBattlePanel", "([ILjava/lang/String;[Ljava/lang/String;[I[Ljava/lang/String;[I[Ljava/lang/String;[I)V",
+        [&](JNIEnv* env, jobject activity, jmethodID method) {
+            auto type = env->FindClass("java/lang/String");
+            auto picker = type ? integers(env, state) : nullptr;
+            auto chosen = picker ? env->NewStringUTF(action.c_str()) : nullptr;
+            auto captions = chosen ? strings(env, type, commands.names) : nullptr;
+            auto icons = captions ? integers(env, commands.values) : nullptr;
+            auto foes = icons ? strings(env, type, enemies.names) : nullptr;
+            auto marks = foes ? integers(env, enemies.values) : nullptr;
+            auto party = marks ? strings(env, type, heroes.names) : nullptr;
+            auto stats = party ? integers(env, heroes.values) : nullptr;
+            if (stats) env->CallVoidMethod(activity, method, picker, chosen, captions, icons, foes, marks, party, stats);
+        });
+}
+
+bool android_set_battle_art(const CompanionBattleArt& portraits, const CompanionBattleArt& icons) {
+    return companion_call("setBattleArt", "([I[S[I[S)V", [&](JNIEnv* env, jobject activity, jmethodID method) {
+        auto heroes = integers(env, portraits.ids);
+        auto faces = heroes ? colors(env, portraits.pixels.data(), portraits.pixels.size()) : nullptr;
+        auto commands = faces ? integers(env, icons.ids) : nullptr;
+        auto pictures = commands ? colors(env, icons.pixels.data(), icons.pixels.size()) : nullptr;
+        if (pictures) env->CallVoidMethod(activity, method, heroes, faces, commands, pictures);
+    });
 }
 
 bool android_set_party(int field, const CompanionShopInventory& inventory, const std::vector<std::string>& names, const std::vector<int>& records,
@@ -244,7 +270,7 @@ namespace {
 // The launcher loads the game engine in the same process. Both use the
 // same SDL queue, even though Java calls into libmain and the game pumps
 // events in its own library. Other SDL_USEREVENT producers use code zero.
-enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleTarget, PartyGive, PartyDjinni, PartyTransfer, PartyReorder, BrowseMap, SetDjinnShowAll, BrowseTreasure, TownChoice, SetPuzzleHints, ViewChanged };
+enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleRequest, PartyGive, PartyDjinni, PartyTransfer, PartyReorder, BrowseMap, SetDjinnShowAll, BrowseTreasure, TownChoice, SetPuzzleHints, ViewChanged };
 
 void push_command(int command, jint value = 0) {
     SDL_Event event{};
@@ -468,23 +494,79 @@ CompanionMapRequest android_take_map_request() {
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionView_requestBattleTarget(JNIEnv*, jclass, jint target) {
-    push_command(BattleTarget, target);
+Java_io_github_shmargus_gsrecomp_CompanionView_requestBattle(JNIEnv*, jclass, jint opening, jint action, jint value) {
+    SDL_Event event{};
+    event.type = SDL_USEREVENT;
+    event.user.code = BattleRequest;
+    event.user.windowID = static_cast<Uint32>(opening);
+    event.user.data1 = reinterpret_cast<void*>(static_cast<std::intptr_t>(action));
+    event.user.data2 = reinterpret_cast<void*>(static_cast<std::intptr_t>(value));
+    SDL_PushEvent(&event);
 }
 
-static int pending_target;
-static Uint32 target_timestamp;
+static CompanionBattleRequest pending_battle;
+static Uint32 battle_timestamp;
+static int battle_back;
+static Uint32 battle_back_since; // when the opening battle_back names became Back's
+static bool battle_back_closed;  // the last opening Back could take has closed:
+static Uint32 battle_back_from, battle_back_until; // it took Back between these times
 bool android_read_battle_event(const SDL_Event& event) {
-    if (event.type != SDL_USEREVENT || event.user.code != BattleTarget) return false;
-    pending_target = static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data1));
-    target_timestamp = event.user.timestamp;
+    if (event.type != SDL_USEREVENT || event.user.code != BattleRequest) return false;
+    pending_battle = {static_cast<int>(event.user.windowID),
+                      static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data1)),
+                      static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data2))};
+    battle_timestamp = event.user.timestamp;
     return true;
 }
 
-int android_take_battle_target() {
-    const int target = pending_target;
-    pending_target = 0;
-    return target && SDL_GetTicks() - target_timestamp < 250 ? target : 0;
+CompanionBattleRequest android_peek_battle_request() {
+    if (pending_battle.opening && SDL_GetTicks() - battle_timestamp >= 250) pending_battle = {};
+    return pending_battle;
+}
+
+CompanionBattleRequest android_take_battle_request() {
+    const auto request = android_peek_battle_request();
+    pending_battle = {};
+    return request;
+}
+
+void android_set_battle_back(int opening) {
+    if (opening == battle_back) return;
+    const auto now = SDL_GetTicks();
+    if (battle_back) { // closed, or replaced by the next opening
+        battle_back_closed = true;
+        battle_back_from = battle_back_since;
+        battle_back_until = now;
+    }
+    if (opening) battle_back_since = now;
+    battle_back = opening;
+}
+
+static std::uint16_t held_battle_key, player_keys = 0x3ff;
+static Uint32 held_timestamp;
+std::uint16_t android_hold_battle_key(std::uint16_t key) {
+    held_timestamp = SDL_GetTicks();
+    return std::exchange(held_battle_key, key);
+}
+
+std::uint16_t android_held_battle_key() { return held_battle_key; }
+
+// The key stays held until the frame hook or the key build puts the player's state back in KEYINPUT.
+bool android_battle_key_expired() {
+    return held_battle_key && SDL_GetTicks() - held_timestamp >= 250;
+}
+
+std::uint16_t android_battle_keys(std::uint16_t keys) {
+    player_keys = keys;
+    if (android_battle_key_expired()) held_battle_key = 0;
+    return keys & ~held_battle_key;
+}
+
+std::uint16_t android_player_keys() { return player_keys; }
+
+void android_drop_battle_input() {
+    pending_battle = {};
+    held_battle_key = 0;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -536,7 +618,8 @@ bool android_read_view_event(const SDL_Event& event) {
         // A tap must not outlive the controls it was made on.
         pending_party = {};
         pending_map = {};
-        pending_target = 0;
+        android_drop_battle_input();
+        battle_back = 0;
     }
     return true;
 }
@@ -603,12 +686,21 @@ bool android_set_companion_display(const CompanionDisplayState& st,
         });
 }
 
-bool android_companion_back() {
+bool android_companion_back(std::uint32_t timestamp) {
     bool handled = false;
     companion_call("backFromCompanionSettings", "()Z",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             handled = env->CallBooleanMethod(activity, method);
         });
+    if (!handled && battle_back && static_cast<Sint32>(timestamp - battle_back_since) >= 0) {
+        pending_battle = {battle_back, CompanionBattleRequest::Back, 0};
+        battle_timestamp = timestamp;
+        handled = true;
+    } else if (!handled && battle_back_closed && static_cast<Sint32>(timestamp - battle_back_from) >= 0 &&
+               static_cast<Sint32>(timestamp - battle_back_until) <= 0) {
+        handled = true; // pressed for an opening that has closed since (same millisecond included)
+    }
+    // A Back pressed before any opening could take it, or between two, takes the stock route.
     return handled;
 }
 

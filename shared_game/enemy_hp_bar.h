@@ -89,6 +89,9 @@ void install(const Game& game);
 // Function entries, emulation thread. name_width: the drawn name's width in
 // pixels, from its u16 text at `name`.
 void on_entry(std::uint32_t pc, int (*name_width)(std::uint32_t name));
+const Game& game();
+// The unit under the cursor, read from the target-selection loop's own stack.
+std::uint16_t hovered(std::uint32_t sp);
 // Unit selected this frame, or kNoUnit outside the picker. Party IDs start at zero.
 std::uint16_t cursor_unit();
 

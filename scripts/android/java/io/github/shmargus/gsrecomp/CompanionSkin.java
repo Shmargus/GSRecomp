@@ -19,6 +19,7 @@ import android.widget.TextView;
 // The same indexed tiles and proportional advances supplied to the host menu.
 // One atlas per game. TextViews retain plain text for wrapping and accessibility.
 final class CompanionSkin {
+    static final int GOLD = 0xffedc24d;
     final int[] palette;
     final String map, journal, settings, volume, mute, party, hp, pp, noParty;
     final String settingsMenu, display, back, companionScreen, showFps, sharpPixels, vsync, viewSize, aspectRatio;
@@ -27,6 +28,7 @@ final class CompanionSkin {
     final String set, standby, recovering, trade;
     final String changeOrder, choosePair, swapWith, frontLine, reserves, done, psynergyShortcuts, cast;
     final String recover, wounded, downed, ppRecovery, oneAlly, use, noRecovery;
+    final String tapToContinue, tapToConfirm;
     final String liveMap, browseDoorways, showAll, equipment, attack, defense, repair, coins, fieldPuzzleHints;
     final String[] elements;
     private final Bitmap atlas, gold;
@@ -119,6 +121,8 @@ final class CompanionSkin {
         repair = labels[72];
         coins = labels[73];
         fieldPuzzleHints = labels[74];
+        tapToContinue = labels[75];
+        tapToConfirm = labels[76];
         palette = colors(raw);
         advances = widths;
         int[] normal = new int[128 * 128], selected = new int[normal.length];
@@ -128,7 +132,7 @@ final class CompanionSkin {
                 if (ink == 0 || (tile >= 32 && ink != 1 && ink != 3)) continue;
                 int at = ((tile / 16) * 8 + p / 8) * 128 + (tile % 16) * 8 + p % 8;
                 normal[at] = palette[ink];
-                selected[at] = ink == 1 ? 0xffedc24d : palette[ink];
+                selected[at] = ink == 1 ? GOLD : palette[ink];
                 printable[tile] = true;
             }
         }
@@ -148,14 +152,78 @@ final class CompanionSkin {
         c.drawBitmap(source, from, to, pixels);
     }
 
+    // The longest word's width, in the font's own pixels.
+    int wordWidth(String value) {
+        int longest = 0, width = 0;
+        for (int i = 0; i < value.length(); i++) {
+            char code = value.charAt(i);
+            if (code == ' ') width = 0;
+            else width += hasGlyph(code) ? advances[code - 32] & 255 : 8;
+            longest = Math.max(longest, width);
+        }
+        return longest;
+    }
+
+    // A cell of the battle panel. Its owner sets how it is marked.
+    final class Cell extends Drawable {
+        private final int edge;
+        private final boolean border;
+        private final Rect src = new Rect(), dst = new Rect();
+        private boolean chosen, framed, underlined;
+        Cell(int edge, boolean border) {
+            this.edge = edge;
+            this.border = border;
+        }
+        void mark(boolean chosen, boolean framed, boolean underlined) {
+            if (this.chosen == chosen && this.framed == framed && this.underlined == underlined) return;
+            this.chosen = chosen;
+            this.framed = framed;
+            this.underlined = underlined;
+            invalidateSelf();
+        }
+        @Override public void draw(Canvas c) {
+            boolean pressed = false;
+            for (int state : getState()) pressed |= state == android.R.attr.state_pressed;
+            drawFrame(c, getBounds(), palette[pressed || chosen ? 10 : 7], border || framed || pressed, edge, src, dst);
+            if (!underlined) return;
+            Rect b = getBounds();
+            pixels.setColor(GOLD);
+            c.drawRect(b.left + edge / 2f, b.bottom - edge / 2f, b.right - edge / 2f, b.bottom - edge / 4f, pixels);
+            pixels.setColor(0xffffffff);
+        }
+        @Override public boolean isStateful() { return true; }
+        @Override protected boolean onStateChange(int[] state) { invalidateSelf(); return true; }
+        @Override public void setAlpha(int alpha) {}
+        @Override public void setColorFilter(ColorFilter filter) {}
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
+    private void piece(Canvas c, int n, int l, int t, int r, int b, Rect src, Rect dst) {
+        dst.set(l, t, r, b);
+        tile(c, atlas, n, src, dst);
+    }
+
+    private void drawFrame(Canvas c, Rect b, int face, boolean border, int edge, Rect src, Rect dst) {
+        pixels.setColor(face);
+        c.drawRect(b, pixels);
+        pixels.setColor(0xffffffff);
+        if (!border) return;
+        int e = Math.min(edge, Math.min(b.width(), b.height()) / 2);
+        int l = b.left, t = b.top, r = b.right, bottom = b.bottom;
+        piece(c,16,l,t,l+e,t+e,src,dst);
+        piece(c,18,r-e,t,r,t+e,src,dst);
+        piece(c,19,l,bottom-e,l+e,bottom,src,dst);
+        piece(c,21,r-e,bottom-e,r,bottom,src,dst);
+        piece(c,17,l+e,t,r-e,t+e,src,dst);
+        piece(c,20,l+e,bottom-e,r-e,bottom,src,dst);
+        piece(c,22,l,t+e,l+e,bottom-e,src,dst);
+        piece(c,23,r-e,t+e,r,bottom-e,src,dst);
+    }
+
     Drawable frame(Context context, boolean selectable) {
         int edge = Math.max(1, dp(context, 1)) * 8;
         return new Drawable() {
             final Rect src = new Rect(), dst = new Rect();
-            private void piece(Canvas c, int n, int l, int t, int r, int b) {
-                dst.set(l,t,r,b);
-                tile(c, atlas, n, src, dst);
-            }
             @Override public void draw(Canvas c) {
                 Rect b = getBounds();
                 int face = palette[7];
@@ -174,20 +242,7 @@ final class CompanionSkin {
                         }
                     }
                 }
-                pixels.setColor(face);
-                c.drawRect(b, pixels);
-                pixels.setColor(0xffffffff);
-                if (!border) return;
-                int e = Math.min(edge, Math.min(b.width(), b.height()) / 2);
-                int l = b.left, t = b.top, r = b.right, bottom = b.bottom;
-                piece(c,16,l,t,l+e,t+e);
-                piece(c,18,r-e,t,r,t+e);
-                piece(c,19,l,bottom-e,l+e,bottom);
-                piece(c,21,r-e,bottom-e,r,bottom);
-                piece(c,17,l+e,t,r-e,t+e);
-                piece(c,20,l+e,bottom-e,r-e,bottom);
-                piece(c,22,l,t+e,l+e,bottom-e);
-                piece(c,23,r-e,t+e,r,bottom-e);
+                drawFrame(c, b, face, border, edge, src, dst);
             }
             @Override public boolean isStateful() { return selectable; }
             @Override protected boolean onStateChange(int[] state) { invalidateSelf(); return true; }

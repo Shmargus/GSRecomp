@@ -1,7 +1,4 @@
 #include "enemy_hp_bar.h"
-#ifdef __ANDROID__
-#include "companion_battle.h"
-#endif
 
 #include <atomic>
 
@@ -24,7 +21,8 @@ std::atomic<std::uint32_t> g_unit{0};
 std::atomic<std::uint32_t> g_name_unit{0};
 std::atomic<std::int32_t> g_name_centre{0};
 
-// Read the cursor from the target-selection loop's own stack.
+}  // namespace
+
 std::uint16_t hovered(std::uint32_t sp) {
     const auto count = static_cast<std::int32_t>(bus_read_u32(sp + kCandidateCountSp));
     const auto index = static_cast<std::int32_t>(bus_read_u32(sp + kCursorIndexSp));
@@ -34,7 +32,7 @@ std::uint16_t hovered(std::uint32_t sp) {
     return unit < kPartyUnits || (unit >= kFirstEnemy && unit <= kLastEnemy) ? unit : kNoUnit;
 }
 
-}  // namespace
+const Game& game() { return g_game; }
 
 void install(const Game& game) {
     g_game = game;
@@ -45,10 +43,7 @@ void on_entry(std::uint32_t pc, int (*name_width)(std::uint32_t name)) {
     if (!g_installed) return;
     const std::uint32_t lr = g_cpu.R[14] & ~1u;
     if (pc == g_game.frame_routine_pc && lr == g_game.target_loop_return) {
-        auto unit = hovered(g_cpu.R[13]);
-#ifdef __ANDROID__
-        unit = companion_battle::poll_cursor(g_game, g_cpu.R[13], unit);
-#endif
+        const std::uint16_t unit = hovered(g_cpu.R[13]);
         g_unit.store(unit);
         g_seen_frame.store(runtime_current_frame());
     } else if (pc == g_game.name_draw_pc && lr == g_game.name_draw_return) {

@@ -74,6 +74,7 @@
 #include "../../shared_game/settings_help.h"
 #include "battle_speed.h"
 #ifdef __ANDROID__
+#include "../../shared_game/companion_battle.h"
 #include "../../shared_game/companion_shop.h"
 #include "../../shared_game/companion_town.h"
 #endif
@@ -2098,8 +2099,8 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
 #ifdef __ANDROID__
         gsr::companion_shop::frame(false, GS_ROM(0x080B27B0u));
         gsr::companion_town::frame(false, GS_ROM(0x080B27B0u));
-        gsr::companion_battle_list::frame(gsr::companion_battle_list::Layout::Seal,
-            GS_ROM(0x08025B2Au), GS_ROM(0x0802773Au));
+        gsr::companion_battle::frame(gsr::companion_battle_list::Layout::Seal,
+            GS_ROM(0x08025B2Au), GS_ROM(0x0802773Au), gs::ram(0x03001AE8u));
 #endif
         if (!g_menu_sounds.empty()) play_menu_sounds();
         gsr::random_djinn::tbs::frame();

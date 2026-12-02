@@ -49,7 +49,7 @@
 #ifdef __ANDROID__
 #include "companion_map_tbs.h"
 #include "../../shared_game/companion_party.h"
-#include "../../shared_game/companion_battle.h"
+#include "../../shared_game/companion_battle_panel.h"
 #endif
 #include "hard_mode.h"
 #include "../../shared_game/custom_battle.h"
@@ -7375,6 +7375,8 @@ void gpu_field_capture_hook() {
         gsr::companion_map::tbs::update(*bus);
         gsr::companion_party::sample(*bus, kGoldenSunMapNumber);
         gsr::companion_battle::sample(*bus, gs::ram(0x03001E74u), gs::ram(0x03001F28u));
+        gsr::companion_battle_panel::sample(*bus, gs::ram(0x03001E74u), gs::ram(0x03001F28u),
+            {GS_ROM(0x08320000u), GS_ROM(0x0800779Cu), 0xF0u, 0xF1u});
     }
 #endif
     if (!gpu_field_enabled()) return;

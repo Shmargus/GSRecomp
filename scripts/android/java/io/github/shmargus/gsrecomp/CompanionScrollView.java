@@ -37,9 +37,18 @@ class CompanionScrollView extends ScrollView {
     }
 
     final void onTap(View view, OnClickListener listener) {
+        onTap(view, null, null, listener);
+    }
+
+    // `down` runs at touch-down, for a click that must match what was touched,
+    // and `cancel` when that touch will not click.
+    final void onTap(View view, Runnable down, Runnable cancel, OnClickListener listener) {
         view.setOnClickListener(listener);
         view.setOnTouchListener((v, e) -> {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN && down != null) down.run();
+            if (e.getActionMasked() == MotionEvent.ACTION_CANCEL && cancel != null) cancel.run();
             if (e.getActionMasked() != MotionEvent.ACTION_UP || !dragged) return false;
+            if (cancel != null) cancel.run();
             // Cancel only a child that still owns the gesture. Scroll containers
             // receive their regular release, including fling velocity.
             MotionEvent cancelEvent = MotionEvent.obtain(e);
