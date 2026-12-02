@@ -324,6 +324,24 @@ final class CompanionSkin {
         view.setText(s);
     }
 
+    // Native rows mark a done or chosen entry with a leading check, which the game font
+    // lacks. The row is drawn in the game's yellow instead, or gold while selected.
+    static final String DONE = "✓ ";
+
+    // The text a row shows for a native value: without the done mark.
+    static String shown(String value) {
+        return value.startsWith(DONE) ? value.substring(DONE.length()) : value;
+    }
+
+    void row(TextView view, String value, boolean selected) {
+        boolean done = value.startsWith(DONE);
+        text(view, done ? value.substring(DONE.length()) : value, selected ? GOLDEN : done ? YELLOW : WHITE);
+        // A screen reader hears the done mark the ink stands for, unless the caller describes the row itself.
+        CharSequence said = view.getContentDescription();
+        if (done && (said == null || said.toString().startsWith(DONE))) view.setContentDescription(value);
+        else if (!done && said != null && said.toString().startsWith(DONE)) view.setContentDescription(null);
+    }
+
     private boolean hasGlyph(char code) {
         return code > ' ' && code <= 255 && printable[code] && advances[code - 32] != 0;
     }

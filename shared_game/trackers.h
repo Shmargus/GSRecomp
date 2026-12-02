@@ -57,7 +57,7 @@ inline void update_companion() {
             // A shuffled spot stays in its original element and keeps its route.
             // Explain the reward's element only when the tracker reveals its name.
             if ((have || show_all) && reward / game.per_element != e) {
-                detail += " · ";
+                detail += ", ";
                 detail += gbarecomp::ui_text(djinn_tracker::kElementNames[reward / game.per_element]);
             }
             details.push_back(std::move(detail));

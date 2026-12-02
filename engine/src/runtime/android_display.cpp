@@ -16,6 +16,7 @@
 #include <SDL_system.h>
 #include <jni.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
@@ -222,11 +223,11 @@ void android_set_djinn_preview(int field, int ticket, const std::vector<std::str
     });
 }
 
-bool android_set_map(const char* area, int location, int x, int y, int facing, int width, int height,
+bool android_set_map(const char* area, int location, int snapshot, int x, int y, int facing, int width, int height,
                      const std::uint16_t* pixels, const std::vector<int>& markers,
                      const std::vector<std::string>& marker_labels, const CompanionMapMenu& menu,
                      const std::vector<std::uint16_t>* junction_pictures) {
-    return companion_call("setExplorationMap", "(Ljava/lang/String;IIIIII[S[I[Ljava/lang/String;Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;[I[S[I)V",
+    return companion_call("setExplorationMap", "(Ljava/lang/String;IIIIIII[S[I[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I[I[Ljava/lang/String;[Ljava/lang/String;[I[S[I)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto label = env->NewStringUTF(area);
             if (!label) return;
@@ -236,15 +237,17 @@ bool android_set_map(const char* area, int location, int x, int y, int facing, i
             auto type = pins ? env->FindClass("java/lang/String") : nullptr;
             auto labels = type ? strings(env, type, marker_labels) : nullptr;
             auto caption = labels ? env->NewStringUTF(menu.caption.c_str()) : nullptr;
-            auto keys = caption ? integers(env, menu.actions) : nullptr;
+            auto step = caption ? env->NewStringUTF(menu.step.c_str()) : nullptr;
+            auto keys = step ? integers(env, menu.actions) : nullptr;
             auto choices = keys ? strings(env, type, menu.labels) : nullptr;
             auto chambers = choices ? strings(env, type, menu.chambers) : nullptr;
             auto chamber_pins = chambers ? integers(env, menu.chamber_pins) : nullptr;
             auto pictures = chamber_pins && junction_pictures ? colors(env, junction_pictures->data(), junction_pictures->size()) : nullptr;
             if (env->ExceptionCheck()) return;
             auto walk = chamber_pins ? integers(env, menu.walk) : nullptr;
-            if (walk) env->CallVoidMethod(activity, method, label, location, x, y, facing, width, height,
-                                              art, pins, labels, caption, keys, choices, chambers, chamber_pins, pictures, walk);
+            if (walk) env->CallVoidMethod(activity, method, label, location, snapshot, x, y, facing, width, height,
+                                              art, pins, labels, caption, step, menu.bearing, keys, choices, chambers,
+                                              chamber_pins, pictures, walk);
         });
 }
 
@@ -265,7 +268,7 @@ namespace {
 // The launcher loads the game engine in the same process. Both use the
 // same SDL queue, even though Java calls into libmain and the game pumps
 // events in its own library. Other SDL_USEREVENT producers use code zero.
-enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleRequest, PartyGive, PartyDjinni, PartyTransfer, PartyReorder, BrowseMap, SetDjinnShowAll, BrowseTreasure, TownChoice, SetPuzzleHints, ViewChanged };
+enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleRequest, PartyGive, PartyDjinni, PartyTransfer, PartyReorder, MapRequest, SetDjinnShowAll, BrowseTreasure, TownChoice, SetPuzzleHints, ViewChanged };
 
 void push_command(int command, jint value = 0) {
     SDL_Event event{};
@@ -453,16 +456,6 @@ int android_take_djinn_show_all() {
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionMapView_requestDoorway(JNIEnv*, jclass, jint location, jint route) {
-    SDL_Event event{};
-    event.type = SDL_USEREVENT;
-    event.user.code = BrowseMap;
-    event.user.windowID = location;
-    event.user.data1 = reinterpret_cast<void*>(static_cast<std::intptr_t>(route));
-    SDL_PushEvent(&event);
-}
-
-extern "C" JNIEXPORT void JNICALL
 Java_io_github_shmargus_gsrecomp_CompanionJournalView_browseTreasure(JNIEnv*, jclass, jboolean visible) {
     push_command(BrowseTreasure, visible ? 1 : 0);
 }
@@ -470,59 +463,65 @@ Java_io_github_shmargus_gsrecomp_CompanionJournalView_browseTreasure(JNIEnv*, jc
 static bool browsing_treasure = false;
 bool android_browsing_treasure() { return browsing_treasure; }
 
-static CompanionMapRequest pending_map;
 bool android_read_map_event(const SDL_Event& event) {
-    if (event.type != SDL_USEREVENT) return false;
-    if (event.user.code == BrowseTreasure) {
-        browsing_treasure = event.user.data1 != nullptr;
-        return true;
-    }
-    if (event.user.code != BrowseMap) return false;
-    pending_map = {static_cast<int>(event.user.windowID), static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data1))};
+    if (event.type != SDL_USEREVENT || event.user.code != BrowseTreasure) return false;
+    browsing_treasure = event.user.data1 != nullptr;
     return true;
 }
 
-CompanionMapRequest android_take_map_request() {
-    auto request = pending_map;
-    pending_map = {};
-    return request;
-}
+// Each surface keeps the code it had before the requests shared one record.
+constexpr int request_codes[CompanionRequest::Surfaces] = {BattleRequest, MapRequest};
 
 extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionView_requestBattle(JNIEnv*, jclass, jint opening, jint action, jint value) {
+Java_io_github_shmargus_gsrecomp_CompanionView_request(JNIEnv*, jclass, jint surface, jint opening, jint action, jint value) {
+    if (surface < 0 || surface >= CompanionRequest::Surfaces) return;
     SDL_Event event{};
     event.type = SDL_USEREVENT;
-    event.user.code = BattleRequest;
+    event.user.code = request_codes[surface];
     event.user.windowID = static_cast<Uint32>(opening);
     event.user.data1 = reinterpret_cast<void*>(static_cast<std::intptr_t>(action));
     event.user.data2 = reinterpret_cast<void*>(static_cast<std::intptr_t>(value));
     SDL_PushEvent(&event);
 }
 
-static CompanionBattleRequest pending_battle;
-static Uint32 battle_timestamp;
+static CompanionRequest pending_requests[CompanionRequest::Surfaces];
+static Uint32 request_timestamps[CompanionRequest::Surfaces];
 static int battle_back;
 static Uint32 battle_back_since; // when the opening battle_back names became Back's
 static bool battle_back_closed;  // the last opening Back could take has closed:
 static Uint32 battle_back_from, battle_back_until; // it took Back between these times
-bool android_read_battle_event(const SDL_Event& event) {
-    if (event.type != SDL_USEREVENT || event.user.code != BattleRequest) return false;
-    pending_battle = {static_cast<int>(event.user.windowID),
-                      static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data1)),
-                      static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data2))};
-    battle_timestamp = event.user.timestamp;
+bool android_read_request_event(const SDL_Event& event) {
+    if (event.type != SDL_USEREVENT) return false;
+    const auto code = std::find(std::begin(request_codes), std::end(request_codes), event.user.code);
+    if (code == std::end(request_codes)) return false;
+    const auto surface = code - std::begin(request_codes);
+    pending_requests[surface] = {static_cast<int>(event.user.windowID),
+                                 static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data1)),
+                                 static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data2))};
+    request_timestamps[surface] = event.user.timestamp;
     return true;
 }
 
-CompanionBattleRequest android_peek_battle_request() {
-    if (pending_battle.opening && SDL_GetTicks() - battle_timestamp >= 250) pending_battle = {};
-    return pending_battle;
+CompanionRequest android_peek_request(CompanionRequest::Surface surface) {
+    auto& pending = pending_requests[surface];
+    if (pending.opening && SDL_GetTicks() - request_timestamps[surface] >= 250) pending = {};
+    return pending;
 }
 
-CompanionBattleRequest android_take_battle_request() {
-    const auto request = android_peek_battle_request();
-    pending_battle = {};
+CompanionRequest android_take_request(CompanionRequest::Surface surface) {
+    const auto request = android_peek_request(surface);
+    pending_requests[surface] = {};
     return request;
+}
+
+void android_set_host_input(bool owned) {
+    static int told = -1;
+    if (told == int(owned)) return;
+    if (owned) android_drop_companion_input();
+    if (companion_call("setHostOwnsInput", "(Z)V", [&](JNIEnv* env, jobject activity, jmethodID method) {
+            env->CallVoidMethod(activity, method, static_cast<jboolean>(owned));
+        }))
+        told = owned;
 }
 
 void android_set_battle_back(int opening) {
@@ -559,8 +558,8 @@ std::uint16_t android_battle_keys(std::uint16_t keys) {
 
 std::uint16_t android_player_keys() { return player_keys; }
 
-void android_drop_battle_input() {
-    pending_battle = {};
+void android_drop_companion_input() {
+    for (auto& pending : pending_requests) pending = {};
     held_battle_key = 0;
 }
 
@@ -612,8 +611,7 @@ bool android_read_view_event(const SDL_Event& event) {
     if (!attached) {
         // A tap must not outlive the controls it was made on.
         pending_party = {};
-        pending_map = {};
-        android_drop_battle_input();
+        android_drop_companion_input();
         battle_back = 0;
     }
     return true;
@@ -688,8 +686,8 @@ bool android_companion_back(std::uint32_t timestamp) {
             handled = env->CallBooleanMethod(activity, method);
         });
     if (!handled && battle_back && static_cast<Sint32>(timestamp - battle_back_since) >= 0) {
-        pending_battle = {battle_back, CompanionBattleRequest::Back, 0};
-        battle_timestamp = timestamp;
+        pending_requests[CompanionRequest::Battle] = {battle_back, CompanionRequest::Back, 0};
+        request_timestamps[CompanionRequest::Battle] = timestamp;
         handled = true;
     } else if (!handled && battle_back_closed && static_cast<Sint32>(timestamp - battle_back_from) >= 0 &&
                static_cast<Sint32>(timestamp - battle_back_until) <= 0) {

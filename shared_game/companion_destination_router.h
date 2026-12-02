@@ -100,8 +100,12 @@ struct DestinationRouter {
     }
     bool service() const { return target >= MapGuide::Sanctum && target <= MapGuide::TownGate; }
     std::string label(int action) const {
+        // Outside the town its gate stands for the town itself, unless the town is a place of its own.
+        if (action == MapGuide::TownGate && std::none_of(places.begin(), places.end(), [&](const auto& p) {
+                return p.name == town_name; }))
+            return town_name;
         if (action >= MapGuide::Sanctum && action <= MapGuide::TownGate)
-            return town_name + " · " + gbarecomp::ui_text(MapGuide::services[action - MapGuide::Sanctum]);
+            return town_name + " " + gbarecomp::ui_text(MapGuide::services[action - MapGuide::Sanctum]);
         const auto* p = place(action);
         if (p) return p->name;
         if (action == target && !target_name.empty()) return target_name;
@@ -229,23 +233,33 @@ struct DestinationRouter {
     void choices(MapPins& pins, bool in_town) const {
         auto& menu = pins.menu;
         menu.caption = gbarecomp::ui_text("Destinations");
+        if (target) menu.step = label(target);
         menu.add(MapGuide::Close, gbarecomp::ui_text("Back"));
         auto row = [&](int action, std::string name) {
             if (action == target) name.insert(0, "✓ ");
             menu.add(action, std::move(name));
         };
-        for (int action = MapGuide::Sanctum; action <= MapGuide::TownGate; ++action)
-            row(action, in_town ? gbarecomp::ui_text(MapGuide::services[action - MapGuide::Sanctum]) : label(action));
+        // Service rows only inside the surveyed town, so none routes to another town (W6, until T7).
+        for (int action = MapGuide::Sanctum; in_town && action <= MapGuide::TownGate; ++action)
+            row(action, gbarecomp::ui_text(MapGuide::services[action - MapGuide::Sanctum]));
+        // Elsewhere the town is one place among the rest, by name, unless a world place already names it.
+        bool town_row = !in_town && !town_name.empty() &&
+            std::none_of(places.begin(), places.end(), [&](const auto& p) { return p.name == town_name; });
         for (std::size_t i = 0; i < places.size();) {
+            if (town_row && town_name < places[i].name) {
+                row(MapGuide::TownGate, town_name);
+                town_row = false;
+            }
             std::size_t end = i + 1;
             while (end < places.size() && places[end].name == places[i].name) ++end;
             for (std::size_t j = i; j < end; ++j) {
                 auto name = places[j].name;
-                if (end - i > 1) name += " · " + std::to_string(j - i + 1) + "/" + std::to_string(end - i);
+                if (end - i > 1) name += " " + std::to_string(j - i + 1) + "/" + std::to_string(end - i);
                 row(places[j].action, std::move(name));
             }
             i = end;
         }
+        if (town_row) row(MapGuide::TownGate, town_name);
     }
 
     static unsigned puzzle_exit(const Game& game, unsigned room, int exit = -1) {
@@ -471,11 +485,11 @@ struct DestinationRouter {
                 via_exit = road.start_door;
             }
         }
-        pins.menu.caption = label(target) + " · ";
+        pins.menu.step = label(target);
         const auto it = onward();
         if (it != choices.end()) {
             const auto& step = *it->first;
-            pins.menu.caption += gbarecomp::ui_text(step.cue);
+            pins.menu.caption = gbarecomp::ui_text(step.cue);
             append_walk_point(pins.menu.walk, chamber.chart_point(party, image));
             for (auto pt : step.path) append_walk_point(pins.menu.walk, chamber.chart_point(pt, image));
             auto aim = std::find_if(step.path.begin(), step.path.end(), [&](Point at) {
@@ -483,7 +497,7 @@ struct DestinationRouter {
             });
             if (step.helm.x >= 0) bearing(party, step.helm, pins);
             else if (aim != step.path.end()) bearing(party, *aim, pins);
-        } else pins.menu.caption += gbarecomp::ui_text(road.side && !road.finished ? "Finding route…" : "Explore this floor");
+        } else pins.menu.caption = gbarecomp::ui_text(road.side && !road.finished ? "Finding route…" : "Explore this floor");
         pins.menu.add(MapGuide::Stop, gbarecomp::ui_text("End route"));
         button(pins);
     }
@@ -496,7 +510,8 @@ struct DestinationRouter {
         locate(key, false);
 
         if (p && (p->landing == key || (p->named_area && p->name == area))) {
-            pins.menu.caption = "✓ " + area;
+            pins.menu.step = area;
+            pins.menu.bearing = CompanionMapMenu::Arrived;
             pins.menu.add(MapGuide::Stop, gbarecomp::ui_text("End route"));
         } else if ((p || service()) && channels.contains(key) && game.ship_flag && bus.read16(game.ship_flag)) {
             guide_channel(bus, game, key, actor_position(bus, actor, false), chamber, image, pins);
@@ -504,7 +519,12 @@ struct DestinationRouter {
         } else if ((service() || p) && game.town.contains(key)) {
             MapGuide::town_route(town, service() ? target : int(MapGuide::TownGate), game, key, field, slot,
                                  actor_position(bus, actor, true), chamber, image, doors, pins);
-            if (!service()) pins.menu.caption = "→ " + p->name + " · " + gbarecomp::ui_text("Town gate");
+            if (!service()) {
+                pins.menu.step = p->name;
+                // The gate is on the way: no arrival mark beside the place beyond it.
+                if (pins.menu.bearing == CompanionMapMenu::Arrived) pins.menu.bearing = -1;
+                pins.menu.caption = gbarecomp::ui_text("Town gate");
+            }
         } else {
             const unsigned room = unsigned(key) >> 16;
             const auto crossing = std::find_if(game.puzzles.begin(), game.puzzles.end(),
@@ -521,7 +541,8 @@ struct DestinationRouter {
                         std::int16_t(bus.read16(actor + 14)), game.door_grid, doors, chamber};
                     const auto hint = crossing->hint(state);
                     if (hint.action) {
-                        pins.menu.caption = label(target) + " · " + gbarecomp::ui_text(hint.action);
+                        pins.menu.step = label(target);
+                        pins.menu.caption = gbarecomp::ui_text(hint.action);
                         for (auto pt : hint.walk) append_walk_point(pins.menu.walk, chamber.chart_point(pt, image));
                         append_walk_point(pins.menu.walk, chamber.chart_point(hint.landmark, image));
                         pins.menu.add(MapGuide::Stop, gbarecomp::ui_text("End route"));
@@ -585,17 +606,17 @@ struct DestinationRouter {
             });
             MapGuide::doorway_step(service() || p ? next_door : -1, doors, label(target), pins, puzzle);
             if (next_door < 0 && (service() || p)) {
-                if (!queue.empty() || (road.side && !road.finished)) pins.menu.caption = label(target) + " · " + gbarecomp::ui_text("Finding doorways…");
+                if (!queue.empty() || (road.side && !road.finished)) pins.menu.caption = gbarecomp::ui_text("Finding doorways…");
                 else if (explore_floor || reachable.size() < doors.size())
-                    pins.menu.caption = label(target) + " · " + gbarecomp::ui_text("Explore this floor");
+                    pins.menu.caption = gbarecomp::ui_text("Explore this floor");
             }
         }
         button(pins);
     }
 
+    // The caption line draws the bearing as a mark: eighths of a turn clockwise from east.
     static void bearing(Point party, Point toward, MapPins& pins) {
-        static constexpr const char* bearings[] = {"→ ", "↘ ", "↓ ", "↙ ", "← ", "↖ ", "↑ ", "↗ "};
-        pins.menu.caption.insert(0, bearings[WorldMovement::octant(party, toward)]);
+        pins.menu.bearing = WorldMovement::octant(party, toward);
     }
 
     void world(gba::GbaBus& bus, const Game& game, Point fixed, int heading, MapPins& pins) {
@@ -634,17 +655,46 @@ struct DestinationRouter {
         // Its existing town gate serves both the place and its services.
         const bool town_goal = service() || (selected && selected->trigger.x < 0 &&
             selected->named_area && selected->name == town_name);
-        if (nearby(game.town_trigger) || town_goal) pin(game.town_trigger, town_goal ? target : int(MapGuide::Inn));
+        // The gate pin stands for the town's own place when it has one (as the picker does), else for TownGate;
+        // a town place with a walk-on cell is pinned there below.
+        const auto town_place = std::find_if(places.begin(), places.end(), [&](const auto& p) { return p.name == town_name; });
+        const bool own_pin = town_place != places.end() && town_place->trigger.x >= 0;
+        if (town_goal || (nearby(game.town_trigger) && !own_pin))
+            pin(game.town_trigger, town_goal ? target : town_place != places.end() ? town_place->action : int(MapGuide::TownGate));
         for (const auto& p : places) {
             if (p.surveyed.empty() && p.trigger.x >= 0 && (nearby(p.trigger) || target == p.action))
                 pin(p.trigger, p.action);
         }
+        // Letter the entrances in place order, which stays put as pins come and go.
+        auto rank = [&](int action) {
+            const bool town = action >= MapGuide::Sanctum && action <= MapGuide::TownGate;
+            for (std::size_t i = 0; i < places.size(); ++i)
+                if (town ? places[i].name == town_name : places[i].action == action) return int(i);
+            return int(places.size());
+        };
+        std::vector<std::size_t> order(pins.labels.size());
+        for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
+        std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+            return rank(pins.markers[4 * a + 3]) < rank(pins.markers[4 * b + 3]);
+        });
+        MapPins sorted;
+        for (auto i : order) {
+            sorted.markers.insert(sorted.markers.end(), pins.markers.begin() + 4 * i, pins.markers.begin() + 4 * i + 4);
+            sorted.labels.push_back(std::move(pins.labels[i]));
+        }
+        pins.markers = std::move(sorted.markers);
+        pins.labels = std::move(sorted.labels);
         if (!target) { button(pins); return; }
         const Point end = town_goal ? game.town_trigger : selected ? selected->trigger : Point{};
         Point toward;
         pins.menu.add(MapGuide::Stop, gbarecomp::ui_text("End route"));
         button(pins);
-        pins.menu.caption = label(target);
+        pins.menu.step = label(target);
+        // The hint beside the chart: one line for each cue.
+        auto cue_line = [&](const char* line) {
+            if (!pins.menu.caption.empty()) pins.menu.caption += "\n";
+            pins.menu.caption += gbarecomp::ui_text(line);
+        };
         auto add = [&](Point at) {
             if (toward.x < 0 && std::max(std::abs(at.x - party.x), std::abs(at.y - party.y)) > 5) toward = at;
             append_walk_point(pins.menu.walk, game.project(at.x, at.y));
@@ -676,8 +726,7 @@ struct DestinationRouter {
                     const bool turn = !ready && game.can_board(bus, saved, fixed, WorldMovement::octant(party, hull) * 0x2000);
                     add(hull);
                     if (ready || turn || toward.x < 0) toward = hull;
-                    pins.menu.caption += " · " + std::string(gbarecomp::ui_text(ready ? "Press A to board" :
-                        turn ? "Face the ship" : "Walk to the ship"));
+                    cue_line(ready ? "Press A to board" : turn ? "Face the ship" : "Walk to the ship");
                 }
                 if (sailing && next) {
                     const Point stop = leg.path.back();
@@ -702,10 +751,10 @@ struct DestinationRouter {
                         cue = ready ? "Press A to land" : turn ? "Face the marked shore" : "Sail to the marked shore";
                     }
                     if (toward.x < 0) toward = stop;
-                    pins.menu.caption += " · " + std::string(gbarecomp::ui_text(cue));
+                    cue_line(cue);
                 }
                 if (sailing && !next && road.through < 0)
-                    pins.menu.caption += " · " + std::string(gbarecomp::ui_text("Sail into the marked entrance"));
+                    cue_line("Sail into the marked entrance");
                 if (!next && road.through >= 0) {
                     const auto via = std::find_if(places.begin(), places.end(), [&](const auto& p) {
                         return p.landing == road.through;
@@ -721,7 +770,8 @@ struct DestinationRouter {
                             if (entrance == gbarecomp::ui_text("Unexplored"))
                                 entrance = i < 26 ? std::string(1, char('A' + i)) : std::to_string(i + 1);
                         }
-                        pins.menu.caption += " · " + std::string(gbarecomp::ui_text(road.explore ? "Explore" : "Via")) + " " + entrance;
+                        cue_line(road.explore ? "Explore" : "Via");
+                        pins.menu.caption += " " + entrance;
                         const Point gate = sailing ? leg.path.back() : via->trigger;
                         add(gate);
                         if (toward.x < 0) toward = gate;
@@ -730,9 +780,8 @@ struct DestinationRouter {
             }
         }
         if (pins.menu.walk.empty()) {
-            pins.menu.caption += " · ";
             const bool searching = road.side && !road.finished;
-            pins.menu.caption += gbarecomp::ui_text(terrain && searching ? "Finding route…" : terrain && sailing ? "No reachable landing" : "Map unavailable");
+            cue_line(terrain && searching ? "Finding route…" : terrain && sailing ? "No reachable landing" : "Map unavailable");
             return;
         }
         if (toward.x < 0) toward = end;

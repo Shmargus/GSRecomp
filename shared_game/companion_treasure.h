@@ -74,7 +74,7 @@ inline bool publish(bool located, int location, std::span<const companion_map::R
     for (const auto& row : ordered) {
         if (rooms.size() > 1 && row.picture >= 0 && row.picture != previous_room) {
             std::string heading;
-            if (row.junction) heading = tracker_text::format("%s %d · ", gbarecomp::ui_text("Junction"), row.junction);
+            if (row.junction) heading = tracker_text::format("%s %d, ", gbarecomp::ui_text("Junction"), row.junction);
             labels.push_back(heading + tracker_text::format("%s %d", gbarecomp::ui_text("Doorways left"), row.distance));
             keys.push_back(0);
             previous_room = row.picture;

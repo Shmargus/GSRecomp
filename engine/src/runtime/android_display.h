@@ -84,7 +84,11 @@ bool android_set_party(int field, const CompanionShopInventory& inventory, const
 void android_set_djinn_preview(int field, int ticket, const std::vector<std::string>& changes);
 // The Map header offers destination pickers or ends guidance. A picker sends Back followed by its rows.
 struct CompanionMapMenu {
-    std::string caption;
+    std::string caption; // the hint beside the chart: a picker's title, progress or the next action
+    std::string step;    // the route's destination or current step, on the caption line
+    // Toward the next step in eighths of a turn clockwise from east, Arrived, or -1 for none.
+    enum { Arrived = 8 };
+    int bearing = -1;
     std::vector<int> actions;
     std::vector<std::string> labels;
     // Each chest or exit action after Back carries its chamber picture index,
@@ -99,7 +103,8 @@ struct CompanionMapMenu {
         labels.push_back(std::move(label));
     }
 };
-bool android_set_map(const char* area, int location, int x, int y, int facing, int width, int height,
+// `snapshot` names this Map for the requests made on it.
+bool android_set_map(const char* area, int location, int snapshot, int x, int y, int facing, int width, int height,
                      const std::uint16_t* pixels, const std::vector<int>& markers,
                      const std::vector<std::string>& marker_labels, const CompanionMapMenu& menu,
                      const std::vector<std::uint16_t>* junction_pictures);
@@ -123,8 +128,12 @@ struct CompanionPartyRequest {
     int offered = -1, returned = -1, ticket = 0;
     bool confirm = false;
 };
-// A touch on a battle opening (companion_battle_opening.h).
-struct CompanionBattleRequest {
+// A touch on a companion surface, made on the snapshot `opening` names (zero is none).
+// Battle: a battle opening (companion_battle_opening.h), an action below and its value.
+// Map: the Map snapshot sent with android_set_map, the route as action (zero returns
+// to the party) and the published location as value.
+struct CompanionRequest {
+    enum Surface { Battle, Map, Surfaces };
     enum {
         Aim = 1,  // move the cursor to value, a row or a unit ID
         Accept,   // move the cursor to the row and press A
@@ -134,16 +143,17 @@ struct CompanionBattleRequest {
     };
     int opening = 0, action = 0, value = 0;
 };
-struct CompanionMapRequest { int location = 0, route = -1; }; // route zero returns to the party
 bool android_read_djinn_event(const SDL_Event& event);
 int android_take_djinn_show_all();
 bool android_read_map_event(const SDL_Event& event);
-CompanionMapRequest android_take_map_request();
 bool android_read_party_event(const SDL_Event& event);
 CompanionPartyRequest android_take_party_request();
-bool android_read_battle_event(const SDL_Event& event);
-CompanionBattleRequest android_peek_battle_request();
-CompanionBattleRequest android_take_battle_request();
+bool android_read_request_event(const SDL_Event& event);
+// The surface's request, or none once it is 250 ms old.
+CompanionRequest android_peek_request(CompanionRequest::Surface surface);
+CompanionRequest android_take_request(CompanionRequest::Surface surface);
+// The quit prompt or the Settings menu owns input. Java hears each change.
+void android_set_host_input(bool owned);
 // The opening that Android Back steps out of, or zero.
 void android_set_battle_back(int opening);
 // The key pressed for a touch. Hold 0 to let it up. Returns the key held before.
@@ -155,7 +165,8 @@ bool android_battle_key_expired();
 // Adds the held key to the player's keys (KEYINPUT bits, zero is pressed).
 std::uint16_t android_battle_keys(std::uint16_t keys);
 std::uint16_t android_player_keys();
-void android_drop_battle_input();
+// Drops every surface's request and the held key.
+void android_drop_companion_input();
 
 bool android_take_audio_event(const SDL_Event& event, int& volume, bool& mute);
 bool android_set_companion_audio(int volume, bool mute, int max_volume);

@@ -74,10 +74,10 @@ inline void wait(Kind kind, std::uint32_t slot, std::uint32_t caller, bool back,
 }
 
 // The touch on this opening, left in place until it is answered.
-inline CompanionBattleRequest pending() {
-    const auto request = android_peek_battle_request();
+inline CompanionRequest pending() {
+    const auto request = android_peek_request(CompanionRequest::Battle);
     if (request.opening && request.opening != current.id) {
-        android_take_battle_request();
+        android_take_request(CompanionRequest::Battle);
         return {};
     }
     return request;
@@ -134,10 +134,10 @@ inline void end() {
     if (android_held_battle_key() && held_for != current.id) release();
     const auto request = pending();
     if (current.waiting) {
-        if (request.action == CompanionBattleRequest::Back && (!current.back || press(kB)))
-            android_take_battle_request();
-        if (request.action == CompanionBattleRequest::Continue && (current.kind != Kind::Message || press(kA)))
-            android_take_battle_request();
+        if (request.action == CompanionRequest::Back && (!current.back || press(kB)))
+            android_take_request(CompanionRequest::Battle);
+        if (request.action == CompanionRequest::Continue && (current.kind != Kind::Message || press(kA)))
+            android_take_request(CompanionRequest::Battle);
     }
     // Back answers a picker only from the companion.
     android_set_battle_back(current.back && android_companion_view() ? current.id : 0);

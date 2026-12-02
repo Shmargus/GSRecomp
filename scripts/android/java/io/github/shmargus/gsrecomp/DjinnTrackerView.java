@@ -160,9 +160,9 @@ final class DjinnTrackerView extends LinearLayout {
         }
         data = next;
         selected = slot;
-        revealClue |= moved || !data.details[slot].contentEquals(name.getText())
+        revealClue |= moved || !CompanionSkin.shown(data.details[slot]).contentEquals(name.getText())
                 || !data.locations[slot].contentEquals(location.getText());
-        skin.text(name, data.details[slot], true);
+        skin.row(name, data.details[slot], true);
         skin.text(location, data.locations[slot], false);
         if (rebuild) buildChoices();
         else renderChoices(moved);
@@ -181,7 +181,7 @@ final class DjinnTrackerView extends LinearLayout {
             TextView button = (TextView)entries.getChildAt(i);
             button.setContentDescription((i + 1) + ". " + data.details[slot]);
             button.setSelected(slot == selected);
-            skin.text(button, data.choices[slot], slot == selected);
+            skin.row(button, data.choices[slot], slot == selected);
         }
         if (!reveal) return;
         TextView chosen = (TextView)entries.getChildAt(selected % data.perElement);

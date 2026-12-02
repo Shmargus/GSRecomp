@@ -178,7 +178,7 @@ final class CompanionBattlePanel extends LinearLayout {
     private TextView[][] rowTexts = {};
     private int[] rowInks = {};
     private int revealed = -1;
-    // The gesture in progress. Its requests carry the opening seen at its start.
+    // The panel's own gesture, which answers a message. Its request carries the opening seen at its start.
     private int seen, rowSeen;
     private boolean alive, fingerDown;
     private float downX, downY;
@@ -1093,44 +1093,9 @@ final class CompanionBattlePanel extends LinearLayout {
         view.setImageDrawable(next);
     }
 
-    private interface Area { boolean holds(float x, float y); }
-
-    private static boolean inside(View view, float x, float y) {
-        return x >= 0 && y >= 0 && x < view.getWidth() && y < view.getHeight();
-    }
-
-    // Android batches samples into one event: each of them, history first, stays in the area.
-    private static boolean stays(MotionEvent e, Area area) {
-        for (int i = 0; i < e.getHistorySize(); i++)
-            if (!area.holds(e.getHistoricalX(i), e.getHistoricalY(i))) return false;
-        return area.holds(e.getX(), e.getY());
-    }
-
     // Nothing more is sent once the finger leaves the view or a second one lands.
     private void touch(View view, IntConsumer down, IntConsumer up) {
-        view.setFocusable(false);
-        view.setOnClickListener(v -> { // a screen reader's click
-            if (now.opening() != 0) up.accept(now.opening());
-        });
-        view.setOnTouchListener((v, e) -> {
-            int action = e.getActionMasked();
-            if (action == MotionEvent.ACTION_DOWN) {
-                seen = now.opening();
-                alive = seen != 0;
-                v.setPressed(alive);
-                if (alive && down != null) down.accept(seen);
-            } else if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP) {
-                if (!stays(e, (x, y) -> inside(v, x, y))) alive = false;
-                if (action == MotionEvent.ACTION_UP) {
-                    if (alive) up.accept(seen);
-                    alive = false;
-                }
-            } else {
-                alive = false;
-            }
-            if (!alive) v.setPressed(false);
-            return true;
-        });
+        CompanionTouch.press(view, () -> now.opening(), down, up, null);
     }
 
     // A row under a finger is not scrolled to.
@@ -1157,7 +1122,8 @@ final class CompanionBattlePanel extends LinearLayout {
         } else if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP) {
             // A drag is not a tap: it never answers the message.
             int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
-            if (!stays(e, (x, y) -> Math.abs(x - downX) <= slop && Math.abs(y - downY) <= slop && inside(this, x, y)))
+            if (!CompanionTouch.stays(e, (x, y) -> Math.abs(x - downX) <= slop && Math.abs(y - downY) <= slop &&
+                    CompanionTouch.inside(this, x, y)))
                 alive = false;
             if (action == MotionEvent.ACTION_UP) {
                 if (alive) CompanionView.requestBattle(seen, CompanionView.BATTLE_CONTINUE, 0);

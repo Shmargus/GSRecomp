@@ -613,6 +613,8 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Climb the western ivy and take the western stairs", "Monte par le lierre à l’ouest et prends les marches ouest"},
     {"Next doorway", "Prochain passage"},
     {"No crossed route", "Aucun passage connu"},
+    {"No destination for this doorway", "Aucune destination pour ce passage"},
+    {"No chart of the next room", "Pas de carte de la salle suivante"},
     {"Map unavailable", "Carte indisponible"},
     {"Crossed", "Traversé"},
     {"Unexplored", "Inexploré"},

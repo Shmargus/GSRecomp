@@ -26,17 +26,17 @@ final class CompanionView extends LinearLayout {
     private CompanionSkin skin;
     private int densityDpi;
     private final TextView[] tabs = new TextView[Tab.values().length];
-    private final CompanionMapView.Viewport viewport;
+    private final CompanionMapPanel.Viewport viewport;
     private CompanionPartyView party;
     private CompanionSettingsView settings;
-    private CompanionMapView exploration;
+    private CompanionMapPanel exploration;
     private final Runnable showTabs;
     private HorizontalScrollView strip;
     private CompanionBattlePanel battle;
     private boolean inBattle;
     private CompanionJournalView journal;
 
-    CompanionView(Context context, CompanionMapView.Viewport viewport, Consumer<Tab> tab, IntConsumer member, IntConsumer slot,
+    CompanionView(Context context, CompanionMapPanel.Viewport viewport, Consumer<Tab> tab, IntConsumer member, IntConsumer slot,
                   Consumer<CompanionJournalView.Page> journalPage, Consumer<CompanionSettingsView.Page> page,
                   Runnable chooseScreen, Runnable showTabs, Consumer<CompanionView> restore) {
         super(context);
@@ -82,7 +82,7 @@ final class CompanionView extends LinearLayout {
             row.addView(button);
             button.setOnClickListener(v -> selectTab.accept(tab));
         }
-        exploration = new CompanionMapView(c, skin, viewport);
+        exploration = new CompanionMapPanel(c, skin, viewport, selectTab);
         addView(exploration, -1, -1);
         battle = new CompanionBattlePanel(c, skin, showTabs);
         addView(battle, -1, -1);
@@ -107,21 +107,32 @@ final class CompanionView extends LinearLayout {
                 new Rect(0, 0, active.getWidth(), active.getHeight()), true));
         if (selected != Tab.Map || inBattle) exploration.clearSelection();
         exploration.setVisibility(selected == Tab.Map && !inBattle ? VISIBLE : GONE);
-        // The battle panel takes the whole pane.
-        boolean panel = selected == Tab.Map && inBattle;
+        // The battle and Map panels take the whole pane, with their own way to the other tabs.
+        boolean panel = selected == Tab.Map;
         int inset = panel ? 0 : CompanionSkin.dp(getContext(), 12);
         setPadding(inset, inset, inset, inset);
         strip.setVisibility(panel ? GONE : VISIBLE);
-        battle.setVisibility(panel ? VISIBLE : GONE);
+        battle.setVisibility(panel && inBattle ? VISIBLE : GONE);
         party.setVisibility(selected == Tab.Party ? VISIBLE : GONE);
         if (selected == Tab.Journal && journal.getVisibility() != VISIBLE) journal.revealTreasure();
         journal.setVisibility(selected == Tab.Journal ? VISIBLE : GONE);
         settings.setVisibility(selected == Tab.Settings ? VISIBLE : GONE);
     }
 
-    // Actions from CompanionBattleRequest in android_display.h.
+    // Surfaces and battle actions from CompanionRequest in android_display.h.
+    static final int SURFACE_BATTLE = 0, SURFACE_MAP = 1;
     static final int BATTLE_AIM = 1, BATTLE_ACCEPT = 2, BATTLE_TAP = 3, BATTLE_BACK = 4, BATTLE_CONTINUE = 5;
-    static native void requestBattle(int opening, int action, int value);
+    static native void request(int surface, int opening, int action, int value);
+    static void requestBattle(int opening, int action, int value) { request(SURFACE_BATTLE, opening, action, value); }
+    // The Map snapshot on screen, which Map and Journal requests name. Written on the UI thread.
+    static int mapSnapshot;
+    static void requestMap(int location, int route) { request(SURFACE_MAP, mapSnapshot, route, location); }
+    static void requestMap(int snapshot, int location, int route) { request(SURFACE_MAP, snapshot, route, location); }
+
+    // The quit prompt or the Settings menu took the controller.
+    void endMapBrowsing() {
+        if (exploration != null) exploration.clearSelection();
+    }
 
     void battlePanel(CompanionBattlePanel.State state, Tab selected) {
         boolean was = inBattle;
@@ -165,12 +176,16 @@ final class CompanionView extends LinearLayout {
         return exploration != null && exploration.isShown() && exploration.controllerKey(key);
     }
 
+    boolean mapBrowsing() {
+        return exploration != null && exploration.isShown() && exploration.browsing();
+    }
+
     boolean mapMotion(MotionEvent event) {
         return exploration != null && exploration.isShown() && exploration.controllerMotion(event);
     }
 
     void map(String name, int location, Bitmap art, int x, int y, int facing, int[] pins, String[] labels,
-             CompanionMapView.JunctionMenu junctions) {
+             CompanionMapPanel.Menu junctions) {
         if (exploration != null) exploration.show(name, location, art, x, y, facing, pins, labels, junctions);
     }
 

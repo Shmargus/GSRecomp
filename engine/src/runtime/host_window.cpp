@@ -3652,7 +3652,7 @@ HostWindow::Events HostWindow::pump() {
             SDL_GetWindowSize(b->window, &w, &h);
             touch_controls_menu_gesture(e.tfinger, w, h, quit_modal || config_ui_visible());
         }
-        if (android_read_party_event(e) || android_read_battle_event(e) || android_read_map_event(e) || android_read_djinn_event(e)) {
+        if (android_read_party_event(e) || android_read_request_event(e) || android_read_map_event(e) || android_read_djinn_event(e)) {
             finish_event();
             continue;
         }
@@ -3991,14 +3991,15 @@ HostWindow::Events HostWindow::pump() {
         keys = 0x03FFu;
 #ifdef __ANDROID__
         android_take_party_request();
-        android_drop_battle_input();
+        android_drop_companion_input();
 #endif
     } else {
         keys |= b->menu_held_keys;
     }
     ev.keyinput = keys;
 #ifdef __ANDROID__
-    if (ev.load_slot) android_drop_battle_input(); // made in the game being replaced
+    android_set_host_input(quit_owns_input || menu_was_visible || config_ui_visible() || extra_wants_keyboard);
+    if (ev.load_slot) android_drop_companion_input(); // made in the game being replaced
     ev.keyinput = keys = android_battle_keys(keys);
     if (b->trace_controller && b->traced_keyinput != keys) {
         b->traced_keyinput = keys;

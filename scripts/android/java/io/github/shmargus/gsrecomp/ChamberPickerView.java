@@ -20,6 +20,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.function.Consumer;
 
 // One visited chamber in the chest or exit picker. Each destination is a button
 // over its chart position so touch, controller focus and accessibility agree.
@@ -60,6 +61,8 @@ final class ChamberPickerView extends LinearLayout {
         focus.setVisibility(GONE);
         caption.addView(focus);
         addView(caption);
+        // A second finger reaches the held row and cancels it, as everywhere on the panel.
+        for (ViewGroup group : new ViewGroup[]{this, picture, caption}) group.setMotionEventSplittingEnabled(false);
     }
 
     @Override protected void onMeasure(int w, int h) {
@@ -76,13 +79,16 @@ final class ChamberPickerView extends LinearLayout {
         super.onMeasure(w, h);
     }
 
-    View addDestination(int x, int y, int ordinal, boolean current, String label, OnClickListener choose) {
-        String destination = current ? "→ " + label : label;
+    View addDestination(int x, int y, int ordinal, boolean current, String label, Consumer<View> bind) {
+        String destination = label;
+        int ink = current ? CompanionSkin.YELLOW : CompanionSkin.WHITE; // the route's current destination
         // Chest names can include the reward. Keep them visible and selectable beside the numbered pins.
         TextView chestLabel = chests ? skin.label(getContext(), 16, true) : null;
+        String said = current ? "→ " + label : label; // the current destination, as its yellow ink shows it
         if (chestLabel != null) {
-            skin.text(chestLabel, destination, false);
-            chestLabel.setOnClickListener(choose);
+            skin.text(chestLabel, destination, ink);
+            chestLabel.setContentDescription(said);
+            bind.accept(chestLabel); // the name beside the picture chooses as its pin does
             caption.addView(chestLabel);
             chestLabels.add(chestLabel);
         }
@@ -91,13 +97,13 @@ final class ChamberPickerView extends LinearLayout {
                 if (selected == isSelected()) return;
                 super.setSelected(selected);
                 if (chestLabel != null) {
-                    skin.text(chestLabel, destination, selected);
+                    skin.text(chestLabel, destination, selected ? CompanionSkin.GOLDEN : ink);
                     return;
                 }
                 if (current) skin.text(heading, selected ? name : name + "\n" + destination, false);
                 if (selected) {
                     focusedPin = this;
-                    skin.text(focus, picture.getChildCount() > 1 ? "◀ " + label + " ▶" : label, true);
+                    skin.text(focus, label, true);
                     focus.setVisibility(VISIBLE);
                 } else if (focusedPin == this) {
                     focusedPin = null;
@@ -106,17 +112,17 @@ final class ChamberPickerView extends LinearLayout {
             }
         };
         String tag = chests ? Integer.toString(Math.max(1, ordinal)) : ordinal > 26 ? Integer.toString(ordinal) :
-                ordinal > 0 ? Character.toString((char) ('A' + ordinal - 1)) : "◆";
-        button.setText(tag);
+                ordinal > 0 ? Character.toString((char) ('A' + ordinal - 1)) : "1";
+        button.setTextSize(14);
+        skin.text(button, tag, false);
         if (current && !chests) skin.text(heading, name + "\n" + destination, false);
-        button.setContentDescription(name + ", " + destination);
+        button.setContentDescription(name + ", " + said);
         button.setFocusable(false);
         button.setStateListAnimator(null);
         button.setPadding(0, 0, 0, 0);
         button.setMinWidth(0);
         button.setMinHeight(0);
         button.setGravity(Gravity.CENTER);
-        button.setTextSize(14);
         button.setTextColor(new ColorStateList(new int[][]{{android.R.attr.state_selected}, {}},
                 new int[]{0xff281b0c, 0xffffffff}));
         StateListDrawable marker = new StateListDrawable();
@@ -124,7 +130,7 @@ final class ChamberPickerView extends LinearLayout {
         marker.addState(new int[]{android.R.attr.state_pressed}, badge(0xff47788b, 0xffffffff));
         marker.addState(new int[]{}, badge(0xff102632, current ? 0xffffbf47 : 0xff83d9f3));
         button.setBackground(marker);
-        button.setOnClickListener(choose);
+        bind.accept(button);
         button.setTag(new Point(x, y));
         picture.addView(button);
         return button;

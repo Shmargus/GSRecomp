@@ -167,12 +167,12 @@ inline void target_frame() {
         open.aimed = opening::kNoAim;
     }
     const auto request = opening::pending();
-    const bool tap = request.action == CompanionBattleRequest::Tap;
-    const bool asked = tap || request.action == CompanionBattleRequest::Aim;
+    const bool tap = request.action == CompanionRequest::Tap;
+    const bool asked = tap || request.action == CompanionRequest::Aim;
     if (range == 0xff) {
         if (tap && open.aimed == opening::kWholeGroup && !opening::press(opening::kA)) return;
         if (tap) open.aimed = opening::kWholeGroup;
-        if (asked) android_take_battle_request();
+        if (asked) android_take_request(CompanionRequest::Battle);
         return;
     }
     if (!asked) return;
@@ -190,7 +190,7 @@ inline void target_frame() {
         }
         open.cursor = open.aimed = request.value;
     }
-    android_take_battle_request();
+    android_take_request(CompanionRequest::Battle);
 }
 
 // The frame hook of both games. `held_word` is the game's held-key word.

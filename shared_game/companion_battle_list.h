@@ -176,17 +176,17 @@ inline int select_row(Layout layout, const List& list, unsigned page, unsigned r
     current.opening = opening::current.id;
     current.cursor = list.count ? static_cast<int>(page + row) : -1;
     const auto request = opening::pending();
-    if (request.action != CompanionBattleRequest::Aim && request.action != CompanionBattleRequest::Accept) return -1;
+    if (request.action != CompanionRequest::Aim && request.action != CompanionRequest::Accept) return -1;
     const bool listed = static_cast<unsigned>(request.value) < list.count;
     // A picker can ignore A in the frame it redraws a moved row (The Lost Age's reserve and
     // Djinn): every list moves first and presses at the next hook.
-    if (listed && request.action == CompanionBattleRequest::Accept && list.kind != Kind::Status &&
+    if (listed && request.action == CompanionRequest::Accept && list.kind != Kind::Status &&
         request.value != current.cursor)
         return current.cursor = request.value;
     // Status only shows its units.
-    if (listed && request.action == CompanionBattleRequest::Accept && list.kind != Kind::Status &&
+    if (listed && request.action == CompanionRequest::Accept && list.kind != Kind::Status &&
         !opening::press(opening::kA)) return -1;
-    android_take_battle_request();
+    android_take_request(CompanionRequest::Battle);
     if (!listed || request.value == current.cursor) return -1;
     return current.cursor = request.value;
 }

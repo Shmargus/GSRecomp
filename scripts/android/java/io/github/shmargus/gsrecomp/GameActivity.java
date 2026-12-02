@@ -5,6 +5,7 @@ import android.content.pm.ApplicationInfo;
 import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.util.Log;
+import android.util.SparseArray;
 import android.util.SparseBooleanArray;
 import android.view.Display;
 import android.view.InputDevice;
@@ -27,9 +28,11 @@ public class GameActivity extends CompanionActivity {
     private int chartLocation;
     private int[] mapPins = {};
     private String[] pinLabels = {};
-    private CompanionMapView.JunctionMenu junctions = new CompanionMapView.JunctionMenu("", new int[0], new String[0], new String[0], new int[0], null, new int[0]);
+    private CompanionMapPanel.Menu junctions = CompanionMapPanel.Menu.NONE;
     private final SparseBooleanArray heldMapKeys = new SparseBooleanArray();
-    private final CompanionMapView.Viewport mapViewport = new CompanionMapView.Viewport();
+    // D-pad keys the game holds down (last key-down passed to SDL), released when Map browsing takes the pad.
+    private final SparseArray<KeyEvent> gameDpadDown = new SparseArray<>();
+    private final CompanionMapPanel.Viewport mapViewport = new CompanionMapPanel.Viewport();
     private String area = "";
     private int markerX = -1, markerY = -1, markerFacing = -1;
     private CompanionBattlePanel.State battlePanel = CompanionBattlePanel.State.CLOSED;
@@ -202,10 +205,11 @@ public class GameActivity extends CompanionActivity {
         });
     }
 
-    public void setExplorationMap(String name, int location, int x, int y, int facing, int width, int height,
-                                  short[] pixels, int[] pins, String[] labels, String caption, int[] actions,
+    public void setExplorationMap(String name, int location, int snapshot, int x, int y, int facing, int width, int height,
+                                  short[] pixels, int[] pins, String[] labels, String caption, String step, int bearing, int[] actions,
                                   String[] actionLabels, String[] chambers, int[] destinations, short[] pictures, int[] walk) {
         runOnUiThread(() -> {
+            CompanionView.mapSnapshot = snapshot;
             // The terrain can be cropped or repainted as the camera moves within a room.
             if (width > 0) mapViewport.enter(location);
             chartLocation = location;
@@ -220,8 +224,8 @@ public class GameActivity extends CompanionActivity {
             markerFacing = facing;
             mapPins = pins;
             pinLabels = labels;
-            junctions = new CompanionMapView.JunctionMenu(caption, actions, actionLabels, chambers, destinations,
-                    pictures == null && CompanionMapView.isPicker(actions) ? junctions.pictures : pictures, walk);
+            junctions = new CompanionMapPanel.Menu(caption, step, bearing, actions, actionLabels, chambers, destinations,
+                    pictures == null && CompanionMapPanel.isPicker(actions) ? junctions.pictures : pictures, walk);
             if (companionView != null) companionView.map(area, chartLocation, chart, x, y, facing, pins, labels, junctions);
         });
     }
@@ -365,9 +369,22 @@ public class GameActivity extends CompanionActivity {
         return view;
     }
 
+    // The game pump says when the quit prompt or the Settings menu owns input.
+    // Map pad browsing ends and every key and motion reaches the game.
+    private boolean hostOwnsInput;
+
+    public void setHostOwnsInput(boolean owned) {
+        runOnUiThread(() -> {
+            hostOwnsInput = owned;
+            CompanionTouch.hostOwnsInput(owned);
+            if (owned && companionView != null) companionView.endMapBrowsing();
+        });
+    }
+
     @Override
     protected void onPause() {
         heldMapKeys.clear();
+        gameDpadDown.clear();
         super.onPause();
     }
 
@@ -388,15 +405,33 @@ public class GameActivity extends CompanionActivity {
         }
         if (event.isFromSource(InputDevice.SOURCE_GAMEPAD) || event.isFromSource(InputDevice.SOURCE_DPAD)
                 || event.isFromSource(InputDevice.SOURCE_JOYSTICK)) {
-            int key = event.getKeyCode();
-            if (heldMapKeys.get(key)) {
-                if (event.getAction() == KeyEvent.ACTION_UP) heldMapKeys.delete(key);
+            int key = event.getKeyCode(), slot = keySlot(event);
+            if (heldMapKeys.get(slot)) {
+                if (event.getAction() == KeyEvent.ACTION_UP) heldMapKeys.delete(slot);
                 return true;
             }
-            if (companionView != null && event.getAction() == KeyEvent.ACTION_DOWN
+            if (!hostOwnsInput && companionView != null && event.getAction() == KeyEvent.ACTION_DOWN
                     && event.getRepeatCount() == 0 && companionView.mapKey(key)) {
-                heldMapKeys.put(key, true);
+                heldMapKeys.put(slot, true);
+                // Browsing takes the stick and D-pad: a walk held through R3 stops now, not at the next
+                // motion event or key-up; the held D-pad key's repeats and real key-up are consumed.
+                if (companionView.mapBrowsing()) {
+                    for (int i = 0; i < lastMotion.size(); i++) { // every controller's stick
+                        MotionEvent centred = centred(lastMotion.valueAt(i));
+                        super.dispatchGenericMotionEvent(centred);
+                        centred.recycle();
+                    }
+                    for (int i = 0; i < gameDpadDown.size(); i++) {
+                        super.dispatchKeyEvent(KeyEvent.changeAction(gameDpadDown.valueAt(i), KeyEvent.ACTION_UP));
+                        heldMapKeys.put(gameDpadDown.keyAt(i), true);
+                    }
+                    gameDpadDown.clear();
+                }
                 return true;
+            }
+            if (isDpadKey(key)) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) gameDpadDown.put(slot, event);
+                else if (event.getAction() == KeyEvent.ACTION_UP) gameDpadDown.remove(slot);
             }
         }
         return super.dispatchKeyEvent(event);
@@ -404,9 +439,53 @@ public class GameActivity extends CompanionActivity {
 
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent event) {
-        if (event.isFromSource(InputDevice.SOURCE_JOYSTICK) && companionView != null
-                && companionView.mapMotion(event)) return true;
+        if (event.isFromSource(InputDevice.SOURCE_JOYSTICK)) {
+            MotionEvent last = lastMotion.get(event.getDeviceId());
+            if (last != null) last.recycle();
+            // Each controller's stick state, for centring it when browsing starts.
+            lastMotion.put(event.getDeviceId(), MotionEvent.obtain(event));
+        }
+        if (!hostOwnsInput && event.isFromSource(InputDevice.SOURCE_JOYSTICK) && companionView != null
+                && companionView.mapMotion(event)) {
+            // Map browsing owns the stick and D-pad: the game sees them centred, which also releases
+            // a walk SDL received before R3. Other axes pass as they are.
+            MotionEvent centred = centred(event);
+            super.dispatchGenericMotionEvent(centred);
+            centred.recycle();
+            return true;
+        }
         return super.dispatchGenericMotionEvent(event);
+    }
+
+    private final SparseArray<MotionEvent> lastMotion = new SparseArray<>();
+
+    // One controller's key: two pads holding the same direction each get their own release.
+    private static int keySlot(KeyEvent event) {
+        return event.getDeviceId() << 10 | (event.getKeyCode() & 0x3ff);
+    }
+
+    private static boolean isDpadKey(int key) {
+        switch (key) {
+            case KeyEvent.KEYCODE_DPAD_UP: case KeyEvent.KEYCODE_DPAD_DOWN:
+            case KeyEvent.KEYCODE_DPAD_LEFT: case KeyEvent.KEYCODE_DPAD_RIGHT:
+            case KeyEvent.KEYCODE_DPAD_UP_LEFT: case KeyEvent.KEYCODE_DPAD_UP_RIGHT:
+            case KeyEvent.KEYCODE_DPAD_DOWN_LEFT: case KeyEvent.KEYCODE_DPAD_DOWN_RIGHT:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static MotionEvent centred(MotionEvent event) {
+        MotionEvent.PointerProperties[] properties = {new MotionEvent.PointerProperties()};
+        MotionEvent.PointerCoords[] coords = {new MotionEvent.PointerCoords()};
+        event.getPointerProperties(0, properties[0]);
+        event.getPointerCoords(0, coords[0]);
+        for (int axis : new int[]{MotionEvent.AXIS_X, MotionEvent.AXIS_Y, MotionEvent.AXIS_HAT_X, MotionEvent.AXIS_HAT_Y})
+            coords[0].setAxisValue(axis, 0);
+        return MotionEvent.obtain(event.getDownTime(), event.getEventTime(), event.getAction(), 1, properties, coords,
+                event.getMetaState(), event.getButtonState(), event.getXPrecision(), event.getYPrecision(),
+                event.getDeviceId(), event.getEdgeFlags(), event.getSource(), event.getFlags());
     }
 
     @Override
