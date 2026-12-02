@@ -259,39 +259,4 @@ inline Battle read(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t e
     return battle;
 }
 
-inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t enemy_slot) {
-    if (companion_party::djinn::moving) return; // a Djinn comparison holds a toggled record
-    using Clock = std::chrono::steady_clock;
-    static Clock::time_point next{};
-    const auto now = Clock::now();
-    const unsigned view = android_companion_view();
-    static unsigned polled = 0, shown = 0;
-    static int open = 0; // a new picker is sent at once, with the panel's layout for it
-    if (!view || !companion_battle_list::menus_read(view) ||
-        (now < next && view == polled && open == opening::current.id)) return;
-    polled = view;
-    open = opening::current.id;
-    next = now + std::chrono::milliseconds(50);
-
-    const auto battle = read(bus, context_slot, enemy_slot);
-    static Battle last;
-    if (battle == last && shown == view) return;
-    std::vector<std::string> names;
-    std::vector<int> targets;
-    std::vector<int> health;
-    for (unsigned i = 0; i < battle.count; ++i) {
-        const auto& enemy = battle.enemies[i];
-        names.push_back(tracker_text::utf8(enemy.name.data()));
-        targets.push_back(enemy.target);
-        if (enemy.maximum >= 0) {
-            health.push_back(enemy.current);
-            health.push_back(enemy.maximum);
-        }
-    }
-    if (android_set_battle(battle.active, battle.opening, battle.selected, battle.affected_rows, names, targets, health,
-                           battle.ally_cursor, battle.ally_targets, battle.heal_targets, static_cast<int>(battle.recovery))) {
-        last = battle;
-        shown = view;
-    }
-}
 } // namespace gsr::companion_battle

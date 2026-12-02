@@ -153,14 +153,14 @@ void tla_trackers_sample() {
     tla_publish_menu_art();
     gsr::companion_map::tla::update(*bus);
     gsr::companion_party::sample(*bus, kTlaMapIdAddr);
-    gsr::companion_battle::sample(*bus, kTlaBattleSlot, 0x030000D8u);
     // Icon tables, the item check and these message lines are measured in the English ROM only.
     static const gsr::companion_battle_art::Source art = [] {
         const bool english = tla_rom::version() == tla_rom::Version::English && !tla_rom::romhack() &&
                              !tla_rom::portuguese() && !tla_rom::polish();
         return gsr::companion_battle_art::Source{TLA_ROM(0x08680000u), TLA_ROM(0x08017B10u), 0x1D6u, 0x1D7u,
             english ? 0x0804EB58u : 0u, 371u, english ? 0x08058FF4u : 0u, english ? 0x080499B4u : 0u,
-            tla_rom::text(0xB63u), english ? 0xCF9u : 0u, english ? 0xD50u : 0u, english ? 0xD4Fu : 0u};
+            tla_rom::text(0xB63u), english ? 0xCF9u : 0u, english ? 0xD50u : 0u, english ? 0xD4Fu : 0u,
+            english ? 0x080B0028u : 0u, english ? 0xD10u : 0u, true};
     }();
     gsr::companion_battle_panel::sample(*bus, kTlaBattleSlot, 0x030000D8u, art);
 #endif

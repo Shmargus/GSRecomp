@@ -25,19 +25,6 @@ bool android_set_djinn_tracker(const std::string& title, const std::vector<std::
 bool android_set_treasure(int location, const std::string& area, const std::string& progress,
                           const std::vector<std::string>& rows, const std::vector<int>& keys, int selected, bool open_map);
 bool android_browsing_treasure();
-// Rows in formation order. A nonzero target is the unit ID of a row that can be chosen in the open pick.
-// For a ranged move, bit i of affected_rows marks row i. HP is empty when hidden.
-// Ally targets and the group heal are masks by character ID.
-// During Revive and Cure Poison, only fighters who can benefit are targets.
-bool android_set_battle(bool active, int opening, int selected, int affected_rows, const std::vector<std::string>& names,
-                        const std::vector<int>& targets, const std::vector<int>& hp,
-                        int ally_cursor, int ally_targets, int heal_targets, int recovery);
-
-// A tap names the list by its opening, with the row index as its value.
-// Status and Switch identify roster rows by member ID. For Switch, actor is the outgoing member.
-bool android_set_battle_list(int kind, int actor, int cursor, int opening, const std::vector<std::string>& names,
-                             const std::vector<int>& list_members);
-
 // The battle panel (companion_battle_panel.h has the meaning of each value).
 struct CompanionBattleRows {
     std::vector<std::string> names;

@@ -80,19 +80,6 @@ inline int recently_acquired(const Party& before, const Party& now, bool gap) {
     return only >= 0 ? only : retained;
 }
 
-inline std::string summon_label(gba::GbaBus& bus, std::uint32_t record) {
-    auto label = ability_name(bus, bus.read16(record));
-    std::string costs;
-    for (unsigned e = 0; e < djinn_tracker::kElements; ++e) {
-        const unsigned count = bus.read8(record + 4 + e);
-        if (!count) continue;
-        if (!costs.empty()) costs += ", ";
-        costs += std::to_string(count) + " " + gbarecomp::ui_text(djinn_tracker::kElementNames[e]);
-    }
-    if (!costs.empty()) label += " (" + costs + ")";
-    return label;
-}
-
 inline const std::string& recovery_description(gba::GbaBus& bus, unsigned base, unsigned id) {
     static std::unordered_map<unsigned, std::string> lines;
     const unsigned line = base ? base + id : 0;
@@ -152,48 +139,6 @@ inline std::string compare_equipment(gba::GbaBus& bus, const give::Bag& bag, con
     else label += tracker_text::format(" → %d (%+d)", offered, offered - current);
     if (give::capacity(bag, item) < 1) label += std::string(" · ") + gbarecomp::ui_text("Bag full");
     return label;
-}
-
-inline void publish_battle_list(gba::GbaBus& bus) {
-    const auto& picker = companion_battle_list::current;
-    static companion_battle_list::Picker last;
-    static unsigned shown = 0;
-    const unsigned view = android_companion_view();
-    if (picker == last && shown == view) return;
-    std::vector<std::string> names;
-    std::vector<int> list_members;
-    for (unsigned i = 0; i < picker.list.count; ++i) {
-        const auto id = picker.list.ids[i];
-        if (picker.list.kind == companion_battle_list::Kind::Status ||
-            picker.list.kind == companion_battle_list::Kind::SwitchReserve) {
-            list_members.push_back(id);
-            continue;
-        }
-        if (picker.list.kind == companion_battle_list::Kind::Command) {
-            names.push_back(command_name(bus, id));
-            continue;
-        }
-        if (picker.list.kind == companion_battle_list::Kind::Item) {
-            names.push_back(item_label(bus, id, field_item_target(bus, id) != 0, true));
-            continue;
-        }
-        if (picker.list.kind == companion_battle_list::Kind::Summon) {
-            names.push_back(summon_label(bus, picker.list.summon_table + id * companion_battle_list::kSummonRecordSize));
-            continue;
-        }
-        auto label = ability_name(bus, id);
-        if (picker.list.kind == companion_battle_list::Kind::Psynergy &&
-            radial_psynergy::game && id < radial_psynergy::game->ability_count) {
-            const int cost = bus.read8(radial_psynergy::ability(id) + radial_psynergy::kCostOffset);
-            label += tracker_text::format(" (%d %s)", cost, gbarecomp::ui_text("PP"));
-        }
-        names.push_back(std::move(label));
-    }
-    if (android_set_battle_list(static_cast<int>(picker.list.kind), picker.list.actor,
-                                picker.cursor, picker.opening, names, list_members)) {
-        last = picker;
-        shown = view;
-    }
 }
 
 inline void town_rows(gba::GbaBus& bus, const Party& party, CompanionShopOffer& offer) {
@@ -267,7 +212,6 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     const unsigned view = android_companion_view();
     static unsigned polled = 0, shown = 0;
     if (!game || !view || !companion_battle_list::menus_read(view)) return;
-    publish_battle_list(bus); // ahead of the panel layout that shows it
     if (djinn::moving || (now < next && view == polled)) return;
     polled = view;
     next = now + std::chrono::milliseconds(100);

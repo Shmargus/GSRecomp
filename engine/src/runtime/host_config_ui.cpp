@@ -1592,7 +1592,7 @@ void draw_game_page() {
     bool clear_top = game_option_get(kOptionClearTopInBattle, 1) != 0;
     if (setting_checkbox("Clear top screen in battle", &clear_top))
         game_option_set(kOptionClearTopInBattle, clear_top ? 1 : 0);
-    caption("With the second screen in use, hide the battle menus on the top screen while you choose.");
+    caption("With the second screen in use, hide the battle menus while you choose and the party's HP and PP on the top screen.");
 #endif
     for (int i = 0; i < g_game_switch_count; ++i) {
         const GameOptionSwitch& s = g_game_switches[i];

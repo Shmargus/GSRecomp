@@ -26,6 +26,11 @@ struct Source {
     // Text lines: class name 0, "Ready to summon.", "Cannot use the same Djinni twice.",
     // "Cannot be used during battle."
     std::uint32_t class_names = 0, djinn_ready = 0, djinn_queued = 0, item_unusable = 0;
+    // Status page: the element level routine (hero, element), the text line of its first
+    // label ("Attack", 0 where unmeasured: no labels), and whether A cycles Psynergy, Djinn and
+    // Items pages (The Lost Age).
+    std::uint32_t element_level = 0, status_labels = 0;
+    bool pages = false;
 };
 
 inline constexpr unsigned kPortraitSide = 32, kIconSide = 24, kSmallIconSide = 16, kStatusIcons = 19;

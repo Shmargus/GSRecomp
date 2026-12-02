@@ -107,14 +107,13 @@ final class CompanionView extends LinearLayout {
                 new Rect(0, 0, active.getWidth(), active.getHeight()), true));
         if (selected != Tab.Map || inBattle) exploration.clearSelection();
         exploration.setVisibility(selected == Tab.Map && !inBattle ? VISIBLE : GONE);
-        // The battle panel takes the whole pane, above the roster for the picks made there.
+        // The battle panel takes the whole pane.
         boolean panel = selected == Tab.Map && inBattle;
         int inset = panel ? 0 : CompanionSkin.dp(getContext(), 12);
         setPadding(inset, inset, inset, inset);
         strip.setVisibility(panel ? GONE : VISIBLE);
         battle.setVisibility(panel ? VISIBLE : GONE);
-        battle.setLayoutParams(new LayoutParams(-1, battle.usesParty() ? -2 : -1));
-        party.setVisibility(selected == Tab.Party || (panel && battle.usesParty()) ? VISIBLE : GONE);
+        party.setVisibility(selected == Tab.Party ? VISIBLE : GONE);
         if (selected == Tab.Journal && journal.getVisibility() != VISIBLE) journal.revealTreasure();
         journal.setVisibility(selected == Tab.Journal ? VISIBLE : GONE);
         settings.setVisibility(selected == Tab.Settings ? VISIBLE : GONE);
@@ -124,21 +123,14 @@ final class CompanionView extends LinearLayout {
     static final int BATTLE_AIM = 1, BATTLE_ACCEPT = 2, BATTLE_TAP = 3, BATTLE_BACK = 4, BATTLE_CONTINUE = 5;
     static native void requestBattle(int opening, int action, int value);
 
-    void battle(boolean active, int opening, int cursor, int affected, String[] names, int[] targets, int[] hp,
-                int allyCursor, int allyTargets, int healTargets, int recovery) {
-        if (party != null) {
-            party.enemyTargets(active, opening, names, cursor, affected, targets, hp);
-            party.battleTargets(active, opening, allyCursor, allyTargets, healTargets, recovery);
-        }
-    }
-
     void battlePanel(CompanionBattlePanel.State state, Tab selected) {
         boolean was = inBattle;
         inBattle = state.active();
         if (battle == null) return;
-        boolean party = battle.usesParty(), shown = battle.getVisibility() == VISIBLE;
+        boolean shown = battle.getVisibility() == VISIBLE;
         battle.show(state);
-        if (was != inBattle || party != battle.usesParty() || shown != (inBattle && selected == Tab.Map)) tab(selected);
+        party.battle(inBattle); // its roster is read-only in battle
+        if (was != inBattle || shown != (inBattle && selected == Tab.Map)) tab(selected);
     }
 
     void battleArt(CompanionBattlePanel.Art art) {
@@ -147,10 +139,6 @@ final class CompanionView extends LinearLayout {
 
     void setDjinnPreview(int field, int ticket, String[] changes) {
         if (party != null) party.setDjinnPreview(field, ticket, changes);
-    }
-
-    void setBattleList(int kind, int actor, int cursor, int opening, String[] names, int[] listMembers) {
-        if (party != null) party.setBattleList(kind, actor, cursor, opening, names, listMembers);
     }
 
     void party(CompanionPartyView.Member[] members, int selectedId, int field, int[] shortcutWords, String[] shortcutNames, CompanionPartyView.ShopOffer offer) {

@@ -123,9 +123,32 @@ inline void compare(gba::GbaBus& bus, int opening, int actor, std::uint32_t word
     companion_party::djinn::moving = false;
 }
 
+// The Status page's element levels for its cursor hero, from the game's routine
+// (hero, element) (Seal 0x0807987C, Age 0x080B0028, facts.md T3.c1), which only
+// reads the record. Zero when the running language's is unknown.
+inline std::uint32_t element_level = 0;
+struct Levels {
+    int opening = 0, hero = -1;
+    unsigned long long epoch = 0;
+    std::array<int, 4> values{-1, -1, -1, -1}; // -1 unread
+};
+inline Levels levels;
+
+inline void read_levels(gba::GbaBus& bus, int opening, int hero) {
+    if (levels.opening == opening && levels.hero == hero && levels.epoch == g_runtime_state_epoch) return;
+    levels = {opening, hero, g_runtime_state_epoch};
+    for (unsigned e = 0; e < 4; ++e) {
+        std::uint32_t level = 0;
+        if (gbarecomp::guest_call(element_level | 1u, static_cast<std::uint32_t>(hero), e, 0, 0, &level))
+            levels.values[e] = static_cast<int>(level);
+    }
+}
+
 // After the list frame, with the picker's stack still in sp.
 inline void frame() {
     const auto& open = list::current;
+    if (open.opening && open.list.kind == Kind::Status && open.cursor >= 0 && element_level && android_companion_view())
+        if (auto* bus = gbarecomp::active_bus()) read_levels(*bus, open.opening, open.list.ids[open.cursor]);
     if (!open.opening || open.list.actor < 0 || open.list.actor >= int(radial::kCasters)) {
         facts = {};
         return;

@@ -46,6 +46,7 @@ inline Picker current;
 // A view's first snapshot waits for that, or briefly if the game is not running it.
 inline unsigned read_view = 0;
 inline unsigned long long read_epoch = 0; // the loaded state `current` was read in
+inline bool status_labels = false; // the companion can label this revision's Status page
 inline bool menus_read(unsigned view) {
     if (read_view == view) return true;
     using Clock = std::chrono::steady_clock;
@@ -85,6 +86,13 @@ inline std::uint32_t loop_start(std::uint32_t lr) {
     return lr + 4 - 2 * (0x800u - (branch & 0x7ffu));
 }
 
+// L/R ends by storing the new unit and requesting a Status redraw before
+// the frame wait.
+inline bool status_wait(Layout layout, std::uint32_t lr) {
+    const bool age = layout == Layout::Age;
+    return bus_read_u16(lr - 0xc) == (age ? 0x9324 : 0x4692) && bus_read_u16(lr - 0xe) == (age ? 0x206f : 0x9315);
+}
+
 inline Kind open_list(Layout layout, std::uint32_t lr, std::uint32_t sp, std::uint32_t spell_draw,
                       std::uint32_t command_check) {
     const auto saved_return = [&](Kind kind) { return bus_read_u32(sp + caller_offset(layout, kind)) & ~1u; };
@@ -99,11 +107,9 @@ inline Kind open_list(Layout layout, std::uint32_t lr, std::uint32_t sp, std::ui
     // Item immediately precedes Psynergy. The mapped spell lookup and battle
     // command check locate these menus across cartridge revisions.
     if (lr < spell_draw - 0x5000 || lr >= spell_draw + 0x800) return Kind::Closed;
-    // L/R ends by storing the new unit and requesting a Status redraw before
-    // the frame wait. The opening-menu caller then frees its temporary roster.
+    // The opening-menu caller of the Status wait frees its temporary roster.
     const bool age = layout == Layout::Age;
-    if (bus_read_u16(lr - 0xc) == (age ? 0x9324 : 0x4692) &&
-        bus_read_u16(lr - 0xe) == (age ? 0x206f : 0x9315)) {
+    if (status_wait(layout, lr)) {
         const auto caller = saved_return(Kind::Status);
         if (caller > command_check - 0x600 && caller < command_check &&
             bus_read_u16(caller - 6) == 0x1c29 && bus_read_u16(caller) == (age ? 0x1c38 : 0x1c30))
@@ -435,7 +441,15 @@ inline void frame(Layout layout, std::uint32_t spell_draw, std::uint32_t command
     const auto sp = g_cpu.R[13];
     const auto lr = g_cpu.R[14] & ~1u;
     const auto kind = open_list(layout, lr, sp, spell_draw, command_check);
+    // Status from another caller (L/R at a hero's command row) keeps the stock page.
+    if (kind == Kind::Closed && lr >= spell_draw - 0x5000 && lr < spell_draw + 0x800 && status_wait(layout, lr))
+        leave_to_stock();
     if (kind == Kind::Closed || !radial::game) return;
+    if (kind == Kind::Status && !status_labels) {
+        current = {};
+        leave_to_stock();
+        return;
+    }
     serve(layout, kind, sp, lr);
     ++served;
     // A picker found by its caller whose state does not validate is left to the stock game.

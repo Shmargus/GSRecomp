@@ -11,7 +11,7 @@
 
 namespace gsr::companion_battle_opening {
 
-// The list kinds also identify the heading in CompanionBattleChoices.
+// The list kinds are also the battle panel's list kind (CompanionBattlePanel.State).
 enum class Kind { Closed, Psynergy, Item, Djinn, Summon, Command, Status, SwitchReserve, Target, Message };
 inline constexpr int kNoAim = -1, kWholeGroup = 0x100; // other aims are unit IDs
 inline constexpr std::uint16_t kA = 1, kB = 2;         // KEYINPUT bits

@@ -32,23 +32,10 @@ public class GameActivity extends CompanionActivity {
     private final CompanionMapView.Viewport mapViewport = new CompanionMapView.Viewport();
     private String area = "";
     private int markerX = -1, markerY = -1, markerFacing = -1;
-    private boolean inBattle;
-    private int enemyCursor = -1;
-    private int affectedRows;
-    private String[] enemies = {};
-    private int[] enemyTargets = {};
-    private int[] enemyHp = {};
     private CompanionBattlePanel.State battlePanel = CompanionBattlePanel.State.CLOSED;
     private CompanionBattlePanel.Art battleArt;
     private int lastPicker;
     private CompanionView.Tab fieldTab = CompanionView.Tab.Map, lastPage = CompanionView.Tab.Journal;
-    private int battleListKind;
-    private int listActor = -1, listCursor = -1, listOpening;
-    private String[] battleRowNames = {};
-    private int[] listMembers = {};
-    private int allyCursor = -1, healTargets;
-    private int recovery;
-    private int allyTargets, targetOpening;
     private volatile CompanionSettingsView.Page settingsPage = CompanionSettingsView.Page.Root;
     private CompanionSettingsView.DisplayState displayState;
     private volatile CompanionView.Tab selectedTab = CompanionView.Tab.Map;
@@ -239,24 +226,6 @@ public class GameActivity extends CompanionActivity {
         });
     }
 
-    public void setBattle(boolean active, int opening, int cursor, int affected, String[] names, int[] targets, int[] hp,
-                          int ally, int allies, int healTargets, int recovery) {
-        runOnUiThread(() -> {
-            inBattle = active;
-            targetOpening = opening;
-            enemyCursor = cursor;
-            affectedRows = affected;
-            enemies = names;
-            enemyTargets = targets;
-            enemyHp = hp;
-            allyCursor = ally;
-            allyTargets = allies;
-            this.healTargets = healTargets;
-            this.recovery = recovery;
-            if (companionView != null) companionView.battle(active, opening, cursor, affected, names, targets, hp, ally, allies, healTargets, recovery);
-        });
-    }
-
     // The panel takes the Map's place in battle. It comes back for each new picker.
     public void setBattlePanel(int[] state, String action, String[] commands, int[] icons,
                                String[] enemies, int[] enemyValues, String[] heroes, int[] heroValues,
@@ -282,18 +251,6 @@ public class GameActivity extends CompanionActivity {
             battleArt = new CompanionBattlePanel.Art(heroes, portraits, commands, icons, itemIds, items,
                     psynergyIds, psynergy, conditionIds, conditions, orbColours);
             if (companionView != null) companionView.battleArt(battleArt);
-        });
-    }
-
-    public void setBattleList(int kind, int actor, int cursor, int opening, String[] names, int[] members) {
-        runOnUiThread(() -> {
-            battleListKind = kind;
-            listActor = actor;
-            listCursor = cursor;
-            listOpening = opening;
-            battleRowNames = names;
-            listMembers = members;
-            if (companionView != null) companionView.setBattleList(kind, actor, cursor, opening, names, members);
         });
     }
 
@@ -373,12 +330,9 @@ public class GameActivity extends CompanionActivity {
 
     private void restore(CompanionView view) {
         view.skin(menuSkin);
-        view.battle(inBattle, targetOpening, enemyCursor, affectedRows, enemies, enemyTargets, enemyHp, allyCursor, allyTargets, healTargets, recovery);
         view.battleArt(battleArt);
         view.battlePanel(battlePanel, selectedTab);
-        // Restore roster rows before scrolling to the battle cursor.
         view.party(party, selectedMember, fieldSession, shortcutWords, shortcutNames, shopOffer);
-        view.setBattleList(battleListKind, listActor, listCursor, listOpening, battleRowNames, listMembers);
         view.tab(selectedTab);
         view.audio(volume, mute, maxVolume);
         view.display(displayState);

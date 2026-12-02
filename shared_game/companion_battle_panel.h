@@ -18,12 +18,13 @@ using opening::Kind;
 // Shared with CompanionBattlePanel.java. Every word sent, in order:
 // state: layout, opening, message, back, actor, cursor, aimed, list kind (opening::Kind, List layout only, else 0).
 //   AllyTarget is a pick among the heroes; Reserve is The Lost Age's Switch
-//   reserve, actor the outgoing hero, cursor the waiting row; Status stays Party.
+//   reserve, actor the outgoing hero, cursor the waiting row. Status: actor the cursor hero, cursor its row.
 // enemy, kEnemyWords each: tap key (unit id, 0 when not a candidate), marks, HP,
 //   maximum HP (-1 when hidden), then kConditions condition icon ids (-1 after the last).
 // hero, kHeroWords each: character id, HP, maximum HP, PP, maximum PP, tap key
-//   (character id when a candidate of an AllyTarget pick, else -1: character 0 is a
-//   unit), marks, then kConditions condition icon ids (-1 after the last).
+//   (character id when a candidate of an AllyTarget pick, Status: the row; else -1:
+//   character 0 is a unit), marks, then kConditions condition icon ids (-1 after the last).
+//   The formation, or Status: the Status list's heroes in its order.
 // row (List and Reserve), kRowWords each, with a name and a description each:
 //   id (List: ability id, item word, summon index or Djinni name line; Reserve: character id),
 //   icon key (-1 none; Psynergy and Summon: Psynergy icon; Item: item icon; Djinn: element 0..3
@@ -33,11 +34,24 @@ using opening::Kind;
 // detail: Summon: values = the actor's Djinn on standby per element (-1 unread).
 //   Djinn, when the cursor row's comparison ran: names = class before, class after;
 //   values = row, then HP, PP, Attack, Defense, Agility, Luck before, then after.
-enum class Layout { Closed, Round, Opening, Command, List, EnemyTarget, Party, AllyTarget, Reserve };
+//   Status, the cursor hero's page (facts.md T3.c1): values = class id (-1 none), Lv, Exp,
+//   Attack, Defense, Agility, Luck, then per element (Venus, Mercury, Mars, Jupiter) Lv (-1
+//   unread), Power, Resist, Djinn set, Djinn total (both -1 when the party has no Djinn), then
+//   the Psynergy, Djinn and Item counts (-1 each: the title's page has none), then per Psynergy
+//   (ability id, icon, PP cost), per Djinni (id: element * 20 + index, StatusDjinn), per item
+//   (item word, icon, count, RowFlag bits). names = class name, the kStatusLabels in order,
+//   then the Psynergy, Djinn and item names.
+enum class Layout { Closed, Round, Opening, Command, List, EnemyTarget, Status, AllyTarget, Reserve };
 enum EnemyMark { Cursor = 1, Affected = 2, Aimed = 4 };
 enum RowColour { White, Red, Yellow };
 enum RowFlag { Equipped = 1, Broken = 2, Refused = 4, Unusable = 8, Set = 16, Standby = 32, Recovering = 64, Queued = 128 };
 inline constexpr unsigned kEnemyWords = 4 + row_facts::kConditions, kHeroWords = 7 + row_facts::kConditions, kRowWords = 9;
+enum StatusDjinn { DjinniSet, DjinniStandby, DjinniRecovering };
+inline constexpr unsigned kStatusWords = 7 + 4 * 5 + 3;
+// The page's labels from Source::status_labels on: Attack, Defense, Agility, Luck, Lv, Power,
+// Resist, Djinn, Exp, Normal, Unable to fight (Seal 0x8B0.., Age 0xD10..).
+inline constexpr std::array<unsigned, 11> kStatusLabels{0, 1, 2, 3, 5, 6, 7, 9, 10, 13, 14};
+inline constexpr unsigned kFormation = 4;
 
 // The row last highlighted before a target pick, for the name of the action.
 struct Action {
@@ -91,7 +105,7 @@ struct Snapshot {
     std::array<battle::Enemy, battle_retarget::kListMax> enemies{};
     std::array<row_facts::Conditions, battle_retarget::kListMax> enemy_conditions{};
     unsigned enemy_count = 0, hero_count = 0;
-    std::array<Hero, 4> heroes{};
+    std::array<Hero, radial_psynergy::kCasters> heroes{};
     bool operator==(const Snapshot&) const = default;
 };
 
@@ -130,11 +144,14 @@ inline bool read_picker(const battle::Battle& now, Picker& picker, Action& actio
         std::copy_n(rows.list.ids.begin(), next.commands, next.lines.begin());
         next.icons = rows.list.commands;
         break;
-    case Kind::Status: next.layout = Layout::Party; break;
+    case Kind::Status:
+        next.layout = Layout::Status;
+        if (rows.cursor >= 0) next.actor = rows.list.ids[rows.cursor];
+        break;
     case Kind::SwitchReserve: next.layout = Layout::Reserve; break;
     default: next.layout = Layout::List;
     }
-    if (next.layout != Layout::Party && next.layout != Layout::Reserve && rows.cursor >= 0)
+    if (next.layout != Layout::Status && next.layout != Layout::Reserve && rows.cursor >= 0)
         action = {open.kind, rows.list.ids[rows.cursor], rows.list.summon_table};
     picker = next;
     return true;
@@ -157,23 +174,39 @@ inline std::string action_name(gba::GbaBus& bus, const Action& action) {
     }
 }
 
+inline void read_hero(gba::GbaBus& bus, unsigned id, Hero& hero) {
+    const auto* game = party_window_fade::game;
+    const auto record = game->hero_records + id * game->hero_record_size;
+    hero.id = static_cast<int>(id);
+    for (unsigned j = 0; j + 1 < hero.name.size(); ++j) {
+        hero.name[j] = static_cast<char>(bus.read8(record + j));
+        if (!hero.name[j]) break;
+    }
+    hero.stats = {bus.read16(record + game->hp_offset), bus.read16(record + 0x34),
+                  static_cast<std::int16_t>(bus.read16(record + radial_psynergy::kPp)), bus.read16(record + 0x36)};
+    hero.conditions = row_facts::conditions(bus, record);
+}
+
 // The formation the battle draws, which can be shorter than the party.
 inline void read_heroes(gba::GbaBus& bus, std::uint32_t context, Snapshot& snapshot) {
-    const auto* game = party_window_fade::game;
-    for (int i = 0; i < battle_retarget::kListMax && snapshot.hero_count < snapshot.heroes.size(); ++i) {
+    for (int i = 0; i < battle_retarget::kListMax && snapshot.hero_count < kFormation; ++i) {
         const unsigned id = bus.read16(context + battle_retarget::kPartyList + 2 * i);
         if (id == 0xFF) break;
         if (id >= radial_psynergy::kCasters) continue; // 0xFE is an empty place
-        const auto record = game->hero_records + id * game->hero_record_size;
-        auto& hero = snapshot.heroes[snapshot.hero_count++];
-        hero.id = static_cast<int>(id);
-        for (unsigned j = 0; j + 1 < hero.name.size(); ++j) {
-            hero.name[j] = static_cast<char>(bus.read8(record + j));
-            if (!hero.name[j]) break;
-        }
-        hero.stats = {bus.read16(record + game->hp_offset), bus.read16(record + 0x34),
-                      static_cast<std::int16_t>(bus.read16(record + radial_psynergy::kPp)), bus.read16(record + 0x36)};
-        hero.conditions = row_facts::conditions(bus, record);
+        read_hero(bus, id, snapshot.heroes[snapshot.hero_count++]);
+    }
+}
+
+// Status: its list's heroes (The Lost Age's reserve too), each tapped by its row.
+inline void status_heroes(gba::GbaBus& bus, Snapshot& snapshot) {
+    const auto& picker = snapshot.picker;
+    for (const auto& row : picker.rows) {
+        if (snapshot.hero_count == snapshot.heroes.size()) break;
+        auto& hero = snapshot.heroes[snapshot.hero_count];
+        read_hero(bus, row.id, hero);
+        hero.target = static_cast<int>(snapshot.hero_count);
+        if (picker.cursor == hero.target) hero.marks = Cursor;
+        ++snapshot.hero_count;
     }
 }
 
@@ -306,6 +339,99 @@ inline void read_rows(gba::GbaBus& bus, const companion_battle_art::Source& sour
     }
 }
 
+// The Status list's heroes as rows, and the cursor hero's page as the stock page draws it
+// (facts.md T3.c1). The Lost Age's A pages, Psynergy, Djinn and Items, follow in the same words.
+inline void read_status(gba::GbaBus& bus, const companion_battle_art::Source& source, Picker& picker) {
+    picker.rows.clear();
+    picker.detail.clear();
+    const auto& open = list::current;
+    picker.list_kind = open.list.kind;
+    for (unsigned i = 0; i < open.list.count; ++i) {
+        Row row;
+        row.id = open.list.ids[i];
+        picker.rows.push_back(row);
+    }
+    if (picker.actor < 0) return;
+    const auto record = radial_psynergy::record(static_cast<unsigned>(picker.actor));
+    auto& words = picker.detail;
+    words = {source.class_names ? int(bus.read8(record + 0x129)) : -1, bus.read8(record + 0x0f),
+             static_cast<int>(bus.read32(record + 0x124)), bus.read16(record + 0x3c), bus.read16(record + 0x3e),
+             bus.read16(record + 0x40), bus.read8(record + 0x42)};
+    // The Djinn row is drawn when 0x08077290(-1) / 0x080AD250 is nonzero: it sums the
+    // Djinn totals (+0x118..) over the party.
+    const auto* game = party_window_fade::game;
+    const unsigned joined = bus.read8(game->joined);
+    unsigned party_djinn = 0;
+    for (unsigned id = 0; id < radial_psynergy::kCasters; ++id)
+        for (unsigned e = 0; (joined >> id & 1u) && e < 4; ++e) party_djinn += bus.read8(radial_psynergy::record(id) + 0x118 + e);
+    const auto& levels = row_facts::levels;
+    const bool known = levels.opening == open.opening && levels.hero == picker.actor && levels.epoch == g_runtime_state_epoch;
+    for (unsigned e = 0; e < 4; ++e)
+        words.insert(words.end(), {known ? levels.values[e] : -1,
+                                   static_cast<std::int16_t>(bus.read16(record + 0x48 + 4 * e)),
+                                   static_cast<std::int16_t>(bus.read16(record + 0x4a + 4 * e)),
+                                   party_djinn ? int(bus.read8(record + 0x11c + e)) : -1,
+                                   party_djinn ? int(bus.read8(record + 0x118 + e)) : -1});
+    if (!source.pages) {
+        words.insert(words.end(), {-1, -1, -1});
+        return;
+    }
+    std::vector<int> psynergy, djinn, items;
+    companion_party::Status status;
+    companion_party::read_psynergy(bus, record, status);
+    const auto* abilities = radial_psynergy::game;
+    for (const unsigned id : status.psynergy) {
+        if (!id) break;
+        const int cost = id < abilities->ability_count ? bus.read8(radial_psynergy::ability(id) + radial_psynergy::kCostOffset) : -1;
+        psynergy.insert(psynergy.end(), {int(id), psynergy_icon(bus, id), cost});
+    }
+    if (save_editor::state.game) {
+        namespace djinn_record = companion_party::djinn;
+        const auto recovery = djinn_record::recovering(bus);
+        for (unsigned e = 0; e < djinn_record::kElements; ++e) {
+            const auto group = djinn_record::read(bus, record, e, recovery);
+            for (auto bits = group.owned; bits; bits &= bits - 1) {
+                const unsigned index = std::countr_zero(bits), bit = 1u << index;
+                const int state = group.recovering & bit ? DjinniRecovering : group.set & bit ? DjinniSet : DjinniStandby;
+                djinn.insert(djinn.end(), {int(e * djinn_record::kNameStride + index), state});
+            }
+        }
+    }
+    const auto* sheet = run_sheet::state.game;
+    const auto* equipment = sheet ? sheet->equipment : nullptr;
+    for (unsigned slot = 0; slot < random_weapons::kItemSlots; ++slot) {
+        const auto word = random_weapons::item_slot(bus, record, slot);
+        const unsigned item = word & random_weapons::kItemMask;
+        if (!item) continue;
+        int icon = -1;
+        if (equipment && item <= equipment->last_item && source.item_icons)
+            icon = bus.read16(equipment->item_table + item * random_weapons::kRecordSize + 6);
+        const int flags = (word & random_weapons::kEquipped ? Equipped : 0) | (word & 0x400 ? Broken : 0);
+        items.insert(items.end(), {int(word), icon, int(random_weapons::item_count(word)), flags});
+    }
+    words.insert(words.end(), {int(psynergy.size() / 3), int(djinn.size() / 2), int(items.size() / 4)});
+    words.insert(words.end(), psynergy.begin(), psynergy.end());
+    words.insert(words.end(), djinn.begin(), djinn.end());
+    words.insert(words.end(), items.begin(), items.end());
+}
+
+// The class name, labels and names that go with the Status words.
+inline void status_names(gba::GbaBus& bus, const companion_battle_art::Source& source, const std::vector<int>& words,
+                         std::vector<std::string>& names) {
+    if (words.size() < kStatusWords) return;
+    names.push_back(words[0] >= 0 ? companion_party::recovery_description(bus, source.class_names, words[0]) : "");
+    for (const unsigned label : kStatusLabels)
+        names.push_back(source.status_labels ? companion_party::recovery_description(bus, source.status_labels, label)
+                                             : std::string());
+    const int psynergy = std::max(0, words[kStatusWords - 3]), djinn = std::max(0, words[kStatusWords - 2]),
+              items = std::max(0, words[kStatusWords - 1]);
+    if (words.size() < kStatusWords + 3u * psynergy + 2u * djinn + 4u * items) return;
+    auto at = words.begin() + kStatusWords;
+    for (int i = 0; i < psynergy; ++i, at += 3) names.push_back(companion_party::ability_name(bus, *at));
+    for (int i = 0; i < djinn; ++i, at += 2) names.push_back(companion_party::ability_name(bus, 300 + *at));
+    for (int i = 0; i < items; ++i, at += 4) names.push_back(companion_party::item_name(*at & random_weapons::kItemMask));
+}
+
 inline std::string row_name(gba::GbaBus& bus, const Picker& picker, const Row& row) {
     switch (picker.list_kind) {
     case Kind::Psynergy: return companion_party::ability_name(bus, row.id & 0x3fffu);
@@ -351,6 +477,7 @@ inline bool send(gba::GbaBus& bus, const Snapshot& now, const companion_battle_a
         heroes.values.insert(heroes.values.end(), hero.conditions.begin(), hero.conditions.end());
     }
     for (const auto& row : picker.rows) {
+        if (picker.layout == Layout::Status) break; // its rows are the heroes
         rows.names.push_back(row_name(bus, picker, row));
         texts.push_back(companion_party::recovery_description(bus, row.text, 0));
         rows.values.insert(rows.values.end(), {int(row.id), row.icon, row.value, row.colour, int(row.flags)});
@@ -359,6 +486,7 @@ inline bool send(gba::GbaBus& bus, const Snapshot& now, const companion_battle_a
     detail.values = picker.detail;
     for (const int id : picker.classes)
         if (id >= 0) detail.names.push_back(companion_party::recovery_description(bus, source.class_names, id));
+    if (picker.layout == Layout::Status) status_names(bus, source, picker.detail, detail.names);
     const bool list = picker.layout == Layout::List;
     // Reserve: the action is the outgoing hero's name.
     const bool reserve = picker.layout == Layout::Reserve && picker.actor >= 0;
@@ -379,6 +507,8 @@ inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t e
     if (!view || !party_window_fade::game || !radial_psynergy::game || !list::menus_read(view)) return;
     companion_battle_art::publish(bus, source);
     row_facts::item_refusal = source.item_refusal; // for the frame hook
+    row_facts::element_level = source.element_level;
+    list::status_labels = source.status_labels != 0; // else Status stays the stock page
     static Picker picker;
     static Action action;
     static Snapshot last;
@@ -412,6 +542,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t e
         if (snapshot.opening && !snapshot.message) {
             if (!read_picker(now, picker, action)) snapshot.opening = 0; // the rows on screen are not its own
             else if (picker.layout == Layout::List || picker.layout == Layout::Reserve) read_rows(bus, source, picker);
+            else if (picker.layout == Layout::Status) read_status(bus, source, picker);
             owner = snapshot.opening;
         } else if (snapshot.message || (list::stock.view == view && list::stock.epoch == g_runtime_state_epoch) ||
                    (!held && !opening_status(picker))) {
@@ -429,7 +560,8 @@ inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t e
                     row_facts::conditions(bus, base + (unit - battle::hp::kFirstEnemy) * battle::hp::kUnitStride);
         }
         for (auto& enemy : snapshot.enemies) enemy.unit = enemy.target = 0; // the picker has them
-        read_heroes(bus, bus.read32(context_slot), snapshot);
+        if (picker.layout == Layout::Status) status_heroes(bus, snapshot);
+        else read_heroes(bus, bus.read32(context_slot), snapshot);
         mark_heroes(snapshot);
     } else {
         picker = {};

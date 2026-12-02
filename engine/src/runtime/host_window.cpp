@@ -3203,6 +3203,16 @@ void controller_connected(Backend* b) {
 #endif
     if (!touch_controls_enabled() || b->controller_asked) return;
     b->controller_asked = true;
+#ifdef __ANDROID__
+    if (android_companion_view()) {
+        // The companion screen takes touch: hide the buttons without asking.
+        // Controls can show them again.
+        b->cfg.touch_buttons = b->touch_buttons = false;
+        touch_controls_set_buttons_shown(false);
+        persist_video(b);
+        return;
+    }
+#endif
     persist_video(b);
     b->cfg.controller_prompt = true;
     config_ui_set_visible(true);

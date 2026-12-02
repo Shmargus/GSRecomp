@@ -1,4 +1,5 @@
 #include "enemy_hp_bar.h"
+#include "battle_clear_top.h"
 
 #include <atomic>
 
@@ -66,7 +67,7 @@ std::uint16_t cursor_unit() {
 bool bar(Bar* out) {
     const auto unit = cursor_unit();
     if (!g_installed || unit < kFirstEnemy || unit > kLastEnemy || g_name_unit.load() != unit ||
-        gbarecomp::game_option_get(kOptionKey, 0) == 0)
+        gbarecomp::game_option_get(kOptionKey, 0) == 0 || battle_clear_top::menus_cut)
         return false;
     const std::uint32_t record = bus_read_u32(g_game.enemy_base_slot) +
         (unit - kFirstEnemy) * kUnitStride;

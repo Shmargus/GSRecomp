@@ -142,31 +142,6 @@ bool android_set_treasure(int location, const std::string& area, const std::stri
         });
 }
 
-bool android_set_battle(bool active, int opening, int selected, int affected_rows, const std::vector<std::string>& names,
-                        const std::vector<int>& targets, const std::vector<int>& hp,
-                        int ally_cursor, int ally_targets, int heal_targets, int recovery) {
-    return companion_call("setBattle", "(ZIII[Ljava/lang/String;[I[IIIII)V",
-        [&](JNIEnv* env, jobject activity, jmethodID method) {
-            auto type = env->FindClass("java/lang/String");
-            auto rows = type ? strings(env, type, names) : nullptr;
-            auto units = rows ? integers(env, targets) : nullptr;
-            auto values = units ? integers(env, hp) : nullptr;
-            if (values) env->CallVoidMethod(activity, method, active, opening, selected, affected_rows, rows, units, values,
-                                            ally_cursor, ally_targets, heal_targets, recovery);
-        });
-}
-
-bool android_set_battle_list(int kind, int actor, int cursor, int opening, const std::vector<std::string>& names,
-                             const std::vector<int>& list_members) {
-    return companion_call("setBattleList", "(IIII[Ljava/lang/String;[I)V",
-        [&](JNIEnv* env, jobject activity, jmethodID method) {
-            auto type = env->FindClass("java/lang/String");
-            auto rows = type ? strings(env, type, names) : nullptr;
-            auto members = rows ? integers(env, list_members) : nullptr;
-            if (members) env->CallVoidMethod(activity, method, kind, actor, cursor, opening, rows, members);
-        });
-}
-
 bool android_set_battle_panel(const std::vector<int>& state, const std::string& action, const CompanionBattleRows& commands,
                               const CompanionBattleRows& enemies, const CompanionBattleRows& heroes,
                               const CompanionBattleRows& rows, const std::vector<std::string>& texts,

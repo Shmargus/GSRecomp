@@ -1,7 +1,9 @@
 // Android: while the player chooses in battle with the companion on screen, the
-// top screen shows only the arena and the fighters. Both games.
+// top screen shows only the arena and the fighters. The party's HP and PP strip
+// stays off for the whole battle, as the companion shows the heroes. Both games.
 #pragma once
 
+#include <atomic>
 #include <optional>
 
 namespace gsr::battle_clear_top {
@@ -10,7 +12,11 @@ namespace gsr::battle_clear_top {
 struct Cut {
     unsigned gem = ~0u;   // the target cursors' tile
     bool refusal = false; // the "No effect" box
+    bool strip = false;   // only the party's HP and PP strip leaves; the menus stay
 };
+
+// The last captured frame leaves its menus off the top; host overlays over them stay off too.
+inline std::atomic<bool> menus_cut{false};
 
 } // namespace gsr::battle_clear_top
 
@@ -51,7 +57,8 @@ inline bool red_box_text(const std::uint8_t* io, const std::uint8_t* vram) {
 // Both screens hold a picker's picture until the next one opens or the round starts.
 struct Hold {
     bool choosing = false; // also while the Status page closes
-    bool panel = false;    // a picker other than Status, or the black panel between two
+    bool panel = false;    // a picker, the black panel between two, or the closing Status page
+    bool battle = false;   // a battle the companion follows, no picker left to the stock game
 };
 
 inline Hold hold(std::uint16_t dispcnt, std::uint16_t bg0cnt, const std::uint8_t* vram) {
@@ -69,10 +76,10 @@ inline Hold hold(std::uint16_t dispcnt, std::uint16_t bg0cnt, const std::uint8_t
     // The picker is read in the game's frame routine, which a new view or a loaded state has yet to reach.
     namespace list = companion_battle_list;
     const auto kind = list::read_view == view && list::read_epoch == epoch ? list::current.list.kind : Kind::Closed;
-    // Status hides the other fighters in The Lost Age and has no lower-screen page.
+    // The lower screen shows Status. The Lost Age hides the other fighters with it: a bare arena.
     if (kind == Kind::Status) {
         choosing = status = true;
-        return {true, false};
+        return {true, true, true};
     }
     // The target routine's stack still holds its return address while it waits elsewhere,
     // as when the cursor moves. The next list overwrites it.
@@ -88,6 +95,12 @@ inline Hold hold(std::uint16_t dispcnt, std::uint16_t bg0cnt, const std::uint8_t
     const bool cursor = read && enemy_hp_bar::cursor_unit() != enemy_hp_bar::kNoUnit;
     const bool picker = kind != Kind::Closed || cursor;
     if (picker) status = false;
+    // The Status page draws before its picker is read: the opening menu's cursor on Status holds through it.
+    constexpr unsigned kStatusIcon = 7;
+    const auto& open = list::current;
+    if (kind == Kind::Command && open.list.actor < 0 && open.cursor >= 0 &&
+        open.list.commands[open.cursor] == kStatusIcon)
+        status = true;
     // Pickers close and open over a black panel that fills the menu layer's bottom
     // rows. The battle message window replaces it, so the panel's bottom left cell
     // tells a change of picker from the first frame of a message.
@@ -97,16 +110,28 @@ inline Hold hold(std::uint16_t dispcnt, std::uint16_t bg0cnt, const std::uint8_t
     if (!picker && !(choosing && cell == kPanelCell)) {
         // The closing Status page returns to the panel.
         choosing = choosing && status;
-        return {choosing, false};
+        return {choosing, choosing, true};
     }
     choosing = true;
-    return {true, true};
+    return {true, true, true};
+}
+
+inline bool enabled() {
+    return android_companion_view() && gbarecomp::game_option_get(gbarecomp::kOptionClearTopInBattle, 1);
 }
 
 // At capture: empty for the stock picture.
 inline std::optional<Cut> sample(const FieldScene& scene, const std::uint8_t* vram) {
     const auto* io = scene.registers_for_row(FieldScene::kRows - 1);
-    if (!hold(scene.dispcnt, io[8] | io[9] << 8, vram).panel) return {};
+    const auto held = hold(scene.dispcnt, io[8] | io[9] << 8, vram);
+    menus_cut = held.panel && enabled();
+    if (!held.panel) {
+        // The panel shows the heroes for the whole battle, messages included.
+        if (!held.battle) return {};
+        Cut cut;
+        cut.strip = true;
+        return cut;
+    }
     const auto& gem = companion_battle::gem;
     const bool read = gem.view == android_companion_view() && gem.epoch == g_runtime_state_epoch;
     const bool cursor = read && enemy_hp_bar::cursor_unit() != enemy_hp_bar::kNoUnit;
@@ -120,19 +145,24 @@ inline std::optional<Cut> sample(const FieldScene& scene, const std::uint8_t* vr
 
 // At drawing, on a copy: the capture keeps the stock scene for F12.
 inline void apply(FieldScene& scene, const std::optional<Cut>& cut) {
-    if (!cut || !android_companion_view() ||
-        !gbarecomp::game_option_get(gbarecomp::kOptionClearTopInBattle, 1)) return;
-    constexpr int kPanelTop = 136, kBoxTop = 64, kBoxBottom = 88;
+    if (!cut || !enabled()) return;
+    constexpr int kStripBottom = 27, kPanelTop = 136, kBoxTop = 64, kBoxBottom = 88;
     for (int y = 0; y < FieldScene::kRows; ++y) {
         if (!scene.row_io_valid[y]) {
             scene.row_io[y] = scene.io_bytes;
             scene.row_io_valid[y] = true;
+        }
+        // The party's HP and PP strip on BG0; messages, effects and boxes draw below it.
+        if (cut->strip) {
+            if (y < kStripBottom) scene.row_io[y][1] &= 0xfeu;
+            continue;
         }
         // BG0 carries every window. BG1 carries the command icons in the panel
         // and the arena above it.
         if (!cut->refusal || y < kBoxTop || y >= kBoxBottom) scene.row_io[y][1] &= 0xfeu;
         if (y >= kPanelTop) scene.row_io[y][1] &= 0xfdu;
     }
+    if (cut->strip) return;
     // Menus draw at priority 0, the fighters behind them. The target pick's own
     // gem sprites stay.
     for (auto& object : scene.objects)
