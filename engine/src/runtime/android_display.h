@@ -82,32 +82,39 @@ bool android_set_party(int field, const CompanionShopInventory& inventory, const
                        const std::vector<int>& shortcut_words, const std::vector<std::string>& shortcut_names,
                        const std::vector<std::string>& recovery_text, const CompanionShopOffer& offer);
 void android_set_djinn_preview(int field, int ticket, const std::vector<std::string>& changes);
-// The Map header offers destination pickers or ends guidance. A picker sends Back followed by its rows.
-struct CompanionMapMenu {
+// One Map snapshot: the area and its chart, the party marker, the pins and the header.
+// The header offers destination pickers or ends guidance. A picker sends Back followed by its rows.
+struct CompanionMapSnapshot {
+    std::string area;
+    int location = 0;
+    int snapshot = 0; // names this Map for the requests made on it
+    int x = -1, y = -1, facing = -1;
+    int width = 0, height = 0; // the chart art
+    // x, y, kind and action for each pin, and its label.
+    std::vector<int> markers;
+    std::vector<std::string> labels;
     std::string caption; // the hint beside the chart: a picker's title, progress or the next action
     std::string step;    // the route's destination or current step, on the caption line
     // Toward the next step in eighths of a turn clockwise from east, Arrived, or -1 for none.
     enum { Arrived = 8 };
     int bearing = -1;
     std::vector<int> actions;
-    std::vector<std::string> labels;
+    std::vector<std::string> action_labels;
     // Each chest or exit action after Back carries its chamber picture index,
     // x and y on the 128 × 96 tile, ordinal, and these display flags.
     enum { Current = 1, Chest = 2 };
     std::vector<std::string> chambers;
     std::vector<int> chamber_pins;
     std::vector<int> walk; // remaining street or aisle, in pairs of chart coordinates
-    bool operator==(const CompanionMapMenu&) const = default;
+    bool operator==(const CompanionMapSnapshot&) const = default;
     void add(int id, std::string label) {
         actions.push_back(id);
-        labels.push_back(std::move(label));
+        action_labels.push_back(std::move(label));
     }
 };
-// `snapshot` names this Map for the requests made on it.
-bool android_set_map(const char* area, int location, int snapshot, int x, int y, int facing, int width, int height,
-                     const std::uint16_t* pixels, const std::vector<int>& markers,
-                     const std::vector<std::string>& marker_labels, const CompanionMapMenu& menu,
-                     const std::vector<std::uint16_t>* junction_pictures);
+// `pixels` (width × height) is sent when the art is new; `pictures` when a picker's chambers change.
+bool android_set_map_panel(const CompanionMapSnapshot& map, const std::uint16_t* pixels,
+                           const std::vector<std::uint16_t>* pictures);
 bool android_set_companion_skin(const std::uint8_t* tiles, const std::uint8_t* widths,
                                 const std::uint16_t* palette, const std::vector<std::string>& labels);
 

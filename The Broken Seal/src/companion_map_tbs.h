@@ -71,7 +71,7 @@ inline const Game& profile() {
     static const Game game{240, 160, gs::ram(0x03001EBCu), 0x19E, 0x02000434u,
         gs::rom_version() == gs::RomVersion::Usa ? 0x99Bu : 0xBDFu, 0x0682,
         project, load, chest_actors, gs::rom(0x08320000u), DoorGrid::PackedHeight, vault, entrances,
-        {5848, 1596}, false, []() -> gbarecomp::WorldMapSource& { static WorldMapSource source; return source; },
+        {5848, 1596}, false, []() -> gbarecomp::WorldMapSource& { static WorldMapSource source; source.keep_events(); return source; },
         {0xd4, changes}, 0, puzzles};
     return game;
 }

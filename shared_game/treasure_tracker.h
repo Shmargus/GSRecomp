@@ -147,6 +147,7 @@ inline bool is_taken(std::size_t i) {
 }
 
 // The stock list and the Android Journal use the same filtered, sampled rows.
+inline bool listed(const Treasure& t, bool chests_only) { return !chests_only || t.sub == kChest; }
 struct Entry {
     unsigned sub, reward;
     bool taken;
@@ -195,7 +196,7 @@ inline Counts counts_now(const Game& g) {
     c.done.assign(places, 0);
     for (std::size_t i = 0; i < all.size(); ++i) {
         const auto& t = all[i];
-        if (c.chests_only && t.sub != kChest) continue;
+        if (!listed(t, c.chests_only)) continue;
         ++c.count[t.place];
         ++c.total;
         if (is_taken(i)) { ++c.done[t.place]; ++c.total_done; }
@@ -238,7 +239,7 @@ inline void draw_contents(const Game& g, const Counts& c) {
         ImGui::Indent();
         for (std::size_t k = first; k < i; ++k) {
             const auto& t = all[k];
-            if (c.chests_only && t.sub != kChest) continue;
+            if (!listed(t, c.chests_only)) continue;
             const Entry e = entry(k, c.contents);
             ImGui::TextColored(e.taken ? dim : text, "%s", entry_label(g, e, c.contents).c_str());
         }

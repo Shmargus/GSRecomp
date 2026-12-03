@@ -223,31 +223,29 @@ void android_set_djinn_preview(int field, int ticket, const std::vector<std::str
     });
 }
 
-bool android_set_map(const char* area, int location, int snapshot, int x, int y, int facing, int width, int height,
-                     const std::uint16_t* pixels, const std::vector<int>& markers,
-                     const std::vector<std::string>& marker_labels, const CompanionMapMenu& menu,
-                     const std::vector<std::uint16_t>* junction_pictures) {
-    return companion_call("setExplorationMap", "(Ljava/lang/String;IIIIIII[S[I[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I[I[Ljava/lang/String;[Ljava/lang/String;[I[S[I)V",
+bool android_set_map_panel(const CompanionMapSnapshot& map, const std::uint16_t* pixels,
+                           const std::vector<std::uint16_t>* pictures) {
+    return companion_call("setMapPanel", "(Ljava/lang/String;IIIIIII[S[I[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I[I[Ljava/lang/String;[Ljava/lang/String;[I[S[I)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
-            auto label = env->NewStringUTF(area);
+            auto label = env->NewStringUTF(map.area.c_str());
             if (!label) return;
-            auto art = pixels ? colors(env, pixels, width * height) : nullptr;
+            auto art = pixels ? colors(env, pixels, map.width * map.height) : nullptr;
             if (env->ExceptionCheck()) return;
-            auto pins = integers(env, markers);
+            auto pins = integers(env, map.markers);
             auto type = pins ? env->FindClass("java/lang/String") : nullptr;
-            auto labels = type ? strings(env, type, marker_labels) : nullptr;
-            auto caption = labels ? env->NewStringUTF(menu.caption.c_str()) : nullptr;
-            auto step = caption ? env->NewStringUTF(menu.step.c_str()) : nullptr;
-            auto keys = step ? integers(env, menu.actions) : nullptr;
-            auto choices = keys ? strings(env, type, menu.labels) : nullptr;
-            auto chambers = choices ? strings(env, type, menu.chambers) : nullptr;
-            auto chamber_pins = chambers ? integers(env, menu.chamber_pins) : nullptr;
-            auto pictures = chamber_pins && junction_pictures ? colors(env, junction_pictures->data(), junction_pictures->size()) : nullptr;
+            auto labels = type ? strings(env, type, map.labels) : nullptr;
+            auto caption = labels ? env->NewStringUTF(map.caption.c_str()) : nullptr;
+            auto step = caption ? env->NewStringUTF(map.step.c_str()) : nullptr;
+            auto keys = step ? integers(env, map.actions) : nullptr;
+            auto choices = keys ? strings(env, type, map.action_labels) : nullptr;
+            auto chambers = choices ? strings(env, type, map.chambers) : nullptr;
+            auto chamber_pins = chambers ? integers(env, map.chamber_pins) : nullptr;
+            auto tiles = chamber_pins && pictures ? colors(env, pictures->data(), pictures->size()) : nullptr;
             if (env->ExceptionCheck()) return;
-            auto walk = chamber_pins ? integers(env, menu.walk) : nullptr;
-            if (walk) env->CallVoidMethod(activity, method, label, location, snapshot, x, y, facing, width, height,
-                                              art, pins, labels, caption, step, menu.bearing, keys, choices, chambers,
-                                              chamber_pins, pictures, walk);
+            auto walk = chamber_pins ? integers(env, map.walk) : nullptr;
+            if (walk) env->CallVoidMethod(activity, method, label, map.location, map.snapshot, map.x, map.y, map.facing,
+                                              map.width, map.height, art, pins, labels, caption, step, map.bearing, keys,
+                                              choices, chambers, chamber_pins, tiles, walk);
         });
 }
 

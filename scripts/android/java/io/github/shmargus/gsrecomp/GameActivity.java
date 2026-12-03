@@ -24,17 +24,11 @@ import java.nio.charset.StandardCharsets;
 public class GameActivity extends CompanionActivity {
     private volatile CompanionView companionView;
     private CompanionSkin menuSkin;
-    private Bitmap chart;
-    private int chartLocation;
-    private int[] mapPins = {};
-    private String[] pinLabels = {};
-    private CompanionMapPanel.Menu junctions = CompanionMapPanel.Menu.NONE;
+    private CompanionMapPanel.Snapshot map = CompanionMapPanel.Snapshot.NONE;
     private final SparseBooleanArray heldMapKeys = new SparseBooleanArray();
     // D-pad keys the game holds down (last key-down passed to SDL), released when Map browsing takes the pad.
     private final SparseArray<KeyEvent> gameDpadDown = new SparseArray<>();
     private final CompanionMapPanel.Viewport mapViewport = new CompanionMapPanel.Viewport();
-    private String area = "";
-    private int markerX = -1, markerY = -1, markerFacing = -1;
     private CompanionBattlePanel.State battlePanel = CompanionBattlePanel.State.CLOSED;
     private CompanionBattlePanel.Art battleArt;
     private int lastPicker;
@@ -205,28 +199,20 @@ public class GameActivity extends CompanionActivity {
         });
     }
 
-    public void setExplorationMap(String name, int location, int snapshot, int x, int y, int facing, int width, int height,
-                                  short[] pixels, int[] pins, String[] labels, String caption, String step, int bearing, int[] actions,
-                                  String[] actionLabels, String[] chambers, int[] destinations, short[] pictures, int[] walk) {
+    // One Map snapshot from native android_set_map_panel. Art and chamber pictures come only when they change.
+    public void setMapPanel(String name, int location, int snapshot, int x, int y, int facing, int width, int height,
+                            short[] pixels, int[] pins, String[] labels, String caption, String step, int bearing, int[] actions,
+                            String[] actionLabels, String[] chambers, int[] destinations, short[] pictures, int[] walk) {
         runOnUiThread(() -> {
             CompanionView.mapSnapshot = snapshot;
             // The terrain can be cropped or repainted as the camera moves within a room.
             if (width > 0) mapViewport.enter(location);
-            chartLocation = location;
-            if (width == 0) {
-                chart = null;
-            } else if (pixels != null) {
-                chart = Bitmap.createBitmap(CompanionSkin.colors(pixels), width, height, Bitmap.Config.ARGB_8888);
-            }
-            area = name;
-            markerX = x;
-            markerY = y;
-            markerFacing = facing;
-            mapPins = pins;
-            pinLabels = labels;
-            junctions = new CompanionMapPanel.Menu(caption, step, bearing, actions, actionLabels, chambers, destinations,
-                    pictures == null && CompanionMapPanel.isPicker(actions) ? junctions.pictures : pictures, walk);
-            if (companionView != null) companionView.map(area, chartLocation, chart, x, y, facing, pins, labels, junctions);
+            Bitmap chart = width == 0 ? null : pixels == null ? map.art
+                    : Bitmap.createBitmap(CompanionSkin.colors(pixels), width, height, Bitmap.Config.ARGB_8888);
+            map = new CompanionMapPanel.Snapshot(name, location, chart, x, y, facing, pins, labels, caption, step, bearing,
+                    actions, actionLabels, chambers, destinations,
+                    pictures == null && CompanionMapPanel.isPicker(actions) ? map.pictures : pictures, walk);
+            if (companionView != null) companionView.map(map);
         });
     }
 
@@ -344,7 +330,7 @@ public class GameActivity extends CompanionActivity {
         view.djinn(djinn, selectedDjinni);
         view.treasure(treasure);
         view.journalPage(journalPage);
-        view.map(area, chartLocation, chart, markerX, markerY, markerFacing, mapPins, pinLabels, junctions);
+        view.map(map);
     }
 
     private void selectTab(CompanionView.Tab tab) {

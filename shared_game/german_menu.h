@@ -764,7 +764,7 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Hold B to take off", "Halte B zum Abheben"},
     {"Sail through the passage", "Fahre durch die Passage"},
     {"Circle the marked rock until the current stops", "Umkreise den markierten Felsen, bis die Strömung stillsteht"},
-    {"Use the Trident against Poseidon", "Setze den Dreizack gegen Poseidon ein"},
+    {"Use the {Trident} against {Poseidon}", "Setze den {Trident} gegen {Poseidon} ein"},
     {"Steer with the whirlpool", "Steuere mit dem Strudel"},
     {"Cross the current", "Überquere die Strömung"},
     {"Sail into the marked entrance", "Fahre in die markierte Einfahrt"},

@@ -6,8 +6,17 @@
 #include <tuple>
 
 namespace gsr::companion_treasure {
-// Above the live Map's 16-bit doorways and chest pin actions.
-inline int action(int number) { return (2 << 16) + number; }
+// A chest's one key on the Map (pin, Chests row) and the Journal: above the live Map's 16-bit
+// doorways and below its service and place actions. `number` is 1-based in treasure_tracker::all.
+inline int key(int number) { return (2 << 16) + number; }
+inline int number(int key) {
+    const int n = key - (2 << 16);
+    return n > 0 && std::size_t(n) <= treasure_tracker::all.size() ? n : 0;
+}
+inline std::string label(int number, bool contents) {
+    namespace tt = treasure_tracker;
+    return tt::entry_description(*tt::game, tt::entry(number - 1, contents), contents);
+}
 
 struct Row {
     treasure_tracker::Entry entry;
@@ -29,12 +38,12 @@ inline bool publish(bool located, int location, std::span<const companion_map::R
     if (place >= 0) {
         for (std::size_t i = 0; i < tt::all.size(); ++i) {
             const auto& t = tt::all[i];
-            if (t.place != unsigned(place) || (chests && t.sub != tt::kChest)) continue;
+            if (t.place != unsigned(place) || !tt::listed(t, chests)) continue;
             const int number = int(i + 1);
-            Row row{tt::entry(i, contents), -action(number), number == selected.number ? selected.ordinal : 0};
+            Row row{tt::entry(i, contents), -key(number), number == selected.number ? selected.ordinal : 0};
             for (const auto& dest : destinations) {
                 if (dest.number != number || row.entry.taken) continue;
-                row.key = action(number);
+                row.key = key(number);
                 row.ordinal = dest.ordinal;
                 row.picture = dest.picture;
                 row.distance = dest.distance;
@@ -55,7 +64,7 @@ inline bool publish(bool located, int location, std::span<const companion_map::R
                                         : gbarecomp::ui_text("No tracked treasure here");
     // Pin the chosen entry (and its chamber) first. Keep other mapped
     // chests in pin order, then the passive entries in stock tracker order.
-    const int chosen = selected.number ? action(selected.number) : 0;
+    const int chosen = selected.number ? key(selected.number) : 0;
     int chosen_room = -1;
     std::set<int> rooms;
     for (const auto& row : rows) {

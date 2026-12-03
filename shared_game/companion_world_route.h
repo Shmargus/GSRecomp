@@ -170,7 +170,8 @@ struct WorldSearch {
         auto dist = [&](Point at) { return std::hypot(party.x - at.x, party.y - at.y); };
         const auto near = std::min_element(path.begin(), path.end(), [&](Point a, Point b) { return dist(a) < dist(b); });
         if (dist(*near) > (live.mode == Travel::Walk ? 12 : 20)) return false;
-        path.erase(path.begin(), near);
+        // Keep the point before the nearest: the router bears along the segment the party is on.
+        path.erase(path.begin(), near == path.begin() ? near : near - 1);
         return true;
     }
     template<class ExpandRoom, class CanBoard>

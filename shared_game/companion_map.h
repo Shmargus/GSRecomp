@@ -1,4 +1,4 @@
-// Android exploration companion. Sample on the emulation thread, before the
+// Android Map companion. Sample on the emulation thread, before the
 // optional GPU field capture. Never run the guest map menu to obtain a chart.
 #pragma once
 #include "android_display.h"
@@ -217,14 +217,10 @@ struct DoorHistory {
 
 inline DoorHistory door_history;
 
-struct MapPins {
-    // x, y, kind and action for each label. Doorway actions are 16-bit routes.
-    static constexpr int chest_action_base = 1 << 16;
+// The Map snapshot as a sample builds it. Pin actions: doorways are 16-bit routes; chests use
+// companion_treasure::key.
+struct MapPins : CompanionMapSnapshot {
     enum { WorldEntrancePin = 5, Guide = 8, ChestBearing = 16, GuidedExit = 32 };
-    std::vector<int> markers;
-    std::vector<std::string> labels;
-    CompanionMapMenu menu;
-    bool operator==(const MapPins&) const = default;
 
     void add_doors(const std::vector<Doorway>& doors, unsigned room, const DoorHistory& history) {
         for (const auto& d : doors) {
@@ -256,10 +252,9 @@ struct MapPins {
             if (pin.x < 0) continue;
             const int number = catalog.number(chest.flag);
             if (!number || tt::all[number - 1].place != unsigned(place)) continue;
-            const auto row = tt::entry(number - 1, contents);
             chests.push_back({number, pin});
-            markers.insert(markers.end(), {pin.x, pin.y, 0, chest_action_base + number});
-            labels.push_back(tt::entry_description(*tt::game, row, contents));
+            markers.insert(markers.end(), {pin.x, pin.y, 0, companion_treasure::key(number)});
+            labels.push_back(companion_treasure::label(number, contents));
         }
         return chests;
     }
@@ -334,6 +329,38 @@ struct MapGuide {
         }
     }
 
+    enum class ChestSource { None, Map, Journal };
+    // The one intake for a chosen chest (companion_treasure::key). A Journal row hands over the
+    // Journal's own search (`journal`, asked from the Journal page); a Chests row or pin shown on
+    // the Map (`on_map`) uses this picker's destination, or the chest in view, `chests`.
+    ChestSource start_chest(int chest_key, int key, bool on_map, const std::vector<ChartChest>& chests,
+                            MapGuide* journal) {
+        const int number = companion_treasure::number(chest_key);
+        if (!number) return ChestSource::None;
+        auto choice = [&](const MapGuide& guide) -> std::optional<RouteDestination> {
+            for (const auto& dest : guide.routes.choices)
+                if (dest.number == number) return dest;
+            return std::nullopt;
+        };
+        // A Journal row names a chest in the party's place; a Map row or pin may lie beyond a doorway.
+        const int place = treasure_tracker::current_place.load(std::memory_order_relaxed);
+        if (journal && treasure_tracker::all[number - 1].place == unsigned(place)) {
+            if (const auto dest = choice(*journal)) {
+                take(std::move(*journal));
+                follow(*dest);
+                return ChestSource::Journal;
+            }
+        }
+        if (!on_map) return ChestSource::None;
+        auto dest = picker->kind == RouteKind::Chest ? choice(*this) : std::nullopt;
+        for (const auto& chest : chests)
+            if (!dest && chest.number == number) dest = RouteDestination{number, key, 0, {}};
+        if (!dest) return ChestSource::None;
+        choose(Chests);
+        follow(*dest);
+        return ChestSource::Map;
+    }
+
     static std::string junction(int number) {
         return std::string(gbarecomp::ui_text("Junction")) + " " + std::to_string(number);
     }
@@ -345,8 +372,7 @@ struct MapGuide {
             if (ordinal) name += " " + (ordinal <= 26 ? std::string(1, char('A' + ordinal - 1)) : std::to_string(ordinal));
             return name;
         }
-        const auto row = treasure_tracker::entry(number - 1, show_contents);
-        auto label = treasure_tracker::entry_description(*treasure_tracker::game, row, show_contents);
+        auto label = companion_treasure::label(number, show_contents);
         return ordinal ? std::to_string(ordinal) + ". " + label : label;
     }
 
@@ -357,7 +383,7 @@ struct MapGuide {
         return name;
     }
 
-    void route_actions(CompanionMapMenu& menu) const {
+    void route_actions(CompanionMapSnapshot& menu) const {
         menu.add(Stop, gbarecomp::ui_text("End route"));
         if (picker->kind == RouteKind::Chest) menu.add(Chests, gbarecomp::ui_text("Change chest"));
         if (picker->kind == RouteKind::Doorway) menu.add(Unexplored, gbarecomp::ui_text("Change exit"));
@@ -422,22 +448,22 @@ struct MapGuide {
 
     static void doorway_step(int first_cell, const std::vector<Doorway>& doors,
                            const std::string& name, MapPins& pins, bool puzzle = false) {
-        pins.menu.step = name;
-        pins.menu.caption.clear();
-        pins.menu.add(Stop, gbarecomp::ui_text("End route"));
+        pins.step = name;
+        pins.caption.clear();
+        pins.add(Stop, gbarecomp::ui_text("End route"));
         const auto door = std::find_if(doors.begin(), doors.end(), [=](auto& d) { return d.first_cell == first_cell; });
         if (door != doors.end()) {
             const auto index = door - doors.begin();
             pins.markers[4 * index + 2] |= MapPins::Guide | MapPins::GuidedExit;
             pins.labels[index] = gbarecomp::ui_text(puzzle ? "Puzzle doorway" : "Next doorway");
         } else {
-            pins.menu.caption = gbarecomp::ui_text("Map unavailable");
+            pins.caption = gbarecomp::ui_text("Map unavailable");
         }
     }
 
     static void town_route(TownWalk& town_walk, int service, const Game& game, int key, unsigned field, unsigned slot, Point party,
                     const Chamber& chamber, const MapImage& floor, const std::vector<Doorway>& doors, MapPins& pins) {
-        auto& menu = pins.menu;
+        auto& menu = pins;
         const auto name = [](int action) { return gbarecomp::ui_text(services[action - Sanctum]); };
         const auto& town = game.town;
         const auto& target = town.services[service - Sanctum];
@@ -454,7 +480,7 @@ struct MapGuide {
         const bool arrived = final_walk && at_stop;
         menu.step = name(service);
         menu.caption.clear();
-        if (arrived) menu.bearing = CompanionMapMenu::Arrived;
+        if (arrived) menu.bearing = CompanionMapSnapshot::Arrived;
         menu.add(Stop, gbarecomp::ui_text("End route"));
         if (final_walk) {
             if (arrived && counter) {
@@ -517,11 +543,11 @@ struct MapGuide {
         // While comparing destinations, keep searching beyond the active goal.
         const int goal = choosing ? 0 : selected.number;
         if (reached != here) reached = 0;
-        auto& caption = pins.menu.caption;
+        auto& caption = pins.caption;
         caption.clear();
         if (here && reached) {
-            pins.menu.step = junction(here);
-            pins.menu.bearing = CompanionMapMenu::Arrived;
+            pins.step = junction(here);
+            pins.bearing = CompanionMapSnapshot::Arrived;
         } else if (here) caption = junction(here);
         if (empty_key != key) empty = 0;
         else if (empty && inputs_of(bus, key, doors, trail, chests) != empty_inputs) empty = 0;
@@ -530,7 +556,7 @@ struct MapGuide {
             for (std::size_t i = 0; i < std::size(pickers); ++i) {
                 const auto& menu = pickers[i];
                 if (doors.empty() && (menu.kind != RouteKind::Chest || chests.empty())) continue;
-                if (!(empty & (1u << i))) pins.menu.add(menu.action, gbarecomp::ui_text(menu.title));
+                if (!(empty & (1u << i))) pins.add(menu.action, gbarecomp::ui_text(menu.title));
                 else caption += (caption.empty() ? "" : "\n") + std::string(gbarecomp::ui_text(menu.empty));
             }
             return;
@@ -543,8 +569,8 @@ struct MapGuide {
                 if (show_contents != contents) live_key = -1;
                 show_contents = contents;
                 pins.markers[4 * (doors.size() + i) + 2] |= MapPins::Guide | MapPins::ChestBearing;
-                pins.menu.step = destination_name(goal, chests.size() > 1 ? int(i + 1) : 0);
-                route_actions(pins.menu);
+                pins.step = destination_name(goal, chests.size() > 1 ? int(i + 1) : 0);
+                route_actions(pins);
                 return;
             }
         }
@@ -567,21 +593,22 @@ struct MapGuide {
             names.push_back(std::move(name));
         }
         if (choosing) {
-            if (selected.number) pins.menu.step = destination_name(selected.number, selected.ordinal);
-            pins.menu.add(Close, gbarecomp::ui_text("Back"));
+            if (selected.number) pins.step = destination_name(selected.number, selected.ordinal);
+            pins.add(Close, gbarecomp::ui_text("Back"));
             caption = gbarecomp::ui_text(!selected.number ? picker->title :
                                          kind == RouteKind::Chest ? "Change chest" : "Change exit");
-            pins.menu.chambers = chambers;
+            pins.chambers = chambers;
             for (std::size_t i = 0; i < names.size(); ++i) {
                 const auto& dest = routes.choices[i];
+                const int action = kind == RouteKind::Chest ? companion_treasure::key(dest.number) : Unexplored - dest.number;
                 if (dest.picture >= 0) {
-                    pins.menu.add(Unexplored - dest.number, names[i]);
-                    int flags = dest.number == selected.number ? CompanionMapMenu::Current : 0;
-                    if (kind == RouteKind::Chest) flags |= CompanionMapMenu::Chest;
-                    pins.menu.chamber_pins.insert(pins.menu.chamber_pins.end(),
+                    pins.add(action, names[i]);
+                    int flags = dest.number == selected.number ? CompanionMapSnapshot::Current : 0;
+                    if (kind == RouteKind::Chest) flags |= CompanionMapSnapshot::Chest;
+                    pins.chamber_pins.insert(pins.chamber_pins.end(),
                         {dest.picture, dest.picture_pin.x, dest.picture_pin.y, dest.ordinal, flags});
                 } else {
-                    pins.menu.add(Unexplored - dest.number, names[i] + "\n" +
+                    pins.add(action, names[i] + "\n" +
                                   gbarecomp::ui_text("Doorways left") + " " + std::to_string(dest.distance));
                 }
             }
@@ -593,16 +620,16 @@ struct MapGuide {
                 empty_inputs = inputs_of(bus, key, doors, trail, chests);
                 choosing = false;
                 // The ordinary actions in this same sample, not the picker's Back.
-                pins.menu.actions.clear();
-                pins.menu.labels.clear();
+                pins.actions.clear();
+                pins.action_labels.clear();
                 update(bus, game, key, doors, trail, pins, chests, image, catalog, current_area);
             }
             return;
         }
-        route_actions(pins.menu);
+        route_actions(pins);
         for (const auto& dest : routes.choices) {
             if (dest.number != goal) continue;
-            pins.menu.step = destination_name(goal, dest.ordinal);
+            pins.step = destination_name(goal, dest.ordinal);
             caption = gbarecomp::ui_text("Doorways left") + std::string(" ") + std::to_string(dest.distance);
             for (std::size_t i = 0; i < doors.size(); ++i) {
                 if (dest.first_door != Threshold{room, doors[i].route, doors[i].first_cell}) continue;
@@ -613,7 +640,7 @@ struct MapGuide {
             }
             return;
         }
-        pins.menu.step = destination_name(goal, selected.ordinal);
+        pins.step = destination_name(goal, selected.ordinal);
         caption = gbarecomp::ui_text(routes.searching() ? picker->finding : "No crossed route");
     }
 };
@@ -752,11 +779,10 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     std::span<const RouteDestination> destinations;
     Point marker;
     MapPins pins;
-    static MapPins last_pins;
+    static MapPins last; // the snapshot last sent; a load changes its id with nothing visible
     const MapImage* art = nullptr;
     static const MapImage* sent = nullptr;
     static bool changed = false;
-    static int sent_key = 0, sent_snapshot = 0; // a load changes the snapshot with nothing visible
     static std::string notice;
     // Requests name the snapshot they were made on: the published key, the state and the view.
     static int snapshot = 0;
@@ -777,24 +803,26 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     // circles back to the live chamber. Reject input from a replaced chart.
     const int source = browsing >= 0 ? ~browsing : int(key);
     const bool asked = request.opening && !moved && request.opening == snapshot_id(source);
-    int chest_action = 0;
+    // A chest key shown on the published Map, started once this sample knows the chests.
+    bool chest_on_map = false;
     bool handled = false;
-    if ((dungeon || world) && browsing < 0 && asked && request.value == source && sent_key == source) {
-        const bool listed = std::find(last_pins.menu.actions.begin(), last_pins.menu.actions.end(), route)
-                            != last_pins.menu.actions.end();
-        if (listed || (world && last_pins.has_action(route))) {
+    if ((dungeon || world) && browsing < 0 && asked && request.value == source && last.location == source) {
+        const bool listed = std::find(last.actions.begin(), last.actions.end(), route)
+                            != last.actions.end();
+        if (listed || (world && last.has_action(route))) {
             handled = router.choose(route);
             if (handled && router.target && !router.picker && route != MapGuide::Close) guide.reset();
         }
     }
-    if (!handled && dungeon && asked && request.value == source && sent_key == source) {
+    if (!handled && dungeon && asked && request.value == source && last.location == source) {
         notice.clear();
-        if (std::find(last_pins.menu.actions.begin(), last_pins.menu.actions.end(), route) != last_pins.menu.actions.end())
-            guide.choose(route);
+        const bool listed = std::find(last.actions.begin(), last.actions.end(), route)
+                            != last.actions.end();
+        if (companion_treasure::number(route))
+            chest_on_map = listed || last.has_action(route);
+        else if (listed) guide.choose(route);
         else if (route == 0) browsing = -1;
-        else if (route > MapPins::chest_action_base)
-            chest_action = route;
-        else if (last_pins.has_action(route)) {
+        else if (last.has_action(route)) {
             ChamberReader reader(bus, game.file_table, treasure_tracker::game->room_records,
                                  treasure_tracker::game->current_room, game.door_grid);
             const int from = browsing >= 0 ? browsing : int(key);
@@ -855,11 +883,6 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
             door_history.entered(bus, game, int(key), doors);
             pins.add_doors(doors, room, door_history);
             const auto chests = pins.sample_chests(bus, game, field, room, chamber, floor, catalog);
-            if (chest_action && pins.has_action(chest_action)) {
-                router.select(0);
-                guide.choose(MapGuide::Chests);
-                guide.follow({chest_action - MapPins::chest_action_base, int(key), 0, {}});
-            }
             door_history.observe(int(key), chests, floor, catalog);
             if (!view) {
                 next_record = now + std::chrono::milliseconds(500);
@@ -872,21 +895,18 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
                                      junction_number(room, doors, door_history.trail),
                                      gbarecomp::game_option_get(treasure_tracker::kContentsKey, 0) != 0, 0);
                 destinations = journal->routes.choices;
-                if (asked && request.value == int(key)) {
-                    for (const auto& dest : destinations) {
-                        if (route != companion_treasure::action(dest.number)) continue;
-                        const int place = treasure_tracker::current_place.load(std::memory_order_relaxed);
-                        if (treasure_tracker::all[dest.number - 1].place != unsigned(place)) break;
-                        journal_chest = dest;
-                        browsing = -1;
-                        guide.take(std::move(*journal));
-                        journal.reset();
-                        destinations = {};
-                        router.select(0);
-                        guide.follow(journal_chest);
-                        open_chest_map = true;
-                        break;
-                    }
+            }
+            const bool journal_asked = journal && asked && request.value == int(key);
+            if (chest_on_map || journal_asked) {
+                const auto from = guide.start_chest(route, int(key), chest_on_map, chests,
+                                                    journal_asked ? &*journal : nullptr);
+                if (from != MapGuide::ChestSource::None) router.select(0);
+                if (from == MapGuide::ChestSource::Journal) {
+                    journal_chest = guide.selected;
+                    browsing = -1;
+                    journal.reset();
+                    destinations = {};
+                    open_chest_map = true;
                 }
             }
             if (router.picker) router.choices(pins, game.town.contains(int(key)));
@@ -923,40 +943,35 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     }
     if (router.target || guide.selected.number || router.picker) crossed_exit.clear();
     else if (!crossed_exit.empty() && browsing < 0 && !guide.choosing) {
-        auto& caption = pins.menu.caption;
-        pins.menu.step = crossed_exit;
-        pins.menu.bearing = CompanionMapMenu::Arrived;
+        auto& caption = pins.caption;
+        pins.step = crossed_exit;
+        pins.bearing = CompanionMapSnapshot::Arrived;
         caption = gbarecomp::ui_text("Crossed") + (caption.empty() ? "" : "\n" + caption);
     }
-    if (!notice.empty()) pins.menu.caption = notice + (pins.menu.caption.empty() ? "" : "\n" + pins.menu.caption);
+    if (!notice.empty()) pins.caption = notice + (pins.caption.empty() ? "" : "\n" + pins.caption);
     const int shown_key = browsing >= 0 ? ~browsing : int(key);
     // The field actor stores facing at +6 as a clockwise 16-bit turn from east.
     const int facing = marker.x >= 0 ? bus.read16(actor + 6) : -1;
-    static int last_facing = -1;
-    static Point last;
-    static std::string last_area;
     const auto& name = browsing >= 0 ? preview_area : area;
-    const char* label = !name.empty() ? name.c_str() :
-                        located ? gbarecomp::ui_text("Unknown area") : "";
+    pins.area = !name.empty() ? name : located ? gbarecomp::ui_text("Unknown area") : "";
+    pins.location = shown_key;
+    pins.snapshot = snapshot_id(shown_key);
+    pins.x = marker.x;
+    pins.y = marker.y;
+    pins.facing = facing;
+    pins.width = art ? art->width : 0;
+    pins.height = art ? art->height : 0;
     const bool fresh = shown != view;
-    const bool send_pictures = guide.choosing && !router.picker && pins.menu.actions.size() > 1 &&
-                               (fresh || guide.refresh_pictures || pins.menu.actions != last_pins.menu.actions);
-    const int published = snapshot_id(shown_key);
-    if (!fresh && !send_pictures && !changed && sent == art && sent_key == shown_key && sent_snapshot == published && last.x == marker.x &&
-        last.y == marker.y && last_facing == facing && last_area == label && last_pins == pins) return;
-    if (android_set_map(label, shown_key, published, marker.x, marker.y, facing, art ? art->width : 0, art ? art->height : 0,
-                        art && (fresh || changed || art != sent) ? art->pixels.data() : nullptr, pins.markers, pins.labels,
-                        pins.menu, send_pictures ? &guide.routes.pictures : nullptr)) {
+    const bool send_pictures = guide.choosing && !router.picker && pins.actions.size() > 1 &&
+                               (fresh || guide.refresh_pictures || pins.actions != last.actions);
+    if (pins == last && shown == view && !send_pictures && !changed && sent == art) return;
+    if (android_set_map_panel(pins, art && (fresh || changed || art != sent) ? art->pixels.data() : nullptr,
+                              send_pictures ? &guide.routes.pictures : nullptr)) {
         shown = view;
         guide.refresh_pictures = false;
-        last_pins = std::move(pins);
+        last = std::move(pins);
         changed = false;
         sent = art;
-        sent_key = shown_key;
-        sent_snapshot = published;
-        last_area = label;
-        last = marker;
-        last_facing = facing;
     }
 }
 } // namespace gsr::companion_map

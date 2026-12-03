@@ -72,8 +72,10 @@ public:
     const std::vector<std::uint8_t>& cell_attributes() const { return attributes_; }
 
     // Byte 2 of each ground cell identifies its field event. Age also uses
-    // event 255 to block the foot party at the collision test.
+    // event 255 to block the foot party at the collision test. Empty unless
+    // keep_events() was called before the first build.
     const std::vector<std::uint8_t>& cell_events() const { return events_; }
+    void keep_events() { keep_events_ = true; }
 
     // Go back to the map built before the latest rebuild, and keep it while
     // the game's memory stays as it is now. For a rebuild that disagrees
@@ -91,6 +93,7 @@ private:
                                            std::size_t rom_bytes);
 
     bool valid_ = false;
+    bool keep_events_ = false;
     std::uint32_t generation_ = 0;
     std::uint64_t built_key_ = 0;
     std::uint64_t previous_key_ = 0;

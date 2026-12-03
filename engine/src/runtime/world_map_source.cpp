@@ -186,6 +186,7 @@ bool WorldMapSource::unpack_grid(std::uint32_t directory, std::span<const std::u
     key = fnv(key, grid.data(), grid.size());
     key = fnv(key, entries.data(), entries.size());
     if ((key == built_key_ || key == rejected_key_) && !tiles_.empty()) {
+        valid_ = true;
         return true;
     }
 
@@ -194,7 +195,7 @@ bool WorldMapSource::unpack_grid(std::uint32_t directory, std::span<const std::u
     const int side_cells = side_tiles / 2;
     std::vector<std::uint8_t> attributes(
         static_cast<std::size_t>(side_cells) * side_cells, 0);
-    std::vector<std::uint8_t> events(attributes.size());
+    std::vector<std::uint8_t> events(keep_events_ ? attributes.size() : 0);
     for (int layer = 0; layer < 2; ++layer) {
         for (int gi = 0; gi < grid_cells; ++gi) {
             const unsigned id = (grid[gi * 2] | (grid[gi * 2 + 1] << 8)) +
@@ -217,7 +218,7 @@ bool WorldMapSource::unpack_grid(std::uint32_t directory, std::span<const std::u
                     row1[tx] = e[2]; row1[tx + 1] = e[3];
                     if (layer == 0) {
                         const auto at = static_cast<std::size_t>(ty / 2) * side_cells + tx / 2;
-                        events[at] = cell[2];
+                        if (keep_events_) events[at] = cell[2];
                         attributes[at] = cell[3];
                     }
                 }
@@ -233,6 +234,7 @@ bool WorldMapSource::unpack_grid(std::uint32_t directory, std::span<const std::u
     events_.swap(events);
     built_key_ = key;
     ++generation_;
+    valid_ = true;
     return true;
 }
 

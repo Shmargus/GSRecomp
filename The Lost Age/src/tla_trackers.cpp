@@ -138,9 +138,16 @@ const tt::Game kTreasureGame = {tt::tla_data::places, tt::tla_data::place_names,
                                     tt::tla_data::treasures, TLA_ROM(0x080F17A8u) - 0x08000000u, TLA_ROM(0x080EF4A4u) - 0x08000000u, 0x420u,
                                     TLA_ROM(0x080F2204u) - 0x08000000u, {}, kGifts};
 
+// Names in the companion's sea cue: the Trident is item 326, Poseidon enemy 101
+// (item names from text 0x25F, enemy names from 0x424, as the custom battle reads them).
+const gsr::tracker_text::Line kCueNames[] = {
+    {"Trident", TLA_TEXT(0x25Fu) + 326u},
+    {"Poseidon", TLA_TEXT(0x424u) + 101u},
+};
+
 const gsr::tracker_text::Config kTrackerText = {gsr::tracker_text::tla_data::names,
     TLA_ROM(0x080A9F54u) - 0x08000000u, TLA_ROM(0x08060C30u) - 0x08000000u,
-    static_cast<unsigned>(tla_rom::version()), TLA_TEXT(0x25Fu), 461u, TLA_TEXT(0x5A7u)};
+    static_cast<unsigned>(tla_rom::version()), TLA_TEXT(0x25Fu), 461u, TLA_TEXT(0x5A7u), kCueNames};
 
 }  // namespace
 

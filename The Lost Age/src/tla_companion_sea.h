@@ -118,7 +118,7 @@ inline std::vector<SeaExit> routes(gba::GbaBus& bus, const SeaFloor& chart, Poin
                         exit.cue = "Circle the marked rock until the current stops";
                     } else if (puzzle_hints && event(at) == 5 && chart.scripts[5] && !read_flag(bus.ewram_ptr(), 0x940)) {
                         exit.path.clear();
-                        exit.cue = "Use the Trident against Poseidon";
+                        exit.cue = "Use the {Trident} against {Poseidon}"; // names from the cartridge
                     }
                     exit.path.push_back(center(at));
                 }

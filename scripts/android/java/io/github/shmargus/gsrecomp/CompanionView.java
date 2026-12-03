@@ -2,7 +2,6 @@ package io.github.shmargus.gsrecomp;
 
 import android.content.Context;
 import android.content.res.Configuration;
-import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.view.MotionEvent;
 import android.widget.HorizontalScrollView;
@@ -29,7 +28,7 @@ final class CompanionView extends LinearLayout {
     private final CompanionMapPanel.Viewport viewport;
     private CompanionPartyView party;
     private CompanionSettingsView settings;
-    private CompanionMapPanel exploration;
+    private CompanionMapPanel mapPanel;
     private final Runnable showTabs;
     private HorizontalScrollView strip;
     private CompanionBattlePanel battle;
@@ -82,8 +81,8 @@ final class CompanionView extends LinearLayout {
             row.addView(button);
             button.setOnClickListener(v -> selectTab.accept(tab));
         }
-        exploration = new CompanionMapPanel(c, skin, viewport, selectTab);
-        addView(exploration, -1, -1);
+        mapPanel = new CompanionMapPanel(c, skin, viewport, selectTab);
+        addView(mapPanel, -1, -1);
         battle = new CompanionBattlePanel(c, skin, showTabs);
         addView(battle, -1, -1);
         party = new CompanionPartyView(c, skin, selectMember);
@@ -105,8 +104,8 @@ final class CompanionView extends LinearLayout {
         TextView active = tabs[selected.ordinal()];
         active.post(() -> active.requestRectangleOnScreen(
                 new Rect(0, 0, active.getWidth(), active.getHeight()), true));
-        if (selected != Tab.Map || inBattle) exploration.clearSelection();
-        exploration.setVisibility(selected == Tab.Map && !inBattle ? VISIBLE : GONE);
+        if (selected != Tab.Map || inBattle) mapPanel.clearSelection();
+        mapPanel.setVisibility(selected == Tab.Map && !inBattle ? VISIBLE : GONE);
         // The battle and Map panels take the whole pane, with their own way to the other tabs.
         boolean panel = selected == Tab.Map;
         int inset = panel ? 0 : CompanionSkin.dp(getContext(), 12);
@@ -131,7 +130,7 @@ final class CompanionView extends LinearLayout {
 
     // The quit prompt or the Settings menu took the controller.
     void endMapBrowsing() {
-        if (exploration != null) exploration.clearSelection();
+        if (mapPanel != null) mapPanel.clearSelection();
     }
 
     void battlePanel(CompanionBattlePanel.State state, Tab selected) {
@@ -173,20 +172,19 @@ final class CompanionView extends LinearLayout {
     }
 
     boolean mapKey(int key) {
-        return exploration != null && exploration.isShown() && exploration.controllerKey(key);
+        return mapPanel != null && mapPanel.isShown() && mapPanel.controllerKey(key);
     }
 
     boolean mapBrowsing() {
-        return exploration != null && exploration.isShown() && exploration.browsing();
+        return mapPanel != null && mapPanel.isShown() && mapPanel.browsing();
     }
 
     boolean mapMotion(MotionEvent event) {
-        return exploration != null && exploration.isShown() && exploration.controllerMotion(event);
+        return mapPanel != null && mapPanel.isShown() && mapPanel.controllerMotion(event);
     }
 
-    void map(String name, int location, Bitmap art, int x, int y, int facing, int[] pins, String[] labels,
-             CompanionMapPanel.Menu junctions) {
-        if (exploration != null) exploration.show(name, location, art, x, y, facing, pins, labels, junctions);
+    void map(CompanionMapPanel.Snapshot snapshot) {
+        if (mapPanel != null) mapPanel.show(snapshot);
     }
 
     void djinn(DjinnTrackerView.Snapshot data, int slot) {

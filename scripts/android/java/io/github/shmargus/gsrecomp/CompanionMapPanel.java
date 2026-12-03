@@ -50,9 +50,15 @@ final class CompanionMapPanel extends LinearLayout {
         }
     }
 
-    // The native CompanionMapMenu: the hint, the route step and its bearing, the actions
-    // (a picker sends Back followed by its rows), chamber pickers and the remaining walk.
-    static final class Menu {
+    // The native CompanionMapSnapshot: the area, its chart and the party marker, the pins and their
+    // labels, the hint, the route step and its bearing, the actions (a picker sends Back followed by
+    // its rows), chamber pickers and the remaining walk.
+    static final class Snapshot {
+        final String area;
+        final int location, x, y, facing;
+        final Bitmap art;
+        final int[] pins;
+        final String[] pinLabels;
         final String hint, step;
         final int bearing;
         final int[] actions;
@@ -60,8 +66,17 @@ final class CompanionMapPanel extends LinearLayout {
         final int[] destinations, walk;
         final short[] pictures;
 
-        Menu(String hint, String step, int bearing, int[] actions, String[] labels, String[] chambers,
-             int[] destinations, short[] pictures, int[] walk) {
+        Snapshot(String area, int location, Bitmap art, int x, int y, int facing, int[] pins, String[] pinLabels,
+                 String hint, String step, int bearing, int[] actions, String[] labels, String[] chambers,
+                 int[] destinations, short[] pictures, int[] walk) {
+            this.area = area;
+            this.location = location;
+            this.art = art;
+            this.x = x;
+            this.y = y;
+            this.facing = facing;
+            this.pins = pins;
+            this.pinLabels = pinLabels;
             this.hint = hint;
             this.step = step;
             this.bearing = bearing;
@@ -73,7 +88,8 @@ final class CompanionMapPanel extends LinearLayout {
             this.walk = walk;
         }
 
-        static final Menu NONE = new Menu("", "", -1, new int[0], new String[0], new String[0], new int[0], null, new int[0]);
+        static final Snapshot NONE = new Snapshot("", 0, null, -1, -1, -1, new int[0], new String[0], "", "", -1,
+                new int[0], new String[0], new String[0], new int[0], null, new int[0]);
     }
 
     private static final int CHEST = 0, ENTRANCE = 2, CROSSED = 3, CROSSED_ENTRANCE = 4, WORLD_ENTRANCE = 5;
@@ -97,7 +113,7 @@ final class CompanionMapPanel extends LinearLayout {
     private int markerX = -1, markerY = -1, markerFacing;
     private int[] pins = {};
     private String[] pinLabels = {};
-    private Menu menu = Menu.NONE;
+    private Snapshot menu = Snapshot.NONE;
     private int doorCount, guidePin = -1;
 
     // Pad browsing (R3) and the rows it moves over.
@@ -350,26 +366,28 @@ final class CompanionMapPanel extends LinearLayout {
                 : menu.bearing >= 0 && menu.bearing < SAID_BEARINGS.length ? SAID_BEARINGS[menu.bearing] + menu.step : null);
     }
 
-    // Eighths of a turn clockwise from east, as native CompanionMapMenu::bearing counts them.
+    // Eighths of a turn clockwise from east, as native CompanionMapSnapshot::bearing counts them.
     private static final String[] SAID_BEARINGS = {"→ ", "↘ ", "↓ ", "↙ ", "← ", "↖ ", "↑ ", "↗ "};
 
-    void show(String name, int key, Bitmap art, int x, int y, int facing, int[] markers, String[] labels, Menu next) {
+    void show(Snapshot next) {
+        int key = next.location, x = next.x, y = next.y;
+        Bitmap art = next.art;
         boolean changedRoom = key != location;
         boolean resized = art == null || image == null || art.getWidth() != image.getWidth() || art.getHeight() != image.getHeight();
         boolean moved = !changedRoom && x >= 0 && (x != markerX || y != markerY);
         boolean wasSelecting = padBrowsing;
         boolean wasChoosing = choosing();
         if (changedRoom || art == null) clearSelection();
-        area = name;
+        area = next.area;
         location = key;
         image = art;
         markerX = x;
         markerY = y;
-        markerFacing = facing;
-        pins = markers;
-        pinLabels = labels;
+        markerFacing = next.facing;
+        pins = next.pins;
+        pinLabels = next.pinLabels;
         int doors = 0;
-        while (doors < labels.length && (kind(doors) & PIN_KIND_MASK) != CHEST) ++doors;
+        while (doors < pinLabels.length && (kind(doors) & PIN_KIND_MASK) != CHEST) ++doors;
         doorCount = doors;
         menu = next;
         if (!choosing() && selectedChoice >= doorCount) clearSelection();
