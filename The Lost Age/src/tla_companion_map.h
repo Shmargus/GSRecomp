@@ -147,21 +147,11 @@ inline void chest_actors(gba::GbaBus& bus, unsigned field, unsigned room, std::v
     }
 }
 inline const Game& profile() {
-    // Daila's main road goes around the flooded ground east of the shop.
-    static constexpr Point gate[] = {{256, 489}, {256, 510}};
-    static constexpr Point sanctum[] = {{278, 489}, {406, 489}, {406, 470}, {438, 466}, {438, 374},
-        {342, 374}, {342, 343}, {290, 343}, {290, 294}, {278, 294}, {278, 280}, {250, 280},
-        {250, 169}, {256, 167}, {256, 125}};
-    static constexpr Point inn[] = {{256, 489}, {216, 489}, {216, 448}};
-    static constexpr Point gear[] = {{312, 456}, {376, 456}, {376, 448}};
-    static constexpr Point stall[] = {{256, 489}, {278, 489}, {278, 463}, {312, 463}, {312, 456}, {312, 454}};
-    static constexpr Point aisle[] = {{230, 373}, {230, 327}};
-    static constexpr Point lobby[] = {{557, 500}, {557, 487}, {503, 487}, {503, 469}, {487, 467}};
-    static constexpr Point weapons[] = {{110, 782}, {110, 775}, {135, 775}, {135, 749}, {200, 749}, {200, 743}};
-    static constexpr Point armor[] = {{110, 782}, {110, 775}, {88, 775}, {88, 759}};
-    static constexpr TownMap daila{10, {{(12 << 16) | 1, 7, sanctum, aisle},
-        {(11 << 16) | 5, 5, inn, lobby}, {(11 << 16) | 6, 6, gear, weapons},
-        {(11 << 16) | 6, 6, gear, armor}, {-1, 0, stall, {}}, {-1, 0, gate, {}}}};
+    // The town service module, exit routine, field event slot and flag getter (facts F8), measured on
+    // the English cartridge (the flag getter mapped per revision); ChamberReader checks the cartridge's code there
+    // before using them.
+    static const ServiceModule services{0x08108000u, 0x0810C3F4u, 32, 5, 0x080C8279u, 0x0300006Cu, 0x154,
+                                        TLA_ROM(0x08016CE4u), 0x080D2AFDu};
     static constexpr Point shrine[] = {{10144, 8330}, {10168, 8354}, {10200, 8354}, {10213, 8341},
         {10324, 8341}, {10332, 8333}, {10360, 8333}, {10381, 8354}, {10423, 8354}, {10423, 8349}};
     // The southern road circles the mountain wall and crosses the river west of the temple.
@@ -180,8 +170,8 @@ inline const Game& profile() {
     static const Game game{tla_flat_map::kWidth, tla_flat_map::kHeight,
         0x0300006Cu, 0x18A, 0x02000454u,
         tla_rom::version() == tla_rom::Version::English ? 0xE58u : 0x1025u,
-        0x8682, project, load, chest_actors, TLA_ROM(0x08680000u), DoorGrid::SeparateHeight, daila, entrances,
-        {10147, 8304}, true, []() -> gbarecomp::WorldMapSource& { static WorldMapSource source; source.keep_events(); return source; },
+        0x8682, project, load, chest_actors, TLA_ROM(0x08680000u), DoorGrid::SeparateHeight, services, entrances,
+        {10147, 8304}, 10 << 16 | 9, []() -> gbarecomp::WorldMapSource& { static WorldMapSource source; source.keep_events(); return source; },
         {0x197, changes}, TLA_ROM(0x080F1140u), puzzles,
         0x020004B6u, 0x02000000u + tla_flat_map::kFileSwitch, foot_masks, TlaWorldClimates::set_of,
         0x20a8, 0x02000452u, icon_radius, mooring, can_board, can_fly, &sea::passage}; // Sine asset and field travel mode (7 at the helm, 8 airborne).

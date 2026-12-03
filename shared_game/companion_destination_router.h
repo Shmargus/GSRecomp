@@ -12,9 +12,15 @@ struct DestinationRouter {
         int action, landing;
         std::string name;
         Point trigger, spawn, actor;
-        TownMap::Walk surveyed{};
+        std::span<const Point> surveyed{};
+        unsigned town = ~0u; // the town byte of the landing room
         bool named_area = false;
         int contact_radius = 12, terrain_alias = -1;
+        // A scripted icon (F10): its landing by its other route, and the world spawn on each landing's
+        // side of the icon (`landing_side`); the party lands by the side it steps on from.
+        int other = -1;
+        Point side, other_side;
+        bool by_z = false; // the cartridge's side compare is known (`WorldConnection::by_z`)
     };
     struct Step { int key, first, distance; };
     std::map<int, Point> world_spawns;
@@ -28,14 +34,24 @@ struct DestinationRouter {
     // The party reached the goal's landing: no guidance back to it until the party is on the world again.
     bool arrived = false;
     int here = -1; // the last field room `locate` saw: a load back into it keeps `arrived`
-    // Seal lists Vault by its gate: chosen outside the town it means the town, settled on entry;
-    // chosen inside it is the gate service, guided by position like the other services.
-    bool in_town = false, whole_town = false;
+    // A town reached by a scripted world gate (Seal's Vault) has no place of its own: its row
+    // (`MapGuide::GateTown`) means the whole town, settled on entry. Inside a town the gate row
+    // (`MapGuide::TownGate`) is that town's way out, settled by crossing from it to the world.
+    bool in_town = false, gate_crossed = false;
+    TownServices town;            // the party's town and its keepers
+    unsigned goal_town = ~0u;     // the town of a service or whole-town goal
+    // The world place a service goal's town is entered by: a load under other story flags can land
+    // that place in another room and town byte (Age Kibombo, event 119: 30, or 31 with 0x8ff clear).
+    int goal_event = 0;
+    unsigned trigger_town = ~0u;  // the town `game.town_landing` lies in
+    std::string trigger_name;
     std::vector<Place> places;
+    std::map<int, Point> landing_sides; // by landing key (`landing_side`)
     int target = 0, entry = -1, entrance = -1, floor_key = -1, next_door = -1;
     bool picker = false;
     std::array<std::uint8_t, 512> flags{};
     std::vector<std::pair<unsigned, int>> live_exits;
+    Point gate_tile; // the party's tile when the home-town gate's exits were last ranked by walk
     std::deque<Step> queue;
     std::set<int> seen;
     ChamberCache chamber_cache; // door lists for the floor queue and the road
@@ -106,30 +122,62 @@ struct DestinationRouter {
         }
     }
 
+    // The world spawn a landing's nearest walked door back onto the world leads to: the side of a
+    // scripted icon the party enters it from (Age 0200B654 compares z; Yallam's route ids pair crosswise).
+    Point landing_side(ChamberReader& reader, int landing) {
+        auto [it, fresh] = landing_sides.try_emplace(landing);
+        if (!fresh) return it->second;
+        ChamberReader::FloorWalks walks;
+        const unsigned room = unsigned(landing) >> 16, entry = landing & 65535;
+        int best = -1;
+        if (reader.floor(room, entry, walks))
+            for (std::size_t i = 0; i < walks.doors.size() && i < walks.steps.size(); ++i) {
+                const int to = reader.destination(room, entry, walks.doors[i].route, false);
+                const auto at = world_spawns.find(to & 65535);
+                if ((to >> 16) == 2 && at != world_spawns.end() && walks.steps[i] >= 0 && (best < 0 || walks.steps[i] < best))
+                    best = walks.steps[i], it->second = at->second;
+            }
+        return it->second;
+    }
     const Place* place(int action) const {
         for (const auto& p : places) if (p.action == action) return &p;
         return nullptr;
     }
-    bool service() const { return target >= MapGuide::Sanctum && target <= MapGuide::TownGate; }
+    // A goal inside a town: a service, the gate or the whole gate town.
+    bool service() const { return target >= MapGuide::Sanctum && target <= MapGuide::GateTown; }
+    bool whole_town() const { return target == MapGuide::GateTown; }
+    // The party's room is in a surveyed town. Membership does not wait for a keeper (Kolima before its
+    // villagers recover still has its gate): keepers only filter the service rows (`choices`).
+    // With no town surveyed (a revision without the service module: localized Seal), the configured gate
+    // town is still the party's by its room's own town (`room_town`): the picker, selection and the way
+    // out work from it; no keeper rows (`offers`).
+    bool town_here(int key) const {
+        return town.contains(key) || (town.town() == ~0u && trigger_town != ~0u && town.room_town() == trigger_town);
+    }
+    // The party's town while `in_town`: the surveyed town, else the gate town by its room (`town_here`).
+    unsigned party_town() const { return town.town() != ~0u ? town.town() : town.room_town(); }
     std::string label(int action) const {
-        // Outside the town its gate stands for the town itself, unless the town is a place of its own.
-        if (action == MapGuide::TownGate && std::none_of(places.begin(), places.end(), [&](const auto& p) {
-                return p.name == town_name; }))
-            return town_name;
-        if (action >= MapGuide::Sanctum && action <= MapGuide::TownGate)
-            return town_name + " " + gbarecomp::ui_text(MapGuide::services[action - MapGuide::Sanctum]);
+        if (action >= MapGuide::Sanctum && action <= MapGuide::TownGate) {
+            // A chosen service keeps its town's name wherever the party goes.
+            if (action == target && !target_name.empty()) return target_name;
+            // An unsurveyed gate town is named by its gate (`town_here`).
+            return (town_name.empty() && in_town ? trigger_name : town_name) + " " +
+                   gbarecomp::ui_text(MapGuide::services[action - MapGuide::Sanctum]);
+        }
+        if (action == MapGuide::GateTown) return trigger_name;
         const auto* p = place(action);
         if (p) return p->name;
         if (action == target && !target_name.empty()) return target_name;
         return gbarecomp::ui_text("Unknown area");
     }
     void select(int action) {
-        target_name = action ? label(action) : "";
         target = action;
-        arrived = false;
-        // Only where the gate row stands for the town (`label`): a world place named after it keeps the gate's meaning.
-        whole_town = action == MapGuide::TownGate && !in_town &&
-                     std::none_of(places.begin(), places.end(), [&](const auto& p) { return p.name == town_name; });
+        target_name.clear();
+        target_name = action ? label(action) : ""; // the chosen row in this town, not the last goal's name
+        arrived = gate_crossed = false;
+        goal_town = whole_town() ? trigger_town : service() && in_town ? party_town() : ~0u;
+        goal_event = 0;
+        if (const auto* p = goal_place(); p && service()) goal_event = p->action;
         approach = {};
         searching_passage = nullptr;
         picker = false;
@@ -148,13 +196,18 @@ struct DestinationRouter {
         if (action == MapGuide::Services) picker = true;
         else if (picker && action == MapGuide::Close) picker = false;
         else if (target && action == MapGuide::Stop) select(0);
-        else if ((action >= MapGuide::Sanctum && action <= MapGuide::TownGate) || place(action)) select(action);
+        // A service or gate row exists only inside a town; the scripted gate town's row outside it.
+        else if ((in_town && action >= MapGuide::Sanctum && action <= MapGuide::TownGate) ||
+                 (action == MapGuide::GateTown && !trigger_name.empty()) || place(action)) select(action);
         else return false;
         return true;
     }
     // Guidance keeps its place across a crossing whether or not a view shows it.
     void locate(const Game& game, int key, bool world, const std::string& area = {}) {
-        in_town = !world && game.town.contains(key);
+        // The gate goal is met by walking out of its town onto the world, never by a load (the
+        // router a load rebuilds starts outside any town).
+        gate_crossed = world && target == MapGuide::TownGate && (gate_crossed || (in_town && goal_town == party_town()));
+        in_town = !world && town_here(key);
         if (world) {
             arrived = false;
             field_starts.clear();
@@ -164,8 +217,12 @@ struct DestinationRouter {
             return;
         }
         here = key;
-        if (const auto* p = place(target); (p && (p->landing == key || (p->named_area && p->name == area))) ||
-                                           (whole_town && (in_town || (!town_name.empty() && area == town_name))))
+        // A town, chosen as a place or as a whole, is reached in any of its rooms; the gate town by the
+        // room's own town (`room_town`), since a revision without the service module surveys no town.
+        if (const auto* p = place(target); (p && (p->landing == key || p->other == key || (p->named_area && p->name == area) ||
+                                                 (in_town && p->town == town.town()))) ||
+                                           (whole_town() && (key == game.town_landing ||
+                                                             (goal_town != ~0u && goal_town == town.room_town()))))
             arrived = true;
         if (approach.landing == key) {
             via_exit = approach.exit;
@@ -181,18 +238,35 @@ struct DestinationRouter {
         channels.clear();
         entry = lookup;
         std::copy_n(bank, flags.size(), flags.begin());
-        const auto& data = *treasure_tracker::game;
-        ChamberReader reader(bus, game.file_table, data.room_records, data.current_room, game.door_grid);
-        const int inn = game.town.services[MapGuide::Inn - MapGuide::Sanctum].interior;
-        town_name = area_name(bus, inn >> 16, inn & 65535, game.area_text);
+        auto reader = chambers(bus, game);
         const auto previous = std::move(places);
         places.clear();
         const auto connections = reader.world_connections(game.world_icons, lookup, world_spawns);
+        const unsigned gate_town = game.town_landing < 0 ? ~0u : town.town_of(reader, game.town_landing);
         for (auto c : connections) {
             const unsigned room = unsigned(c.landing) >> 16, door = c.landing & 65535;
             auto name = area_name(bus, room, door, game.area_text);
             if (name.empty()) name = gbarecomp::ui_text("Unexplored");
             Place p{first_place + c.event, c.landing, name, c.trigger, c.spawn, c.trigger};
+            if (c.scripted) {
+                // The profile's scripted gate stands for an icon landing in its town (`GateTown`, Age Daila,
+                // which lands at (13,8)/(13,9) once 0x873 is set): judged by town, not by landing.
+                if (gate_town != ~0u && (town.town_of(reader, c.landing) == gate_town ||
+                                         (c.other >= 0 && town.town_of(reader, c.other) == gate_town))) continue;
+                // Its town: the one its landing puts the party in (`TownServices::town_of`), else by its other
+                // landing when the first names the world's byte (Seal Lalivero).
+                p.town = town.town_of(reader, c.landing);
+                if (c.other >= 0) {
+                    p.other = c.other;
+                    p.by_z = c.by_z;
+                    p.side = landing_side(reader, c.landing);
+                    p.other_side = landing_side(reader, c.other);
+                    // A landing with no walked door back takes the side its partner leaves.
+                    auto opposite = [&](Point s) { return s.x == c.spawn.x && s.y == c.spawn.y ? c.other_spawn : c.spawn; };
+                    if (p.side.x < 0 && p.other_side.x >= 0) p.side = opposite(p.other_side);
+                    if (p.other_side.x < 0 && p.side.x >= 0) p.other_side = opposite(p.side);
+                }
+            } else p.town = reader.town(room);
             if (c.sprite >= 0 && game.icon_radius) p.contact_radius = game.icon_radius(bus, c.sprite);
             for (const auto& e : game.entrances) {
                 if (e.room != room || e.door != door) continue;
@@ -202,6 +276,15 @@ struct DestinationRouter {
             }
             places.push_back(std::move(p));
         }
+        // A scripted icon whose landing a terrain event also gives (`world_connections`, Seal Bilibin): one
+        // place; the terrain event's cells stay in the road search as its alias.
+        std::set<int> folded;
+        for (auto& icon : places) {
+            if (icon.other < 0 || icon.actor.x < 0) continue;
+            for (const auto& t : places)
+                if (t.actor.x < 0 && t.landing == icon.landing) { icon.terrain_alias = t.action - first_place; folded.insert(t.action); break; }
+        }
+        std::erase_if(places, [&](const auto& p) { return folded.contains(p.action); });
         if (game.sea_passage) {
             // The two World Map events for a sea gate can share its exit:
             // one is a decorative icon, the other the navigable terrain.
@@ -235,6 +318,12 @@ struct DestinationRouter {
             p.named_area = p.name != gbarecomp::ui_text("Unexplored") &&
                 (!i || places[i - 1].name != p.name) && (i + 1 == places.size() || places[i + 1].name != p.name);
         }
+        // The town behind the scripted world gate, as the profile pairs them.
+        trigger_town = game.town_landing < 0 ? ~0u : reader.town(unsigned(game.town_landing) >> 16);
+        trigger_name = game.town_landing < 0 ? "" :
+            area_name(bus, unsigned(game.town_landing) >> 16, game.town_landing & 65535, game.area_text);
+        // A kept service goal follows its place's town under the loaded flags (`goal_event`).
+        if (const auto* p = place(goal_event); p && service() && p->town != ~0u) goal_town = p->town;
         floor_key = -1;
         // Boarding and using the wings also change story flags. Invalidate
         // the route only if the world connections themselves have changed.
@@ -260,19 +349,24 @@ struct DestinationRouter {
         if (target) menu.step = label(target);
         menu.add(MapGuide::Close, gbarecomp::ui_text("Back"));
         auto row = [&](int action, std::string name) {
-            // A town chosen as a whole is not its gate service: inside, the gate row; outside, the town row.
-            if (action == target && (action != MapGuide::TownGate || whole_town != in_town)) name.insert(0, "✓ ");
+            // A service or gate is checked only in its own town.
+            const bool town_row = action >= MapGuide::Sanctum && action <= MapGuide::TownGate;
+            if (action == target && (!town_row || goal_town == party_town()))
+                name.insert(0, "✓ ");
             menu.add(action, std::move(name));
         };
-        // Service rows only inside the surveyed town, so none routes to another town (W6, until T7).
+        // Service rows only inside the surveyed town, for the kinds its keepers serve, so none routes
+        // to another town.
         for (int action = MapGuide::Sanctum; in_town && action <= MapGuide::TownGate; ++action)
-            row(action, gbarecomp::ui_text(MapGuide::services[action - MapGuide::Sanctum]));
-        // Elsewhere the town is one place among the rest, by name, unless a world place already names it.
-        bool town_row = !in_town && !town_name.empty() &&
-            std::none_of(places.begin(), places.end(), [&](const auto& p) { return p.name == town_name; });
+            if (action == MapGuide::TownGate || town.offers(Service(action - MapGuide::Sanctum)))
+                row(action, gbarecomp::ui_text(MapGuide::services[action - MapGuide::Sanctum]));
+        // Outside it the scripted gate's town is one place among the rest, by name, unless a world
+        // place already names it.
+        bool town_row = !trigger_name.empty() && !(in_town && party_town() == trigger_town) &&
+            std::none_of(places.begin(), places.end(), [&](const auto& p) { return p.name == trigger_name; });
         for (std::size_t i = 0; i < places.size();) {
-            if (town_row && town_name < places[i].name) {
-                row(MapGuide::TownGate, town_name);
+            if (town_row && trigger_name < places[i].name) {
+                row(MapGuide::GateTown, trigger_name);
                 town_row = false;
             }
             std::size_t end = i + 1;
@@ -284,7 +378,7 @@ struct DestinationRouter {
             }
             i = end;
         }
-        if (town_row) row(MapGuide::TownGate, town_name);
+        if (town_row) row(MapGuide::GateTown, trigger_name);
     }
 
     static unsigned puzzle_exit(const Game& game, unsigned room, int exit = -1) {
@@ -294,7 +388,38 @@ struct DestinationRouter {
     }
     static ChamberReader chambers(const gba::GbaBus& bus, const Game& game) {
         const auto& data = *treasure_tracker::game;
-        return {bus, game.file_table, data.room_records, data.current_room, game.door_grid};
+        return {bus, game.file_table, data.room_records, data.current_room, game.door_grid, game.services};
+    }
+    // The party's town, read before its goal is placed against it (`locate`, `choices`).
+    void survey(const gba::GbaBus& bus, const Game& game, int key) {
+        const unsigned before = town.town();
+        town.survey(key, bus.ewram_ptr() + kFlagBank, [&] { return chambers(bus, game); });
+        if (town.town() == before && !town_name.empty()) return;
+        const int street = town.named();
+        town_name = street < 0 ? "" : area_name(bus, unsigned(street) >> 16, street & 65535, game.area_text);
+    }
+    const ScriptedDoors& scripted_doors(const gba::GbaBus& bus, const Game& game, int key) {
+        return town.scripted(key, bus.ewram_ptr() + kFlagBank, [&] { return chambers(bus, game); });
+    }
+    // A kept service goal is judged only once its own town has been surveyed under the loaded flags.
+    bool settled(bool surveyed) const {
+        return !(target >= MapGuide::Sanctum && target < MapGuide::TownGate && goal_town != ~0u) ||
+               (surveyed && town.town() == goal_town);
+    }
+    // A kept goal the loaded state no longer offers: a place the world does not list, or a service
+    // its own town, surveyed under these flags (`surveyed`: in a field this sample), no longer serves.
+    bool gone(bool surveyed) const {
+        if (target >= first_place) return !place(target);
+        return surveyed && target >= MapGuide::Sanctum && target < MapGuide::TownGate && goal_town != ~0u &&
+               town.town() == goal_town && !town.offers(Service(target - MapGuide::Sanctum));
+    }
+    // A town goal's place on the world; none for the town behind the scripted gate (`town_trigger`).
+    const Place* goal_place() const {
+        if (const auto* p = place(target)) return p;
+        if (!service() || goal_town == ~0u || goal_town == trigger_town) return nullptr;
+        if (const auto* p = place(goal_event)) return p;
+        for (const auto& p : places) if (p.town == goal_town) return &p;
+        return nullptr;
     }
     template<class Visit>
     static void connections(ChamberReader& reader, int key, const std::vector<Doorway>& doors, Visit visit) {
@@ -305,16 +430,36 @@ struct DestinationRouter {
             if (to >= 0) visit(d, to);
         }
     }
-    void expand(ChamberReader& reader, Step from, const std::vector<Doorway>& doors,
-                int landing, const TownMap& town_map) {
+    // `walked`: in the party's room, the walking steps to each door's walk-on, by its first cell.
+    void expand(ChamberReader& reader, Step from, const std::vector<Doorway>& doors, int landing,
+                const std::map<int, int>& walked = {}) {
+        // In its own town a service is searched among the town's rooms: the gate ends on the world,
+        // another service in its keeper's room. From elsewhere the goal town's first room ends it.
+        const bool home = service() && in_town && goal_town == party_town();
+        const bool keeper = home && target < MapGuide::TownGate;
+        const auto kind = Service(target - MapGuide::Sanctum);
+        // Of this room's doors into the keeper's room, the one arriving nearest the keeper whose floor
+        // walks to it (`TownServices::keeper`); of the party's own doors out, the nearest walk.
+        double nearest = std::numeric_limits<double>::infinity();
+        int reached_by = -1;
         connections(reader, from.key, doors, [&](const Doorway& door, int to) {
             if (!seen.insert(to).second || direct_door) return;
             const int first = from.first < 0 ? door.first_cell : from.first;
-            if (to == landing || (service() && town_map.contains(to))) {
-                next_door = first;
-                direct_door = true;
-                field_starts.clear();
-                queue.clear();
+            bool reached = to == landing;
+            // From elsewhere, the town the doorway's entrance puts the party in (`TownServices::town_of`),
+            // not its room's byte: one room can hold several towns' buildings.
+            if (service() && !reached)
+                reached = !home ? goal_town != ~0u && (to >> 16) != 2 && town.town_of(reader, to) == goal_town :
+                          !keeper ? (to >> 16) == 2 : town.keeper(to, kind) != nullptr;
+            if (reached) {
+                // A door the walk does not reach (or did not chart) ranks last.
+                const auto walk = walked.find(door.first_cell);
+                const double away = keeper && to != landing ? town.distance(to, kind) : walked.empty() ? 0 :
+                                    walk != walked.end() && walk->second >= 0 ? walk->second : 1e9;
+                if (reached_by < 0 || away < nearest) nearest = away, reached_by = first;
+            } else if (home && (town.town() != ~0u ? !town.contains(to) : town.town_of(reader, to) != goal_town)) {
+                // An unsurveyed town (no service module) holds the rooms whose entrance puts the party in it.
+                return;
             } else if ((to >> 16) == 2) {
                 if (via_exit >= 0) return;
                 const auto at = world_spawns.find(to & 65535);
@@ -324,6 +469,12 @@ struct DestinationRouter {
                 }
             } else queue.push_back({to, first, from.distance + 1});
         });
+        if (reached_by >= 0) {
+            next_door = reached_by;
+            direct_door = true;
+            field_starts.clear();
+            queue.clear();
+        }
     }
     static Point world_trigger(const Place& p, const gbarecomp::WorldMapSource& map) {
         if (p.trigger.x >= 0 || p.spawn.x < 0) return p.trigger;
@@ -341,13 +492,16 @@ struct DestinationRouter {
     }
     void road_entrances(const Game& game) {
         road.entrance(game.town_trigger, -1);
+        const auto* goal = goal_place();
         for (const auto& p : places) {
             if (unsigned(p.terrain_alias) < road.terrain_exits.size()) road.terrain_exits[p.terrain_alias] = p.landing;
             if (p.actor.x >= 0) {
                 // Keep one half-step clear of other walk-ons when skirting
-                // them. At the selected entrance the search aims for contact.
-                const int radius = game.icon_radius && p.action != target ? p.contact_radius + 4 : 12;
-                road.entrance(p.actor, p.landing, radius);
+                // them. At the goal's entrance (a service's town place too) the search aims for contact.
+                const int radius = game.icon_radius && &p != goal ? p.contact_radius + 4 : 12;
+                // A scripted icon lands the party by the side it steps on from.
+                road.entrance(p.actor, p.landing, radius, p.side, p.other_side, p.by_z);
+                if (p.other >= 0 && p.other_side.x >= 0) road.entrance(p.actor, p.other, radius, p.other_side, p.side, p.by_z);
             } else if (unsigned(p.action - first_place) < road.terrain_exits.size())
                 road.terrain_exits[p.action - first_place] = p.landing;
         }
@@ -388,11 +542,12 @@ struct DestinationRouter {
                 return game.can_board(bus, road.travel.mooring, WorldMovement::fixed(p), WorldMovement::octant(p, hull) * 0x2000);
             });
     }
-    // The goal's world trigger, or the town gate for a service or a town that lacks one.
+    // The goal's world trigger (a service's town place), or the scripted gate for its town or a town lacking one.
     Point road_end(const Game& game) const {
-        const auto* p = place(target);
+        const auto* p = goal_place();
+        if (!p && service() && goal_town != trigger_town) return {};
         Point end = p ? world_trigger(*p, game.world_source()) : game.town_trigger;
-        if (end.x < 0 && p && p->named_area && p->name == town_name) end = game.town_trigger;
+        if (end.x < 0 && p && p->named_area && p->name == trigger_name) end = game.town_trigger;
         return end;
     }
     // The one start and advance of the world search: on the world, through a pass, from a
@@ -413,8 +568,8 @@ struct DestinationRouter {
     }
     void start_road(const Game& game, std::vector<WorldSearch::Start> starts, Point end, WorldTravel state) {
         lanes = {};
-        const auto* goal = place(target);
-        if (service() || (goal && !goal->surveyed.empty()) ||
+        const auto* goal = goal_place();
+        if ((goal && !goal->surveyed.empty()) ||
             (end.x == game.town_trigger.x && end.y == game.town_trigger.y)) {
             for (const auto& e : game.entrances) lanes.add(e.approach);
             if (!game.entrances.empty() && !game.entrances.front().approach.empty())
@@ -550,23 +705,26 @@ struct DestinationRouter {
         const auto* p = place(target);
         locate(game, key, false, area);
 
-        if ((p || whole_town) && arrived) {
+        if ((p || whole_town()) && arrived) {
             pins.step = p && (p->landing == key || p->name == area) ? area : label(target);
             pins.bearing = CompanionMapSnapshot::Arrived;
             pins.add(MapGuide::Stop, gbarecomp::ui_text("End route"));
         } else if ((p || service()) && channels.contains(key) && travel.aboard) {
             guide_channel(bus, game, key, actor_position(bus, actor, false), travel, chamber, image, pins);
             return;
-        } else if ((service() || p) && game.town.contains(key)) {
-            const Point at = actor_position(bus, actor, false);
-            const bool stuck = MapGuide::town_route(service() ? target : int(MapGuide::TownGate), game, key, field,
-                                 slot, at, at.y - actor_position(bus, actor, true).y, chamber, image, doors, pins);
-            if (!service()) {
-                pins.step = p->name;
-                // The gate is on the way: no arrival mark beside the place beyond it.
-                if (pins.bearing == CompanionMapSnapshot::Arrived) pins.bearing = -1;
-                if (!stuck) pins.caption = gbarecomp::ui_text("Town gate");
-            }
+        } else if (const Keeper* keeper = service() && target < MapGuide::TownGate && in_town &&
+                       goal_town == town.town() ? town.keeper(key, Service(target - MapGuide::Sanctum)) : nullptr;
+                   keeper && [&] {
+                       // In the keeper's room the walk ends at the keeper, unless no walk reaches it
+                       // (another building of a shared room): then the doors lead there.
+                       MapPins walk = pins;
+                       const Point at = actor_position(bus, actor, false);
+                       if (MapGuide::service_walk(target, *keeper, game.door_grid, at,
+                               at.y - actor_position(bus, actor, true).y, chamber, image, doors, walk)) return false;
+                       pins = std::move(walk);
+                       return true;
+                   }()) {
+            // The walk to the keeper is drawn.
         } else {
             const unsigned room = unsigned(key) >> 16;
             const auto crossing = std::find_if(game.puzzles.begin(), game.puzzles.end(),
@@ -597,11 +755,15 @@ struct DestinationRouter {
             const Point at = actor_position(bus, actor, false);
             if (const auto planes = floor_planes(chamber, game.door_grid); planes.grid)
                 retain_walkable(reachable, planes.grid, planes.heights, planes.terrain, game.door_grid, at,
-                                chamber.rect, puzzle_exit(game, room, hints ? via_exit : -1));
+                                chamber.rect, puzzle_exit(game, room, hints ? via_exit : -1), {}, chamber.sliding);
             else reachable.clear();
             std::vector<std::pair<unsigned, int>> exits;
             for (const auto& door : reachable) exits.emplace_back(door.route, door.first_cell);
-            const bool restart = floor_key != key || exits != live_exits;
+            // The gate's nearest exit changes as the party walks (Daila): rank again on each new tile.
+            const bool gate = target == MapGuide::TownGate && in_town && goal_town == party_town();
+            const Point tile{at.x / 16, at.y / 16};
+            const bool restart = floor_key != key || exits != live_exits ||
+                                 (gate && (tile.x != gate_tile.x || tile.y != gate_tile.y));
             if ((service() || p) && (restart || !queue.empty())) {
                 auto reader = chambers(bus, game);
                 const int goal = via_exit >= 0 ? via_exit : p ? p->landing : -1;
@@ -610,11 +772,18 @@ struct DestinationRouter {
                     field_starts.clear();
                     floor_key = key;
                     live_exits = std::move(exits);
+                    gate_tile = tile;
                     queue.clear();
                     seen = {key};
                     next_door = -1;
                     direct_door = false;
-                    expand(reader, {key, -1, 0}, reachable, goal, game.town);
+                    // The gate: of the party's ways onto the world, the shortest walk from it.
+                    std::map<int, int> walked;
+                    ChamberReader::FloorWalks walks{at};
+                    if (gate && reader.floor(room, key & 65535, walks))
+                        for (std::size_t i = 0; i < walks.doors.size(); ++i)
+                            walked[walks.doors[i].first_cell] = walks.steps[i];
+                    expand(reader, {key, -1, 0}, reachable, goal, walked);
                 } else {
                     // Cached chambers cost no draw; stop after the first one drawn.
                     chamber_cache.validate(bus.ewram_ptr() + kFlagBank, door_history.revision);
@@ -623,7 +792,7 @@ struct DestinationRouter {
                         queue.pop_front();
                         if (const auto* remote = chamber_cache.draw(reader, drew, step.key >> 16, step.key & 65535, !explore_floor,
                                 puzzle_exit(game, step.key >> 16, hints ? via_exit : -1), door_history.walked_from(step.key)))
-                            expand(reader, step, remote->doors, goal, game.town);
+                            expand(reader, step, remote->doors, goal);
                     }
                 }
             }
@@ -662,14 +831,18 @@ struct DestinationRouter {
         const int extent = map.side_tiles() * 16;
         if (party.x < 0 || party.y < 0 || party.x >= extent || party.y >= extent) return;
         locate(game, -1, true);
-        const auto* selected = place(target);
-        auto pin = [&](Point at, int action) {
+        const auto* selected = goal_place();
+        // The gate service ends where the world begins, on the crossing from its town.
+        const bool gate_reached = target == MapGuide::TownGate && gate_crossed;
+        // A pin always carries its place's own action (a tap there chooses the place); the goal's pin is
+        // highlighted and named for the goal (`goal`: a service or the gate town pinned at its place).
+        auto pin = [&](Point at, int action, bool goal = false) {
             const Point pos = game.project(at.x, at.y);
             if (pos.x < 0 || pos.x >= game.width || pos.y < 0 || pos.y >= game.height) return;
-            const bool guided = action == target && !sailing;
+            const bool guided = (goal || action == target) && !sailing;
             const int kind = MapPins::WorldEntrancePin | (guided ? MapPins::Guide | MapPins::GuidedExit : 0);
             pins.markers.insert(pins.markers.end(), {pos.x, pos.y, kind, action});
-            pins.labels.push_back(label(action));
+            pins.labels.push_back(label(goal ? target : action));
         };
         // Keep the two surveyed approaches in their familiar letter order.
         // Elsewhere the chart shows nearby entrances and the selected place.
@@ -677,8 +850,9 @@ struct DestinationRouter {
             return std::abs(at.x - party.x) <= 320 && std::abs(at.y - party.y) <= 320;
         };
         for (const auto& e : game.entrances) for (const auto& p : places) {
-            if (p.landing == int(e.room << 16 | e.door) && (nearby(game.town_trigger) || nearby(p.trigger) || p.action == target))
-                pin(p.trigger, p.action);
+            if (p.landing == int(e.room << 16 | e.door) &&
+                (nearby(game.town_trigger) || nearby(p.trigger) || p.action == target || &p == selected))
+                pin(p.trigger, p.action, &p == selected);
         }
         const bool need_ground = target || std::any_of(places.begin(), places.end(), [&](const auto& p) {
             return p.trigger.x < 0 && nearby(p.spawn);
@@ -688,23 +862,26 @@ struct DestinationRouter {
             for (auto& p : places) if (p.trigger.x < 0) p.trigger = world_trigger(p, map);
         // A named town with a scripted approach may lack a walk-on cell.
         // Its existing town gate serves both the place and its services.
-        const bool town_goal = service() || (selected && selected->trigger.x < 0 &&
-            selected->named_area && selected->name == town_name);
+        const bool town_goal = (!selected && service() && !gate_reached && goal_town == trigger_town) ||
+            (selected && selected->trigger.x < 0 && selected->named_area && selected->name == trigger_name);
         // The gate pin stands for the town's own place when it has one (as the picker does), else for TownGate;
         // a town place with a walk-on cell is pinned there below.
-        const auto town_place = std::find_if(places.begin(), places.end(), [&](const auto& p) { return p.name == town_name; });
+        const auto town_place = std::find_if(places.begin(), places.end(), [&](const auto& p) { return p.name == trigger_name; });
         const bool own_pin = town_place != places.end() && town_place->trigger.x >= 0;
         if (town_goal || (nearby(game.town_trigger) && !own_pin))
-            pin(game.town_trigger, town_goal ? target : town_place != places.end() ? town_place->action : int(MapGuide::TownGate));
+            pin(game.town_trigger, town_place != places.end() ? town_place->action : int(MapGuide::GateTown), town_goal);
+        // A service in a town with a place of its own is pinned there.
         for (const auto& p : places) {
-            if (p.surveyed.empty() && p.trigger.x >= 0 && (nearby(p.trigger) || target == p.action))
-                pin(p.trigger, p.action);
+            if (p.surveyed.empty() && p.trigger.x >= 0 && (nearby(p.trigger) || target == p.action || &p == selected))
+                pin(p.trigger, p.action, &p == selected);
         }
         // Letter the entrances in place order, which stays put as pins come and go.
         auto rank = [&](int action) {
-            const bool town = action >= MapGuide::Sanctum && action <= MapGuide::TownGate;
+            const bool town = action >= MapGuide::Sanctum && action <= MapGuide::GateTown;
             for (std::size_t i = 0; i < places.size(); ++i)
-                if (town ? places[i].name == town_name : places[i].action == action) return int(i);
+                // The gate pin keeps its town place's rank; the chosen place only when it is that town's.
+                if (town ? (selected && selected->name == trigger_name ? &places[i] == selected : places[i].name == trigger_name) :
+                           places[i].action == action) return int(i);
             return int(places.size());
         };
         std::vector<std::size_t> order(pins.labels.size());
@@ -720,6 +897,13 @@ struct DestinationRouter {
         pins.markers = std::move(sorted.markers);
         pins.labels = std::move(sorted.labels);
         if (!target) { button(pins); return; }
+        if (gate_reached) {
+            pins.step = label(target);
+            pins.bearing = CompanionMapSnapshot::Arrived;
+            pins.add(MapGuide::Stop, gbarecomp::ui_text("End route"));
+            button(pins);
+            return;
+        }
         const Point end = town_goal ? game.town_trigger : selected ? selected->trigger : Point{};
         Point toward;
         // A route bearing follows the leg segment the party is on (`path_origin` to `along`), so drift off
@@ -823,7 +1007,7 @@ struct DestinationRouter {
                     cue_line("Sail into the marked entrance");
                 if (!next && road.through >= 0) {
                     const auto via = std::find_if(places.begin(), places.end(), [&](const auto& p) {
-                        return p.landing == road.through;
+                        return p.landing == road.through || (p.other >= 0 && p.other == road.through);
                     });
                     if (via != places.end()) {
                         if (!pins.has_action(via->action)) pin(via->trigger, via->action);

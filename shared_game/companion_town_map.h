@@ -1,5 +1,9 @@
-// Surveyed town lanes and aisles. Coordinates are projected onto the ground
-// art (x, z - height). Walks meet at shared points, including forks and loops.
+// Surveyed world lanes. Coordinates are projected onto the ground art (x, z - height).
+// Walks meet at shared points, including forks and loops. Towns and their keepers are
+// read from the cartridge (TownServices); a profile still authors two world facts the
+// cartridge does not give: a town reached by a scripted world event has no walk-on cell
+// to aim for (`Game::town_trigger`), and the walks surveyed from that gate to its nearby
+// places (`Game::entrances`) start there.
 #pragma once
 #include "companion_field_map.h"
 #include <cmath>
@@ -7,23 +11,6 @@
 #include <span>
 
 namespace gsr::companion_map {
-struct TownMap {
-    using Walk = std::span<const Point>;
-    struct Service {
-        int interior; // packed room and entrance, or -1 for an outdoor stop
-        unsigned street_route;
-        Walk street, aisle; // street ends at the stop or door; aisle starts at the door
-    };
-    unsigned room;
-    Service services[6]; // Sanctum, inn, weapons, armor, items, town gate
-
-    bool outside(int key) const { return (unsigned(key) >> 16) == room; }
-    bool contains(int key) const {
-        return outside(key) || std::any_of(std::begin(services), std::end(services),
-            [key](const Service& s) { return s.interior >= 0 && s.interior == key; });
-    }
-};
-
 struct WalkNetwork {
     struct Corner {
         Point point;

@@ -106,11 +106,16 @@ inline int ground_level(const std::uint8_t* grid, const std::uint8_t* heights, c
 // Follow the party's ground, in raw x/z. A 16px tile can contain two
 // separate ledges. Sampling its four quadrants keeps those sides distinct.
 // 8px cells, 256 to a side; `parents`, when given, receives each reached cell's predecessor;
-// `blocked`, when given, names 16px tiles the walk must not enter.
+// `blocked`, when given, names 16px tiles the walk must not enter; `sliding`, when given, names ice
+// tiles (`sliding_tiles`): a step onto one, or any press on one, slides the party (`slide`), so the
+// walk reaches only the cells where a slide stops. `heading`, a unit step, is the way the party is
+// already sliding: from a start on ice it slides on to that slide's stop before it can turn.
 inline std::bitset<256 * 256> walk_floor(const std::uint8_t* grid, const std::uint8_t* heights,
                                          const std::uint8_t* terrain, DoorGrid layout, Point party,
                                          Chamber::Rect bounds, std::vector<int>* parents = nullptr,
-                                         const std::bitset<128 * 128>* blocked = nullptr) {
+                                         const std::bitset<128 * 128>* blocked = nullptr,
+                                         const std::bitset<128 * 128>* sliding = nullptr,
+                                         Point heading = {0, 0}) {
     constexpr int side = 256, count = side * side;
     std::bitset<count> reached;
     if (party.x < 0 || party.y < 0 || party.x >= 2048 || party.y >= 2048) return reached;
@@ -120,20 +125,50 @@ inline std::bitset<256 * 256> walk_floor(const std::uint8_t* grid, const std::ui
     if (parents) parents->assign(count, -1);
     auto tile = [](int x, int z) { return z / 16 * 128 + x / 16; };
     auto height = [&](int x, int z) { return ground_level(grid, heights, terrain, layout, x, z); };
+    auto outside = [&](int x, int z, int h) {
+        return x < bounds.left - 16 || x >= bounds.right + 16 || z - h < bounds.top - 16 || z - h >= bounds.bottom + 16;
+    };
+    auto ice = [&](int x, int z) { return sliding && (*sliding)[tile(x, z)]; };
+    // The pack's slide (F9; Seal Imil 02009FA4): from the centre of the ice tile at x/z the party moves
+    // 16px tiles along `d` until the next is a wall (id 255) or more than a step above `level`, or until
+    // it enters a tile off the ice; it stops at that tile's centre. Returns the 8px cell holding it.
+    // A threshold on the way counts as a wall here.
+    auto slide = [&](int x, int z, Point d, int level) {
+        int tx = x / 16, tz = z / 16;
+        for (;;) {
+            const int nx = tx + (d.x > 0) - (d.x < 0), nz = tz + (d.y > 0) - (d.y < 0);
+            if (nx < 0 || nz < 0 || nx >= 128 || nz >= 128) break;
+            const int at = nz * 128 + nx, h = height(nx * 16 + 8, nz * 16 + 8);
+            if (grid[4 * at + 2] == 255 || (blocked && (*blocked)[at]) || h - level > 8 ||
+                outside(nx * 16 + 8, nz * 16 + 8, h)) break;
+            tx = nx;
+            tz = nz;
+            if (!(*sliding)[at]) break;
+        }
+        return (tz * 2 + 1) * side + tx * 2 + 1;
+    };
     for (std::size_t i = 0; i < open.size(); ++i) {
         const int from = open[i];
         const int x = from % side * 8 + 4, z = from / side * 8 + 4;
         const int level = height(x, z);
+        const bool on_ice = ice(x, z);
+        const bool gliding = !i && on_ice && (heading.x || heading.y) && slide(x, z, heading, level) != from;
         for (Point d : {Point{-8, 0}, {8, 0}, {0, -8}, {0, 8}}) {
+            if (gliding && ((d.x > 0) - (d.x < 0) != heading.x || (d.y > 0) - (d.y < 0) != heading.y)) continue;
             const int nx = x + d.x, nz = z + d.y;
             if (nx < 0 || nz < 0 || nx >= 2048 || nz >= 2048) continue;
-            const int next = nz / 8 * side + nx / 8;
-            if (reached[next] || grid[4 * tile(nx, nz) + 2] == 255 || (blocked && (*blocked)[tile(nx, nz)])) continue;
-            const int h = height(nx, nz);
-            if (nx < bounds.left - 16 || nx >= bounds.right + 16 ||
-                nz - h < bounds.top - 16 || nz - h >= bounds.bottom + 16) continue;
-            const int middle = height(x + d.x / 2, z + d.y / 2);
-            if (std::abs(level - middle) > 8 || std::abs(middle - h) > 8) continue;
+            int next = nz / 8 * side + nx / 8;
+            if (on_ice) next = slide(x, z, d, level);
+            else {
+                if ((reached[next] && !ice(nx, nz)) || grid[4 * tile(nx, nz) + 2] == 255 ||
+                    (blocked && (*blocked)[tile(nx, nz)])) continue;
+                const int h = height(nx, nz);
+                if (outside(nx, nz, h)) continue;
+                const int middle = height(x + d.x / 2, z + d.y / 2);
+                if (std::abs(level - middle) > 8 || std::abs(middle - h) > 8) continue;
+                if (ice(nx, nz)) next = slide(nx, nz, d, level);
+            }
+            if (reached[next]) continue;
             reached.set(next);
             if (parents) (*parents)[next] = from;
             open.push_back(next);
@@ -175,6 +210,63 @@ inline FloorPlanes floor_planes(const Chamber& chamber, DoorGrid layout) {
     return {chamber.record(grid_at), separate ? chamber.record(heights_at) : nullptr, chamber.record(0x0202c000u)};
 }
 
+// Whether a scripted event's `handler` is the room pack's slide (F9). The cartridge marks no ground as
+// ice: the frozen tiles carry a scripted event (type 2) whose handler, or the routine its `push {lr}; bl`
+// stub calls, is a loop that turns the held D-pad into a direction (a table read, 0xFFFF for none),
+// snaps the party to its 16px tile (mask 0xFFF00000) and stops at a wall tile (cmp #0xFF). Seal Imil
+// 02009FA4, Age room 213 02009770. Over the static event rows of every room pack this matches only
+// those slides, in the packs of Seal rooms 50-52, 62-67 and Age 206-222, 269-274, 279-285, 292-295.
+inline bool slide_handler(const Chamber& chamber, unsigned handler) {
+    const unsigned stub = handler & ~1u;
+    if (stub < 0x02000000u || !ram_record(stub, 8)) return false;
+    const auto* code = chamber.record(stub);
+    const unsigned hi = Chamber::half(code + 2), lo = Chamber::half(code + 4);
+    unsigned routine = stub;
+    if ((Chamber::half(code) & 0xff00) == 0xb500 && hi >> 11 == 30 && lo >> 11 == 31) {
+        int offset = int((hi & 2047) << 12 | (lo & 2047) << 1);
+        if (offset & 0x400000) offset -= 0x800000;
+        routine = stub + 6 + unsigned(offset);
+    }
+    constexpr unsigned span = 0x180; // the loop's head; its literals lie within 1 KiB after it
+    if (routine < 0x02000000u || !ram_record(routine & ~3u, span + 1024)) return false;
+    bool held = false, snap = false, wall = false;
+    int shift = -16, table = -16;
+    for (unsigned at = 0; at < span; at += 2) {
+        const unsigned op = Chamber::half(chamber.record(routine + at));
+        const int i = int(at / 2);
+        if ((op & 0xffc0) == 0x0900) shift = i;                          // lsr rd, rm, #4
+        if ((op & 0xfe00) == 0x5e00 && i - shift <= 6) table = i;        // ldrsh rd, [rn, rm]
+        if ((op & 0xf8ff) == 0x28ff) wall = true;                        // cmp rn, #0xff
+        if ((op & 0xf800) != 0x4800) continue;                           // ldr rd, [pc, #]
+        const unsigned value = Chamber::word(chamber.record(((routine + at + 4) & ~3u) + (op & 255) * 4));
+        if (value == 0xfff00000u) snap = true;
+        if (value == 0xffff0000u && i - table <= 6) held = true;
+    }
+    return held && snap && wall;
+}
+
+// The 16px tiles where the party slides: those whose interaction byte is an active scripted event's
+// that runs the slide (`slide_handler`). `events` is the room's event table (field + 0x10).
+inline std::bitset<128 * 128> sliding_tiles(const Chamber& chamber, const std::uint8_t* grid, unsigned events) {
+    std::bitset<128 * 128> tiles;
+    std::bitset<256> ice;
+    for (unsigned at = events; grid && ram_record(at, 12); at += 12) {
+        const auto* event = chamber.record(at);
+        const unsigned type = Chamber::word(event);
+        if (type == 0xffffffffu) break;
+        if ((type & 15) != 2 || ice[event[4]]) continue;
+        const int flag = Chamber::half(event + 6);
+        if (flag != 0xffff && read_flag(chamber.ram, flag) != bool(flag & 0x1000)) continue;
+        if (slide_handler(chamber, Chamber::word(event + 8))) ice.set(event[4]);
+    }
+    ice.reset(0);
+    ice.reset(255);
+    if (ice.any())
+        for (int cell = 0; cell < 128 * 128; ++cell)
+            if (ice[grid[4 * cell + 2]]) tiles.set(cell);
+    return tiles;
+}
+
 // The 16px tiles of `doors`' thresholds, which a walk keeps off, except one the party stands on:
 // stepping on one leaves the room.
 inline std::bitset<128 * 128> door_thresholds(const std::uint8_t* grid, const std::vector<Doorway>& doors, Point party) {
@@ -192,13 +284,14 @@ inline std::bitset<128 * 128> door_thresholds(const std::uint8_t* grid, const st
 // other threshold, and the puzzle or observed exits.
 inline void retain_walkable(std::vector<Doorway>& doors, const std::uint8_t* grid, const std::uint8_t* heights,
                             const std::uint8_t* terrain, DoorGrid layout, Point party, Chamber::Rect bounds,
-                            unsigned puzzle_route, std::span<const std::pair<unsigned, int>> observed = {}) {
+                            unsigned puzzle_route, std::span<const std::pair<unsigned, int>> observed = {},
+                            const std::bitset<128 * 128>* sliding = nullptr) {
     if (party.x < 0 || party.y < 0 || party.x >= 2048 || party.y >= 2048) {
         doors.clear();
         return;
     }
     const auto blocked = door_thresholds(grid, doors, party);
-    const auto reached = walk_floor(grid, heights, terrain, layout, party, bounds, nullptr, &blocked);
+    const auto reached = walk_floor(grid, heights, terrain, layout, party, bounds, nullptr, &blocked, sliding);
     std::erase_if(doors, [&](Doorway& door) {
         std::vector<int> group;
         std::bitset<128 * 128> checked;
@@ -224,8 +317,10 @@ struct FloorWalk { std::vector<Point> walk; bool off_floor = false; };
 // The party's walk on its own ground (raw x/z, live `height`) to the reachable spot at `goal`, as
 // projected points (x, z - height) from the party to that spot.
 // The walk keeps off `doors`' thresholds, except one the party stands on: stepping on one leaves the room.
+// On `sliding` tiles (ice) it turns only where a slide stops; a slide under way (`Chamber::heading`) runs to its stop.
 inline FloorWalk floor_walk(const Chamber& chamber, DoorGrid layout, Point party, int height, const FloorGoal& goal,
-                            const std::vector<Doorway>& doors) {
+                            const std::vector<Doorway>& doors, const std::bitset<128 * 128>* sliding = nullptr) {
+    if (!sliding) sliding = chamber.sliding; // the live room's ice, for the search and the corners alike
     const auto [grid, heights, terrain] = floor_planes(chamber, layout);
     if (!grid) return {{}, true};
     if (goal.door_cell < 0 && (goal.at.x < 0 || goal.at.x >= 2048 ||
@@ -236,9 +331,15 @@ inline FloorWalk floor_walk(const Chamber& chamber, DoorGrid layout, Point party
         return {{}, true};
     const auto thresholds = door_thresholds(grid, doors, party);
     std::vector<int> parents;
-    const auto reached = walk_floor(grid, heights, terrain, layout, party, chamber.rect, &parents, &thresholds);
+    const auto reached = walk_floor(grid, heights, terrain, layout, party, chamber.rect, &parents, &thresholds, sliding,
+                                    chamber.heading);
     constexpr int side = 256;
-    auto centre = [](int cell) { return Point{cell % side * 8 + 4, cell / side * 8 + 4}; };
+    auto ice = [&](Point p) { return sliding && (*sliding)[p.y / 16 * 128 + p.x / 16]; };
+    // A slide stops at its tile's centre.
+    auto centre = [&](int cell) {
+        const Point at{cell % side * 8 + 4, cell / side * 8 + 4};
+        return ice(at) ? Point{at.x / 16 * 16 + 8, at.y / 16 * 16 + 8} : at;
+    };
     int end = -1, best = 24 * 24 + 1;
     if (goal.door_cell >= 0) {
         // A doorway: the reached cell where its walk-on fires that the party reaches in the fewest steps.
@@ -287,14 +388,15 @@ inline FloorWalk floor_walk(const Chamber& chamber, DoorGrid layout, Point party
     for (int cell = end; cell >= 0; cell = parents[cell]) cells.push_back(cell);
     std::reverse(cells.begin(), cells.end());
     // Keep only the corners: the straight run between two kept points stays on reached ground
-    // and climbs no step the flood fill would refuse (8 per sample, as in `walk_floor`).
+    // and climbs no step the flood fill would refuse (8 per sample, as in `walk_floor`). A run over
+    // ice keeps its ends: the party slides between the stops the walk passed.
     auto clear = [&](Point a, Point b) {
         const int steps = std::max(std::abs(b.x - a.x), std::abs(b.y - a.y)) / 4 + 1;
         int last = level(a);
         for (int i = 1; i <= steps; ++i) {
             const Point p{a.x + (b.x - a.x) * i / steps, a.y + (b.y - a.y) * i / steps};
             const int h = level(p);
-            if (!reached[p.y / 8 * side + p.x / 8] || std::abs(h - last) > 8) return false;
+            if (!reached[p.y / 8 * side + p.x / 8] || std::abs(h - last) > 8 || ice(p)) return false;
             last = h;
         }
         return true;
@@ -338,7 +440,8 @@ inline int crossed_threshold(const std::uint8_t* grid, Point party, unsigned id)
 
 inline std::vector<Doorway> doorways(const Chamber& chamber, const MapImage& image, DoorGrid layout,
                                      unsigned events, const std::uint8_t* grid, const std::uint8_t* heights,
-                                     Point arrival, unsigned entrance, unsigned scripted_route = 0) {
+                                     Point arrival, unsigned entrance,
+                                     std::span<const std::pair<unsigned, unsigned>> scripted = {}) {
     std::array<unsigned, 256> transitions{};
     bool any = false;
     for (unsigned at = events; ; at += 12) {
@@ -347,13 +450,14 @@ inline std::vector<Doorway> doorways(const Chamber& chamber, const MapImage& ima
         const unsigned type = Chamber::word(event);
         if (type == 0xffffffffu) break;
         if (!ram_record(at, 12)) return {};
-        // Some town doors run an opening script. Only the named town threshold
-        // supplied by its profile has a known transition for that script.
-        const bool scripted = scripted_route && (type & 15) == 2 && event[4] == scripted_route;
-        if (((type & 15) == 1 || scripted) && !transitions[event[4]]) {
+        // Some doors run an opening script (type 2): the cartridge's handler names the route it
+        // takes (`scripted`, read by ChamberReader).
+        const auto script = (type & 15) == 2 ? std::find_if(scripted.begin(), scripted.end(),
+            [&](const auto& s) { return s.first == event[4]; }) : scripted.end();
+        if (((type & 15) == 1 || script != scripted.end()) && !transitions[event[4]]) {
             const int flag = Chamber::half(event + 6);
             if (flag == 0xffff || read_flag(chamber.ram, flag) == bool(flag & 0x1000)) {
-                transitions[event[4]] = scripted ? scripted_route : Chamber::half(event + 8);
+                transitions[event[4]] = script != scripted.end() ? script->second : Chamber::half(event + 8);
                 any = true;
             }
         }
@@ -399,7 +503,8 @@ inline std::vector<Doorway> doorways(const Chamber& chamber, const MapImage& ima
     return pins;
 }
 inline std::vector<Doorway> doorways(const Chamber& chamber, const MapImage& image, DoorGrid layout,
-                                     unsigned field, unsigned actor_slot, unsigned entrance, unsigned scripted_route = 0) {
+                                     unsigned field, unsigned actor_slot, unsigned entrance,
+                                     std::span<const std::pair<unsigned, unsigned>> scripted = {}) {
     const auto* state = chamber.record(field);
     const auto* layer = chamber.record(chamber.profile.layer_record_addr);
     const bool separate = layout == DoorGrid::SeparateHeight;
@@ -414,6 +519,6 @@ inline std::vector<Doorway> doorways(const Chamber& chamber, const MapImage& ima
             arrival = {Chamber::integer(rec + 8), Chamber::integer(rec + 16) - Chamber::integer(rec + 12)};
     }
     return doorways(chamber, image, layout, Chamber::word(state + 0x10), chamber.record(grid),
-                    separate ? chamber.record(heights) : nullptr, arrival, entrance, scripted_route);
+                    separate ? chamber.record(heights) : nullptr, arrival, entrance, scripted);
 }
 } // namespace gsr::companion_map

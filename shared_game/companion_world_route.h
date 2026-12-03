@@ -17,17 +17,18 @@ struct WorldTravel {
 // The one arrival rule for each way of travel, in world units. A walk ends within
 // a route cell and a half of its walk-on cell; the ship or the wings stop at a
 // takeoff or touchdown point within a hull's turn. A guided party keeps its
-// route while it stays this near the line. Town keepers answer across their
-// counter only from the facing tile.
+// route while it stays this near the line. A town keeper's stop is two tiles in
+// front of it; the party stands within a few pixels of it along the keeper's facing.
 struct Arrival {
     static bool reached(Travel mode, Point party, Point at) {
         return mode == Travel::Walk ? std::abs(party.x - at.x) + std::abs(party.y - at.y) <= 12 :
             std::hypot(party.x - at.x, party.y - at.y) <= 7;
     }
     static int on_route(Travel mode) { return mode == Travel::Walk ? 12 : 20; }
-    static bool at_service(Point party, Point at, bool counter, bool side_counter) {
-        return std::abs(party.x - at.x) <= (side_counter ? 1 : 7) &&
-               std::abs(party.y - at.y) <= (counter && !side_counter ? 1 : 6);
+    // `sideways`: the keeper faces east or west. Read stops lie within 6 px of the authored ones
+    // along the facing and 2 across (T7).
+    static bool at_service(Point party, Point at, bool sideways) {
+        return std::abs(party.x - at.x) <= (sideways ? 6 : 7) && std::abs(party.y - at.y) <= (sideways ? 7 : 6);
     }
 };
 
@@ -113,7 +114,9 @@ struct WorldSearch {
         travel = state;
         seed();
     }
-    void entrance(Point point, int landing, int radius = 12) {
+    // `toward`/`away`: a scripted icon's two landings take the cells on their own side (nearer `toward`;
+    // `by_z`: on `toward`'s side of the icon's z, the cartridge's own compare, Age 0200B654).
+    void entrance(Point point, int landing, int radius = 12, Point toward = {}, Point away = {}, bool by_z = false) {
         if (point.x < 0 || point.y < 0) return;
         const int x = point.x / 8, z = point.y / 8;
         const int cells = (radius + 7) / 8;
@@ -121,7 +124,10 @@ struct WorldSearch {
             for (int col = std::max(0, x - cells); col <= std::min(side - 1, x + cells); ++col) {
                 const int cell = row * side + col;
                 const auto p = center(cell);
-                if (std::abs(p.x - point.x) + std::abs(p.y - point.y) <= radius)
+                auto away_from = [&](Point q) { return long(p.x - q.x) * (p.x - q.x) + long(p.y - q.y) * (p.y - q.y); };
+                if (std::abs(p.x - point.x) + std::abs(p.y - point.y) <= radius &&
+                    (toward.x < 0 || away.x < 0 ||
+                     (by_z ? (p.y < point.y) == (toward.y < point.y) : away_from(toward) <= away_from(away))))
                     entrances.emplace(cell, landing);
             }
     }

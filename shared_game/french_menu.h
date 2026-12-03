@@ -255,6 +255,8 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Destinations", "Destinations"},
     {"Face left", "Regarder vers la gauche"},
     {"Face up", "Regarder vers le haut"},
+    {"Face right", "Regarder vers la droite"},
+    {"Face down", "Regarder vers le bas"},
     {"Sanctum", "Sanctuaire"},
     {"Inn", "Auberge"},
     {"Your Coins", "Vos pièces"},

@@ -5,6 +5,7 @@
 #include "gba_color.h"
 #include <algorithm>
 #include <array>
+#include <bitset>
 #include <cstdint>
 #include <cstring>
 #include <utility>
@@ -26,6 +27,10 @@ struct MapImage {
 struct Chamber {
     const FieldGameProfile& profile;
     const std::uint8_t *ram, *io, *vram, *palette;
+    // The live room's sliding tiles (ice, `sliding_tiles`), set by the Map sample; null elsewhere.
+    const std::bitset<128 * 128>* sliding = nullptr;
+    // The party's way since the last Map sample, a unit step (zero: still), set with `sliding`.
+    Point heading{0, 0};
     struct Rect {
         int left, top, right, bottom;
         bool contains(int x, int y) const {
