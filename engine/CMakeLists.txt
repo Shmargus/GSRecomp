@@ -291,6 +291,8 @@ add_library(gbarecomp_runtime STATIC
     src/runtime/host_overlay.cpp
     src/runtime/host_config_ui.cpp
     src/runtime/touch_controls.cpp
+    # The second screen's snapshot and taps (AYN Thor bottom screen).
+    src/runtime/companion_bridge.cpp
     src/runtime/gpu_present.cpp
     src/runtime/gpu_timing.cpp
     src/runtime/gpu_fault_watch.cpp

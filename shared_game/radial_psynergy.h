@@ -158,6 +158,22 @@ inline double spin_offset(std::uint32_t now) {
 inline std::array<std::uint16_t, 16> palette{};
 inline std::atomic<unsigned> hotkey_down{0}, hotkey_held{0};
 
+// The companion screen (companion_screen.h): the frame the field poll last
+// ran where it reads the shortcut buttons (the player has control), and a
+// Psynergy tapped there, cast at the next such poll if it comes soon.
+inline std::atomic<std::uint32_t> poll_frame{0};
+inline std::atomic<unsigned> external_cast{0};
+inline std::atomic<std::uint32_t> external_at{0};
+constexpr std::uint32_t kExternalLifeFrames = 10;
+inline bool field_ready() {
+    const std::uint32_t at = poll_frame.load();
+    return at != 0 && frames.load() - at <= 2u;
+}
+inline void request_external_cast(unsigned id) {
+    external_at.store(frames.load());
+    external_cast.store(id);
+}
+
 // --- the game's icon decoder ------------------------------------------------
 // The games' icon unpacker (The Broken Seal ARM 0x08015AFC, The Lost Age the
 // same 0x278 bytes at 0x08038B18): LSB-first bits, a 16-entry move-to-front
@@ -472,6 +488,7 @@ inline bool on_entry(std::uint32_t pc) {
     // Only where the poll itself would read the shortcut buttons.
     const std::uint32_t field = b->read32(game->field);
     if (!field || (game->special && b->read8(field + game->special))) return false;
+    poll_frame.store(std::max<std::uint32_t>(1u, frames.load()));
     std::vector<unsigned> play_now;
     unsigned cast = 0, set_l = 0, set_r = 0, asked = 0;
     bool was_open = false;
@@ -483,6 +500,13 @@ inline bool on_entry(std::uint32_t pc) {
         asked = requests;
         requests = 0;
         was_open = open;
+        // A Psynergy tapped on the companion screen, if still fresh.
+        if (!cast && !open) {
+            const unsigned tapped = external_cast.exchange(0);
+            if (tapped && frames.load() - external_at.load() <= kExternalLifeFrames &&
+                field_psynergy(*b, tapped))
+                cast = tapped;
+        }
     }
     busy = true;
     const auto sound = [&](unsigned id) {

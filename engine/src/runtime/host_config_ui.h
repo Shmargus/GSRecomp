@@ -301,6 +301,8 @@ void config_ui_set_menu_art(const uint8_t* tiles, const uint8_t* widths,
                             const uint16_t* palette);
 // Select Cheats and open F1. Safe in builds without ImGui.
 void config_ui_open_cheats();
+// Open the menu on its Save States page. Safe in builds without ImGui.
+void config_ui_open_save_states();
 
 // Feed every SDL event here BEFORE the host window interprets it. Returns true
 // when the UI consumed the event and the host/guest must ignore it; true
