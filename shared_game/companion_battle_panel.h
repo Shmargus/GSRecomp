@@ -232,13 +232,7 @@ inline std::uint32_t psynergy_text() {
     return sheet && sheet->psynergy ? sheet->psynergy->description_text : 0;
 }
 
-inline int psynergy_icon(gba::GbaBus& bus, unsigned ability) {
-    const auto* game = radial_psynergy::game;
-    if (!game || !ability || ability >= game->ability_count) return -1;
-    const auto at = radial_psynergy::ability(ability) + radial_psynergy::kIconOffset;
-    const unsigned icon = game->icon_halfword ? bus.read16(at) : bus.read8(at);
-    return icon < game->icon_count ? static_cast<int>(icon) : 0; // as the games' icon routines do
-}
+using companion_icons::psynergy_icon;
 
 // The open list's rows, with what the stock picker draws for each (facts.md T3.c2).
 inline void read_rows(gba::GbaBus& bus, const companion_battle_art::Source& source, Picker& picker) {

@@ -527,7 +527,7 @@ inline bool on_entry(std::uint32_t pc) {
     };
     std::uint32_t w = 0;
 #ifdef __ANDROID__
-    w = companion_party::poll_field(*b, field, !was_open && !asked && !cast && !set_l && !set_r && retreat_travel::game);
+    w = companion_party::poll_field(*b, field, !was_open && !asked && !cast && !set_l && !set_r && retreat_travel::game).cast;
 #endif
     for (const unsigned s : play_now) sound(s);
     // L and R: the game's own shortcut words, the caster chosen now.

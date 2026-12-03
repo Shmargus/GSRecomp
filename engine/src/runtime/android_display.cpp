@@ -215,6 +215,20 @@ bool android_set_party(int field, const CompanionShopInventory& inventory, const
         });
 }
 
+bool android_set_party_panel(const CompanionPartyPanel& panel) {
+    return companion_call("setPartyPanel", "(II[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;[I)V",
+        [&](JNIEnv* env, jobject activity, jmethodID method) {
+            auto type = env->FindClass("java/lang/String");
+            auto names = type ? strings(env, type, panel.names) : nullptr;
+            auto heroes = names ? integers(env, panel.heroes) : nullptr;
+            auto labels = heroes ? strings(env, type, panel.labels) : nullptr;
+            auto descriptions = labels ? strings(env, type, panel.descriptions) : nullptr;
+            auto rows = descriptions ? integers(env, panel.rows) : nullptr;
+            if (rows) env->CallVoidMethod(activity, method, panel.snapshot, panel.field, names, heroes, labels,
+                                          descriptions, rows);
+        });
+}
+
 void android_set_djinn_preview(int field, int ticket, const std::vector<std::string>& changes) {
     companion_call("setDjinnPreview", "(II[Ljava/lang/String;)V", [&](JNIEnv* env, jobject activity, jmethodID method) {
         auto type = env->FindClass("java/lang/String");
@@ -266,7 +280,7 @@ namespace {
 // The launcher loads the game engine in the same process. Both use the
 // same SDL queue, even though Java calls into libmain and the game pumps
 // events in its own library. Other SDL_USEREVENT producers use code zero.
-enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleRequest, PartyGive, PartyDjinni, PartyTransfer, PartyReorder, MapRequest, SetDjinnShowAll, BrowseTreasure, TownChoice, SetPuzzleHints, ViewChanged };
+enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleRequest, PartyGive, PartyDjinni, PartyTransfer, PartyReorder, MapRequest, SetDjinnShowAll, BrowseTreasure, TownChoice, SetPuzzleHints, ViewChanged, PartyRequest };
 
 void push_command(int command, jint value = 0) {
     SDL_Event event{};
@@ -290,15 +304,6 @@ void push_party_command(CompanionCommand command, jint field, jint member, jint 
                        std::uint32_t exchange = 0) {
     push_party_data(command, field, member | ((target + 1) << 8) | (exchange << 12), action_data);
 }
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestFieldItem(
-        JNIEnv*, jclass, jint field, jint member, jint target, jint item_slot, jint item_word) {
-    // Copy both hero IDs and the selected stack into the event. No cross-thread pointers.
-    if (field <= 0 || member < 0 || member > 7 || target < 0 || target > CompanionPartyRequest::Field ||
-        item_slot < 0 || item_slot >= 15 || item_word <= 0 || item_word > 0xFFFF) return;
-    push_party_command(PartyAction, field, member, target, item_slot | (item_word << 8));
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -468,7 +473,7 @@ bool android_read_map_event(const SDL_Event& event) {
 }
 
 // Each surface keeps the code it had before the requests shared one record.
-constexpr int request_codes[CompanionRequest::Surfaces] = {BattleRequest, MapRequest};
+constexpr int request_codes[CompanionRequest::Surfaces] = {BattleRequest, MapRequest, PartyRequest};
 
 extern "C" JNIEXPORT void JNICALL
 Java_io_github_shmargus_gsrecomp_CompanionView_request(JNIEnv*, jclass, jint surface, jint opening, jint action, jint value) {

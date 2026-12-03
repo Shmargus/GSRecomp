@@ -27,6 +27,13 @@ final class CompanionView extends LinearLayout {
     private final TextView[] tabs = new TextView[Tab.values().length];
     private final CompanionMapPanel.Viewport viewport;
     private CompanionPartyView party;
+    // The Party tab shows the panel; the old view only while a shop, Inn or Sanctum offers rows, a shop has a
+    // hero's bag open (Sell or Repair), or after the panel's Equipment or Djinn button, until Party is chosen again.
+    private CompanionPartyPanel partyPanel;
+    private final CompanionPartyPanel.Choice partyChoice;
+    private int partyHero = -1, partyPage;
+    private boolean partyOld;
+    private Tab shown = Tab.Map;
     private CompanionSettingsView settings;
     private CompanionMapPanel mapPanel;
     private final Runnable showTabs;
@@ -37,10 +44,16 @@ final class CompanionView extends LinearLayout {
 
     CompanionView(Context context, CompanionMapPanel.Viewport viewport, Consumer<Tab> tab, IntConsumer member, IntConsumer slot,
                   Consumer<CompanionJournalView.Page> journalPage, Consumer<CompanionSettingsView.Page> page,
-                  Runnable chooseScreen, Runnable showTabs, Consumer<CompanionView> restore) {
+                  Runnable chooseScreen, Runnable showTabs, Consumer<CompanionView> restore,
+                  CompanionPartyPanel.Choice partyChoice) {
         super(context);
         this.viewport = viewport;
-        selectTab = tab;
+        // Choosing Party again, from the strip or a panel's caption, returns to the panel.
+        selectTab = selected -> {
+            if (selected == Tab.Party) partyOld = false;
+            tab.accept(selected);
+        };
+        this.partyChoice = partyChoice;
         selectMember = member;
         selectDjinni = slot;
         selectJournal = journalPage;
@@ -85,8 +98,27 @@ final class CompanionView extends LinearLayout {
         addView(mapPanel, -1, -1);
         battle = new CompanionBattlePanel(c, skin, showTabs);
         addView(battle, -1, -1);
-        party = new CompanionPartyView(c, skin, selectMember);
+        // A hero chosen in the old view (Djinn, shops) is the panel's hero on return.
+        party = new CompanionPartyView(c, skin, id -> {
+            selectMember.accept(id);
+            if (partyPanel == null || id < 0 || id == partyHero) return;
+            partyHero = id;
+            this.partyChoice.chose(id, partyPage);
+            partyPanel.choose(id, partyPage);
+        });
         addView(party, -1, -1);
+        partyPanel = new CompanionPartyPanel(c, skin, selectTab, (hero, page) -> {
+            partyHero = hero;
+            partyPage = page;
+            partyChoice.chose(hero, page);
+        }, kind -> {
+            partyOld = true;
+            if (kind == CompanionPartyPanel.EQUIPMENT) party.openEquipment();
+            else party.openMember(partyHero);
+            tab(shown);
+        });
+        partyPanel.choose(partyHero, partyPage);
+        addView(partyPanel, -1, -1);
         journal = new CompanionJournalView(c, skin, selectJournal, selectDjinni);
         addView(journal, -1, -1);
         settings = new CompanionSettingsView(c, skin, selectPage, chooseScreen);
@@ -95,6 +127,7 @@ final class CompanionView extends LinearLayout {
 
     void tab(Tab selected) {
         if (skin == null) return;
+        shown = selected;
         String[] labels = {inBattle ? skin.monsters : skin.map, skin.party, skin.journal, skin.settings};
         for (Tab tab : Tab.values()) {
             TextView button = tabs[tab.ordinal()];
@@ -106,20 +139,22 @@ final class CompanionView extends LinearLayout {
                 new Rect(0, 0, active.getWidth(), active.getHeight()), true));
         if (selected != Tab.Map || inBattle) mapPanel.clearSelection();
         mapPanel.setVisibility(selected == Tab.Map && !inBattle ? VISIBLE : GONE);
-        // The battle and Map panels take the whole pane, with their own way to the other tabs.
-        boolean panel = selected == Tab.Map;
+        // The battle, Map and Party panels take the whole pane, with their own way to the other tabs.
+        boolean oldParty = selected == Tab.Party && (partyOld || party.shopping());
+        boolean panel = selected == Tab.Map || selected == Tab.Party && !oldParty;
         int inset = panel ? 0 : CompanionSkin.dp(getContext(), 12);
         setPadding(inset, inset, inset, inset);
         strip.setVisibility(panel ? GONE : VISIBLE);
-        battle.setVisibility(panel && inBattle ? VISIBLE : GONE);
-        party.setVisibility(selected == Tab.Party ? VISIBLE : GONE);
+        battle.setVisibility(selected == Tab.Map && inBattle ? VISIBLE : GONE);
+        party.setVisibility(oldParty ? VISIBLE : GONE);
+        partyPanel.setVisibility(selected == Tab.Party && !oldParty ? VISIBLE : GONE);
         if (selected == Tab.Journal && journal.getVisibility() != VISIBLE) journal.revealTreasure();
         journal.setVisibility(selected == Tab.Journal ? VISIBLE : GONE);
         settings.setVisibility(selected == Tab.Settings ? VISIBLE : GONE);
     }
 
     // Surfaces and battle actions from CompanionRequest in android_display.h.
-    static final int SURFACE_BATTLE = 0, SURFACE_MAP = 1;
+    static final int SURFACE_BATTLE = 0, SURFACE_MAP = 1, SURFACE_PARTY = 2;
     static final int BATTLE_AIM = 1, BATTLE_ACCEPT = 2, BATTLE_TAP = 3, BATTLE_BACK = 4, BATTLE_CONTINUE = 5;
     static native void request(int surface, int opening, int action, int value);
     static void requestBattle(int opening, int action, int value) { request(SURFACE_BATTLE, opening, action, value); }
@@ -127,10 +162,25 @@ final class CompanionView extends LinearLayout {
     static int mapSnapshot;
     static void requestMap(int location, int route) { request(SURFACE_MAP, mapSnapshot, route, location); }
     static void requestMap(int snapshot, int location, int route) { request(SURFACE_MAP, snapshot, route, location); }
+    // Use a Party panel row on a hero ID, CompanionPartyPanel.State.TARGET_PARTY or TARGET_FIELD.
+    static final int PARTY_USE = 2;
+    static void requestParty(int snapshot, int row, int target) { request(SURFACE_PARTY, snapshot, PARTY_USE, row | target << 12); }
+
+    void partyPanel(CompanionPartyPanel.State state) {
+        if (partyPanel != null) partyPanel.show(state);
+    }
+
+    // The hero and page the activity kept for the panel.
+    void partyChoice(int hero, int page) {
+        partyHero = hero;
+        partyPage = page;
+        if (partyPanel != null) partyPanel.choose(hero, page);
+    }
 
     // The quit prompt or the Settings menu took the controller.
     void endMapBrowsing() {
         if (mapPanel != null) mapPanel.clearSelection();
+        if (partyPanel != null) partyPanel.disarm();
     }
 
     void battlePanel(CompanionBattlePanel.State state, Tab selected) {
@@ -140,11 +190,13 @@ final class CompanionView extends LinearLayout {
         boolean shown = battle.getVisibility() == VISIBLE;
         battle.show(state);
         party.battle(inBattle); // its roster is read-only in battle
+        partyPanel.battle(inBattle);
         if (was != inBattle || shown != (inBattle && selected == Tab.Map)) tab(selected);
     }
 
     void battleArt(CompanionBattlePanel.Art art) {
         if (battle != null) battle.art(art);
+        if (partyPanel != null && art != null) partyPanel.art(art);
     }
 
     void setDjinnPreview(int field, int ticket, String[] changes) {
@@ -153,9 +205,11 @@ final class CompanionView extends LinearLayout {
 
     void party(CompanionPartyView.Member[] members, int selectedId, int field, int[] shortcutWords, String[] shortcutNames, CompanionPartyView.ShopOffer offer) {
         if (party != null) {
+            boolean shopping = party.shopping();
             party.setShopOffer(offer, members);
             party.setShortcuts(shortcutWords, shortcutNames);
             party.show(members, selectedId, field);
+            if (shopping != party.shopping()) tab(shown);
         }
     }
 

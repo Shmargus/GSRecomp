@@ -2,6 +2,8 @@
 #include "companion_party_give.h"
 #include "companion_party_transfer.h"
 #include "android_display.h"
+#include "challenge_mode.h"
+#include "party_window_fade.h"
 #include "radial_psynergy.h"
 #include "save_editor.h"
 #include <bit>
@@ -17,6 +19,10 @@ std::uint64_t poll_frame = 0;
 
 constexpr unsigned kHermesWater = 184, kEmptyBottle = 185;
 std::bitset<random_weapons::kItemMask + 1> item_events;
+
+int published_snapshot = 0;
+unsigned long long published_epoch = 0; // the state the published rows were read from
+std::vector<PartyRow> published_rows;
 
 std::uint32_t bag_item_record(gba::GbaBus& bus, unsigned word) {
     const auto* inventory = save_editor::state.game;
@@ -230,7 +236,63 @@ bool apply_action(gba::GbaBus& bus, const CompanionPartyRequest& request) {
     }
     return applied;
 }
+
+// A Party panel row and its target, checked against the live party. The existing
+// cast and apply_action paths then re-check the hero, slot word, knows and PP.
+bool party_row(gba::GbaBus& bus, const CompanionRequest& asked, CompanionPartyRequest& request) {
+    const unsigned index = asked.value & 0xFFF, target = unsigned(asked.value) >> 12;
+    if (asked.action != CompanionRequest::Accept || index >= published_rows.size()) return false;
+    const auto& row = published_rows[index];
+    if ((row.target == 1 && target >= radial::kCasters) ||
+        (row.target == 2 && target != CompanionPartyRequest::WholeParty) ||
+        (row.target == 3 && target != CompanionPartyRequest::Field) || row.target < 1 || row.target > 3) return false;
+    int effect = 0;
+    if (row.kind == 1) {
+        effect = field_recovery_cost(bus, row.id) >= 0 ? recovery_target(row.id) :
+                 field_spell_cost(bus, row.id) >= 0 ? UseInField : 0;
+    } else if (row.kind == 2) {
+        effect = field_item_target(bus, row.id);
+    }
+    if (!effect || effect != row.effect) return false;
+    if (row.target == 1 && !(field_targets(bus, target) & effect)) return false;
+    if (row.target == 2) {
+        bool any = false;
+        for (const auto who : radial::party(bus)) any |= (field_targets(bus, who) & effect) != 0;
+        if (!any) return false;
+    }
+    request = {};
+    request.field = static_cast<int>(session);
+    request.member = static_cast<int>(row.hero);
+    request.target = row.target == 1 ? int(target) : row.target == 2 ? int(CompanionPartyRequest::WholeParty) :
+                     row.kind == 2 ? int(CompanionPartyRequest::Field) : -1; // -1 casts an exploration spell
+    if (row.kind == 1) request.spell = static_cast<int>(row.id);
+    else {
+        request.item_slot = row.slot;
+        request.item_word = static_cast<int>(row.id);
+    }
+    return true;
+}
 } // namespace
+
+int field_targets(gba::GbaBus& bus, unsigned id) {
+    const auto* game = party_window_fade::game;
+    if (!game || id >= radial::kCasters) return 0;
+    const auto record = game->hero_records + id * game->hero_record_size;
+    const int hp = bus.read16(record + game->hp_offset), hp_max = bus.read16(record + 0x34);
+    const int pp = static_cast<std::int16_t>(bus.read16(record + radial::kPp)), pp_max = bus.read16(record + 0x36);
+    int targets = AnyAlly | UseInField;
+    if (pp < pp_max) targets |= PpTarget;
+    if (hp > 0 && hp < hp_max) targets |= HealTarget | HealParty;
+    if (bus.read8(record + kPoisonOffset)) targets |= PoisonTarget;
+    if (hp == 0 && !challenge::excluded(id)) targets |= ReviveTarget;
+    return targets;
+}
+
+void publish_rows(int snapshot, std::vector<PartyRow> rows) {
+    published_snapshot = snapshot;
+    published_epoch = g_runtime_state_epoch;
+    published_rows = std::move(rows);
+}
 
 int field_item_target(gba::GbaBus& bus, unsigned word) {
     return read_item(bus, word, item_events[word & random_weapons::kItemMask]).target;
@@ -277,13 +339,14 @@ void reset_field() {
     android_take_party_request();
 }
 
-std::uint32_t poll_field(gba::GbaBus& bus, std::uint32_t field, bool available) {
-    const auto request = android_take_party_request();
+FieldPoll poll_field(gba::GbaBus& bus, std::uint32_t field, bool available) {
     const auto& c = radial::game->cure;
+    // Taps wait here, unexpired, while the ring, a hotkey or a cast has this poll.
     if (!available || !c.effect || bus.read32(c.menu_slot) ||
         read_flag(bus.ewram_ptr(), radial::kCastRefusedFlag) || read_flag(bus.ewram_ptr(), 0x150)) {
+        android_peek_request(CompanionRequest::Party);
         last_field = 0;
-        return 0;
+        return {};
     }
     const auto at = retreat_travel::game->room;
     const auto room = bus.read16(at) | (std::uint32_t(bus.read16(at + 2)) << 16);
@@ -300,7 +363,19 @@ std::uint32_t poll_field(gba::GbaBus& bus, std::uint32_t field, bool available) 
         last_room = room;
     }
     poll_frame = runtime_current_frame();
-    if (request.field != static_cast<int>(session)) return 0;
+    CompanionPartyRequest request;
+    // A Party tap made on a replaced snapshot, or on rows read before a load, does nothing.
+    // The old request waits a poll.
+    if (const auto asked = android_take_request(CompanionRequest::Party);
+        asked.opening && asked.opening == published_snapshot && published_epoch == g_runtime_state_epoch) {
+        if (!party_row(bus, asked, request)) {
+            radial::guest(radial::game->sound, 0x72);
+            return {0, true};
+        }
+    } else {
+        request = android_take_party_request();
+    }
+    if (request.field != static_cast<int>(session)) return {};
     if (request.target < 0) {
         const unsigned who = request.member, id = request.spell;
         const int cost = field_spell_cost(bus, id);
@@ -308,14 +383,14 @@ std::uint32_t poll_field(gba::GbaBus& bus, std::uint32_t field, bool available) 
         if (cost >= 0 && who < radial::kCasters && (bus.read8(radial::game->joined) & (1u << who)) &&
             std::find(members.begin(), members.end(), who) != members.end() && radial::knows(bus, who, id) &&
             static_cast<std::int16_t>(bus.read16(radial::record(who) + radial::kPp)) >= cost)
-            return id | (who << 10);
+            return {id | (who << 10), true};
         radial::guest(radial::game->sound, 0x72);
-        return 0;
+        return {0, true};
     }
     const bool applied = apply_action(bus, request);
     if (request.offered >= 0 && !request.confirm) {
         if (!applied) android_set_djinn_preview(request.field, request.ticket, {});
-        return 0;
+        return {0, true};
     }
     unsigned success_sound = (request.item_slot >= 0 || request.offered >= 0) ? 0x7E : 0xAD;
     if (request.djinni >= 0) success_sound = request.set_djinni ? 0x8B : 0xAF;
@@ -323,6 +398,6 @@ std::uint32_t poll_field(gba::GbaBus& bus, std::uint32_t field, bool available) 
         success_sound = retreat_travel::kSelect;
     if (!applied || request.target != CompanionPartyRequest::Field)
         radial::guest(radial::game->sound, applied ? success_sound : 0x72);
-    return 0;
+    return {0, true};
 }
 } // namespace gsr::companion_party

@@ -22,7 +22,6 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.function.Consumer;
-import java.util.function.IntConsumer;
 
 // The Map on the lower screen. One caption line holds the place, the route step with its
 // bearing, and Party, Journal and Settings. Below it the room or world chart is drawn whole
@@ -206,7 +205,7 @@ final class CompanionMapPanel extends LinearLayout {
             TextView button = text(true, small);
             say(button, labels[i], false);
             button.setMinHeight(touch);
-            press(button, () -> 1, null, seen -> selectTab.accept(tab), null);
+            CompanionTouch.hostPress(button, () -> 1, null, seen -> selectTab.accept(tab), null);
             caption.addView(button, new LayoutParams(-2, touch));
         }
 
@@ -231,7 +230,7 @@ final class CompanionMapPanel extends LinearLayout {
         live.setMinHeight(touch);
         say(live, skin.liveMap, false);
         live.setContentDescription(skin.liveMap);
-        press(live, CompanionMapPanel::snapshot, seen -> held(skin.liveMap, HELD_NONE, 0), seen -> {
+        CompanionTouch.hostPress(live, CompanionMapPanel::snapshot, seen -> held(skin.liveMap, HELD_NONE, 0), seen -> {
             release();
             returnToParty(seen);
         }, this::release);
@@ -256,7 +255,7 @@ final class CompanionMapPanel extends LinearLayout {
         Mark button = new Mark(getContext(), kind);
         button.setBackground(skin.new Cell(8 * small, true));
         button.setContentDescription(description);
-        press(button, () -> 1, null, seen -> action.run(), null);
+        CompanionTouch.hostPress(button, () -> 1, null, seen -> action.run(), null);
         // Three in a row: narrower than the touch size only when the column is.
         int size = Math.min(touch, (paneWidth * COLUMN_SHARE_NUMERATOR / COLUMN_SHARE_DENOMINATOR - 2 * scale) / 3);
         zoomRow.addView(button, new LayoutParams(size, touch));
@@ -293,11 +292,6 @@ final class CompanionMapPanel extends LinearLayout {
     }
 
     private static int snapshot() { return CompanionView.mapSnapshot; }
-
-    // The battle panel's press rule, refused when the quit prompt or Settings menu took input meanwhile.
-    private static void press(View view, java.util.function.IntSupplier snapshot, IntConsumer down, IntConsumer up, Runnable cancel) {
-        CompanionTouch.press(view, snapshot, down, up, cancel, true);
-    }
 
     private void request(int seen, int route) {
         clearSelection();
@@ -498,7 +492,7 @@ final class CompanionMapPanel extends LinearLayout {
             TextView button = text(true, small);
             button.setTag(id);
             button.setContentDescription(label);
-            press(button, CompanionMapPanel::snapshot, seen -> held(label, HELD_ACTION, id), seen -> {
+            CompanionTouch.hostPress(button, CompanionMapPanel::snapshot, seen -> held(label, HELD_ACTION, id), seen -> {
                 release();
                 request(seen, id);
             }, this::release);
@@ -561,7 +555,7 @@ final class CompanionMapPanel extends LinearLayout {
             row.setBackground(skin.new Cell(8 * small, false));
             row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             row.setTag(label);
-            press(row, CompanionMapPanel::snapshot, seen -> held(label, HELD_PIN, action), seen -> {
+            CompanionTouch.hostPress(row, CompanionMapPanel::snapshot, seen -> held(label, HELD_PIN, action), seen -> {
                 release();
                 clearSelection();
                 sendPin(seen, pinKind, action);
@@ -575,7 +569,7 @@ final class CompanionMapPanel extends LinearLayout {
 
     // A picker row: held, it names itself on the caption line; released over it, it chooses.
     private void choice(View row, String label, int id) {
-        press(row, CompanionMapPanel::snapshot, seen -> held(label, HELD_CHOICE, id), seen -> {
+        CompanionTouch.hostPress(row, CompanionMapPanel::snapshot, seen -> held(label, HELD_CHOICE, id), seen -> {
             release();
             request(seen, id);
         }, this::release);

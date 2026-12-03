@@ -4,6 +4,7 @@
 #include "challenge_mode.h"
 #include "companion_shop.h"
 #include "companion_town.h"
+#include "companion_icons.h"
 #include "companion_party_actions.h"
 #include "companion_party_status.h"
 #include "companion_party_give.h"
@@ -18,13 +19,15 @@
 #include <array>
 #include <bit>
 #include <chrono>
+#include <tuple>
 
 namespace gsr::companion_party {
 struct Member : Status {
     unsigned id{};
     std::array<char, 13> name{}; // 12 cartridge bytes plus a terminator
     std::array<djinn::Element, djinn::kElements> djinn{};
-    int field_targets = 0;
+    int field_targets = 0, level = 0;
+    companion_icons::Conditions conditions{};
     give::Bag bag{};
     std::array<int, random_weapons::kItemSlots> field_items{};
     bool operator==(const Member&) const = default;
@@ -204,6 +207,68 @@ inline void town_rows(gba::GbaBus& bus, const Party& party, CompanionShopOffer& 
     }
 }
 
+// The Party panel's heroes and rows (android_display.h), with each row's identity for requests.
+inline void party_panel(gba::GbaBus& bus, const Party& party, CompanionPartyPanel& panel, std::vector<PartyRow>& ids) {
+    const auto* sheet = run_sheet::state.game;
+    const auto* equipment = sheet ? sheet->equipment : nullptr;
+    const unsigned spell_text = sheet && sheet->psynergy ? sheet->psynergy->description_text : 0;
+    panel.field = party.field;
+    const auto takes = [&](int effect) {
+        int mask = 0;
+        for (unsigned j = 0; j < party.count; ++j)
+            if (party.members[j].field_targets & effect) mask |= 1 << party.members[j].id;
+        return mask;
+    };
+    for (unsigned i = 0; i < party.count; ++i) {
+        const auto& member = party.members[i];
+        panel.names.push_back(tracker_text::utf8(member.name.data()));
+        panel.heroes.insert(panel.heroes.end(), {int(member.id), int(i >= 4), member.level, member.stats[0],
+                                                 member.stats[1], member.stats[2], member.stats[3]});
+        panel.heroes.insert(panel.heroes.end(), member.conditions.begin(), member.conditions.end());
+        const auto add = [&](PartyRow row, int icon, int cost, int count, int flags, std::string label, std::string line) {
+            const int effect = row.effect;
+            row.target = !effect ? 0 : effect == UseInField ? 3 : effect == HealParty ? 2 : 1;
+            const int group = effect == ReviveTarget ? 1 : effect == PoisonTarget ? 2 : effect == HealTarget ? 3 :
+                              effect == HealParty ? 4 : effect == PpTarget ? 5 : effect == AnyAlly ? 6 : 0;
+            const int mask = row.target == 1 || row.target == 2 ? takes(effect) : 0;
+            int state = 0;
+            if (row.target && !party.field) state = 3;
+            else if (row.target && cost > member.stats[2]) state = 1;
+            else if (row.target && row.target != 3 && !mask) state = 2;
+            panel.rows.insert(panel.rows.end(), {int(i), row.kind, icon, cost, count, flags, row.target, group, state, mask});
+            panel.labels.push_back(std::move(label));
+            panel.descriptions.push_back(std::move(line));
+            ids.push_back(row);
+        };
+        unsigned index = 0;
+        for (const unsigned id : member.psynergy) {
+            if (!id) break;
+            const int recovery_cost = id >= kAura && id <= kRevive ? party.recovery_costs[id - kAura] : -1;
+            const int field_cost = recovery_cost >= 0 ? -1 : field_spell_cost(bus, id);
+            const int effect = recovery_cost >= 0 ? recovery_target(id) : field_cost >= 0 ? UseInField : 0;
+            int cost = recovery_cost >= 0 ? recovery_cost : field_cost;
+            if (cost < 0 && radial_psynergy::game && id < radial_psynergy::game->ability_count)
+                cost = bus.read8(radial_psynergy::ability(id) + radial_psynergy::kCostOffset);
+            add({member.id, 1, int(index++), id, 0, effect}, companion_icons::psynergy_icon(bus, id), cost, 0, 0,
+                ability_name(bus, id), recovery_description(bus, spell_text, id));
+        }
+        for (unsigned slot = 0; slot < member.bag.slots.size(); ++slot) {
+            const unsigned word = member.bag.slots[slot].word, item = word & random_weapons::kItemMask;
+            if (!item) continue;
+            int icon = -1;
+            std::string line;
+            if (equipment && item <= equipment->last_item) {
+                icon = bus.read16(equipment->item_table + item * random_weapons::kRecordSize + 6);
+                if (random_weapons::line_text(*equipment, equipment->description_text + item, line)) line = tracker_text::utf8(line);
+                else line = recovery_description(bus, equipment->description_text, item);
+            }
+            const int flags = (word & random_weapons::kEquipped ? 1 : 0) | (word & 0x400 ? 2 : 0);
+            add({member.id, 2, int(slot), word, 0, member.field_items[slot] >> 16}, icon, -1,
+                int(random_weapons::item_count(word)), flags, item_name(item), std::move(line));
+        }
+    }
+}
+
 inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     using Clock = std::chrono::steady_clock;
     static Clock::time_point next{};
@@ -255,11 +320,9 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         if (save_editor::state.game)
             for (unsigned e = 0; e < member.djinn.size(); ++e)
                 member.djinn[e] = djinn::read(bus, record, e, recovery);
-        member.field_targets = AnyAlly | UseInField;
-        if (member.stats[2] < member.stats[3]) member.field_targets |= PpTarget;
-        if (member.stats[0] > 0 && member.stats[0] < member.stats[1]) member.field_targets |= HealTarget | HealParty;
-        if (bus.read8(record + kPoisonOffset)) member.field_targets |= PoisonTarget;
-        if (member.stats[0] == 0 && !challenge::excluded(id)) member.field_targets |= ReviveTarget;
+        member.field_targets = field_targets(bus, id);
+        member.level = bus.read8(record + 0x0F);
+        member.conditions = companion_icons::conditions(bus, record);
         member.bag = give::read_bag(bus, id);
         for (unsigned slot = 0; slot < member.bag.slots.size(); ++slot) {
             const auto word = member.bag.slots[slot].word;
@@ -422,8 +485,22 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
             }
         }
     }
+    // Requests name the snapshot they were made on: its rows, the state and the view.
+    // HP, PP, conditions and the field session change what a row may do, not which row it is.
+    CompanionPartyPanel panel;
+    std::vector<PartyRow> rows;
+    party_panel(bus, party, panel, rows);
+    static int snapshot = 0;
+    static std::tuple<std::vector<PartyRow>, unsigned long long, unsigned> snapshot_of{};
+    if (std::tuple of{rows, g_runtime_state_epoch, view}; !snapshot || of != snapshot_of) {
+        snapshot_of = std::move(of);
+        snapshot = snapshot % 0x7fffffff + 1;
+    }
+    panel.snapshot = snapshot;
+    const bool panel_sent = android_set_party_panel(panel);
+    if (panel_sent) publish_rows(snapshot, std::move(rows));
     if (android_set_party(party.field, party.inventory, names, records, bags, psynergy, status, djinn_names,
-                          shortcut_words, shortcut_names, recovery_text, shop)) {
+                          shortcut_words, shortcut_names, recovery_text, shop) && panel_sent) {
         last = party;
         shown = view;
         epoch = g_runtime_state_epoch;

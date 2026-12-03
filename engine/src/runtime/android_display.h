@@ -82,6 +82,21 @@ bool android_set_party(int field, const CompanionShopInventory& inventory, const
                        const std::vector<int>& shortcut_words, const std::vector<std::string>& shortcut_names,
                        const std::vector<std::string>& recovery_text, const CompanionShopOffer& offer);
 void android_set_djinn_preview(int field, int ticket, const std::vector<std::string>& changes);
+// The Party panel: one hero block per joined member and one row per learned Psynergy and bag
+// item, front then reserve. Requests name `snapshot`; `field` is zero while the field is closed.
+// heroes, 15 words each: id, reserve, level, HP, max HP, PP, max PP, 8 condition icons (-1 after).
+// rows, 10 words each: hero index into names, kind (1 Psynergy, 2 Item), icon key (-1 none),
+// PP cost (-1 none), item count, flags (1 equipped, 2 broken), target (0 display-only, 1 one
+// hero, 2 whole party, 3 field), group (0 none, 1 Revive, 2 Cure poison, 3 HP one ally,
+// 4 HP party, 5 PP, 6 other ally), state (0 usable, 1 too little PP, 2 nobody it can take,
+// 3 field closed) and the bitmask of hero IDs it can take now (whole party: those it affects).
+// labels and descriptions hold each row's name and the game's line ("" when none).
+struct CompanionPartyPanel {
+    int snapshot = 0, field = 0;
+    std::vector<std::string> names, labels, descriptions;
+    std::vector<int> heroes, rows;
+};
+bool android_set_party_panel(const CompanionPartyPanel& panel);
 // One Map snapshot: the area and its chart, the party marker, the pins and the header.
 // The header offers destination pickers or ends guidance. A picker sends Back followed by its rows.
 struct CompanionMapSnapshot {
@@ -139,8 +154,10 @@ struct CompanionPartyRequest {
 // Battle: a battle opening (companion_battle_opening.h), an action below and its value.
 // Map: the Map snapshot sent with android_set_map, the route as action (zero returns
 // to the party) and the published location as value.
+// Party: the Party panel snapshot, Accept, and row | target << 12 as value (target is a
+// hero ID, 8 for the whole party or 9 for the field).
 struct CompanionRequest {
-    enum Surface { Battle, Map, Surfaces };
+    enum Surface { Battle, Map, Party, Surfaces };
     enum {
         Aim = 1,  // move the cursor to value, a row or a unit ID
         Accept,   // move the cursor to the row and press A

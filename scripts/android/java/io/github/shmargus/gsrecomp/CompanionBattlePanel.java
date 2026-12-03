@@ -422,7 +422,7 @@ final class CompanionBattlePanel extends LinearLayout {
                 hp.setTag("hp");
                 cell.addView(hp, -1, -2);
             }
-            Conditions icons = new Conditions();
+            Conditions icons = new Conditions(getContext(), scale, art);
             icons.setTag("conditions");
             cell.addView(icons, -1, -2);
             int row = i;
@@ -498,7 +498,7 @@ final class CompanionBattlePanel extends LinearLayout {
             TextView downed = text(Gravity.CENTER);
             downed.setTag("status");
             status.addView(downed, -2, -2);
-            Conditions icons = new Conditions();
+            Conditions icons = new Conditions(getContext(), scale, art);
             icons.setTag("conditions");
             status.addView(icons, -2, -2);
             card.addView(body, -1, -2);
@@ -616,7 +616,7 @@ final class CompanionBattlePanel extends LinearLayout {
             face = (kind == State.ITEM ? art.items : art.psynergy).get(icon);
         }
         draw(picture, face);
-        if ((flags & State.BROKEN) != 0) picture.setForeground(new Broken());
+        if ((flags & State.BROKEN) != 0) picture.setForeground(new Broken(scale));
         row.addView(picture, centred(Art.SMALL_ICON));
         TextView name = text(Gravity.START);
         name.setPadding(4 * scale, 0, 4 * scale, 0);
@@ -819,7 +819,7 @@ final class CompanionBattlePanel extends LinearLayout {
             state.addView(word, -2, -2);
         }
         if (icons.length > 0) {
-            Conditions view = new Conditions();
+            Conditions view = new Conditions(getContext(), scale, art);
             view.show(icons);
             state.addView(view, -2, -2);
         }
@@ -878,7 +878,7 @@ final class CompanionBattlePanel extends LinearLayout {
         ImageView picture = picture();
         draw(picture, icon);
         if (orb) picture.setPadding(4 * scale, 4 * scale, 4 * scale, 4 * scale);
-        if (broken) picture.setForeground(new Broken());
+        if (broken) picture.setForeground(new Broken(scale));
         row.addView(picture, centred(Art.SMALL_ICON));
         TextView label = text(Gravity.START);
         label.setPadding(4 * scale, 0, 4 * scale, 0);
@@ -905,13 +905,18 @@ final class CompanionBattlePanel extends LinearLayout {
     }
 
     // The condition icons in order, as many to a line as fit; one line is kept when there are none.
-    private final class Conditions extends View {
+    // The Party panel draws its cards' icons with it too.
+    static final class Conditions extends View {
         private final Paint paint = new Paint();
         private final Rect to = new Rect();
+        private final int scale;
+        private final Art art;
         private int[] icons = new int[0];
 
-        Conditions() {
-            super(CompanionBattlePanel.this.getContext());
+        Conditions(Context context, int scale, Art art) {
+            super(context);
+            this.scale = scale;
+            this.art = art;
             paint.setFilterBitmap(false);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
@@ -975,10 +980,12 @@ final class CompanionBattlePanel extends LinearLayout {
     }
 
     // A broken item: a red stroke across its icon.
-    private final class Broken extends Drawable {
+    static final class Broken extends Drawable {
         private final Paint ink = new Paint();
+        private final int scale;
 
-        Broken() {
+        Broken(int scale) {
+            this.scale = scale;
             ink.setColor(CompanionSkin.colors(new short[] {0x001F})[0]);
             ink.setStrokeWidth(2 * scale);
         }

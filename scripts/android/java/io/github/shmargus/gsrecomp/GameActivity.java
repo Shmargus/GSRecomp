@@ -31,6 +31,7 @@ public class GameActivity extends CompanionActivity {
     private final CompanionMapPanel.Viewport mapViewport = new CompanionMapPanel.Viewport();
     private CompanionBattlePanel.State battlePanel = CompanionBattlePanel.State.CLOSED;
     private CompanionBattlePanel.Art battleArt;
+    private CompanionPartyPanel.State partyPanel = CompanionPartyPanel.State.EMPTY;
     private int lastPicker;
     private CompanionView.Tab fieldTab = CompanionView.Tab.Map, lastPage = CompanionView.Tab.Journal;
     private volatile CompanionSettingsView.Page settingsPage = CompanionSettingsView.Page.Root;
@@ -43,6 +44,8 @@ public class GameActivity extends CompanionActivity {
     private String[] shortcutNames = {};
     private CompanionPartyView.ShopOffer shopOffer = new CompanionPartyView.ShopOffer(0, -1, new String[0], 0, new int[0], new int[0], 0, -1, -1, -1);
     private int selectedMember = -1, fieldSession;
+    // The Party panel's hero ID and page, kept across a rebuild as selectedMember is.
+    private int partyHero = -1, partyPage = CompanionPartyPanel.PSYNERGY_PAGE;
     private DjinnTrackerView.Snapshot djinn;
     private int selectedDjinni; // Element-major tracker slot, retained with the game session.
     private CompanionJournalView.Page journalPage = CompanionJournalView.Page.Djinn;
@@ -270,6 +273,14 @@ public class GameActivity extends CompanionActivity {
         });
     }
 
+    public void setPartyPanel(int snapshot, int field, String[] names, int[] heroes, String[] labels,
+                              String[] descriptions, int[] rows) {
+        runOnUiThread(() -> {
+            partyPanel = new CompanionPartyPanel.State(snapshot, field, names, heroes, labels, descriptions, rows);
+            if (companionView != null) companionView.partyPanel(partyPanel);
+        });
+    }
+
     public void setDjinnPreview(int field, int ticket, String[] changes) {
         runOnUiThread(() -> {
             if (companionView != null) companionView.setDjinnPreview(field, ticket, changes);
@@ -322,6 +333,8 @@ public class GameActivity extends CompanionActivity {
         view.skin(menuSkin);
         view.battleArt(battleArt);
         view.battlePanel(battlePanel, selectedTab);
+        view.partyChoice(partyHero, partyPage);
+        view.partyPanel(partyPanel);
         view.party(party, selectedMember, fieldSession, shortcutWords, shortcutNames, shopOffer);
         view.tab(selectedTab);
         view.audio(volume, mute, maxVolume);
@@ -349,7 +362,10 @@ public class GameActivity extends CompanionActivity {
         }, page -> {
             journalPage = page;
             if (companionView != null) companionView.journalPage(page);
-        }, this::selectSettingsPage, this::chooseCompanionScreen, () -> selectTab(lastPage), this::restore);
+        }, this::selectSettingsPage, this::chooseCompanionScreen, () -> selectTab(lastPage), this::restore, (hero, page) -> {
+            partyHero = hero;
+            partyPage = page;
+        });
         restore(view);
         companionView = view;
         return view;

@@ -47,9 +47,14 @@ final class CompanionTouch {
         press(view, snapshot, down, up, cancel, false);
     }
 
-    // `host`: the press also needs the host not to have owned input since finger-down (the Map's controls).
-    // The battle panel passes false and keeps its behaviour.
-    static void press(View view, IntSupplier snapshot, IntConsumer down, IntConsumer up, Runnable cancel, boolean host) {
+    // The Map and Party panels' press: also refused when the quit prompt or Settings menu took input
+    // since finger-down. The battle panel keeps the plain press above.
+    static void hostPress(View view, IntSupplier snapshot, IntConsumer down, IntConsumer up, Runnable cancel) {
+        press(view, snapshot, down, up, cancel, true);
+    }
+
+    // `host`: the press also needs the host not to have owned input since finger-down.
+    private static void press(View view, IntSupplier snapshot, IntConsumer down, IntConsumer up, Runnable cancel, boolean host) {
         int[] seen = {0}, turn = {0};
         boolean[] alive = {false};
         view.setFocusable(false);
