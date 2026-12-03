@@ -517,6 +517,7 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Hold B and follow the flight path", "Maintiens B et suis la trajectoire"},
     {"Release B to touch down", "Relâche B pour te poser"},
     {"Finding route…", "Recherche de l’itinéraire…"},
+    {"No route yet", "Pas encore d’itinéraire"},
     {"Puzzle doorway", "Passage à énigme"},
     {"Finding doorways…", "Recherche des passages…"},
     {"No reachable unexplored doorways", "Aucun passage inexploré accessible"},

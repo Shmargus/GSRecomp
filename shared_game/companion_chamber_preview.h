@@ -6,9 +6,11 @@
 #include "dry_run.h"
 #include "rom_unpack.h"
 #include <span>
+#include <array>
 #include <map>
 #include <optional>
 #include <set>
+#include <tuple>
 
 namespace gsr::companion_map {
 struct ChamberPreview {
@@ -243,6 +245,9 @@ public:
           age(layout == DoorGrid::SeparateHeight),
           ram(bus.ewram_ptr(), bus.ewram_ptr() + 0x40000) {}
 
+    // The party's room draws from its loaded sheet, which scripts change without flags.
+    bool live(unsigned room) const { return room == live_room; }
+
     int destination(unsigned room, unsigned entry, unsigned trigger, bool preview_fallback = true) {
         if (!load_overlay(room, entry)) return -1;
         return exit_from_table(table(2), room, trigger, preview_fallback);
@@ -428,6 +433,45 @@ public:
                             spawn, rect, puzzle_route, observed);
         }
         return true;
+    }
+};
+
+// Draws of other chambers for one flag bank and trail revision. A chamber's
+// doors depend on its entrance, the story flags and the walked trail, so a
+// changed bank or revision drops every entry. The live room is drawn afresh.
+// Routing reads use only the door list; picker reads keep the picture.
+class ChamberCache {
+    using Key = std::tuple<unsigned, unsigned, bool, unsigned, std::vector<std::pair<unsigned, int>>>;
+    std::map<Key, std::optional<ChamberPreview>> entries;
+    std::array<std::uint8_t, 512> flags{};
+    unsigned long long revision = 0;
+    ChamberPreview live;
+
+public:
+    void validate(const std::uint8_t* bank, unsigned long long trail_revision) {
+        if (trail_revision == revision && std::equal(flags.begin(), flags.end(), bank)) return;
+        entries.clear();
+        std::copy_n(bank, flags.size(), flags.begin());
+        revision = trail_revision;
+    }
+    // Null when the chamber cannot be drawn. Sets `drew` when the read was not cached.
+    const ChamberPreview* draw(ChamberReader& reader, bool& drew, unsigned room, unsigned entry, bool routing = false,
+                               unsigned puzzle_route = 0, std::span<const std::pair<unsigned, int>> observed = {}) {
+        if (reader.live(room)) {
+            drew = true;
+            live = {};
+            return reader.draw(room, entry, live, routing, puzzle_route, observed) ? &live : nullptr;
+        }
+        auto [it, fresh] = entries.try_emplace(Key{room, entry, routing, puzzle_route, {observed.begin(), observed.end()}});
+        if (fresh) {
+            drew = true;
+            ChamberPreview preview;
+            if (reader.draw(room, entry, preview, routing, puzzle_route, observed)) {
+                if (routing) preview.image = {};
+                it->second = std::move(preview);
+            }
+        }
+        return it->second ? &*it->second : nullptr;
     }
 };
 } // namespace gsr::companion_map

@@ -25,6 +25,12 @@ struct DestinationRouter {
     int via_exit = -1;
     bool explore_floor = false;
     bool direct_door = false;
+    // The party reached the goal's landing: no guidance back to it until the party is on the world again.
+    bool arrived = false;
+    int here = -1; // the last field room `locate` saw: a load back into it keeps `arrived`
+    // Seal lists Vault by its gate: chosen outside the town it means the town, settled on entry;
+    // chosen inside it is the gate service, guided by position like the other services.
+    bool in_town = false, whole_town = false;
     std::vector<Place> places;
     int target = 0, entry = -1, entrance = -1, floor_key = -1, next_door = -1;
     bool picker = false;
@@ -32,9 +38,11 @@ struct DestinationRouter {
     std::vector<std::pair<unsigned, int>> live_exits;
     std::deque<Step> queue;
     std::set<int> seen;
+    ChamberCache chamber_cache; // door lists for the floor queue and the road
     TownWalk town;
     WalkNetwork lanes;
     WorldSearch road;
+    std::array<std::uint8_t, 512> road_flags{}; // the flag bank the road started under
     std::vector<WorldSearch::Start> field_starts;
     const PuzzlePassage* searching_passage = nullptr;
     // Seal replaces its world foot masks with local floor heights on entry.
@@ -109,11 +117,15 @@ struct DestinationRouter {
         const auto* p = place(action);
         if (p) return p->name;
         if (action == target && !target_name.empty()) return target_name;
-        return gbarecomp::ui_text("Map unavailable");
+        return gbarecomp::ui_text("Unknown area");
     }
     void select(int action) {
         target_name = action ? label(action) : "";
         target = action;
+        arrived = false;
+        // Only where the gate row stands for the town (`label`): a world place named after it keeps the gate's meaning.
+        whole_town = action == MapGuide::TownGate && !in_town &&
+                     std::none_of(places.begin(), places.end(), [&](const auto& p) { return p.name == town_name; });
         approach = {};
         searching_passage = nullptr;
         picker = false;
@@ -135,14 +147,20 @@ struct DestinationRouter {
         return true;
     }
     // Guidance keeps its place across a crossing whether or not a view shows it.
-    void locate(int key, bool world) {
+    void locate(const Game& game, int key, bool world, const std::string& area = {}) {
+        in_town = !world && game.town.contains(key);
         if (world) {
+            arrived = false;
             field_starts.clear();
             searching_passage = nullptr;
             floor_key = via_exit = -1;
             explore_floor = false;
             return;
         }
+        here = key;
+        if (const auto* p = place(target); (p && (p->landing == key || (p->named_area && p->name == area))) ||
+                                           (whole_town && (in_town || (!town_name.empty() && area == town_name))))
+            arrived = true;
         if (approach.landing == key) {
             via_exit = approach.exit;
             explore_floor = approach.explore;
@@ -236,7 +254,8 @@ struct DestinationRouter {
         if (target) menu.step = label(target);
         menu.add(MapGuide::Close, gbarecomp::ui_text("Back"));
         auto row = [&](int action, std::string name) {
-            if (action == target) name.insert(0, "✓ ");
+            // A town chosen as a whole is not its gate service: inside, the gate row; outside, the town row.
+            if (action == target && (action != MapGuide::TownGate || whole_town != in_town)) name.insert(0, "✓ ");
             menu.add(action, std::move(name));
         };
         // Service rows only inside the surveyed town, so none routes to another town (W6, until T7).
@@ -335,6 +354,8 @@ struct DestinationRouter {
         if (road.finished) return;
         const WorldMovement movement{ground, game.sailing_sine && game.sailing_sine + 2048u <= bus.rom_size()
             ? bus.rom_ptr() + game.sailing_sine : nullptr};
+        std::optional<ChamberReader> reader;
+        chamber_cache.validate(bus.ewram_ptr() + kFlagBank, door_history.revision);
         road.advance(movement, lanes,
             [&](int key, auto visit) {
                 if (const auto channel = channels.find(key); channel != channels.end()) {
@@ -343,26 +364,46 @@ struct DestinationRouter {
                         if ((o.key >> 16) == 2 && at != world_spawns.end())
                             visit(o.key, at->second, Travel::Sail, o.cost);
                     }
-                    return;
+                    return false;
                 }
                 if (searching_passage && std::any_of(game.puzzles.begin(), game.puzzles.end(), [&](const auto& c) {
                     return c.room == unsigned(key >> 16) && c.passage == searching_passage;
-                })) return;
-                auto reader = chambers(bus, game);
-                ChamberPreview floor;
-                if (!reader.draw(key >> 16, key & 65535, floor, !road.explore,
-                                 puzzle_exit(game, key >> 16), door_history.walked_from(key))) return;
-                connections(reader, key, floor.doors, [&](const Doorway&, int to) {
+                })) return false;
+                if (!reader) reader.emplace(chambers(bus, game));
+                bool drew = false;
+                const auto* floor = chamber_cache.draw(*reader, drew, key >> 16, key & 65535, !road.explore,
+                                                       puzzle_exit(game, key >> 16), door_history.walked_from(key));
+                if (floor) connections(*reader, key, floor->doors, [&](const Doorway&, int to) {
                     const auto spawn = world_spawns.find(to & 65535);
                     visit(to, spawn == world_spawns.end() ? Point{} : spawn->second);
                 });
+                return drew;
             }, [&](Point p, Point hull) {
                 return game.can_board(bus, road.travel.mooring, WorldMovement::fixed(p), WorldMovement::octant(p, hull) * 0x2000);
             });
     }
-    static WorldTravel travel_state(gba::GbaBus& bus, const Game& game, Travel mode) {
-        if (!game.mooring || game.sailing_sine + 2048u > bus.rom_size()) return {mode, {}, false};
-        return {mode, mode == Travel::Walk ? game.mooring(bus) : Point{}, game.can_fly && game.can_fly(bus)};
+    // The goal's world trigger, or the town gate for a service or a town that lacks one.
+    Point road_end(const Game& game) const {
+        const auto* p = place(target);
+        Point end = p ? world_trigger(*p, game.world_source()) : game.town_trigger;
+        if (end.x < 0 && p && p->named_area && p->name == town_name) end = game.town_trigger;
+        return end;
+    }
+    // The one start and advance of the world search: on the world, through a pass, from a
+    // channel and from a floor's exits. Each caller says when its search is stale. Outdoors
+    // the caller knows the end; indoors the road atlas is recreated first and the search
+    // aims at the goal. Returns whether a search runs (or has finished) this sample.
+    bool ensure_road(gba::GbaBus& bus, const Game& game, bool restart, std::vector<WorldSearch::Start> starts,
+                     WorldTravel state, std::optional<Point> end = std::nullopt) {
+        if (restart) {
+            if (!end && !load_road_atlas(bus, game)) return false;
+            const Point to = end ? *end : road_end(game);
+            if (to.x < 0) return false;
+            start_road(game, std::move(starts), to, state);
+            std::copy_n(bus.ewram_ptr() + kFlagBank, road_flags.size(), road_flags.begin());
+        }
+        if (road.side) advance_road(bus, game, game.world_source());
+        return road.side;
     }
     void start_road(const Game& game, std::vector<WorldSearch::Start> starts, Point end, WorldTravel state) {
         lanes = {};
@@ -428,30 +469,30 @@ struct DestinationRouter {
     // With a new selection inside a pass, search the road from both mouths.
     // The winning predecessor chain establishes which side serves the goal,
     // including destinations reached through another pass.
-    void passage_direction(gba::GbaBus& bus, const Game& game, const PuzzlePassage& passage, const Place* goal) {
-        const auto& map = game.world_source();
+    void passage_direction(gba::GbaBus& bus, const Game& game, const PuzzlePassage& passage, const TravelState& travel) {
         const auto back = world_spawns.find(passage.back & 65535);
         const auto onward = world_spawns.find(passage.onward & 65535);
         if (back == world_spawns.end() || onward == world_spawns.end()) return;
-        const auto state = travel_state(bus, game, Travel::Walk);
-        if (searching_passage != &passage || !road.side || !road.same_equipment(state)) {
+        const auto state = travel.as(Travel::Walk);
+        const bool restart = searching_passage != &passage || !road.side || !road.same_equipment(state);
+        if (restart) {
             via_exit = -1;
-            // Claim the passage only once its road starts, so a failed load retries next time.
-            searching_passage = nullptr;
-            if (!load_road_atlas(bus, game)) return;
-            const Point end = goal ? world_trigger(*goal, map) : game.town_trigger;
-            if (end.x < 0) return;
-            searching_passage = &passage;
-            start_road(game, {{back->second, 0, passage.back}, {onward->second, 0, passage.onward}}, end, state);
+            searching_passage = &passage; // the search skips this passage's own rooms
         }
-        if (road.side && via_exit < 0) advance_road(bus, game, map);
+        // Claim the passage only once its road starts, so a failed load retries next time.
+        if ((restart || via_exit < 0) &&
+            !ensure_road(bus, game, restart, {{back->second, 0, passage.back}, {onward->second, 0, passage.onward}}, state) &&
+            restart) {
+            searching_passage = nullptr;
+            return;
+        }
         if (road.start_door >= 0 && road.start_door != via_exit) {
             via_exit = road.start_door;
             floor_key = -1;
         }
     }
 
-    void guide_channel(gba::GbaBus& bus, const Game& game, int key, Point party,
+    void guide_channel(gba::GbaBus& bus, const Game& game, int key, Point party, const TravelState& travel,
                        const Chamber& chamber, const MapImage& image, MapPins& pins) {
         const auto& room = channels.at(key);
         const auto local = room.floor.cells.empty() ? std::vector<SeaExit>{} :
@@ -469,23 +510,15 @@ struct DestinationRouter {
                 std::equal(choices.begin(), choices.end(), road.starts.begin(), [](const auto& o, const auto& start) {
                     return o.key == start.door;
                 });
-            if (floor_key != key || !same_outlets || !road.side) {
-                floor_key = key;
-                if (load_road_atlas(bus, game)) {
-                    std::vector<WorldSearch::Start> starts;
-                    for (auto o : choices) {
-                        const auto at = world_spawns.find(o.key & 65535);
-                        if ((o.key >> 16) == 2 && at != world_spawns.end())
-                            starts.push_back({at->second, o.cost, o.key});
-                    }
-                    const Point end = goal ? world_trigger(*goal, game.world_source()) : game.town_trigger;
-                    if (end.x >= 0) start_road(game, std::move(starts), end, travel_state(bus, game, Travel::Sail));
-                }
+            const bool restart = floor_key != key || !same_outlets || !road.side;
+            if (restart) floor_key = key;
+            std::vector<WorldSearch::Start> starts;
+            for (auto o : choices) {
+                const auto at = world_spawns.find(o.key & 65535);
+                if ((o.key >> 16) == 2 && at != world_spawns.end())
+                    starts.push_back({at->second, o.cost, o.key});
             }
-            if (road.side) {
-                advance_road(bus, game, game.world_source());
-                via_exit = road.start_door;
-            }
+            if (ensure_road(bus, game, restart, std::move(starts), travel.as(Travel::Sail))) via_exit = road.start_door;
         }
         pins.step = label(target);
         const auto it = onward();
@@ -506,17 +539,17 @@ struct DestinationRouter {
 
     void field(gba::GbaBus& bus, const Game& game, int key, unsigned field, unsigned slot, unsigned actor,
                const Chamber& chamber, const MapImage& image, const std::vector<Doorway>& doors,
-               const std::string& area, MapPins& pins) {
+               const std::string& area, const TravelState& travel, MapPins& pins) {
         chart_channels(bus, game, key);
         const auto* p = place(target);
-        locate(key, false);
+        locate(game, key, false, area);
 
-        if (p && (p->landing == key || (p->named_area && p->name == area))) {
-            pins.step = area;
+        if ((p || whole_town) && arrived) {
+            pins.step = p && (p->landing == key || p->name == area) ? area : label(target);
             pins.bearing = CompanionMapSnapshot::Arrived;
             pins.add(MapGuide::Stop, gbarecomp::ui_text("End route"));
-        } else if ((p || service()) && channels.contains(key) && game.ship_flag && bus.read16(game.ship_flag)) {
-            guide_channel(bus, game, key, actor_position(bus, actor, false), chamber, image, pins);
+        } else if ((p || service()) && channels.contains(key) && travel.aboard) {
+            guide_channel(bus, game, key, actor_position(bus, actor, false), travel, chamber, image, pins);
             return;
         } else if ((service() || p) && game.town.contains(key)) {
             MapGuide::town_route(town, service() ? target : int(MapGuide::TownGate), game, key, field, slot,
@@ -537,7 +570,7 @@ struct DestinationRouter {
                 const bool local_goal = p && std::any_of(game.puzzles.begin(), game.puzzles.end(),
                     [&](const auto& c) { return c.room == unsigned(p->landing >> 16) && c.passage == &passage; });
                 if (!local_goal && (via_exit < 0 || searching_passage == &passage))
-                    passage_direction(bus, game, passage, p);
+                    passage_direction(bus, game, passage, travel);
                 if (hints && !local_goal && via_exit == passage.onward) {
                     const FieldPuzzle state{bus, field, key & 65535, actor_position(bus, actor, false),
                         std::int16_t(bus.read16(actor + 14)), game.door_grid, doors, chamber};
@@ -580,28 +613,24 @@ struct DestinationRouter {
                     direct_door = false;
                     expand(reader, {key, -1, 0}, reachable, goal, game.town);
                 } else {
-                    const auto step = queue.front();
-                    queue.pop_front();
-                    ChamberPreview remote;
-                    if (reader.draw(step.key >> 16, step.key & 65535, remote, !explore_floor,
-                                    puzzle_exit(game, step.key >> 16, hints ? via_exit : -1), door_history.walked_from(step.key)))
-                        expand(reader, step, remote.doors, goal, game.town);
+                    // Cached chambers cost no draw; stop after the first one drawn.
+                    chamber_cache.validate(bus.ewram_ptr() + kFlagBank, door_history.revision);
+                    for (bool drew = false; !drew && !queue.empty();) {
+                        const auto step = queue.front();
+                        queue.pop_front();
+                        if (const auto* remote = chamber_cache.draw(reader, drew, step.key >> 16, step.key & 65535, !explore_floor,
+                                puzzle_exit(game, step.key >> 16, hints ? via_exit : -1), door_history.walked_from(step.key)))
+                            expand(reader, step, remote->doors, goal, game.town);
+                    }
                 }
             }
             // Once the floor search has found its exits, compare their
             // onward journeys on the same frontier as an outdoor selection.
             // A sole exit already determines the next doorway.
             if (!searching_passage && queue.empty() && field_starts.size() > 1 && !direct_door) {
-                const auto state = travel_state(bus, game, Travel::Walk);
-                if ((!road.side || !road.same_equipment(state)) && load_road_atlas(bus, game)) {
-                    Point end = p ? world_trigger(*p, game.world_source()) : game.town_trigger;
-                    if (end.x < 0 && p && p->named_area && p->name == town_name) end = game.town_trigger;
-                    if (end.x >= 0) start_road(game, field_starts, end, state);
-                }
-                if (road.side) {
-                    advance_road(bus, game, game.world_source());
+                const auto state = travel.as(Travel::Walk);
+                if (ensure_road(bus, game, !road.side || !road.same_equipment(state), field_starts, state))
                     next_door = road.start_door;
-                }
             }
             const bool puzzle = std::any_of(reachable.begin(), reachable.end(), [&](const auto& d) {
                 return d.first_cell == next_door && d.puzzle;
@@ -621,14 +650,14 @@ struct DestinationRouter {
         pins.bearing = WorldMovement::octant(party, toward);
     }
 
-    void world(gba::GbaBus& bus, const Game& game, Point fixed, int heading, MapPins& pins) {
+    void world(gba::GbaBus& bus, const Game& game, Point fixed, int heading, const TravelState& travel, MapPins& pins) {
         chart_channels(bus, game);
         const Point party{fixed.x >> 16, fixed.y >> 16};
         const bool sailing = heading >= 0;
         auto& map = game.world_source();
         const int extent = map.side_tiles() * 16;
         if (party.x < 0 || party.y < 0 || party.x >= extent || party.y >= extent) return;
-        locate(-1, true);
+        locate(game, -1, true);
         const auto* selected = place(target);
         auto pin = [&](Point at, int action) {
             const Point pos = game.project(at.x, at.y);
@@ -704,13 +733,16 @@ struct DestinationRouter {
             if (toward.x < 0 && std::max(std::abs(at.x - party.x), std::abs(at.y - party.y)) > 5) toward = at;
             append_walk_point(pins.walk, game.project(at.x, at.y));
         };
-        const int helm_mode = sailing ? bus.read8(game.travel_mode) : 0;
+        const int helm_mode = travel.helm;
         if (terrain && end.x >= 0 && (!sailing || ((helm_mode == 7 || helm_mode == 8) &&
             game.sailing_sine && game.sailing_sine + 2048u <= bus.rom_size()))) {
             const Travel mode = !sailing ? Travel::Walk : helm_mode == 8 ? Travel::Fly : Travel::Sail;
-            const auto state = travel_state(bus, game, mode);
-            if (!road.follow(map, state, party, end)) start_road(game, {{party}}, end, state);
-            advance_road(bus, game, map);
+            const auto state = travel.as(mode);
+            // A search that found nothing stands while nothing it depended on changes.
+            const bool failed = road.finished && road.legs.empty();
+            const bool kept = road.follow(map, state, party, end) &&
+                (!failed || std::equal(road_flags.begin(), road_flags.end(), bus.ewram_ptr() + kFlagBank));
+            ensure_road(bus, game, !kept, {{party}}, state, end);
             if (!road.legs.empty()) {
                 const auto& leg = road.legs.front();
                 const auto* next = road.legs.size() > 1 ? &road.legs[1] : nullptr;
@@ -749,7 +781,7 @@ struct DestinationRouter {
                     for (std::size_t i = 2; i < pins.markers.size(); i += 4)
                         pins.markers[i] &= ~(MapPins::Guide | MapPins::GuidedExit);
                     const Point saved = state.mooring;
-                    const unsigned actor = party_actor(bus, game, bus.read32(game.field_slot));
+                    const unsigned actor = party_actor(bus, game, bus.read32(game.field_slot), travel.aboard);
                     const bool ready = ram_record(actor, 0x14) &&
                         game.can_board(bus, saved, fixed, bus.read16(actor + 6));
                     const Point hull{saved.x >> 16, saved.y >> 16};
@@ -760,7 +792,7 @@ struct DestinationRouter {
                 }
                 if (sailing && next) {
                     const Point stop = leg.path.back();
-                    const bool at_stop = std::hypot(party.x - stop.x, party.y - stop.y) <= 7;
+                    const bool at_stop = Arrival::reached(mode, party, stop);
                     const char* cue;
                     if (mode == Travel::Fly) {
                         cue = at_stop ? "Release B to touch down" : "Hold B and follow the flight path";
@@ -811,7 +843,7 @@ struct DestinationRouter {
         }
         if (pins.walk.empty()) {
             const bool searching = road.side && !road.finished;
-            cue_line(terrain && searching ? "Finding route…" : terrain && sailing ? "No reachable landing" : "Map unavailable");
+            cue_line(!terrain ? "Map unavailable" : searching ? "Finding route…" : sailing ? "No reachable landing" : "No route yet");
             return;
         }
         if (toward.x < 0) toward = end;

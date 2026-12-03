@@ -14,6 +14,23 @@ struct WorldTravel {
     bool wings = false;
 };
 
+// The one arrival rule for each way of travel, in world units. A walk ends within
+// a route cell and a half of its walk-on cell; the ship or the wings stop at a
+// takeoff or touchdown point within a hull's turn. A guided party keeps its
+// route while it stays this near the line. Town keepers answer across their
+// counter only from the facing tile.
+struct Arrival {
+    static bool reached(Travel mode, Point party, Point at) {
+        return mode == Travel::Walk ? std::abs(party.x - at.x) + std::abs(party.y - at.y) <= 12 :
+            std::hypot(party.x - at.x, party.y - at.y) <= 7;
+    }
+    static int on_route(Travel mode) { return mode == Travel::Walk ? 12 : 20; }
+    static bool at_service(Point party, Point at, bool counter, bool side_counter) {
+        return std::abs(party.x - at.x) <= (side_counter ? 1 : 7) &&
+               std::abs(party.y - at.y) <= (counter && !side_counter ? 1 : 6);
+    }
+};
+
 struct WorldSearch {
     struct Node { int cell, distance, estimate; };
     struct Nearer {
@@ -56,6 +73,8 @@ struct WorldSearch {
     bool finished = false, explore = false;
     int side = 0;
     std::uint32_t generation = 0;
+    // Nodes an exhausted search visited: its failure holds while the party stays on them.
+    std::vector<bool> reached;
 
     int cell_at(Point p) const { return p.y / 8 * side + p.x / 8; }
     bool contains(Point p) const {
@@ -157,6 +176,14 @@ struct WorldSearch {
     bool follow(const gbarecomp::WorldMapSource& map, WorldTravel live, Point party, Point goal) {
         if (!side || generation != map.generation() || goal.x != end.x || goal.y != end.y ||
             !same_equipment(live)) return false;
+        if (legs.empty() && finished) {
+            if (live.mode != travel.mode || !contains(party)) return false;
+            auto covered = [&](Point p) { const auto id = std::size_t(node(p, live.mode)); return id < reached.size() && reached[id]; };
+            // Open water is searched one 32-unit block per node (`OpenSea::water_node`).
+            const std::size_t block = std::size_t(party.y / 32) * (side / 4) + party.x / 32;
+            const bool open = live.mode != Travel::Walk && block < sea.open_blocks.size() && sea.open_blocks[block] == 2;
+            return covered(party) || (open && covered({party.x / 32 * 32 + 12, party.y / 32 * 32 + 12}));
+        }
         if (legs.empty())
             return live.mode == travel.mode && std::any_of(starts.begin(), starts.end(), [&](const Start& s) {
                 return std::hypot(party.x - s.at.x, party.y - s.at.y) <= 24;
@@ -169,7 +196,7 @@ struct WorldSearch {
         auto& path = legs.front().path;
         auto dist = [&](Point at) { return std::hypot(party.x - at.x, party.y - at.y); };
         const auto near = std::min_element(path.begin(), path.end(), [&](Point a, Point b) { return dist(a) < dist(b); });
-        if (dist(*near) > (live.mode == Travel::Walk ? 12 : 20)) return false;
+        if (dist(*near) > Arrival::on_route(live.mode)) return false;
         // Keep the point before the nearest: the router bears along the segment the party is on.
         path.erase(path.begin(), near == path.begin() ? near : near - 1);
         return true;
@@ -193,13 +220,14 @@ struct WorldSearch {
                 return;
             }
             if (n.cell < 0) {
-                expand_room(~n.cell, [&](int key, Point arrival, Travel mode = Travel::Walk, int cost = 40) {
+                const bool drew = expand_room(~n.cell, [&](int key, Point arrival, Travel mode = Travel::Walk, int cost = 40) {
                     if ((key >> 16) == 2) {
                         if (contains(arrival))
                             relax(n.cell, node(arrival, mode), n.distance + cost, remaining(arrival), key);
                     } else relax(n.cell, ~key, n.distance + cost, n.estimate - n.distance);
                 });
-                break; // At most one speculative chamber per map sample.
+                if (drew) break; // At most one speculative chamber drawn per map sample; cached ones are free.
+                continue;
             }
             const Point p = center(n.cell);
             const Travel mode = mode_of(n.cell);
@@ -237,7 +265,7 @@ struct WorldSearch {
                 previous = at;
             }, 12);
             if (on_lane) relax(n.cell, surveyed_end, n.distance + int(std::lround(lane_length * 10 / 8)), 0);
-            if (std::abs(p.x - end.x) + std::abs(p.y - end.y) <= 12) {
+            if (Arrival::reached(Travel::Walk, p, end)) {
                 finish(n.cell, on_lane ? &lanes : nullptr);
                 return;
             }
@@ -270,6 +298,9 @@ struct WorldSearch {
             }
         }
         if (!frontier.empty()) return;
+        reached.resize(std::size_t(3) * side * side);
+        for (const auto& [id, back] : visited)
+            if (id >= 0 && std::size_t(id) < reached.size()) reached[id] = true;
         if (!explore && !entrances.empty()) {
             // A place may connect two stretches of road through a puzzle.
             // Offer the walk to that place separately from an established

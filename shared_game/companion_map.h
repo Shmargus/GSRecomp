@@ -69,6 +69,27 @@ struct Game {
     const SeaPassage* sea_passage = nullptr;
 };
 
+inline bool aboard(gba::GbaBus& bus, const Game& game) { return game.ship_flag && bus.read16(game.ship_flag); }
+
+// Ship, helm, wings and mooring, read once per sample for every travel decision.
+// Seal has no ship: it stays ashore with no mooring and no wings.
+struct TravelState {
+    bool aboard = false;
+    int helm = 0;   // field travel mode while aboard: 7 at the helm, 8 airborne
+    bool wings = false;
+    Point mooring;  // saved 16.16 world position while ashore
+    static TravelState read(gba::GbaBus& bus, const Game& game) {
+        TravelState s;
+        s.aboard = companion_map::aboard(bus, game);
+        s.helm = s.aboard ? bus.read8(game.travel_mode) : 0;
+        if (!game.mooring || game.sailing_sine + 2048u > bus.rom_size()) return s;
+        s.mooring = game.mooring(bus);
+        s.wings = game.can_fly && game.can_fly(bus);
+        return s;
+    }
+    WorldTravel as(Travel mode) const { return {mode, mode == Travel::Walk ? mooring : Point{}, wings}; }
+};
+
 inline std::string area_name(const gba::GbaBus& bus, unsigned room, unsigned door, unsigned base) {
     const auto& g = *treasure_tracker::game;
     bool found = false;
@@ -93,8 +114,7 @@ inline Point actor_position(gba::GbaBus& bus, unsigned actor, bool local) {
     return {x >> 16, static_cast<int>((std::int64_t(z) - height) >> 16)};
 }
 
-inline unsigned party_actor(gba::GbaBus& bus, const Game& game, unsigned field) {
-    const bool sailing = game.ship_flag && bus.read16(game.ship_flag);
+inline unsigned party_actor(gba::GbaBus& bus, const Game& game, unsigned field, bool sailing) {
     const unsigned slot = sailing ? 8 : bus.read32(game.actor_slot);
     return slot < 192 ? bus.read32(field + 0x14 + 4 * slot) : 0;
 }
@@ -156,7 +176,7 @@ struct DoorHistory {
                                          (game.door_grid == DoorGrid::PackedHeight ? 0x2c : 0x30));
         int first = -1;
         if (ram_record(grid, 128 * 128 * 4)) {
-            const Point party = actor_position(bus, party_actor(bus, game, field), false);
+            const Point party = actor_position(bus, party_actor(bus, game, field, aboard(bus, game)), false);
             first = crossed_threshold(bus.ewram_ptr() + (grid - 0x02000000u), party, bus.read8(event + 4));
         }
         departure = {room, bus.read16(event + 8), first};
@@ -248,11 +268,13 @@ struct MapPins : CompanionMapSnapshot {
         std::vector<ChestActor> actors;
         game.chest_actors(bus, field, room, actors);
         for (const auto& chest : actors) {
-            const Point pin = chamber.chart_point(actor_position(bus, chest.actor, true), image);
+            const Point lifted = actor_position(bus, chest.actor, true);
+            const Point pin = chamber.chart_point(lifted, image);
             if (pin.x < 0) continue;
             const int number = catalog.number(chest.flag);
             if (!number || tt::all[number - 1].place != unsigned(place)) continue;
-            chests.push_back({number, pin});
+            const Point at = actor_position(bus, chest.actor, false);
+            chests.push_back({number, pin, at, at.y - lifted.y});
             markers.insert(markers.end(), {pin.x, pin.y, 0, companion_treasure::key(number)});
             labels.push_back(companion_treasure::label(number, contents));
         }
@@ -276,6 +298,7 @@ struct MapGuide {
         {Unexplored, RouteKind::Doorway, "Unexplored", "Finding doorways…", "No reachable unexplored doorways"}
     };
     DungeonRoutes routes;
+    ChamberCache chamber_cache; // chambers and pictures the picker search drew
     const Picker* picker = &pickers[0];
     RouteDestination selected{};
     // Keep picker action IDs stable as the search restarts from another entrance.
@@ -432,7 +455,7 @@ struct MapGuide {
         if (restart) {
             routes.start(reader, trail, key, doors);
             if (kind == RouteKind::Chest) routes.add_chests(chests, image, key, 0, {}, here);
-            if (kind == RouteKind::Doorway) routes.add_unexplored(trail, doors, image, key, 0, {}, door_numbers);
+            if (kind == RouteKind::Doorway) routes.add_unexplored(trail, doors, image, key, 0, {}, door_numbers, true);
             names.clear();
             chambers.clear();
             refresh_pictures = choosing;
@@ -443,7 +466,8 @@ struct MapGuide {
             next_number = trail.next_number();
             std::copy_n(bank, flags.size(), flags.begin());
         }
-        if (routes.searching(goal)) routes.advance(reader, trail, kind, catalog, door_numbers);
+        chamber_cache.validate(bank, door_history.revision);
+        if (routes.searching(goal)) routes.advance(reader, chamber_cache, trail, kind, catalog, door_numbers);
     }
 
     static void doorway_step(int first_cell, const std::vector<Doorway>& doors,
@@ -457,7 +481,7 @@ struct MapGuide {
             pins.markers[4 * index + 2] |= MapPins::Guide | MapPins::GuidedExit;
             pins.labels[index] = gbarecomp::ui_text(puzzle ? "Puzzle doorway" : "Next doorway");
         } else {
-            pins.caption = gbarecomp::ui_text("Map unavailable");
+            pins.caption = gbarecomp::ui_text("Explore this floor");
         }
     }
 
@@ -475,8 +499,7 @@ struct MapGuide {
         // The merchant answers across the counter only from the facing tile.
         const bool side_counter = service == Inn && game.keeper_faces_left;
         const bool counter = merchant || service == Inn || service == Sanctum;
-        const bool at_stop = std::abs(party.x - end.x) <= (side_counter ? 1 : 7) &&
-                             std::abs(party.y - end.y) <= (counter && !side_counter ? 1 : 6);
+        const bool at_stop = Arrival::at_service(party, end, counter, side_counter);
         const bool arrived = final_walk && at_stop;
         menu.step = name(service);
         menu.caption.clear();
@@ -510,7 +533,7 @@ struct MapGuide {
             }
         }
         if (!door || ambiguous) {
-            menu.caption = gbarecomp::ui_text("Map unavailable");
+            menu.caption = gbarecomp::ui_text("Explore this floor");
             return;
         }
         pins.labels[index] = street ? name(service) : gbarecomp::ui_text("Next doorway");
@@ -525,7 +548,11 @@ struct MapGuide {
         const auto kind = picker->kind;
         if (selected.number) {
             if ((kind == RouteKind::Chest && treasure_tracker::is_taken(selected.number - 1)) ||
-                (kind == RouteKind::Doorway && trail.contains(selected.target_door))) *this = {};
+                (kind == RouteKind::Doorway && (trail.contains(selected.target_door) ||
+                    // A load can put the party at the chosen doorway's own entrance: it is explored.
+                    std::any_of(doors.begin(), doors.end(), [&](const Doorway& d) {
+                        return d.entrance && selected.target_door == Threshold{room, d.route, d.first_cell}; }))))
+                *this = {};
             else if (kind == RouteKind::Junction && selected.number == here) {
                 reached = here;
                 selected = {};
@@ -536,7 +563,8 @@ struct MapGuide {
 
     void update(gba::GbaBus& bus, const Game& game, int key, const std::vector<Doorway>& doors,
                 const DoorTrail& trail, MapPins& pins, const std::vector<ChartChest>& chests,
-                const MapImage& image, const ChestCatalog& catalog, const std::string& current_area) {
+                const MapImage& image, const ChestCatalog& catalog, const std::string& current_area,
+                const Chamber& chamber, Point party, int height) {
         const unsigned room = unsigned(key) >> 16;
         const auto kind = picker->kind;
         const int here = settle(room, doors, trail);
@@ -568,7 +596,11 @@ struct MapGuide {
                 if (chests[i].number != goal) continue;
                 if (show_contents != contents) live_key = -1;
                 show_contents = contents;
-                pins.markers[4 * (doors.size() + i) + 2] |= MapPins::Guide | MapPins::ChestBearing;
+                // A walk on the party's floor replaces the straight bearing; a chest off this floor keeps it.
+                const auto walk = floor_walk(chamber, game.door_grid, party, chests[i].at, doors, height, chests[i].height);
+                for (Point p : walk) append_walk_point(pins.walk, chamber.chart_point(p, image));
+                if (!walk.empty()) append_walk_point(pins.walk, chests[i].pin);
+                pins.markers[4 * (doors.size() + i) + 2] |= MapPins::Guide | (walk.empty() ? MapPins::ChestBearing : 0);
                 pins.step = destination_name(goal, chests.size() > 1 ? int(i + 1) : 0);
                 route_actions(pins);
                 return;
@@ -622,7 +654,7 @@ struct MapGuide {
                 // The ordinary actions in this same sample, not the picker's Back.
                 pins.actions.clear();
                 pins.action_labels.clear();
-                update(bus, game, key, doors, trail, pins, chests, image, catalog, current_area);
+                update(bus, game, key, doors, trail, pins, chests, image, catalog, current_area, chamber, party, height);
             }
             return;
         }
@@ -719,10 +751,31 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     static bool open_chest_map = false;
     static std::string crossed_exit;
     static unsigned long long trail_revision = 0;
-    door_history.sync(bus, !room && !map);
+    static bool check_target = false;
+    const bool title = !room && !map;
+    door_history.sync(bus, title);
     if (trail_revision != door_history.revision) {
-        guide = {};
-        router = {};
+        // A load rebuilds what the trail fed; the player's goal stays while it still resolves
+        // (below for a place; `settle` drops a taken chest or a crossed doorway). The title clears all.
+        MapGuide kept;
+        DestinationRouter goal;
+        const bool cleared = title || titled;
+        if (!cleared && guide.selected.number && guide.picker->kind != RouteKind::Junction) {
+            kept.picker = guide.picker;
+            kept.selected = guide.selected;
+            kept.door_numbers = std::move(guide.door_numbers);
+        }
+        if (!cleared) {
+            goal.target = router.target;
+            goal.target_name = std::move(router.target_name);
+            // A load back into the room the party had reached keeps the arrival.
+            goal.arrived = router.arrived && router.here == int(key);
+            goal.here = router.here;
+            goal.whole_town = router.whole_town;
+        }
+        check_target = goal.target != 0;
+        guide = std::move(kept);
+        router = std::move(goal);
         journal.reset();
         journal_chest = {};
         open_chest_map = false;
@@ -756,18 +809,33 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     }
     // Without a view, only record what a later one cannot rebuild.
     if (view && std::exchange(unnamed, false)) area = located ? area_name(bus, room, door, game.area_text) : "";
-    if (view && (dungeon || world)) router.refresh(bus, game, world ? door : 1, world);
-    else if (dungeon || world) {
+    if (view && (dungeon || world)) {
+        router.refresh(bus, game, world ? door : 1, world);
+        // A place kept across a load ends when the loaded world no longer lists it.
+        if (std::exchange(check_target, false) && router.target >= DestinationRouter::first_place &&
+            !router.place(router.target))
+            router.select(0);
+    } else if (dungeon || world) {
         if (world) router.entrance = int(door);
-        if (router.target) router.locate(int(key), world);
+        // A place kept across a load resolves against the loaded flags before arrival is judged.
+        if (std::exchange(check_target, false)) {
+            router.refresh(bus, game, world ? door : 1, world);
+            if (router.target >= DestinationRouter::first_place && !router.place(router.target)) router.select(0);
+        }
+        if (router.target) {
+            // Arrival by a place's area name needs the name: read once per room while a place is chosen.
+            if (!world && std::exchange(unnamed, false)) area = located ? area_name(bus, room, door, game.area_text) : "";
+            router.locate(game, int(key), world, area);
+        }
     }
     const ChestCatalog catalog{treasure_tracker::all, bus.ewram_ptr()};
+    const TravelState travel = dungeon || world ? TravelState::read(bus, game) : TravelState{};
     // What stays off the chart is looked for as the party or camera moves, and now and then at rest.
     static Clock::time_point next_record{};
     static std::array<int, 5> drawn{};
     bool record = !view && dungeon && door_history.pending(bus, game, field, int(key), catalog);
     if (record) {
-        const Point at = actor_position(bus, party_actor(bus, game, field), true);
+        const Point at = actor_position(bus, party_actor(bus, game, field, travel.aboard), true);
         const auto camera = field_game_profile().camera_addr;
         const std::array<int, 5> framing{int(key), at.x, at.y, int(bus.read32(camera)), int(bus.read32(camera + 4))};
         record = framing != drawn || now >= next_record;
@@ -810,6 +878,7 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
         const bool listed = std::find(last.actions.begin(), last.actions.end(), route)
                             != last.actions.end();
         if (listed || (world && last.has_action(route))) {
+            router.in_town = !world && game.town.contains(int(key)); // the picker's own context
             handled = router.choose(route);
             if (handled && router.target && !router.picker && route != MapGuide::Close) guide.reset();
         }
@@ -844,7 +913,7 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
             }
         }
     }
-    const unsigned actor = dungeon || world ? party_actor(bus, game, field) : 0;
+    const unsigned actor = dungeon || world ? party_actor(bus, game, field, travel.aboard) : 0;
     if (view && browsing >= 0 && !browse_treasure) {
         art = &preview.image;
         pins.add_doors(preview.doors, unsigned(browsing) >> 16, door_history);
@@ -912,9 +981,11 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
             if (router.picker) router.choices(pins, game.town.contains(int(key)));
             else if (router.target) {
                 router.field(bus, game, int(key), field, slot, actor,
-                             chamber, floor, doors, area, pins);
+                             chamber, floor, doors, area, travel, pins);
             } else {
-                guide.update(bus, game, int(key), doors, door_history.trail, pins, chests, floor, catalog, area);
+                guide.update(bus, game, int(key), doors, door_history.trail, pins, chests, floor, catalog, area,
+                             chamber, actor_position(bus, actor, false),
+                             actor_position(bus, actor, false).y - actor_position(bus, actor, true).y);
                 if (!guide.choosing) router.button(pins);
             }
         }
@@ -927,8 +998,7 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
             if (art && router.picker) router.choices(pins, false);
             else if (art) {
                 const Point fixed{std::int32_t(bus.read32(actor + 8)), std::int32_t(bus.read32(actor + 16))};
-                const bool aboard = game.ship_flag && bus.read16(game.ship_flag);
-                router.world(bus, game, fixed, aboard ? int(bus.read16(actor + 6)) : -1, pins);
+                router.world(bus, game, fixed, travel.aboard ? int(bus.read16(actor + 6)) : -1, travel, pins);
             }
         }
     }
