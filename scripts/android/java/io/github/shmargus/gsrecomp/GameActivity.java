@@ -1,8 +1,13 @@
 package io.github.shmargus.gsrecomp;
 
+import android.hardware.display.DisplayManager;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
+import android.view.Display;
 import android.view.InputDevice;
 import android.view.KeyEvent;
+import android.view.WindowManager;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -11,6 +16,126 @@ import java.nio.charset.StandardCharsets;
 // Game window. Runs in its own process (see GsrActivity).
 public class GameActivity extends GsrActivity {
     private static final int MAX_TRACE_BYTES = 512 * 1024;
+
+    // ---- the second screen (AYN Thor's bottom display) ----
+    // Registered by the engine (companion_bridge.cpp) once it is running.
+    static native byte[] nativeCompanionPoll();
+    static native void nativeCompanionAction(String kind, int arg);
+    static native byte[] nativeCompanionPicture(String key);
+    // Tells the engine whether there is a second display; true while the
+    // player wants the screen there (F1 > Video > Screen > Second screen).
+    static native boolean nativeCompanionWanted(boolean displayPresent);
+
+    // How often the setting and the displays are looked at while the game is
+    // on screen: a ticked box or a plugged-in display shows within this.
+    private static final long COMPANION_CHECK_MS = 500;
+
+    private volatile boolean companionLive;
+    private boolean started;
+    private CompanionPresentation companion;
+    private DisplayManager displays;
+    private final Handler mainThread = new Handler(Looper.getMainLooper());
+    private final Runnable companionCheck = new Runnable() {
+        @Override public void run() {
+            updateCompanion();
+            if (started) mainThread.postDelayed(this, COMPANION_CHECK_MS);
+        }
+    };
+    private final Runnable companionRefresh = new Runnable() {
+        @Override public void run() { updateCompanion(); }
+    };
+    private final CompanionView.Host companionHost = new CompanionView.Host() {
+        @Override public byte[] poll() {
+            if (!companionLive) return null;
+            try {
+                return nativeCompanionPoll();
+            } catch (UnsatisfiedLinkError e) {
+                companionLive = false;
+                return null;
+            }
+        }
+        @Override public void action(String kind, int arg) {
+            if (!companionLive) return;
+            try {
+                nativeCompanionAction(kind, arg);
+            } catch (UnsatisfiedLinkError e) {
+                companionLive = false;
+            }
+        }
+        @Override public byte[] picture(String key) {
+            if (!companionLive) return null;
+            try {
+                return nativeCompanionPicture(key);
+            } catch (UnsatisfiedLinkError e) {
+                return null;
+            }
+        }
+    };
+
+    // Called by the engine on its own thread after registering the natives.
+    public void companionReady() {
+        companionLive = true;
+        Log.i("GSRCompanion", "engine connected");
+        mainThread.post(companionRefresh);
+    }
+
+    // Reports the display to the engine and asks whether the player wants
+    // the screen; no until the engine is up.
+    private boolean companionWanted(Display target) {
+        if (!companionLive) return false;
+        try {
+            return nativeCompanionWanted(target != null);
+        } catch (UnsatisfiedLinkError e) {
+            companionLive = false;
+            return false;
+        }
+    }
+
+    private Display companionDisplay() {
+        if (displays == null) return null;
+        int own = getWindowManager().getDefaultDisplay().getDisplayId();
+        for (Display d : displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)) {
+            if (d.getDisplayId() != own && d.isValid()) return d;
+        }
+        return null;
+    }
+
+    // Shows the bottom screen while the game is on screen, a second display is
+    // there and the player wants it; takes it away otherwise.
+    private void updateCompanion() {
+        Display target = started ? companionDisplay() : null;
+        if (!companionWanted(target)) target = null;
+        if (companion != null && (target == null || companion.getDisplay().getDisplayId() != target.getDisplayId())) {
+            companion.dismiss();
+            companion = null;
+        }
+        if (target == null || companion != null || isFinishing()) return;
+        try {
+            companion = new CompanionPresentation(this, target, companionHost);
+            companion.show();
+            Log.i("GSRCompanion", "bottom screen on display " + target.getDisplayId() + " (" + target.getName() + ")");
+        } catch (WindowManager.InvalidDisplayException | WindowManager.BadTokenException e) {
+            Log.w("GSRCompanion", "could not show the bottom screen", e);
+            companion = null;
+        }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        started = true;
+        if (displays == null) displays = (DisplayManager) getSystemService(DISPLAY_SERVICE);
+        mainThread.removeCallbacks(companionCheck);
+        mainThread.post(companionCheck);
+    }
+
+    @Override
+    protected void onStop() {
+        started = false;
+        mainThread.removeCallbacks(companionCheck);
+        updateCompanion();
+        super.onStop();
+    }
 
     private volatile boolean traceController;
     private final Object traceLock = new Object();
@@ -115,6 +240,13 @@ public class GameActivity extends GsrActivity {
 
     @Override
     protected void onDestroy() {
+        companionLive = false;
+        mainThread.removeCallbacks(companionCheck);
+        mainThread.removeCallbacks(companionRefresh);
+        if (companion != null) {
+            companion.dismiss();
+            companion = null;
+        }
         synchronized (traceLock) {
             if (traceStream != null) {
                 try {

@@ -30,6 +30,8 @@
 #include "game_options.h"
 #include "host_config_ui.h"
 #include "game_hotkeys.h"
+#include "companion_bridge.h"
+#include "savestate_slots.h"
 #include "host_local_music.h"
 #include "host_overlay.h"
 #include "frame_timing.h"
@@ -150,6 +152,11 @@ enum HostHotkey {
     // existing [KeyMap] rows keep their meaning.
     HK_QUIT,
     HK_SOFT_RESET,
+    // Save State / Load State: the slot chosen on the menu's Save States
+    // page (savestate_slots.h), on a button. Appended so existing [KeyMap]
+    // rows keep their meaning.
+    HK_SAVE_STATE,
+    HK_LOAD_STATE,
     HK_COUNT
 };
 
@@ -718,6 +725,8 @@ const char* const kHotkeyNames[HK_COUNT] = {
     "AutoFireB",
     "QuitGame",
     "SoftReset",
+    "SaveState",
+    "LoadState",
 };
 // UI display labels, same order as kHotkeyNames; they may differ from the
 // persisted key names.
@@ -732,6 +741,8 @@ const char* const kHotkeyLabels[HK_COUNT] = {
     "Auto-repeat B",
     "Quit Game",
     "Restart game",
+    "Save State",
+    "Load State",
 };
 const char* const kHotkeyDefaults[HK_COUNT] = {
     "Alt+Return", "Shift+P", "Tab",
@@ -754,6 +765,10 @@ const char* const kHotkeyDefaults[HK_COUNT] = {
     // Quit Game ships unbound so no stray press closes the game.
     "",
     // Soft Reset also starts unbound; choose a keyboard or controller binding.
+    "",
+    // Save / Load State: F2..F10 already reach every slot on a keyboard; the
+    // controller halves are set below (L2 fast forward, R2 save on phones).
+    "",
     "",
 };
 
@@ -903,6 +918,8 @@ void fire_hotkey(int h, Backend* b, HostWindow::Events& ev) {
         case HK_GAME_MENU:      config_ui_open_cheats();                     break;
         case HK_QUIT:           ev.quit = true;                          break;
         case HK_SOFT_RESET:     ev.soft_reset = true;                    break;
+        case HK_SAVE_STATE:     ev.save_slot = savestates::hotkey_slot();  break;
+        case HK_LOAD_STATE:     ev.load_slot = savestates::hotkey_slot();  break;
         default: break;  // HK_TURBO, HK_AUTOFIRE_*: level-triggered, read in pump()
     }
 }
@@ -1129,6 +1146,13 @@ bool HostWindow::open(int scale, int base_w, int base_h, const char* title,
         b->hotkeys[h] = parse_hotkey(h < HK_COUNT ? kHotkeyDefaults[h] :
             game_hotkeys()[h - HK_COUNT].default_key.c_str());
     b->hotkeys[HK_MENU].pad_button = SDL_CONTROLLER_BUTTON_LEFTSTICK;
+#if defined(__ANDROID__)
+    // Handhelds (AYN Thor and the like): the analog triggers are free, so
+    // L2 toggles fast forward and R2 saves a state. Both are rebindable on
+    // the Hotkeys page; config.ini [KeyMap.Pad] overrides these.
+    b->hotkeys[HK_TURBO_TOGGLE].pad_button = kPadTriggerLeft;
+    b->hotkeys[HK_SAVE_STATE].pad_button = kPadTriggerRight;
+#endif
     // Linear vs nearest scaling is a texture-creation-time hint.
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, linear_filter ? "linear" : "nearest");
     const int win_w = shown_width(b, base_w, base_h) * scale;
@@ -3832,6 +3856,18 @@ HostWindow::Events HostWindow::pump() {
         ev.quit = true;
         b->cfg.request_quit = false;
     }
+    // Save States page and the companion screen: their requests act at
+    // this frame boundary, as the F-keys do.
+    if (const int slot = savestates::take_save_request()) ev.save_slot = slot;
+    if (const int slot = savestates::take_load_request()) ev.load_slot = slot;
+    {
+        static const bool companion_registered = (companion::android_register(), true);
+        (void)companion_registered;
+        const unsigned actions = companion::take_engine_actions();
+        if (actions & companion::kToggleFastForward) b->turbo_toggle_on = !b->turbo_toggle_on;
+        if (actions & companion::kOpenMenu) config_ui_toggle();
+        if (actions & companion::kOpenSaveStates) config_ui_open_save_states();
+    }
     if (ev.quit && game_option_get(kOptionConfirmQuit, 1) != 0) {
         if (b->cfg_ready) {
             b->cfg.quit_dont_ask_again = false;
@@ -4256,6 +4292,7 @@ HostWindow::Events HostWindow::pump() {
             callback(game_hotkeys_active && hotkey_held(b, b->hotkeys[h], ks));
     const bool turbo_held = !config_ui_text_input_active() && hotkey_held(b, b->hotkeys[HK_TURBO], ks);
     ev.fast_forward = !quit_owns_input && (turbo_held || b->turbo_toggle_on);
+    companion::set_engine_state(ev.fast_forward, config_ui_visible());
     // Record transitions, including their source, so a captured hitch can be
     // distinguished from fast-forward without inferring it from frame gaps.
     const unsigned turbo_sources = (turbo_held ? 1u : 0u) |

@@ -100,6 +100,8 @@
 #include "../../shared_game/code_box.h"
 #include "../../shared_game/run_sheet.h"
 #include "../../shared_game/save_editor.h"
+#include "../../shared_game/companion_screen.h"
+#include "../../shared_game/field_use.h"
 #include "../../shared_game/name_scroll.h"
 #include "../../shared_game/new_game_flow.h"
 #include "../../shared_game/party_window_fade.h"
@@ -973,6 +975,50 @@ void tla_install_new_game(gbarecomp::RunOptions& options) {
     gsr::run_sheet::install(sheet_game());
     gsr::save_editor::install(editor_game());
     gbarecomp::config_ui_set_cheats_page(gsr::save_editor::draw);
+    // The Thor's bottom screen (companion_screen.h). Class names: text 0xB63
+    // + class, as sheet_game(). Hero pictures: the battle sprites (field
+    // sprite records 0x08300000, 64x64, codec 0; the weapons are separate
+    // sprites). Heals and items (field_use.h), measured in the USA ROM: the
+    // effect routine 0x081007F8, the Items menu's use 0x08100738, PP change
+    // 0x080AD0C8, stat refresh 0x080AD008, effect sound 0x08100D58, sound
+    // 0x081C0010; the menu workspace word 0x030000DC (party +0x204, count
+    // +0x215, message +0x25E); the heap 0x08014D78 / 0x08013164; ability
+    // records 0x080B7C14 (12 bytes), item records 0x080B2364 (0x2C bytes).
+    static constexpr int kHeroSprites[8] = {490, 495, 500, 504, 508, 513, 517, 521};
+    static constexpr gsr::field_use::Signature kUseSignatures[] = {
+        {0x081007F8u, {0x465FB5E0u, 0x464D4656u}},
+        {0x08100808u, {0x93029103u, 0x23C09004u}},
+        {0x08100810u, {0x33DC049Bu, 0x4692681Bu}},
+        {0x08100738u, {0x465FB5E0u, 0x464D4656u}},
+        {0x08100748u, {0x1C384683u, 0x4691B081u}},
+        {0x08100750u, {0xFAA8F716u, 0x049B23C0u}},
+        {0x080AD0C8u, {0x47204C00u, 0x080AEBD1u}},
+        {0x080AD008u, {0x47204C00u, 0x080AD3F9u}},
+        {0x08100D58u, {0xF7ACB500u, 0x7843F98Du}},
+        {0x081C0010u, {0x47204C00u, 0x081C0CB1u}},
+        {0x08014D78u, {0x21C0B500u, 0x1CC30489u}},
+        {0x08013164u, {0x06242403u, 0x0D822104u}},
+    };
+    static const gsr::field_use::Game use_game{
+        0x030000DCu, 0x204u, 0x215u, 0x25Eu,
+        0x08014D78u, 0x08013164u,
+        0x081007F8u, 0x08100738u, 0x080AD0C8u, 0x080AD008u, 0x08100D58u, 0x081C0010u,
+        0x080B7C14u, 12u, 0x080B2364u, 0x2Cu,
+        kUseSignatures, static_cast<unsigned>(sizeof(kUseSignatures) / sizeof(kUseSignatures[0])),
+    };
+    // Other revisions move the code; the routines are used only where they
+    // match the USA ROM byte for byte (field_use::ready).
+    const bool same_layout = tla_rom::version() == tla_rom::Version::English && !tla_rom::romhack();
+    if (same_layout) gsr::field_use::install(use_game);
+    static const gsr::companion_screen::Game companion{&editor_game(), TLA_TEXT(0xB63u),
+                                                       kHeroNames, 8u,
+                                                       TLA_ROM(0x08300000u), TLA_ROM(0x08017B10u),
+                                                       kHeroSprites, 8u, &use_game};
+    static const gsr::companion_screen::Game companion_plain{&editor_game(), TLA_TEXT(0xB63u),
+                                                             kHeroNames, 8u,
+                                                             TLA_ROM(0x08300000u), TLA_ROM(0x08017B10u),
+                                                             kHeroSprites, 8u, nullptr};
+    gsr::companion_screen::install(same_layout ? companion : companion_plain);
 }
 
 bool tla_new_game_on_entry(std::uint32_t pc) {
@@ -1001,6 +1047,7 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
         gsr::treasure::tla::frame(rp::current(rp_game()), rw_game());
         gsr::run_sheet::frame();
         gsr::save_editor::frame();  // F1 > Cheats > Save editor
+        gsr::companion_screen::frame();  // the Thor's bottom screen
     } else if (pc == TLA_ROM(0x080D2AA4u) && (g_cpu.R[14] == TLA_OVL("title", 0x020086A5u) ||
                                               (g_hold == Hold::Resuming && g_hold_pc == pc))) {
         hold_entry(pc);

@@ -53,6 +53,7 @@
 #include "random_psynergy_tbs.h"
 #include "random_weapons_tbs.h"
 #include "save_editor_tbs.h"
+#include "companion_screen_tbs.h"
 #include "treasure_randomizer_tbs.h"
 #include "../../shared_game/held_palette_effect.h"
 #include "host_config_ui.h"
@@ -2091,6 +2092,7 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
         gsr::random_psynergy::tbs::scroll_frame();
         question_hold_frame_entry();
         gsr::save_editor::frame();  // F1 > Cheats > Save editor
+        gsr::companion_screen::frame();  // the Thor's bottom screen
     }
     if (entry_pc == GS_ROM(0x08010000u)) g_tile_ring_redraw.on_follow_entry();  // Func_10000
     golden_sun_note_projected_obj_placement(entry_pc);
