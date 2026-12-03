@@ -16,7 +16,6 @@ struct TownMap {
     };
     unsigned room;
     Service services[6]; // Sanctum, inn, weapons, armor, items, town gate
-    Walk cross_street{}; // an additional connection between streets
 
     bool outside(int key) const { return (unsigned(key) >> 16) == room; }
     bool contains(int key) const {
@@ -107,36 +106,4 @@ inline void append_walk_point(std::vector<int>& line, Point pin) {
     if (pin.x >= 0 && (line.empty() || line[line.size() - 2] != pin.x || line.back() != pin.y))
         line.insert(line.end(), {pin.x, pin.y});
 }
-
-struct TownWalk : WalkNetwork {
-    int room_key = -1;
-
-    // A new destination gets a fresh TownWalk. Rebuild its directions at a
-    // doorway, then reuse them while the party moves or steps off the line.
-    void enter(const TownMap& town, int key, const TownMap::Service& target) {
-        if (room_key == key) return;
-        room_key = key;
-        lanes.clear();
-        corners.clear();
-        Point end;
-        if (town.outside(key)) {
-            for (const auto& service : town.services) add(service.street);
-            add(town.cross_street);
-            end = target.street.back();
-        } else {
-            for (const auto& service : town.services) {
-                if (service.interior != key) continue;
-                add(service.aisle);
-                end = service.aisle.front();
-            }
-            if (target.interior == key) end = target.aisle.back();
-        }
-        lead_to(end);
-    }
-
-    void draw(Point party, Point door_pin, const Chamber& chamber, const MapImage& image, std::vector<int>& line) const {
-        if (trace(party, [&](Point p) { append_walk_point(line, chamber.chart_point(p, image)); }))
-            append_walk_point(line, door_pin);
-    }
-};
 } // namespace gsr::companion_map

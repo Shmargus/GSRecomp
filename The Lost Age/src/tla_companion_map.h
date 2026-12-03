@@ -121,7 +121,9 @@ inline bool can_board(gba::GbaBus& bus, Point ship, Point from, int facing) {
     return gbarecomp::dry_run(cpu, scratch, 16384, [](const auto& c) { return c.R[15] == 0; }) && cpu.R[0] == 8;
 }
 // The pickup addresses the matching room block's rows by actor slot 0x40 + row
-// (080CCEC8). The field loader creates at most sixteen of these actors (080CEC34).
+// (080CCEC8). The field loader creates at most sixteen of these actors (080CEC34), one for each
+// unopened reward of any kind (0x80/0x81 chest, 2 jar, 3 barrel, 0x83 ground, ...), at the position
+// the row's +2 word keys in the room's list (080CA9CC); a key the room does not list gets no actor.
 inline void chest_actors(gba::GbaBus& bus, unsigned field, unsigned room, std::vector<ChestActor>& out) {
     const auto* rom = bus.rom_ptr();
     const auto bytes = bus.rom_size();
@@ -136,7 +138,7 @@ inline void chest_actors(gba::GbaBus& bus, unsigned field, unsigned room, std::v
             const unsigned kind = Chamber::half(rom + at);
             if (!kind || (kind & 0x4000)) break;
             if (at + 8 > bytes) return;
-            if (here && row < 16 && (kind == 0x80 || kind == 0x81)) {
+            if (here && row < 16) {
                 const unsigned actor = bus.read32(field + 0x14 + 4 * (0x40 + row));
                 if (actor) out.push_back({unsigned(Chamber::half(rom + at + 4)), actor});
             }

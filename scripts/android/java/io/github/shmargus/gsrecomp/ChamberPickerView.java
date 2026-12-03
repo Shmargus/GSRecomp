@@ -12,6 +12,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -27,7 +28,7 @@ import java.util.function.Consumer;
 final class ChamberPickerView extends LinearLayout {
     private final Picture picture;
     private final TextView heading, focus;
-    private View focusedPin;
+    private View focusedPin, currentPin;
     private final LinearLayout caption;
     private final CompanionSkin skin;
     private final String name;
@@ -57,6 +58,10 @@ final class ChamberPickerView extends LinearLayout {
         heading = skin.label(context, 16, false);
         skin.text(heading, name, false);
         caption.addView(heading);
+        // The rest of the row (the heading, the caption's padding, the space beside a short heading) picks the
+        // chamber's destination: its sole pin, the current one, else the first. The picture and pins keep their own.
+        setOnTouchListener((v, e) -> picture.forward(v, e,
+                currentPin != null ? currentPin : picture.getChildCount() > 0 ? picture.getChildAt(0) : null));
         focus = skin.label(context, 16, false);
         focus.setVisibility(GONE);
         caption.addView(focus);
@@ -131,6 +136,7 @@ final class ChamberPickerView extends LinearLayout {
         marker.addState(new int[]{}, badge(0xff102632, current ? 0xffffbf47 : 0xff83d9f3));
         button.setBackground(marker);
         bind.accept(button);
+        if (current) currentPin = button;
         button.setTag(new Point(x, y));
         picture.addView(button);
         return button;
@@ -177,6 +183,41 @@ final class ChamberPickerView extends LinearLayout {
             hit = CompanionSkin.dp(context, 48);
             setBackgroundColor(0xff000000);
             paint.setFilterBitmap(false);
+        }
+
+        // A press anywhere on the picture, off every hit box, is its nearest pin's press.
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            View nearest = null;
+            float best = Float.POSITIVE_INFINITY;
+            for (int i = 0; i < getChildCount(); ++i) {
+                View pin = getChildAt(i);
+                float distance = (float) Math.hypot(pinX(pin) - e.getX(), pinY(pin) - e.getY());
+                if (distance < best) {
+                    best = distance;
+                    nearest = pin;
+                }
+            }
+            return forward(this, e, nearest);
+        }
+
+        // Replays a press on `source` as the pin's own, so the pin's press rule decides: it is held
+        // while the finger stays on `source`, confirms on finger up there, and slides off or a
+        // second finger cancel it. The pin is chosen at finger down.
+        private View target;
+
+        boolean forward(View source, MotionEvent e, View pin) {
+            int action = e.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) target = pin;
+            if (target == null) return action == MotionEvent.ACTION_DOWN && pin != null;
+            boolean on = CompanionTouch.stays(e, (x, y) -> CompanionTouch.inside(source, x, y));
+            int replay = action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE
+                    || action == MotionEvent.ACTION_UP ? action : MotionEvent.ACTION_CANCEL;
+            MotionEvent copy = MotionEvent.obtain(e.getDownTime(), e.getEventTime(), replay,
+                    on ? target.getWidth() / 2f : -1, on ? target.getHeight() / 2f : -1, e.getMetaState());
+            target.dispatchTouchEvent(copy);
+            copy.recycle();
+            if (replay == MotionEvent.ACTION_UP || replay == MotionEvent.ACTION_CANCEL) target = null;
+            return true;
         }
 
         @Override protected void onMeasure(int w, int h) {

@@ -3,7 +3,7 @@
 #pragma once
 #include "companion_chamber_preview.h"
 #include "companion_door_trail.h"
-#include "treasure_tracker_types.h"
+#include "treasure_tracker.h"
 #include <set>
 
 namespace gsr::companion_map {
@@ -22,11 +22,12 @@ struct ChartChest { int number; Point pin, at{}; int height = 0; }; // `at`, `he
 struct ChestCatalog {
     std::span<const treasure_tracker::Treasure> treasures;
     const std::uint8_t* ram;
+    bool chests_only = false; // the Journal's option: the Map lists the same rewards
 
     int number(unsigned flag) const {
         if (read_flag(ram, flag)) return 0;
         for (std::size_t i = 0; i < treasures.size(); ++i)
-            if (treasures[i].flag == flag && treasures[i].sub == treasure_tracker::kChest) return int(i + 1);
+            if (treasures[i].flag == flag && treasure_tracker::listed(treasures[i], chests_only)) return int(i + 1);
         return 0;
     }
 };
@@ -59,7 +60,7 @@ class DungeonRoutes {
         const unsigned room = unsigned(key) >> 16;
         for (const auto& d : doors) {
             Threshold door{room, d.route, d.first_cell};
-            if (!trail.contains(door)) continue;
+            if (!trail.contains(door) || d.unreached) continue;
             const int to = reader.destination(room, key & 0xffff, d.route);
             if (to < (3 << 16) || expanded.contains(to)) continue;
             frontier.push_back({to, distance + 1, distance ? first : door, door});
@@ -120,7 +121,7 @@ public:
             const auto& d = doors[i];
             Threshold target{room, d.route, d.first_cell};
             // The live room's entrance is where the party came from, crossed or not (a load, a new game).
-            if (trail.contains(target) || (live && d.entrance)) continue;
+            if (trail.contains(target) || (live && d.entrance) || d.unreached) continue;
             const int number = numbers.try_emplace(target, int(numbers.size()) + 1).first->second;
             if (!found.insert(number).second) continue;
             // The final step crosses the chosen threshold itself.

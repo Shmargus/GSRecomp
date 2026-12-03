@@ -21,24 +21,59 @@ inline bool load(const gba::GbaBus& bus, Chart& chart) {
     if (!chart.set_palette(rom, size, at, 224)) return false;
     return rom_unpack(rom + at + palette_bytes, size - at - palette_bytes, &chart.tiles, 240 * 160);
 }
-// The field's constructor pairs each spawned chest with the interaction ID
-// at +4 in one of ten 8-byte object records (0808E9CE, lookup 0808EC14).
+// Every reward is a search event (type & 15 == 3; bits 4-8 hold the container, the treasure
+// list's sub-type). The field's constructor pairs each spawned chest with the interaction ID
+// at +4 in one of ten 8-byte object records (0808E9CE, lookup 0808EC14). A jar, barrel or box
+// has no actor: it is the tiles carrying that ID in the ground grid, standing above the floor
+// it is searched from, the highest ground next to it below its top.
 inline void chest_actors(gba::GbaBus& bus, unsigned field, unsigned, std::vector<ChestActor>& out) {
+    const unsigned grid_at = bus.read32(field_game_profile().layer_record_addr + 0x2c);
+    const auto* grid = ram_record(grid_at, 128 * 128 * 4) ? bus.ewram_ptr() + (grid_at - 0x02000000u) : nullptr;
     unsigned event = bus.read32(field + 0x10);
     for (unsigned n = 0; n < 512 && ram_record(event, 12); ++n, event += 12) {
         const unsigned type = bus.read32(event);
         if (type == 0xFFFFFFFFu) break;
-        if ((type & 0x1FF) != 0x13) continue; // actor interaction, chest subtype
+        if ((type & 15) != 3) continue; // search interaction
         const unsigned kind = bus.read32(event + 8) >> 20;
         if (kind != 1 && kind != 2) continue; // item or coins
         const unsigned id = bus.read16(event + 4), flag = bus.read16(event + 6);
+        bool spawned = false;
         for (unsigned i = 0; i < 10; ++i) {
             const unsigned object = field + 0x11C + i * 8;
             if (bus.read8(object + 4) != id) continue;
             const unsigned actor = bus.read32(object);
-            if (ram_record(actor, 0x14) && std::none_of(out.begin(), out.end(), [=](ChestActor c) {
+            if (!ram_record(actor, 0x14)) continue;
+            spawned = true;
+            if (std::none_of(out.begin(), out.end(), [=](ChestActor c) {
                     return c.actor == actor && c.flag == flag;
                 })) out.push_back({flag, actor});
+        }
+        if (spawned || !grid || std::any_of(out.begin(), out.end(), [=](ChestActor c) { return c.flag == flag; }))
+            continue;
+        // A sheet the room shares with its neighbours can carry the same ID in several groups:
+        // the reward is the first one inside this chamber.
+        const auto room = Chamber{field_game_profile(), bus.ewram_ptr(), nullptr, nullptr, nullptr}.room_rect();
+        std::bitset<128 * 128> seen;
+        for (int cell = 0; cell < 128 * 128; ++cell) {
+            if (grid[4 * cell + 2] != id || seen[cell]) continue;
+            std::vector<int> group;
+            threshold_cells(grid, cell, seen, group);
+            Point at{0, 0};
+            for (int c : group) at = {at.x + c % 128 * 16 + 8, at.y + c / 128 * 16 + 8};
+            at = {at.x / int(group.size()), at.y / int(group.size())};
+            auto ground = [&](int c) {
+                const auto* terrain = bus.ewram_ptr() + 0x2c000u + 4u * grid[4 * c + 3];
+                return c / 128 * 16 + 8 - doorway_position(c, terrain, DoorGrid::PackedHeight).y;
+            };
+            const int top = ground(cell);
+            int floor = top;
+            for (int c : group)
+                for (int next : {c - 1, c + 1, c - 128, c + 128})
+                    if (next >= 0 && next < 128 * 128 && grid[4 * next + 2] != id && ground(next) < top &&
+                        (floor == top || ground(next) > floor)) floor = ground(next);
+            if (!room.contains(at.x, at.y - floor)) continue;
+            out.push_back({flag, 0, at, floor});
+            break;
         }
     }
 }
@@ -48,7 +83,6 @@ inline const Game& profile() {
     static constexpr Point gear[] = {{267, 322}, {267, 211}, {296, 211}, {296, 200}};
     static constexpr Point items[] = {{344, 359}, {344, 311}, {360, 311},
         {360, 262}, {376, 262}, {376, 248}};
-    static constexpr Point shop_lane[] = {{296, 211}, {313, 211}, {348, 246}, {360, 246}, {360, 262}};
     static constexpr Point gate[] = {{267, 322}, {267, 359}, {344, 359}, {400, 359}, {400, 472}};
     static constexpr Point aisle[] = {{199, 246}, {199, 234}, {225, 234}, {225, 158}, {199, 158}};
     static constexpr Point lobby[] = {{720, 782}, {720, 751}, {695, 751}, {696, 727}};
@@ -57,7 +91,7 @@ inline const Game& profile() {
     static constexpr Point supplies[] = {{624, 236}, {624, 205}, {632, 205}, {632, 167}};
     static constexpr TownMap vault{20, {{(9 << 16) | 10, 11, sanctum, aisle},
         {(21 << 16) | 7, 7, inn, lobby}, {(21 << 16) | 9, 9, gear, weapons},
-        {(21 << 16) | 9, 9, gear, armor}, {(21 << 16) | 8, 8, items, supplies}, {-1, 0, gate, {}}}, shop_lane};
+        {(21 << 16) | 9, 9, gear, armor}, {(21 << 16) | 8, 8, items, supplies}, {-1, 0, gate, {}}}};
     // Both walks start at Vault's south gate. The eastern road crosses the
     // river below the mountains and the narrow bridge west of Goma.
     static constexpr Point lunpa[] = {{5848, 1612}, {5912, 1612}, {5912, 1424}, {5998, 1338},

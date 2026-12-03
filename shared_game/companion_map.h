@@ -30,7 +30,9 @@ struct Chart {
         return true;
     }
 };
-struct ChestActor { unsigned flag, actor; };
+// A reward the field placed: its actor, or where the game keeps no actor for it (a Seal jar or barrel
+// tile), `at` (raw x/z) and the floor `height` it is searched from.
+struct ChestActor { unsigned flag, actor; Point at{}; int height = 0; };
 struct WorldEntrance {
     unsigned room, door, visit_id; // native world-chart location, which can differ from the room key
     std::span<const Point> approach; // from the town gate to the walk-on trigger, in world units
@@ -182,8 +184,10 @@ struct DoorHistory {
         departure = {room, bus.read16(event + 8), first};
     }
 
-    // An arrival or a chest in this room still waits for its place on the chart.
-    bool pending(gba::GbaBus& bus, const Game& game, unsigned field, int key, const ChestCatalog& catalog) const {
+    // An arrival or a chest in this room still waits for its place on the chart. A reward outside the
+    // chamber's `rect` never gets one (a sheet the room shares with its neighbours): it waits for nothing.
+    bool pending(gba::GbaBus& bus, const Game& game, unsigned field, int key, const ChestCatalog& catalog,
+                 Chamber::Rect rect) const {
         namespace tt = treasure_tracker;
         if (arrival == key) return true;
         const int place = tt::current_place.load(std::memory_order_relaxed);
@@ -192,7 +196,9 @@ struct DoorHistory {
         game.chest_actors(bus, field, unsigned(key) >> 16, actors);
         return std::any_of(actors.begin(), actors.end(), [&](const auto& chest) {
             const int number = catalog.number(chest.flag);
-            return number && tt::all[number - 1].place == unsigned(place) &&
+            const Point lifted = chest.actor ? actor_position(bus, chest.actor, true)
+                                             : Point{chest.at.x, chest.at.y - chest.height};
+            return number && tt::all[number - 1].place == unsigned(place) && rect.contains(lifted.x, lifted.y) &&
                    (observed_key != key || std::none_of(observed.begin(), observed.end(),
                         [&](const auto& mark) { return mark.flag == chest.flag; }));
         });
@@ -258,8 +264,11 @@ struct MapPins : CompanionMapSnapshot {
         return false;
     }
 
+    // Pins and returns the on-chart rewards `catalog` lists; `sighted` gets every on-chart reward, whatever the
+    // "chests only" option, for the trail to remember.
     std::vector<ChartChest> sample_chests(gba::GbaBus& bus, const Game& game, unsigned field, unsigned room,
-                                          const Chamber& chamber, const MapImage& image, const ChestCatalog& catalog) {
+                                          const Chamber& chamber, const MapImage& image, const ChestCatalog& catalog,
+                                          std::vector<ChartChest>& sighted) {
         namespace tt = treasure_tracker;
         std::vector<ChartChest> chests;
         const int place = tt::current_place.load(std::memory_order_relaxed);
@@ -268,13 +277,16 @@ struct MapPins : CompanionMapSnapshot {
         std::vector<ChestActor> actors;
         game.chest_actors(bus, field, room, actors);
         for (const auto& chest : actors) {
-            const Point lifted = actor_position(bus, chest.actor, true);
+            const Point lifted = chest.actor ? actor_position(bus, chest.actor, true)
+                                             : Point{chest.at.x, chest.at.y - chest.height};
             const Point pin = chamber.chart_point(lifted, image);
             if (pin.x < 0) continue;
-            const int number = catalog.number(chest.flag);
+            const int number = ChestCatalog{catalog.treasures, catalog.ram}.number(chest.flag);
             if (!number || tt::all[number - 1].place != unsigned(place)) continue;
-            const Point at = actor_position(bus, chest.actor, false);
-            chests.push_back({number, pin, at, at.y - lifted.y});
+            const Point at = chest.actor ? actor_position(bus, chest.actor, false) : chest.at;
+            sighted.push_back({number, pin, at, at.y - lifted.y});
+            if (!tt::listed(tt::all[number - 1], catalog.chests_only)) continue;
+            chests.push_back(sighted.back());
             markers.insert(markers.end(), {pin.x, pin.y, 0, companion_treasure::key(number)});
             labels.push_back(companion_treasure::label(number, contents));
         }
@@ -307,7 +319,8 @@ struct MapGuide {
     // Pickers whose finished search found nothing from `empty_key`, by index in `pickers`.
     int empty_key = -1;
     unsigned empty = 0;
-    bool choosing = false, show_contents = false, refresh_pictures = false;
+    bool choosing = false, show_contents = false, refresh_pictures = false, live_chests_only = false;
+    bool recheck = false; // a goal kept across a load, until the search from the loaded room finds it
     std::vector<int> live_chests;
     std::vector<Threshold> live_doors;
     std::array<std::uint8_t, 512> flags{};
@@ -412,24 +425,28 @@ struct MapGuide {
         if (picker->kind == RouteKind::Doorway) menu.add(Unexplored, gbarecomp::ui_text("Change exit"));
     }
 
-    // What a search that came back empty ran on: the room's doorways, the trail, its chests and the flags.
+    // What a search that came back empty ran on: the room's doorways, the trail, its chests, the flags
+    // and the Journal's chests-only option.
     // Until one changes, its picker stays an empty line; another picker's search leaves it alone.
     struct SearchInputs {
         std::vector<Threshold> doors;
         int next = 0;
         std::vector<int> chests;
         std::array<std::uint8_t, 512> flags{};
+        bool chests_only = false;
         bool operator==(const SearchInputs&) const = default;
     };
     SearchInputs empty_inputs;
 
     static SearchInputs inputs_of(gba::GbaBus& bus, int key, const std::vector<Doorway>& doors, const DoorTrail& trail,
-                                  const std::vector<ChartChest>& chests) {
+                                  const std::vector<ChartChest>& chests, const ChestCatalog& catalog) {
         SearchInputs now;
-        for (const auto& d : doors) now.doors.push_back({unsigned(key) >> 16, d.route, d.first_cell});
+        for (const auto& d : doors)
+            if (!d.unreached) now.doors.push_back({unsigned(key) >> 16, d.route, d.first_cell});
         now.next = trail.next_number();
         for (const auto& chest : chests) now.chests.push_back(chest.number);
         std::copy_n(bus.ewram_ptr() + kFlagBank, now.flags.size(), now.flags.begin());
+        now.chests_only = catalog.chests_only;
         return now;
     }
 
@@ -443,10 +460,13 @@ struct MapGuide {
             for (const auto& chest : chests) visible_chests.push_back(chest.number);
         }
         std::vector<Threshold> visible;
-        for (const auto& d : doors) visible.push_back({room, d.route, d.first_cell});
+        // The party stepping onto another floor of the room changes which doorways it reaches.
+        for (const auto& d : doors)
+            if (!d.unreached) visible.push_back({room, d.route, d.first_cell});
         const auto* bank = bus.ewram_ptr() + kFlagBank;
         const bool restart = key != live_key || visible != live_doors || next_number != trail.next_number() ||
                              visible_chests != live_chests || contents != show_contents ||
+                             catalog.chests_only != live_chests_only ||
                              !std::equal(flags.begin(), flags.end(), bank);
         if (!restart && !routes.searching(goal)) return;
 
@@ -461,6 +481,7 @@ struct MapGuide {
             refresh_pictures = choosing;
             live_chests = std::move(visible_chests);
             show_contents = contents;
+            live_chests_only = catalog.chests_only;
             live_key = key;
             live_doors = std::move(visible);
             next_number = trail.next_number();
@@ -470,8 +491,18 @@ struct MapGuide {
         if (routes.searching(goal)) routes.advance(reader, chamber_cache, trail, kind, catalog, door_numbers);
     }
 
-    static void doorway_step(int first_cell, const std::vector<Doorway>& doors,
-                           const std::string& name, MapPins& pins, bool puzzle = false) {
+    // Draws the party's walk on this floor (raw x/z, live `height`) to `goal` into `pins.walk`, ending at `pin`.
+    static FloorWalk draw_walk(const Chamber& chamber, const MapImage& image, DoorGrid layout, Point party, int height,
+                               const FloorGoal& goal, const std::vector<Doorway>& doors, Point pin, MapPins& pins) {
+        auto walk = floor_walk(chamber, layout, party, height, goal, doors);
+        for (Point p : walk.walk) append_walk_point(pins.walk, chamber.chart_point(p, image));
+        if (!walk.walk.empty()) append_walk_point(pins.walk, pin);
+        return walk;
+    }
+
+    static void doorway_step(int first_cell, const std::vector<Doorway>& doors, const std::string& name, MapPins& pins,
+                             const Chamber& chamber, const MapImage& image, DoorGrid layout, Point party, int height,
+                             bool puzzle = false) {
         pins.step = name;
         pins.caption.clear();
         pins.add(Stop, gbarecomp::ui_text("End route"));
@@ -480,26 +511,29 @@ struct MapGuide {
             const auto index = door - doors.begin();
             pins.markers[4 * index + 2] |= MapPins::Guide | MapPins::GuidedExit;
             pins.labels[index] = gbarecomp::ui_text(puzzle ? "Puzzle doorway" : "Next doorway");
+            const auto walk = draw_walk(chamber, image, layout, party, height, {.door_cell = first_cell}, doors, door->pin, pins);
+            if (walk.walk.empty() && !walk.off_floor) pins.caption = gbarecomp::ui_text("No route yet");
         } else {
             pins.caption = gbarecomp::ui_text("Explore this floor");
         }
     }
 
-    static void town_route(TownWalk& town_walk, int service, const Game& game, int key, unsigned field, unsigned slot, Point party,
+    // `party`: raw x/z on live `height`. True when the party is on the sampled floor and no walk reaches
+    // the goal: the caption is "No route yet".
+    static bool town_route(int service, const Game& game, int key, unsigned field, unsigned slot, Point party, int height,
                     const Chamber& chamber, const MapImage& floor, const std::vector<Doorway>& doors, MapPins& pins) {
         auto& menu = pins;
         const auto name = [](int action) { return gbarecomp::ui_text(services[action - Sanctum]); };
         const auto& town = game.town;
         const auto& target = town.services[service - Sanctum];
         const bool street = town.outside(key);
-        town_walk.enter(town, key, target);
         const bool final_walk = key == target.interior || (street && target.interior < 0);
         const bool merchant = service >= Weapons && service <= Items;
         const Point end = (target.interior < 0 ? target.street : target.aisle).back();
         // The merchant answers across the counter only from the facing tile.
         const bool side_counter = service == Inn && game.keeper_faces_left;
         const bool counter = merchant || service == Inn || service == Sanctum;
-        const bool at_stop = Arrival::at_service(party, end, counter, side_counter);
+        const bool at_stop = Arrival::at_service({party.x, party.y - height}, end, counter, side_counter);
         const bool arrived = final_walk && at_stop;
         menu.step = name(service);
         menu.caption.clear();
@@ -510,8 +544,11 @@ struct MapGuide {
                 menu.caption = gbarecomp::ui_text(side_counter ? "Face left" : "Face up");
                 menu.caption += " (A)";
             }
-            town_walk.draw(party, {}, chamber, floor, menu.walk);
-            return;
+            const auto walk = draw_walk(chamber, floor, game.door_grid, party, height, {.at = end, .projected = true},
+                                        doors, chamber.chart_point(end, floor), pins);
+            const bool stuck = !arrived && walk.walk.empty() && !walk.off_floor;
+            if (stuck) menu.caption = gbarecomp::ui_text("No route yet");
+            return stuck;
         }
 
         const unsigned route = street ? target.street_route : (key & 0xffff);
@@ -534,12 +571,16 @@ struct MapGuide {
         }
         if (!door || ambiguous) {
             menu.caption = gbarecomp::ui_text("Explore this floor");
-            return;
+            return false;
         }
         pins.labels[index] = street ? name(service) : gbarecomp::ui_text("Next doorway");
         menu.caption = gbarecomp::ui_text("Doorways left");
         menu.caption += street || target.interior < 0 ? " 1" : " 2";
-        town_walk.draw(party, door->pin, chamber, floor, menu.walk);
+        const auto walk = draw_walk(chamber, floor, game.door_grid, party, height, {.door_cell = door->first_cell},
+                                    doors, door->pin, pins);
+        const bool stuck = walk.walk.empty() && !walk.off_floor;
+        if (stuck) menu.caption = gbarecomp::ui_text("No route yet");
+        return stuck;
     }
 
     // Finishes a goal the party has reached. Returns the junction it stands at.
@@ -547,7 +588,10 @@ struct MapGuide {
         const int here = junction_number(room, doors, trail);
         const auto kind = picker->kind;
         if (selected.number) {
-            if ((kind == RouteKind::Chest && treasure_tracker::is_taken(selected.number - 1)) ||
+            namespace tt = treasure_tracker;
+            // A chest goal also ends when the Journal's "chests only" no longer lists it (a jar, say).
+            if ((kind == RouteKind::Chest && (tt::is_taken(selected.number - 1) ||
+                    !tt::listed(tt::all[selected.number - 1], gbarecomp::game_option_get(tt::kChestsOnlyKey, 0) != 0))) ||
                 (kind == RouteKind::Doorway && (trail.contains(selected.target_door) ||
                     // A load can put the party at the chosen doorway's own entrance: it is explored.
                     std::any_of(doors.begin(), doors.end(), [&](const Doorway& d) {
@@ -578,7 +622,7 @@ struct MapGuide {
             pins.bearing = CompanionMapSnapshot::Arrived;
         } else if (here) caption = junction(here);
         if (empty_key != key) empty = 0;
-        else if (empty && inputs_of(bus, key, doors, trail, chests) != empty_inputs) empty = 0;
+        else if (empty && inputs_of(bus, key, doors, trail, chests, catalog) != empty_inputs) empty = 0;
         if (!choosing && !goal) {
             // A picker whose search came back empty here shows that line in its place.
             for (std::size_t i = 0; i < std::size(pickers); ++i) {
@@ -596,11 +640,12 @@ struct MapGuide {
                 if (chests[i].number != goal) continue;
                 if (show_contents != contents) live_key = -1;
                 show_contents = contents;
-                // A walk on the party's floor replaces the straight bearing; a chest off this floor keeps it.
-                const auto walk = floor_walk(chamber, game.door_grid, party, chests[i].at, doors, height, chests[i].height);
-                for (Point p : walk) append_walk_point(pins.walk, chamber.chart_point(p, image));
-                if (!walk.empty()) append_walk_point(pins.walk, chests[i].pin);
-                pins.markers[4 * (doors.size() + i) + 2] |= MapPins::Guide | (walk.empty() ? MapPins::ChestBearing : 0);
+                recheck = false;
+                // A walk on the party's floor replaces the straight bearing; a chest the party is off the floor of keeps it.
+                const auto walk = draw_walk(chamber, image, game.door_grid, party, height,
+                                            {.at = chests[i].at, .height = chests[i].height}, doors, chests[i].pin, pins);
+                pins.markers[4 * (doors.size() + i) + 2] |= MapPins::Guide | (walk.off_floor ? MapPins::ChestBearing : 0);
+                if (walk.walk.empty() && !walk.off_floor) caption = gbarecomp::ui_text("No route yet");
                 pins.step = destination_name(goal, chests.size() > 1 ? int(i + 1) : 0);
                 route_actions(pins);
                 return;
@@ -649,7 +694,7 @@ struct MapGuide {
                 // Nothing to choose: leave the page and offer the empty line instead of the button.
                 empty |= 1u << (picker - pickers);
                 empty_key = key;
-                empty_inputs = inputs_of(bus, key, doors, trail, chests);
+                empty_inputs = inputs_of(bus, key, doors, trail, chests, catalog);
                 choosing = false;
                 // The ordinary actions in this same sample, not the picker's Back.
                 pins.actions.clear();
@@ -663,13 +708,25 @@ struct MapGuide {
             if (dest.number != goal) continue;
             pins.step = destination_name(goal, dest.ordinal);
             caption = gbarecomp::ui_text("Doorways left") + std::string(" ") + std::to_string(dest.distance);
+            recheck = false;
             for (std::size_t i = 0; i < doors.size(); ++i) {
                 if (dest.first_door != Threshold{room, doors[i].route, doors[i].first_cell}) continue;
                 pins.markers[4 * i + 2] |= MapPins::Guide;
                 if (kind != RouteKind::Junction) pins.markers[4 * i + 2] |= MapPins::GuidedExit;
                 pins.labels[i] = gbarecomp::ui_text(kind == RouteKind::Doorway && dest.distance == 1 ? "Cross doorway" : "Next doorway");
+                const auto walk = draw_walk(chamber, image, game.door_grid, party, height,
+                                            {.door_cell = doors[i].first_cell}, doors, doors[i].pin, pins);
+                if (walk.walk.empty() && !walk.off_floor) caption = gbarecomp::ui_text("No route yet");
                 break;
             }
+            return;
+        }
+        // A goal kept across a load that the finished search from the loaded room does not find ends.
+        if (recheck && !routes.searching()) {
+            reset();
+            pins.actions.clear();
+            pins.action_labels.clear();
+            update(bus, game, key, doors, trail, pins, chests, image, catalog, current_area, chamber, party, height);
             return;
         }
         pins.step = destination_name(goal, selected.ordinal);
@@ -752,6 +809,7 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     static std::string crossed_exit;
     static unsigned long long trail_revision = 0;
     static bool check_target = false;
+    static bool landing = false; // a load whose first place is still to come
     const bool title = !room && !map;
     door_history.sync(bus, title);
     if (trail_revision != door_history.revision) {
@@ -760,10 +818,12 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
         MapGuide kept;
         DestinationRouter goal;
         const bool cleared = title || titled;
-        if (!cleared && guide.selected.number && guide.picker->kind != RouteKind::Junction) {
+        // A chest or doorway goal stays only while the search from the loaded room finds it; the world chart has none.
+        if (!cleared && !world && guide.selected.number && guide.picker->kind != RouteKind::Junction) {
             kept.picker = guide.picker;
             kept.selected = guide.selected;
             kept.door_numbers = std::move(guide.door_numbers);
+            kept.recheck = true;
         }
         if (!cleared) {
             goal.target = router.target;
@@ -781,6 +841,13 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
         open_chest_map = false;
         crossed_exit.clear();
         trail_revision = door_history.revision;
+        landing = true;
+    }
+    // The first place a load reaches (past any battle) decides a kept goal: the world chart has none, a room
+    // keeps it for the search's recheck, attached or not.
+    if (landing && (world || dungeon)) {
+        if (world && guide.recheck) guide.reset();
+        landing = false;
     }
     const bool crossed = door_history.arrived(bus, int(key), field_ready, dungeon, world);
     if (!due && !crossed) return;
@@ -828,12 +895,16 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
             router.locate(game, int(key), world, area);
         }
     }
-    const ChestCatalog catalog{treasure_tracker::all, bus.ewram_ptr()};
+    const ChestCatalog catalog{treasure_tracker::all, bus.ewram_ptr(),
+                               gbarecomp::game_option_get(treasure_tracker::kChestsOnlyKey, 0) != 0};
     const TravelState travel = dungeon || world ? TravelState::read(bus, game) : TravelState{};
     // What stays off the chart is looked for as the party or camera moves, and now and then at rest.
     static Clock::time_point next_record{};
     static std::array<int, 5> drawn{};
-    bool record = !view && dungeon && door_history.pending(bus, game, field, int(key), catalog);
+    bool record = !view && dungeon &&
+                  // Every reward kind waits for its sighting; "chests only" filters only what is shown.
+                  door_history.pending(bus, game, field, int(key), ChestCatalog{catalog.treasures, catalog.ram},
+                                       Chamber{field_game_profile(), bus.ewram_ptr(), nullptr, nullptr, nullptr}.room_rect());
     if (record) {
         const Point at = actor_position(bus, party_actor(bus, game, field, travel.aboard), true);
         const auto camera = field_game_profile().camera_addr;
@@ -948,15 +1019,26 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
             }
             art = &floor;
             const auto slot = bus.read32(game.actor_slot);
-            const auto doors = doorways(chamber, floor, game.door_grid, field, slot, door);
+            auto doors = doorways(chamber, floor, game.door_grid, field, slot, door);
             door_history.entered(bus, game, int(key), doors);
             pins.add_doors(doors, room, door_history);
-            const auto chests = pins.sample_chests(bus, game, field, room, chamber, floor, catalog);
-            door_history.observe(int(key), chests, floor, catalog);
+            std::vector<ChartChest> sighted;
+            const auto chests = pins.sample_chests(bus, game, field, room, chamber, floor, catalog, sighted);
+            door_history.observe(int(key), sighted, floor, catalog);
             if (!view) {
                 next_record = now + std::chrono::milliseconds(500);
                 guide.settle(room, doors, door_history.trail);
                 return;
+            }
+            // The Journal and the guide offer, and search beyond, only the live doorways the party's floor reaches.
+            const Point at = actor_position(bus, actor, false);
+            if (const auto planes = floor_planes(chamber, game.door_grid); planes.grid) {
+                auto reachable = doors;
+                retain_walkable(reachable, planes.grid, planes.heights, planes.terrain, game.door_grid, at,
+                                chamber.rect, 0, door_history.walked_from(int(key)));
+                for (auto& d : doors)
+                    d.unreached = std::none_of(reachable.begin(), reachable.end(),
+                                               [&](const Doorway& r) { return r.first_cell == d.first_cell; });
             }
             if (browse_treasure) {
                 if (!journal) journal.emplace().choose(MapGuide::Chests);
@@ -984,8 +1066,7 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
                              chamber, floor, doors, area, travel, pins);
             } else {
                 guide.update(bus, game, int(key), doors, door_history.trail, pins, chests, floor, catalog, area,
-                             chamber, actor_position(bus, actor, false),
-                             actor_position(bus, actor, false).y - actor_position(bus, actor, true).y);
+                             chamber, at, at.y - actor_position(bus, actor, true).y);
                 if (!guide.choosing) router.button(pins);
             }
         }

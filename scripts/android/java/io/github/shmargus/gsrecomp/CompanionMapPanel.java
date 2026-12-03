@@ -26,7 +26,7 @@ import java.util.function.IntConsumer;
 
 // The Map on the lower screen. One caption line holds the place, the route step with its
 // bearing, and Party, Journal and Settings. Below it the room or world chart is drawn whole
-// at an integer scale, still, with the party marker over it. The hint, the actions, the pin
+// to cover its slot, still, with the party marker over it. The hint, the actions, the pin
 // legend, the pickers and the world zoom sit in a column beside the chart.
 final class CompanionMapPanel extends LinearLayout {
     // The smallest pane the text is sized for, in the game's pixels, as in the battle panel.
@@ -393,13 +393,16 @@ final class CompanionMapPanel extends LinearLayout {
         if (!choosing() && selectedChoice >= doorCount) clearSelection();
         if (changedRoom && isPreview() && wasSelecting) {
             padBrowsing = true;
-            if (doorCount > 0) selectedChoice = 0;
+            if (doorCount > 0) {
+                selectedChoice = 0;
+                chart.revealAfterPlace = 0; // once the new preview is laid out
+            }
         }
         if (wasChoosing && !choosing()) clearSelection();
         if (scale == 0) return;
         render(changedRoom);
         if (resized || changedRoom) chart.requestLayout();
-        else if (moved && world()) chart.follow();
+        else if (moved) chart.follow();
         else chart.invalidate();
     }
 
@@ -459,18 +462,15 @@ final class CompanionMapPanel extends LinearLayout {
             } else if (choosing() && currentDestination >= 0 && (!wasChoosing || changedRoom || wasCurrent < 0)) {
                 // When the picker opens or its current destination first appears; later results keep the scroll.
                 revealChoice(currentDestination);
-            } else if (!padBrowsing && guidedPin() >= 0 && guidedPin() < legendRows.size()) {
-                reveal(legendRows.get(guidedPin())); // the incoming guided pin: an ended route reveals none
             }
+            // A route's guided pin is not scrolled to in the legend: End route, its first action, would
+            // scroll out under the caption whenever the list overflows (T9.c7, five legend rows and Center).
+            // The chart marks the guided pin; the pad still reveals any row it focuses.
         }
-        int guided = guidedPin();
-        if (guided != guidePin && guided >= 0 && !padBrowsing && !choosing() && guided < legendRows.size())
-            reveal(legendRows.get(guided));
-        guidePin = guided;
+        guidePin = guidedPin();
         updateSelection();
-        zoomRow.setVisibility(preview || world ? VISIBLE : GONE);
         live.setVisibility(preview ? VISIBLE : GONE);
-        for (View button : new View[]{locate, zoomOut, zoomIn}) button.setVisibility(world && !preview ? VISIBLE : GONE);
+        for (View button : new View[]{zoomOut, zoomIn}) button.setVisibility(world && !preview ? VISIBLE : GONE);
         if (world != shownWorld) {
             shownWorld = world;
             chart.requestLayout();
@@ -652,7 +652,10 @@ final class CompanionMapPanel extends LinearLayout {
     private void revealChoice(int index) {
         if (index < 0) return;
         if (!choosing()) {
-            if (index < legendRows.size()) reveal(legendRows.get(index));
+            if (index < legendRows.size()) {
+                reveal(legendRows.get(index));
+                chart.revealPin(index); // a legend row is its pin: bring the pin into a panned chart's view
+            }
             return;
         }
         if (index >= pickerChoices.size()) return;
@@ -822,7 +825,11 @@ final class CompanionMapPanel extends LinearLayout {
     }
 
     private void updateButtons() {
-        enable(locate, hasPartyMarker() && viewport.zoom > 1);
+        // Center on party shows on the world and in a live room whose art pans; the zoom buttons stay world-only.
+        boolean preview = isPreview(), world = world();
+        locate.setVisibility(!preview && (world || chart.pans()) ? VISIBLE : GONE);
+        zoomRow.setVisibility(preview || world || locate.getVisibility() == VISIBLE ? VISIBLE : GONE);
+        enable(locate, hasPartyMarker() && chart.pans());
         enable(zoomOut, image != null && viewport.zoom > 1);
         enable(zoomIn, image != null && viewport.zoom < MAX_ZOOM);
     }
@@ -942,7 +949,7 @@ final class CompanionMapPanel extends LinearLayout {
                 }
 
                 @Override public boolean onScroll(MotionEvent down, MotionEvent move, float dx, float dy) {
-                    if (viewport.zoom <= 1) return false;
+                    if (!pans()) return false; // a room drags as the world chart does
                     viewport.centerX += dx / scale;
                     viewport.centerY += dy / scale;
                     place();
@@ -979,10 +986,16 @@ final class CompanionMapPanel extends LinearLayout {
             return true;
         }
 
-        // The largest integer scale that shows the whole art, or a fraction when even 1 is too large.
+        // The smallest scale that leaves no empty band beside the art, a fraction when it falls between
+        // whole steps: rooms and the world chart alike. was the largest integer scale showing the whole art.
         private float fitting(int width, int height) {
-            float best = Math.min((float) width / image.getWidth(), (float) height / image.getHeight());
-            return best >= 1 ? (float) Math.floor(best) : best;
+            return Math.max((float) width / image.getWidth(), (float) height / image.getHeight());
+        }
+
+        // Whether the art runs past the view, so a drag or the party's walk can move it.
+        boolean pans() {
+            return image != null && scale > 0 && (image.getWidth() * scale > getWidth() + .5f
+                    || image.getHeight() * scale > getHeight() + .5f);
         }
 
         // The whole area left of the column; place() centres the art in it.
@@ -1008,19 +1021,37 @@ final class CompanionMapPanel extends LinearLayout {
             updateButtons();
         }
 
-        // Moves the chart only when the marker would leave the view.
+        // Moves the chart only on an axis it scrolls along where the marker would leave the view.
         void follow() {
-            if (scale <= 0 || viewport.zoom <= 1 || !hasPartyMarker()) {
+            if (!pans() || !hasPartyMarker()) {
                 invalidate();
                 return;
             }
             float x = chartX(markerX), y = chartY(markerY);
             float marginX = getWidth() * .15f, marginY = getHeight() * .15f;
-            if (x >= marginX && x <= getWidth() - marginX && y >= marginY && y <= getHeight() - marginY) {
+            boolean moveX = image.getWidth() * scale > getWidth() + .5f && (x < marginX || x > getWidth() - marginX);
+            boolean moveY = image.getHeight() * scale > getHeight() + .5f && (y < marginY || y > getHeight() - marginY);
+            if (!moveX && !moveY) {
                 invalidate();
                 return;
             }
-            centerOnParty();
+            if (moveX) viewport.centerX = markerX + .5f;
+            if (moveY) viewport.centerY = markerY + .5f;
+            place();
+        }
+
+        int revealAfterPlace = -1; // a pin the next `place()` brings into view
+
+        // Pans just enough, on each axis the art scrolls along, to put pin `i` inside the view's margins.
+        void revealPin(int i) {
+            if (!pans() || i < 0 || 4 * i + 1 >= pins.length) return;
+            float marginX = getWidth() * .15f, marginY = getHeight() * .15f;
+            float x = chartX(pins[4 * i]), y = chartY(pins[4 * i + 1]);
+            float dx = x < marginX ? x - marginX : x > getWidth() - marginX ? x - (getWidth() - marginX) : 0;
+            float dy = y < marginY ? y - marginY : y > getHeight() - marginY ? y - (getHeight() - marginY) : 0;
+            if (dx == 0 && dy == 0) return;
+            viewport.centerX += dx / scale;
+            viewport.centerY += dy / scale;
             place();
         }
 
@@ -1038,19 +1069,12 @@ final class CompanionMapPanel extends LinearLayout {
             } else {
                 fit = fitting(w, h);
                 if (!world()) viewport.zoom = 1;
-                else if (viewport.zoom == 0) {
-                    // The world chart opens at the whole-step zoom nearest the scale that fills the
-                    // area's width or height, whichever comes first: Age's 512x384 chart at 2x,
-                    // following the party, and Seal's 240x160 chart whole. Zooming out shows it all.
-                    float exact = Math.min((float) w / image.getWidth(), (float) h / image.getHeight());
-                    viewport.zoom = Math.max(1, Math.min(MAX_ZOOM, Math.round(exact / fit)));
-                    if (viewport.zoom > 1) centerOnParty();
-                    updateButtons();
-                }
+                else if (viewport.zoom == 0) viewport.zoom = 1; // the world chart opens covering its slot; zoom steps from there
                 scale = fit * viewport.zoom;
-                if (viewport.centerX < 0) {
+                if (viewport.centerX < 0) { // a new place opens on the party, or the art's middle without one
                     viewport.centerX = image.getWidth() / 2f;
                     viewport.centerY = image.getHeight() / 2f;
+                    centerOnParty();
                 }
                 viewport.centerX = clampCenter(viewport.centerX, image.getWidth(), w);
                 viewport.centerY = clampCenter(viewport.centerY, image.getHeight(), h);
@@ -1061,7 +1085,13 @@ final class CompanionMapPanel extends LinearLayout {
             }
             visibleMap.set(bounds);
             visibleMap.intersect(0, 0, w, h);
+            updateButtons(); // Center on party follows whether the art pans
             invalidate();
+            if (revealAfterPlace >= 0 && scale != 0) {
+                int pin = revealAfterPlace;
+                revealAfterPlace = -1;
+                revealPin(pin);
+            }
         }
 
         @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
@@ -1126,10 +1156,12 @@ final class CompanionMapPanel extends LinearLayout {
             }
         }
 
-        private void drawChests(Canvas canvas) {
+        // `goal` draws only the guided pin, which sits over the route line; otherwise all the others.
+        private void drawChests(Canvas canvas, boolean goal) {
             float u = CompanionSkin.dp(getContext(), 2);
             int size = Math.max(1, Math.round(5 * u / 8));
             for (int i = doorCount; i < pinLabels.length; ++i) {
+                if ((i == guidePin) != goal) continue;
                 float x = pinX(i), y = pinY(i);
                 if ((kind(i) & GUIDE_PIN) != 0) {
                     paint.setColor(0xff402218);
@@ -1155,11 +1187,11 @@ final class CompanionMapPanel extends LinearLayout {
             }
         }
 
-        private void drawDoorways(Canvas canvas, int hiddenExit) {
+        private void drawDoorways(Canvas canvas, int hiddenExit, boolean goal) {
             float u = CompanionSkin.dp(getContext(), 2);
             int size = Math.max(1, Math.round(5 * u / 8));
             for (int i = 0; i < doorCount; ++i) {
-                if (i == hiddenExit) continue;
+                if (i == hiddenExit || (i == guidePin) != goal) continue;
                 float x = pinX(i), y = pinY(i);
                 boolean exit = (kind(i) & GUIDED_EXIT) != 0;
                 if (i == guidePin && !exit) {
@@ -1241,6 +1273,18 @@ final class CompanionMapPanel extends LinearLayout {
             paint.setColor(0xffffffff);
             canvas.drawBitmap(image, null, bounds, paint);
             int[] walk = menu.walk;
+            if (walk.length >= 2 && (guidePin < 0 || guidePin >= pinLabels.length || (kind(guidePin) & GUIDED_EXIT) == 0)) {
+                float x = chartX(walk[walk.length - 2]), y = chartY(walk[walk.length - 1]);
+                paint.setColor(0xff402218);
+                canvas.drawCircle(x, y, CompanionSkin.dp(getContext(), 6), paint);
+                paint.setColor(0xffffc15a);
+                canvas.drawCircle(x, y, CompanionSkin.dp(getContext(), 4), paint);
+            }
+            int hiddenExit = offscreenExit();
+            drawDoorways(canvas, hiddenExit, false);
+            drawChests(canvas, false);
+            // The line over the other pins and under its goal pin and the party, so its last stretch stays
+            // in sight (C0025) and the goal's letter stays readable.
             if (walk.length >= 4) {
                 street.rewind();
                 street.moveTo(chartX(walk[0]), chartY(walk[1]));
@@ -1255,16 +1299,8 @@ final class CompanionMapPanel extends LinearLayout {
                 canvas.drawPath(street, paint);
                 paint.setStyle(Paint.Style.FILL);
             }
-            if (walk.length >= 2 && (guidePin < 0 || guidePin >= pinLabels.length || (kind(guidePin) & GUIDED_EXIT) == 0)) {
-                float x = chartX(walk[walk.length - 2]), y = chartY(walk[walk.length - 1]);
-                paint.setColor(0xff402218);
-                canvas.drawCircle(x, y, CompanionSkin.dp(getContext(), 6), paint);
-                paint.setColor(0xffffc15a);
-                canvas.drawCircle(x, y, CompanionSkin.dp(getContext(), 4), paint);
-            }
-            int hiddenExit = offscreenExit();
-            drawDoorways(canvas, hiddenExit);
-            drawChests(canvas);
+            drawDoorways(canvas, hiddenExit, true);
+            drawChests(canvas, true);
             float density = getResources().getDisplayMetrics().density;
             if (hasPartyMarker()) {
                 canvas.save();

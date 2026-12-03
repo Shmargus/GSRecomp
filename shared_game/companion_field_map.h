@@ -184,13 +184,17 @@ struct Chamber {
         Point pin{(p.x - origin.x) / scale, (p.y - origin.y) / scale};
         return pin.x < image.width && pin.y < image.height ? pin : Point{};
     }
+    // The chamber's bounds on the field, from the camera clamp and the room record; needs only `ram`.
+    Rect room_rect() const {
+        const auto* bounds = record(profile.room_rect_addr);
+        return {std::int16_t(half(record(profile.clamp_min_x_addr))),
+                std::int16_t(half(record(profile.clamp_min_y_addr))),
+                integer(bounds), integer(bounds + 4)};
+    }
     bool draw(Point actor, MapImage& image, Point& marker) {
         const int display = half(io);
         if ((display & 0x87) != 0) return false; // regular field layers, LCD active
-        const auto* bounds = record(profile.room_rect_addr);
-        rect = {std::int16_t(half(record(profile.clamp_min_x_addr))),
-                std::int16_t(half(record(profile.clamp_min_y_addr))),
-                integer(bounds), integer(bounds + 4)};
+        rect = room_rect();
         if (rect.left < 0 || rect.top < 0 || rect.right > 2048 || rect.bottom > 2048 ||
             rect.right <= rect.left || rect.bottom <= rect.top) return false;
         // On a doorway the actor's feet can sit on the far edge of the last tile.

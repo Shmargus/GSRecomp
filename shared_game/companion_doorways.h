@@ -9,7 +9,8 @@
 
 namespace gsr::companion_map {
 enum class DoorGrid { PackedHeight, SeparateHeight };
-struct Doorway { Point pin; bool entrance; unsigned route; int first_cell; bool puzzle = false; };
+// `unreached`: a live-room doorway the party's floor does not reach (searches skip it, its pin stays).
+struct Doorway { Point pin; bool entrance; unsigned route; int first_cell; bool puzzle = false; bool unreached = false; };
 
 // Prefer the component at the stock spawn. A raised floor or long walk-in
 // can leave only the route number to identify the return threshold.
@@ -141,56 +142,42 @@ inline std::bitset<256 * 256> walk_floor(const std::uint8_t* grid, const std::ui
     return reached;
 }
 
-inline void retain_walkable(std::vector<Doorway>& doors, const std::uint8_t* grid, const std::uint8_t* heights,
-                            const std::uint8_t* terrain, DoorGrid layout, Point party, Chamber::Rect bounds,
-                            unsigned puzzle_route, std::span<const std::pair<unsigned, int>> observed = {}) {
-    if (party.x < 0 || party.y < 0 || party.x >= 2048 || party.y >= 2048) {
-        doors.clear();
-        return;
-    }
+// The reached 8px cells (256 to a side) from which a walk-on in threshold `group` fires.
+// Walk-ons probe just ahead of the actor, including stairs whose event tile is part of
+// the wall beyond the landing, so a cell below the threshold's ground counts. A cell more
+// than a step above it is a ledge over the threshold: the party cannot step down onto it.
+template<class Visit>
+inline void threshold_approaches(const std::uint8_t* grid, const std::uint8_t* heights, const std::uint8_t* terrain,
+                                 DoorGrid layout, const std::vector<int>& group,
+                                 const std::bitset<256 * 256>& reached, Visit visit) {
     constexpr int side = 256;
-    const auto reached = walk_floor(grid, heights, terrain, layout, party, bounds);
-    std::erase_if(doors, [&](Doorway& door) {
-        std::vector<int> group;
-        std::bitset<128 * 128> checked;
-        threshold_cells(grid, door.first_cell, checked, group);
-        for (int cell : group) {
-            const int x = (cell % 128) * 2, z = (cell / 128) * 2;
-            // Walk-ons probe just ahead of the actor, including stairs
-            // whose event tile is part of the wall beyond the landing.
-            for (int j = -1; j <= 2; ++j) for (int i = -1; i <= 2; ++i) {
-                if ((i < 0 || i > 1) && (j < 0 || j > 1)) continue;
-                if (x + i >= 0 && x + i < side && z + j >= 0 && z + j < side && reached[(z + j) * side + x + i])
-                    return false;
-            }
+    auto height = [&](int x, int z) { return ground_level(grid, heights, terrain, layout, x * 8 + 4, z * 8 + 4); };
+    for (int cell : group) {
+        const int x = (cell % 128) * 2, z = (cell / 128) * 2;
+        for (int j = -1; j <= 2; ++j) for (int i = -1; i <= 2; ++i) {
+            if ((i < 0 || i > 1) && (j < 0 || j > 1)) continue;
+            const int cx = x + i, cz = z + j;
+            if (cx < 0 || cx >= side || cz < 0 || cz >= side || !reached[cz * side + cx]) continue;
+            if (height(cx, cz) > height(x + std::clamp(i, 0, 1), z + std::clamp(j, 0, 1)) + 8) continue;
+            visit(cz * side + cx);
         }
-        const auto edge = std::pair{door.route, door.first_cell};
-        door.puzzle = (puzzle_route && door.route == puzzle_route) ||
-                      std::find(observed.begin(), observed.end(), edge) != observed.end();
-        return !door.puzzle;
-    });
+    }
 }
 
-// The party's walk on its own ground to the reachable spot beside `goal` (raw x/z), as projected
-// points (x, z - height) from the party to that spot. Empty when the goal's ground is not reached.
-// The walk keeps off `doors`' thresholds, except one the party stands on: stepping on one leaves the room.
-// Empty too when the party's live `height` is not the sampled floor (a bridge or ledge over it);
-// the end must lie on the chest's live `goal_height`.
-inline std::vector<Point> floor_walk(const Chamber& chamber, DoorGrid layout, Point party, Point goal,
-                                     const std::vector<Doorway>& doors, int height, int goal_height) {
+// The live chamber's ground grid, height plane (Age) and terrain shapes; `grid` is null while unloaded.
+struct FloorPlanes { const std::uint8_t *grid = nullptr, *heights = nullptr, *terrain = nullptr; };
+inline FloorPlanes floor_planes(const Chamber& chamber, DoorGrid layout) {
     const auto* layer = chamber.record(chamber.profile.layer_record_addr);
     const bool separate = layout == DoorGrid::SeparateHeight;
     const unsigned grid_at = Chamber::word(layer + (separate ? 0x30 : 0x2c));
     const unsigned heights_at = separate ? Chamber::word(layer + 0x34) : 0;
-    if (goal.x < 0 || goal.y < 0 || goal.x >= 2048 || goal.y >= 2048 || !ram_record(grid_at, 128 * 128 * 4) ||
-        (separate && !ram_record(heights_at, 128 * 128)))
-        return {};
-    const auto* grid = chamber.record(grid_at);
-    const auto* heights = separate ? chamber.record(heights_at) : nullptr;
-    const auto* terrain = chamber.record(0x0202c000u);
-    auto level = [&](Point p) { return ground_level(grid, heights, terrain, layout, p.x, p.y); };
-    if (party.x < 0 || party.y < 0 || party.x >= 2048 || party.y >= 2048 || std::abs(level(party) - height) > 8)
-        return {};
+    if (!ram_record(grid_at, 128 * 128 * 4) || (separate && !ram_record(heights_at, 128 * 128))) return {};
+    return {chamber.record(grid_at), separate ? chamber.record(heights_at) : nullptr, chamber.record(0x0202c000u)};
+}
+
+// The 16px tiles of `doors`' thresholds, which a walk keeps off, except one the party stands on:
+// stepping on one leaves the room.
+inline std::bitset<128 * 128> door_thresholds(const std::uint8_t* grid, const std::vector<Doorway>& doors, Point party) {
     std::bitset<128 * 128> thresholds, seen;
     for (const auto& door : doors) {
         std::vector<int> group;
@@ -198,23 +185,103 @@ inline std::vector<Point> floor_walk(const Chamber& chamber, DoorGrid layout, Po
         if (std::find(group.begin(), group.end(), party.y / 16 * 128 + party.x / 16) != group.end()) continue;
         for (int cell : group) thresholds.set(cell);
     }
+    return thresholds;
+}
+
+// Keeps the doorways whose walk-on the party reaches on the walk `floor_walk` takes, past no
+// other threshold, and the puzzle or observed exits.
+inline void retain_walkable(std::vector<Doorway>& doors, const std::uint8_t* grid, const std::uint8_t* heights,
+                            const std::uint8_t* terrain, DoorGrid layout, Point party, Chamber::Rect bounds,
+                            unsigned puzzle_route, std::span<const std::pair<unsigned, int>> observed = {}) {
+    if (party.x < 0 || party.y < 0 || party.x >= 2048 || party.y >= 2048) {
+        doors.clear();
+        return;
+    }
+    const auto blocked = door_thresholds(grid, doors, party);
+    const auto reached = walk_floor(grid, heights, terrain, layout, party, bounds, nullptr, &blocked);
+    std::erase_if(doors, [&](Doorway& door) {
+        std::vector<int> group;
+        std::bitset<128 * 128> checked;
+        threshold_cells(grid, door.first_cell, checked, group);
+        bool beside = false;
+        threshold_approaches(grid, heights, terrain, layout, group, reached, [&](int) { beside = true; });
+        if (beside) return false;
+        const auto edge = std::pair{door.route, door.first_cell};
+        door.puzzle = (puzzle_route && door.route == puzzle_route) ||
+                      std::find(observed.begin(), observed.end(), edge) != observed.end();
+        return !door.puzzle;
+    });
+}
+
+// Where a floor walk ends: beside a chest at raw x/z `at` on its live `height`; at a stop given
+// projected (`projected`: x, z - height), such as a shop counter; or beside the threshold group
+// that holds `door_cell`, where its walk-on fires.
+struct FloorGoal { Point at{-1, -1}; int height = 0; bool projected = false; int door_cell = -1; };
+// `walk` is empty when the floor has no walk to the goal; `off_floor` says why: the party's live
+// height is not the sampled floor (a bridge or ledge over it), or the floor is not loaded.
+struct FloorWalk { std::vector<Point> walk; bool off_floor = false; };
+
+// The party's walk on its own ground (raw x/z, live `height`) to the reachable spot at `goal`, as
+// projected points (x, z - height) from the party to that spot.
+// The walk keeps off `doors`' thresholds, except one the party stands on: stepping on one leaves the room.
+inline FloorWalk floor_walk(const Chamber& chamber, DoorGrid layout, Point party, int height, const FloorGoal& goal,
+                            const std::vector<Doorway>& doors) {
+    const auto [grid, heights, terrain] = floor_planes(chamber, layout);
+    if (!grid) return {{}, true};
+    if (goal.door_cell < 0 && (goal.at.x < 0 || goal.at.x >= 2048 ||
+                               (!goal.projected && (goal.at.y < 0 || goal.at.y >= 2048))))
+        return {};
+    auto level = [&](Point p) { return ground_level(grid, heights, terrain, layout, p.x, p.y); };
+    if (party.x < 0 || party.y < 0 || party.x >= 2048 || party.y >= 2048 || std::abs(level(party) - height) > 8)
+        return {{}, true};
+    const auto thresholds = door_thresholds(grid, doors, party);
     std::vector<int> parents;
     const auto reached = walk_floor(grid, heights, terrain, layout, party, chamber.rect, &parents, &thresholds);
     constexpr int side = 256;
     auto centre = [](int cell) { return Point{cell % side * 8 + 4, cell / side * 8 + 4}; };
-    // A chest opens from beside it: the nearest reached cell on its own level, a step away.
     int end = -1, best = 24 * 24 + 1;
-    const int goal_level = goal_height;
-    for (int z = std::max(0, goal.y / 8 - 3); z <= std::min(side - 1, goal.y / 8 + 3); ++z)
-        for (int x = std::max(0, goal.x / 8 - 3); x <= std::min(side - 1, goal.x / 8 + 3); ++x) {
-            const int cell = z * side + x;
-            const Point at = centre(cell);
-            const int distance = (at.x - goal.x) * (at.x - goal.x) + (at.y - goal.y) * (at.y - goal.y);
-            if (reached[cell] && distance < best && std::abs(level(at) - goal_level) <= 8) {
-                best = distance;
+    if (goal.door_cell >= 0) {
+        // A doorway: the reached cell where its walk-on fires that the party reaches in the fewest steps.
+        std::vector<int> group;
+        std::bitset<128 * 128> checked;
+        threshold_cells(grid, goal.door_cell, checked, group);
+        best = side * side;
+        threshold_approaches(grid, heights, terrain, layout, group, reached, [&](int cell) {
+            int steps = 0;
+            for (int at = cell; at >= 0 && steps < best; at = parents[at]) ++steps;
+            if (steps < best) {
+                best = steps;
                 end = cell;
             }
-        }
+        });
+    } else if (goal.projected) {
+        // A stop seen on the art: the reached cell whose ground projects nearest to it.
+        for (int z = 0; z < side; ++z)
+            for (int x = std::max(0, goal.at.x / 8 - 3); x <= std::min(side - 1, goal.at.x / 8 + 3); ++x) {
+                const int cell = z * side + x;
+                if (!reached[cell]) continue;
+                const Point at = centre(cell);
+                const int dy = at.y - level(at) - goal.at.y;
+                const int distance = (at.x - goal.at.x) * (at.x - goal.at.x) + dy * dy;
+                if (distance < best) {
+                    best = distance;
+                    end = cell;
+                }
+            }
+    } else {
+        // A chest opens from beside it: the nearest reached cell on its own level, a step away.
+        const Point g = goal.at;
+        for (int z = std::max(0, g.y / 8 - 3); z <= std::min(side - 1, g.y / 8 + 3); ++z)
+            for (int x = std::max(0, g.x / 8 - 3); x <= std::min(side - 1, g.x / 8 + 3); ++x) {
+                const int cell = z * side + x;
+                const Point at = centre(cell);
+                const int distance = (at.x - g.x) * (at.x - g.x) + (at.y - g.y) * (at.y - g.y);
+                if (reached[cell] && distance < best && std::abs(level(at) - goal.height) <= 8) {
+                    best = distance;
+                    end = cell;
+                }
+            }
+    }
     if (end < 0) return {};
     std::vector<int> cells;
     for (int cell = end; cell >= 0; cell = parents[cell]) cells.push_back(cell);
@@ -241,7 +308,7 @@ inline std::vector<Point> floor_walk(const Chamber& chamber, DoorGrid layout, Po
         anchor = centre(cells[i]);
         add(anchor);
     }
-    return walk;
+    return {std::move(walk)};
 }
 
 // The field probes just ahead of the party. Prefer the occupied tile. If
