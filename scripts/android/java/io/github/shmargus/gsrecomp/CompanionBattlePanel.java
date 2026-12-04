@@ -776,18 +776,24 @@ final class CompanionBattlePanel extends LinearLayout {
     }
 
     // The condition icons in order, as many to a line as fit; one line is kept when there are none.
-    // The Party panel draws its cards' icons with it too.
+    // The Party panel draws its cards' icons with it too, in one row (never wrapped) on a name line.
     static final class Conditions extends View {
         private final Paint paint = new Paint();
         private final Rect to = new Rect();
         private final int scale;
         private final Art art;
+        private final boolean oneRow;
         private int[] icons = new int[0];
 
         Conditions(Context context, int scale, Art art) {
+            this(context, scale, art, false);
+        }
+
+        Conditions(Context context, int scale, Art art, boolean oneRow) {
             super(context);
             this.scale = scale;
             this.art = art;
+            this.oneRow = oneRow;
             paint.setFilterBitmap(false);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
@@ -802,6 +808,7 @@ final class CompanionBattlePanel extends LinearLayout {
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
             int side = Art.SMALL_ICON * scale, wanted = Math.max(1, icons.length) * side;
             int mode = MeasureSpec.getMode(widthSpec), size = MeasureSpec.getSize(widthSpec);
+            if (oneRow) mode = MeasureSpec.UNSPECIFIED; // the whole row, whatever the line leaves it
             int width = mode == MeasureSpec.EXACTLY ? size : mode == MeasureSpec.AT_MOST ? Math.min(size, wanted) : wanted;
             int across = Math.max(1, width / side), lines = Math.max(1, (icons.length + across - 1) / across);
             setMeasuredDimension(width, lines * side);
@@ -809,7 +816,7 @@ final class CompanionBattlePanel extends LinearLayout {
 
         @Override protected void onDraw(Canvas canvas) {
             if (art == null) return;
-            int side = Art.SMALL_ICON * scale, across = Math.max(1, getWidth() / side);
+            int side = Art.SMALL_ICON * scale, across = Math.max(1, oneRow ? icons.length : getWidth() / side);
             for (int i = 0; i < icons.length; i++) {
                 Bitmap icon = art.conditions.get(icons[i]);
                 if (icon == null) continue;

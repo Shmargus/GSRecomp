@@ -126,6 +126,15 @@ final class CompanionPartyPanel extends LinearLayout {
     private State now = State.EMPTY;
     private int scale, small, touch, paneWidth, paneHeight;
     private boolean inBattle, reserveLabels, rosterScrolls;
+    // The roster's form, chosen in onMeasure: its scale, every front hero in one row, the front cards'
+    // HP and PP words; the party it was fitted for. The front portraits' scale (the roster's, or one
+    // below in the bare one-row form). The page area's floor (the L/R line and three rows), a front card's
+    // Downed line in pixels and its condition icons' scale (no taller than that line).
+    private int rosterScale, rosterFace, pageMin, statusLine, rosterIcon = 1;
+    private boolean rosterRow, frontLabels = true, refit;
+    // The marked row is brought into view at the next layout, once the hint line has taken its height.
+    private boolean reveal;
+    private String fitWho = "";
     // The chosen hero ID and page, an armed row, the hero it aims at and the row held for its description.
     private int hero = -1, page = PSYNERGY_PAGE, armed = -1, aimed = -1, held = -1;
     // The item or Djinni chosen in the list, whose actions show in the strip (-1 none); the chooser's
@@ -147,8 +156,8 @@ final class CompanionPartyPanel extends LinearLayout {
     private int orderFrom = -1, shoulder = -1;
     private String listKey = "", heroKey = "", listPlace = "", actionsKey = "";
 
-    private TextView mapButton, described, hint, cancel, order;
-    private LinearLayout roster, reserves, list, hintLine, actions;
+    private TextView mapButton, described, hint, cancel, order, partyTitle, orderHint;
+    private LinearLayout roster, reserves, list, strip, hintLine, actions;
     private CompanionScrollView scroll;
     private final TextView[] pages = new TextView[6];
     private final ArrayList<View> cards = new ArrayList<>();
@@ -242,20 +251,113 @@ final class CompanionPartyPanel extends LinearLayout {
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         int width = MeasureSpec.getSize(widthSpec), height = MeasureSpec.getSize(heightSpec);
         int fit = Math.max(1, Math.min(width / GRID_WIDTH, height / GRID_HEIGHT));
-        if (fit != scale || width != paneWidth || height != paneHeight) {
+        if (fit != scale || width != paneWidth || height != paneHeight || refit) {
             scale = fit;
             paneWidth = width;
             paneHeight = height;
-            rosterScrolls = false;
+            rosterScrolls = refit = false;
+            rosterScale = rosterFace = fit;
+            rosterRow = false;
             build();
         }
         super.onMeasure(widthSpec, heightSpec);
-        // A pane too short to leave the list one row scrolls the heroes and page buttons with the rows.
-        if (!rosterScrolls && scroll.getMeasuredHeight() < touch) {
-            rosterScrolls = true;
-            build();
+        // The one place the roster's form is chosen: while the page area is shorter than the L/R line
+        // and three rows, the roster steps down a form; every page then fills the same area. A pane too
+        // short even for the smallest form scrolls the heroes and page buttons with the rows.
+        while (!rosterScrolls && pageArea() < pageMin) {
+            if (smallerRoster()) refresh(false);
+            else {
+                rosterScrolls = true;
+                build();
+            }
             super.onMeasure(widthSpec, heightSpec);
         }
+    }
+
+    @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        super.onLayout(changed, l, t, r, b);
+        if (!reveal || held >= 0) return; // never under a held finger: the reveal waits for its release
+        reveal = false;
+        // The hint line took its height from the list: the marked row moves back into view.
+        int marked = base >= 0 ? base : armed;
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View row = list.getChildAt(i);
+            if (!Integer.valueOf(marked).equals(row.getTag())) continue;
+            int top = list.getTop() + row.getTop(), bottom = list.getTop() + row.getBottom(), y = scroll.getScrollY();
+            if (bottom > y + scroll.getHeight()) scroll.scrollTo(0, Math.min(top, bottom - scroll.getHeight()));
+            else if (top < y) scroll.scrollTo(0, top);
+            return;
+        }
+    }
+
+    // The page area as every page would have it idle: with the description lines (hidden without a
+    // description and on the Status page, the whole strip with them), without the hint line, and with every
+    // front card's Downed or Poisoned line shown where it can show, so a falling hero takes no row.
+    private int pageArea() {
+        int area = scroll.getMeasuredHeight() + (hintLine.getVisibility() == GONE ? 0 : hintLine.getMeasuredHeight()) -
+                (described.getVisibility() == GONE ? 2 * 9 * small : 0) - (strip.getVisibility() == GONE ? 4 * scale : 0);
+        // A labelled card's icons sit on its name line: its word line shows only for an icon the cartridge lacks.
+        boolean words = art == null || art.conditions.get(1) == null || art.conditions.get(2) == null ||
+                art.conditions.get(16) == null;
+        for (int r = 0; r < roster.getChildCount(); r++) {
+            LinearLayout line = (LinearLayout) roster.getChildAt(r);
+            int tallest = line.getMeasuredHeight();
+            for (int c = 0; c < line.getChildCount(); c++) {
+                View card = line.getChildAt(c), status = card.findViewWithTag("under"), face = card.findViewWithTag("face");
+                if (status == null && words) status = card.findViewWithTag("status");
+                if (status == null || face == null || status.getVisibility() != GONE) continue;
+                int values = ((View) status.getParent()).getMeasuredHeight() + statusLine;
+                tallest = Math.max(tallest, card.getPaddingTop() + card.getPaddingBottom() +
+                        Math.max(face.getVisibility() == GONE ? 0 : face.getMeasuredHeight(), values));
+            }
+            area -= tallest - line.getMeasuredHeight();
+        }
+        return area;
+    }
+
+    // The ladder, the text shrinking last: at each roster scale from the panel's down to 3, the natural
+    // form (two columns, or one row when the cards fit across with their words) with the portraits at
+    // that scale, then every front hero in one row with bare values, the portraits a scale smaller (not
+    // below 2) when the bare cards would not fit across with them at the roster's. A labelled card's
+    // text column is as tall as its portrait, so smaller portraits alone gain nothing there. A one-row
+    // step that fits neither way is skipped. False past the last.
+    private boolean smallerRoster() {
+        int low = Math.min(scale, 3), front = 0, r = rosterScale, least = Math.max(Math.min(r, 2), r - 1);
+        for (int i = 0; i < now.heroCount(); i++) if (!now.reserve(i)) front++;
+        // A skipped step leaves the form as it was, so the scrolling fallback keeps the last form that fits across.
+        if (!rosterRow) {
+            boolean across = front <= 1 || paneWidth / front >= cardWidth(true, r, r);
+            for (int face = r; !across && face >= least; face--)
+                if (paneWidth / Math.max(1, front) >= cardWidth(false, r, face)) {
+                    rosterRow = true;
+                    rosterFace = face;
+                    return true;
+                }
+        }
+        if (rosterScale <= low) return false;
+        rosterFace = --rosterScale;
+        rosterRow = false;
+        return true;
+    }
+
+    // A front card's width in pixels: the portrait at its scale, then the widest of its name line and
+    // values at the text's. A bare card is measured to its padding (2 + 3 + 1 + 1 inside the frame) and its
+    // name line's gaps (the level's 3 + 2 padding and a 5-pixel space, against width()'s 4 a word): + 5. A
+    // labelled card keeps the earlier margin, so its forms are unchanged.
+    private int cardWidth(boolean words, int text, int face) {
+        int word = width(words ? skin.hp + " 9999/9999" : "9999/9999");
+        for (int i = 0; i < now.heroCount(); i++)
+            if (!now.reserve(i)) // a space typed into a name draws 5 pixels against width()'s 4
+                word = Math.max(word, width(now.name(i) + " Lv 99") + now.name(i).split(" ", -1).length - 1);
+        return (word + (words ? 8 : 5)) * text + CompanionBattlePanel.Art.PORTRAIT * face; // bare was + 4
+    }
+
+    // One line of the game font at a size, as Android measures it.
+    private int lineHeight(int size) {
+        TextView probe = text(false, size);
+        say(probe, skin.downed, false);
+        probe.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED);
+        return probe.getMeasuredHeight();
     }
 
     private void build() {
@@ -263,16 +365,40 @@ final class CompanionPartyPanel extends LinearLayout {
         Context c = getContext();
         small = Math.max(1, scale - 1);
         touch = Math.max(CompanionSkin.dp(c, 48), 12 * scale);
+        // The L/R line, reserved on every page so the roster never changes between pages, and three
+        // rows as buildRows makes them.
+        pageMin = touch + 3 * Math.max(CompanionSkin.dp(c, 48),
+                Math.max(CompanionBattlePanel.Art.SMALL_ICON * scale, lineHeight(scale)) + 6 * scale);
         // The caption row, as the Map's: Party, then the other tabs.
         LinearLayout caption = line();
         caption.setGravity(Gravity.CENTER_VERTICAL);
         caption.setMinimumHeight(touch);
         caption.setPadding(4 * scale, 0, 0, 0);
         addView(caption, -1, -2);
-        TextView title = text(false, scale);
+        TextView title = partyTitle = text(false, scale);
         title.setAccessibilityHeading(true);
         say(title, skin.party, false);
         caption.addView(title, new LayoutParams(0, -2, 1));
+        // Order mode's hint takes the title's place, beside Done; the strip below stays hidden. A step
+        // smaller than the buttons, so two lines fit the caption's touch height and nothing below moves.
+        orderHint = text(false, Math.max(1, small - 1));
+        orderHint.setVisibility(GONE);
+        caption.addView(orderHint, new LayoutParams(0, -2, 1));
+        // Change order, while nothing is chosen and a hero can move; Done in order mode ends it.
+        order = text(true, small);
+        say(order, skin.changeOrder, false);
+        // The press keeps the caption seen at finger-down: Done ends order mode even if the field closed meanwhile.
+        CompanionTouch.hostPress(order, () -> orderMode ? 2 : 1, null, seen -> {
+            if (seen == 2) {
+                endModes(true);
+                return;
+            }
+            disarm();
+            shoulder = orderFrom = -1;
+            orderMode = true;
+            refresh(false);
+        }, null);
+        caption.addView(order, new LayoutParams(-2, touch));
         CompanionView.Tab[] tabs = {CompanionView.Tab.Map, CompanionView.Tab.Journal, CompanionView.Tab.Settings};
         String[] labels = {inBattle ? skin.monsters : skin.map, skin.journal, skin.settings};
         for (int i = 0; i < tabs.length; i++) {
@@ -323,10 +449,10 @@ final class CompanionPartyPanel extends LinearLayout {
         list = column();
         list.setPadding(4 * scale, 0, 4 * scale, 0);
         content.addView(list, -1, -2);
-        // The held or armed row's description, a fixed height so nothing above it moves: two lines of
-        // description, then a touch-high line with the chosen item's or Djinni's actions, the hint and
-        // Cancel at the right while armed.
-        LinearLayout strip = column();
+        // The held or armed row's description, two lines while there is one, then, only while busy, a line
+        // with the chosen item's or Djinni's actions, the hint and Cancel at the right (touch-high beside
+        // buttons, one text line for a hint alone). Only the list's height gives way to it.
+        strip = column();
         strip.setPadding(4 * scale, 2 * scale, scale, 2 * scale);
         addView(strip, -1, -2);
         // Heights in the game font's 9-pixel lines: an empty line measured by Android would be taller.
@@ -349,16 +475,6 @@ final class CompanionPartyPanel extends LinearLayout {
             endModes(true);
         }, null);
         hintLine.addView(cancel, new LayoutParams(-2, touch));
-        // Change order takes Cancel's place while nothing is chosen, while a hero can move.
-        order = text(true, small);
-        say(order, skin.changeOrder, false);
-        CompanionTouch.hostPress(order, () -> 1, null, seen -> {
-            disarm();
-            shoulder = orderFrom = -1;
-            orderMode = true;
-            refresh(false);
-        }, null);
-        hintLine.addView(order, new LayoutParams(-2, touch));
         listKey = heroKey = actionsKey = "";
         refresh(true);
     }
@@ -381,8 +497,16 @@ final class CompanionPartyPanel extends LinearLayout {
             hero = now.heroId(0);
             choice.chose(hero, page);
         }
-        String key = Arrays.toString(heroIds()) + scale + (art == null ? "" : art.hashCode());
-        for (int i = 0; i < now.heroCount(); i++) key += now.name(i);
+        String who = Arrays.toString(heroIds());
+        for (int i = 0; i < now.heroCount(); i++) who += "\n" + now.name(i); // a name holds no newline
+        // Another party is fitted again from the largest form (onMeasure steps it down).
+        if (!who.equals(fitWho)) {
+            if (!fitWho.isEmpty() && rosterScrolls) refit = true;
+            fitWho = who;
+            rosterScale = rosterFace = scale;
+            rosterRow = false;
+        }
+        String key = who + scale + "/" + rosterScale + "/" + rosterFace + rosterRow + (art == null ? "" : art.hashCode());
         if (!key.equals(heroKey)) {
             heroKey = key;
             buildRoster();
@@ -427,8 +551,6 @@ final class CompanionPartyPanel extends LinearLayout {
             pages[i].setSelected(on);
         }
         pages[STATUS_PAGE].setVisibility(status || now.heroCount() == 0 ? VISIBLE : GONE);
-        // The Status page arms nothing: its rows take the description's lines.
-        described.setVisibility(page == STATUS_PAGE ? GONE : VISIBLE);
         showActions();
         showMarks();
     }
@@ -525,15 +647,16 @@ final class CompanionPartyPanel extends LinearLayout {
     private void buildRoster() {
         cards.clear();
         ArrayList<View> front = new ArrayList<>(), back = new ArrayList<>();
-        // A card is the portrait with the values beside it, as battle's two-column cards.
-        int word = width(skin.hp + " 9999/9999"), words = 0;
-        for (int i = 0; i < now.heroCount(); i++) {
-            if (now.reserve(i)) continue;
-            words++;
-            word = Math.max(word, width(now.name(i) + " Lv 99"));
-        }
-        word += CompanionBattlePanel.Art.PORTRAIT + 8;
-        boolean across = words <= 1 || paneWidth / words >= word * scale;
+        // A card is the portrait with the values beside it, as battle's two-column cards, at the
+        // roster's scale (onMeasure's ladder).
+        int words = 0, r = rosterScale;
+        for (int i = 0; i < now.heroCount(); i++) if (!now.reserve(i)) words++;
+        boolean across = words <= 1 || paneWidth / words >= cardWidth(true, r, r);
+        // In one row forced by the ladder, the front cards drop the HP and PP words (the spoken text keeps them).
+        frontLabels = across || !rosterRow;
+        across |= rosterRow;
+        statusLine = lineHeight(r);
+        rosterIcon = Math.max(1, statusLine / CompanionBattlePanel.Art.SMALL_ICON);
         for (int i = 0; i < now.heroCount(); i++) {
             View card = now.reserve(i) ? reserveCard(i) : heroCard(i);
             card.setTag(now.heroId(i));
@@ -552,8 +675,13 @@ final class CompanionPartyPanel extends LinearLayout {
         int need = width(skin.hp + " 9999/9999");
         for (int i = 0; i < now.heroCount(); i++)
             if (now.reserve(i)) need = Math.max(need, width(now.name(i)));
-        reserveLabels = Math.min(4, back.size()) * (need * small + 5 * scale) <= paneWidth;
+        reserveLabels = Math.min(4, back.size()) * (need * reserveScale() + 5 * r) <= paneWidth;
         fill(reserves, back.toArray(new View[0]), Math.max(1, Math.min(4, back.size())));
+    }
+
+    // The reserves' text: a step below the roster's, never below 3 (or the panel's own scale when smaller).
+    private int reserveScale() {
+        return Math.max(Math.min(3, scale), rosterScale - 1);
     }
 
     // A line's width in game pixels: its words and a space between them.
@@ -564,17 +692,24 @@ final class CompanionPartyPanel extends LinearLayout {
     }
 
     private View heroCard(int i) {
+        int scale = rosterScale; // the roster's own scale
         LinearLayout card = line();
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setPadding(2 * scale, scale, scale, scale);
         card.setBackground(skin.new Cell(8 * scale, false));
         ImageView face = picture();
         face.setTag("face");
-        card.addView(face, centred(CompanionBattlePanel.Art.PORTRAIT));
+        int size = rosterFace; // the roster's scale, or one smaller in the bare one-row form
+        LayoutParams portrait = new LayoutParams(CompanionBattlePanel.Art.PORTRAIT * size, CompanionBattlePanel.Art.PORTRAIT * size);
+        portrait.gravity = Gravity.CENTER;
+        card.addView(face, portrait);
+        // The card is as tall as its content: a smaller portrait is still a touch target above 48dp.
         LinearLayout values = column();
-        values.setPadding(3 * scale, 0, 0, 0);
+        // A pixel more above, below and right, so a marked card's frame never covers the values.
+        values.setPadding(3 * scale, scale, scale, scale);
         card.addView(values, new LayoutParams(0, -2, 1));
-        // The name, level and condition icons on one line; HP and PP; the Downed or Poisoned word when shown.
+        // The name, level and condition icons on one line, the icons in one row no taller than the name;
+        // HP and PP; the Downed or Poisoned word only for an icon the cartridge lacks.
         LinearLayout title = line();
         title.setGravity(Gravity.CENTER_VERTICAL);
         values.addView(title, -1, -2);
@@ -585,21 +720,30 @@ final class CompanionPartyPanel extends LinearLayout {
         level.setPadding(3 * scale, 0, 2 * scale, 0);
         level.setTag("level");
         title.addView(level, -2, -2);
-        CompanionBattlePanel.Conditions icons = new CompanionBattlePanel.Conditions(getContext(), small, art);
+        CompanionBattlePanel.Conditions icons = new CompanionBattlePanel.Conditions(getContext(), rosterIcon, art, true);
         icons.setTag("conditions");
-        title.addView(icons, -2, -2);
+        if (frontLabels) title.addView(icons, -2, -2);
         TextView stats = text(false, scale);
         stats.setTag("stats");
         values.addView(stats, -1, -2);
         TextView status = text(false, scale);
         status.setTag("status");
-        values.addView(status, -1, -2);
+        if (frontLabels) values.addView(status, -1, -2);
+        else { // a bare card has no room beside the name: the icons go on the Downed line, kept in the fit
+            LinearLayout under = line();
+            under.setGravity(Gravity.CENTER_VERTICAL);
+            under.setTag("under");
+            under.addView(status, -2, -2);
+            under.addView(icons, -2, -2);
+            values.addView(under, -1, -2);
+        }
         return card;
     }
 
     private View reserveCard(int i) {
+        int scale = rosterScale, small = reserveScale(); // the roster's own scale; reserves a step below it, not below 3
         LinearLayout card = column();
-        card.setPadding(3 * scale, 2 * scale, 2 * scale, 2 * scale);
+        card.setPadding(3 * scale, scale, 2 * scale, scale); // top, bottom were 2 * scale: room for Status below
         card.setBackground(skin.new Cell(8 * scale, false));
         LinearLayout title = line();
         title.setGravity(Gravity.CENTER_VERTICAL);
@@ -630,7 +774,7 @@ final class CompanionPartyPanel extends LinearLayout {
             int[] conditions = now.conditions(i);
             set(card.findViewWithTag("name"), now.name(i), false);
             String hp = skin.hp + " " + now.hp(i) + "/" + now.maxHp(i), pp = skin.pp + " " + now.pp(i) + "/" + now.maxPp(i);
-            boolean bare = card.findViewWithTag("face") == null && !reserveLabels;
+            boolean bare = card.findViewWithTag("face") == null ? !reserveLabels : !frontLabels;
             set(card.findViewWithTag("stats"), bare ? now.hp(i) + "/" + now.maxHp(i) + "\n" + now.pp(i) + "/" + now.maxPp(i) :
                     hp + "\n" + pp, false);
             boolean poisoned = Arrays.stream(conditions).anyMatch(icon -> icon == 1 || icon == 2);
@@ -653,15 +797,19 @@ final class CompanionPartyPanel extends LinearLayout {
             draw(face, portrait);
             face.setVisibility(portrait == null ? GONE : VISIBLE);
             face.setAlpha(down ? .5f : 1f);
-            // Languages without the status icons keep the Poisoned word, as in battle.
+            // Languages without the status icons keep the Poisoned word, as in battle; without the down
+            // icon (16) the Downed word stands for it.
+            boolean downWord = down && (art == null || art.conditions.get(16) == null);
             boolean poisonWord = !down && Arrays.stream(conditions).anyMatch(icon ->
                     (icon == 1 || icon == 2) && (art == null || art.conditions.get(icon) == null));
             TextView status = card.findViewWithTag("status");
-            status.setVisibility(down || poisonWord ? VISIBLE : GONE);
-            set(status, down ? skin.downed : poisonWord ? skin.poisoned : "", false);
-            // The Downed text stands for the down icon (16).
-            ((CompanionBattlePanel.Conditions) card.findViewWithTag("conditions")).show(down ?
-                    Arrays.stream(conditions).filter(icon -> icon != 16).toArray() : conditions);
+            status.setVisibility(downWord || poisonWord ? VISIBLE : GONE);
+            set(status, downWord ? skin.downed : poisonWord ? skin.poisoned : "", false);
+            // Only the icons the cartridge has: the row holds no gaps.
+            int[] shown = Arrays.stream(conditions).filter(icon -> art != null && art.conditions.get(icon) != null).toArray();
+            ((CompanionBattlePanel.Conditions) card.findViewWithTag("conditions")).show(shown);
+            View under = card.findViewWithTag("under");
+            if (under != null) under.setVisibility(downWord || poisonWord || shown.length > 0 ? VISIBLE : GONE);
         }
     }
 
@@ -694,12 +842,28 @@ final class CompanionPartyPanel extends LinearLayout {
                     "  " + skin.pp + " " + now.pp(at) + "/" + now.maxPp(at);
         }
         set(described, text, false);
-        // Cancel keeps its place while hidden, so arming never reflows the strip.
+        // The description's lines show only with a description (the Status page arms nothing: its rows take
+        // them); the hint line only while busy outside order mode. The fit counts the lines and not the hint
+        // line, so the roster keeps its form. The marked row stays in view, never moved under a held finger.
         boolean busy = marked >= 0 || orderMode || shoulder >= 0;
         boolean ordering = !busy && !inBattle && usable(State.ORDER);
-        cancel.setVisibility(busy ? VISIBLE : ordering ? GONE : INVISIBLE);
-        set(cancel, orderMode ? skin.done : skin.cancel, false);
-        order.setVisibility(ordering ? VISIBLE : GONE);
+        boolean describe = page != STATUS_PAGE && !text.isEmpty(), hinted = busy && !orderMode;
+        if (busy && held < 0 && (hinted && hintLine.getVisibility() == GONE ||
+                describe && described.getVisibility() == GONE)) reveal = true;
+        described.setVisibility(describe ? VISIBLE : GONE);
+        hintLine.setVisibility(hinted ? VISIBLE : GONE);
+        strip.setVisibility(hinted || describe ? VISIBLE : GONE);
+        // Order mode ends by the caption's Done.
+        cancel.setVisibility(marked >= 0 || shoulder >= 0 ? VISIBLE : GONE);
+        // A touch-high line only beside buttons; a hint alone is one text line.
+        int lineHeight = cancel.getVisibility() == VISIBLE || actions.getChildCount() > 0 ? touch : -2;
+        if (hintLine.getLayoutParams().height != lineHeight) {
+            hintLine.getLayoutParams().height = lineHeight;
+            hint.getLayoutParams().height = lineHeight;
+            hintLine.requestLayout();
+        }
+        set(order, orderMode ? skin.done : skin.changeOrder, false);
+        order.setVisibility(ordering || orderMode ? VISIBLE : GONE);
         String line = "";
         if (orderMode) line = orderFrom < 0 ? skin.choosePair : String.format(skin.swapWith, nameOf(orderFrom));
         else if (shoulder >= 0) line = skin.psynergy + " → " + (shoulder == 0 ? "L" : "R");
@@ -709,7 +873,10 @@ final class CompanionPartyPanel extends LinearLayout {
             line = now.kind(armed) == State.GIVE && (now.choice(armed, heroIndex(aimed)) & 31) > 1 ? skin.howMany :
                    now.kind(armed) == State.GIVE || now.kind(armed) == State.EQUIP ? skin.swapFor : skin.chooseTarget;
         else if (armed >= 0) line = now.kind(armed) == State.GIVE ? skin.giveTo : skin.chooseTarget;
-        set(hint, line, false);
+        set(hint, orderMode ? "" : line, false);
+        set(orderHint, orderMode ? line : "", false);
+        partyTitle.setVisibility(orderMode ? GONE : VISIBLE);
+        orderHint.setVisibility(orderMode ? VISIBLE : GONE);
     }
 
     private String nameOf(int id) {
@@ -1104,12 +1271,15 @@ final class CompanionPartyPanel extends LinearLayout {
                 });
             }
         } else if (over == NOTES) {
+            ArrayList<View> notes = new ArrayList<>();
             for (int at = 0; at < now.heroCount(); at++) {
                 int id = now.heroId(at);
-                View card = card(now.name(at), now.note(overlayRow(), at), -1);
+                View card = card(now.name(at), now.note(overlayRow(), at));
                 card.setAlpha(armed >= 0 && (now.targets(armed) & 1 << id) != 0 ? 1f : .5f);
                 listTap(card, seen -> aim(seen, id));
+                notes.add(card);
             }
+            pairs(notes, -1);
         } else {
             int[] options = aimed >= 0 ? options(aimed) : new int[0];
             // The preview goes under the chosen option, so a long choice list keeps both in view. A single
@@ -1121,13 +1291,15 @@ final class CompanionPartyPanel extends LinearLayout {
             int at = listed ? choices(options) : -1, first = at;
             drawn = previewed;
             int id = aimed, choice = extra;
+            ArrayList<View> made = new ArrayList<>();
             for (String lines : preview) {
                 int cut = lines.indexOf('\n');
-                View card = card(refused || cut < 0 ? lines : lines.substring(0, cut), refused || cut < 0 ? "" : lines.substring(cut + 1), at);
+                View card = card(refused || cut < 0 ? lines : lines.substring(0, cut), refused || cut < 0 ? "" : lines.substring(cut + 1));
                 // A preview card confirms like the hero's roster card: the press rule decides.
                 if (!refused && id >= 0) listTap(card, seen -> send(seen, id, choice));
-                if (at >= 0) at++;
+                made.add(card);
             }
+            at = pairs(made, at);
             if (first > 0 && at > first) {
                 View chosen = list.getChildAt(first - 1), last = list.getChildAt(at - 1), head = list.getChildAt(0);
                 scroll.post(() -> {
@@ -1199,8 +1371,8 @@ final class CompanionPartyPanel extends LinearLayout {
         list.addView(leaving, -1, -2);
     }
 
-    // A hero's card in the list: the name in gold, then lines. Added to the list at `at` (-1: the end).
-    private View card(String title, String lines, int at) {
+    // A hero's card in the list: the name in gold, then lines. Placed by pairs().
+    private View card(String title, String lines) {
         LinearLayout card = column();
         card.setPadding(6 * scale, 3 * scale, 6 * scale, 3 * scale);
         card.setBackground(skin.new Cell(8 * scale, false));
@@ -1213,8 +1385,30 @@ final class CompanionPartyPanel extends LinearLayout {
             card.addView(body, -1, -2);
         }
         card.setContentDescription(title + (lines.isEmpty() ? "" : ", " + lines));
-        list.addView(card, at, new LayoutParams(-1, -2));
         return card;
+    }
+
+    // Hero cards into the list at `at` (-1: the end), two to a row when the widest fits half the list,
+    // so both heroes' cards and what is named above them show together. Returns the index after them.
+    private int pairs(ArrayList<View> made, int at) {
+        int widest = 0;
+        for (View card : made) {
+            card.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED);
+            widest = Math.max(widest, card.getMeasuredWidth());
+        }
+        int columns = made.size() > 1 && 2 * widest <= paneWidth - 8 * scale ? 2 : 1;
+        for (int i = 0; i < made.size(); i += columns) {
+            View row = made.get(i);
+            if (columns > 1) {
+                LinearLayout line = line();
+                for (int c = i; c < i + columns; c++)
+                    line.addView(c < made.size() ? made.get(c) : new Space(getContext()), new LayoutParams(0, -1, 1));
+                row = line;
+            }
+            list.addView(row, at, new LayoutParams(-1, -2));
+            if (at >= 0) at++;
+        }
+        return at;
     }
 
     // A choice in the list: the rows' press rule, made on the snapshot seen at finger-down. An armed
