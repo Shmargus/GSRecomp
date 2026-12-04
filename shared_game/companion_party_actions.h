@@ -28,9 +28,13 @@ int field_item_target(gba::GbaBus& bus, unsigned word);
 // The FieldTarget modes hero `id` can take now. Party rows and their execution both use it.
 int field_targets(gba::GbaBus& bus, unsigned id);
 
-// A published Party panel row: hero ID, kind (1 Psynergy, 2 Item), display or bag slot,
-// spell ID or item word, target kind (0 display-only, 1 one hero, 2 whole party, 3 field)
-// and the FieldTarget mode it was published with.
+// Party panel row kinds (android_display.h CompanionPartyPanel). Give to Djinni Give or Trade
+// preview on Aim and confirm on Accept.
+enum PartyRowKind { RowPsynergy = 1, RowItem, RowGive, RowEquip, RowRemove, RowDjinniSet, RowDjinniGive, RowDjinni };
+
+// A published Party panel row: hero ID, kind, display or bag slot (a Djinni's ID), spell ID,
+// item word or Djinni word (ID << 2 | state: 0 standby, 1 set, 2 recovering), target kind
+// (0 display-only, 1 one hero, 2 whole party, 3 field) and the FieldTarget mode it was published with.
 struct PartyRow {
     unsigned hero = 0;
     int kind = 0, slot = 0;

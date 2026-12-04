@@ -1,6 +1,7 @@
 // The field Djinn menu gives once or gives in both directions, then rebuilds both heroes.
 #pragma once
 #include "android_display.h"
+#include "challenge_mode.h"
 #include "companion_party_djinn.h"
 #include "companion_party_status.h"
 
@@ -20,6 +21,36 @@ inline int owned_count(gba::GbaBus& bus, unsigned who) {
     int count = 0;
     for (unsigned e = 0; e < kElements; ++e) count += bus.read8(at + e);
     return count;
+}
+
+// Stock Djinn Give without a trade: only to a hero holding fewer Djinn. A Challenge file follows its
+// titles' Djinn menu give checks: TBS keeps the picks' totals within one after the move
+// (runner_ram_code.cpp), TLA lets a left-out hero hand over or take any number (tla_new_game.cpp).
+inline bool gives_one_way(gba::GbaBus& bus, unsigned from, unsigned to) {
+    const auto* rules = challenge::game;
+    if (rules && challenge::current().size) {
+        if (rules->balanced_djinn_give) {
+            unsigned ids[8];
+            int totals[8], n = 0, giver = -1, taker = -1;
+            for (unsigned id = 0; id < unsigned(rules->heroes) && n < 8; ++id) {
+                if (!challenge::joined(bus, id)) continue;
+                if (id == from) giver = n;
+                if (id == to) taker = n;
+                // As the Seal menu's count (0x080AE7FC): owned or set bits, not the count bytes.
+                const auto record = radial::record(id);
+                int total = 0;
+                for (unsigned e = 0; e < kElements; ++e)
+                    total += __builtin_popcount((bus.read32(record + save_editor::state.game->djinn_owned + e * 4) |
+                                                 bus.read32(record + save_editor::state.game->djinn_owned + 16 + e * 4)) &
+                                                0xFFFFFu);
+                ids[n] = id;
+                totals[n++] = total;
+            }
+            return challenge::djinn_give_balanced(ids, totals, n, giver, taker);
+        }
+        if (challenge::excluded(from) || challenge::excluded(to)) return true;
+    }
+    return owned_count(bus, from) > owned_count(bus, to);
 }
 
 inline std::string difference(std::string from, const std::string& to) {
@@ -57,6 +88,8 @@ inline std::string changes(gba::GbaBus& bus, const Status& before, const Status&
     return text;
 }
 
+// The moves and both rebuilds. The Party preview owner (companion_party_actions.cpp) saves both
+// records and the standby list first, holds `moving` and puts them back after a preview or a failure.
 inline bool transfer(gba::GbaBus& bus, const CompanionPartyRequest& r) {
     const auto* g = save_editor::state.game;
     if (!g || !run_sheet::state.game || r.member == r.target) return false;
@@ -66,55 +99,19 @@ inline bool transfer(gba::GbaBus& bus, const CompanionPartyRequest& r) {
     const auto recovery = recovering(bus);
     if (!holds(bus, r.member, r.offered, recovery)) return false;
     if (r.returned < 0) {
-        if (owned_count(bus, r.member) <= owned_count(bus, r.target)) return false;
+        if (!gives_one_way(bus, r.member, r.target)) return false;
     } else if (!holds(bus, r.target, r.returned, recovery)) return false;
 
-    const std::array<int, 2> owners{r.member, r.target};
-    std::array<Status, 2> before{}, after{};
-    std::array<std::array<std::uint8_t, radial::kRecordSize>, 2> originals;
-    auto* ram = bus.ewram_ptr();
-    for (unsigned i = 0; i < owners.size(); ++i) {
-        const auto record = radial::record(owners[i]);
-        read_status(bus, record, before[i]);
-        std::copy_n(ram + (record - 0x02000000u), originals[i].size(), originals[i].begin());
-    }
-    auto* list = ram + (kStandbyList - 0x02000000u);
-    const std::vector<std::uint8_t> old_list(list, list + 4 * (capacity + 1));
     const auto move = [&](int from, int to, int word) {
         const auto id = unsigned(word) >> 2;
         std::uint32_t result;
         return gbarecomp::guest_call(profile.transfer | 1u, from, id / kNameStride, id % kNameStride, to, &result) &&
                result == 0;
     };
-    moving = true;
     bool ok = move(r.member, r.target, r.offered) &&
               (r.returned < 0 || move(r.target, r.member, r.returned));
-    for (int who : owners)
+    for (int who : {r.member, r.target})
         ok = ok && gbarecomp::guest_call(g->items->stats_pc | 1u, who, 0, 0, 0, nullptr);
-    if (ok)
-        for (unsigned i = 0; i < owners.size(); ++i) read_status(bus, radial::record(owners[i]), after[i]);
-
-    // Confirm only the outcome the player saw, even when a second input arrives at the field poll.
-    static CompanionPartyRequest preview;
-    static decltype(before) old_status, new_status;
-    if (r.confirm) {
-        ok = ok && preview.ticket == r.ticket && preview.field == r.field && preview.member == r.member &&
-             preview.target == r.target && preview.offered == r.offered && preview.returned == r.returned &&
-             before == old_status && after == new_status;
-        preview = {};
-    }
-    if (!ok || !r.confirm) {
-        for (unsigned i = 0; i < owners.size(); ++i)
-            std::copy(originals[i].begin(), originals[i].end(), ram + (radial::record(owners[i]) - 0x02000000u));
-        std::copy(old_list.begin(), old_list.end(), list);
-    }
-    moving = false;
-    if (ok && !r.confirm) {
-        preview = r;
-        old_status = before;
-        new_status = after;
-        android_set_djinn_preview(r.field, r.ticket, {changes(bus, before[0], after[0]), changes(bus, before[1], after[1])});
-    }
     return ok;
 }
 } // namespace gsr::companion_party::djinn

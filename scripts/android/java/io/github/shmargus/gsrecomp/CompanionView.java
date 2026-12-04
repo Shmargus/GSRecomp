@@ -28,7 +28,7 @@ final class CompanionView extends LinearLayout {
     private final CompanionMapPanel.Viewport viewport;
     private CompanionPartyView party;
     // The Party tab shows the panel; the old view only while a shop, Inn or Sanctum offers rows, a shop has a
-    // hero's bag open (Sell or Repair), or after the panel's Equipment or Djinn button, until Party is chosen again.
+    // hero's bag open (Sell or Repair), or after the panel's Change order button, until Party is chosen again.
     private CompanionPartyPanel partyPanel;
     private final CompanionPartyPanel.Choice partyChoice;
     private int partyHero = -1, partyPage;
@@ -98,7 +98,7 @@ final class CompanionView extends LinearLayout {
         addView(mapPanel, -1, -1);
         battle = new CompanionBattlePanel(c, skin, showTabs);
         addView(battle, -1, -1);
-        // A hero chosen in the old view (Djinn, shops) is the panel's hero on return.
+        // A hero chosen in the old view (Change order, shops) is the panel's hero on return.
         party = new CompanionPartyView(c, skin, id -> {
             selectMember.accept(id);
             if (partyPanel == null || id < 0 || id == partyHero) return;
@@ -111,10 +111,9 @@ final class CompanionView extends LinearLayout {
             partyHero = hero;
             partyPage = page;
             partyChoice.chose(hero, page);
-        }, kind -> {
+        }, () -> {
             partyOld = true;
-            if (kind == CompanionPartyPanel.EQUIPMENT) party.openEquipment();
-            else party.openMember(partyHero);
+            party.openMember(partyHero);
             tab(shown);
         });
         partyPanel.choose(partyHero, partyPage);
@@ -162,9 +161,11 @@ final class CompanionView extends LinearLayout {
     static int mapSnapshot;
     static void requestMap(int location, int route) { request(SURFACE_MAP, mapSnapshot, route, location); }
     static void requestMap(int snapshot, int location, int route) { request(SURFACE_MAP, snapshot, route, location); }
-    // Use a Party panel row on a hero ID, CompanionPartyPanel.State.TARGET_PARTY or TARGET_FIELD.
-    static final int PARTY_USE = 2;
+    // Use a Party panel row on a hero ID, CompanionPartyPanel.State.TARGET_PARTY or TARGET_FIELD. Give,
+    // Equip, Remove and Djinn rows first preview (Aim), then confirm (Use) the same row, target and extra.
+    static final int PARTY_AIM = 1, PARTY_USE = 2;
     static void requestParty(int snapshot, int row, int target) { request(SURFACE_PARTY, snapshot, PARTY_USE, row | target << 12); }
+    static void requestPartyAction(int snapshot, int action, int value) { request(SURFACE_PARTY, snapshot, action, value); }
 
     void partyPanel(CompanionPartyPanel.State state) {
         if (partyPanel != null) partyPanel.show(state);
@@ -199,8 +200,8 @@ final class CompanionView extends LinearLayout {
         if (partyPanel != null && art != null) partyPanel.art(art);
     }
 
-    void setDjinnPreview(int field, int ticket, String[] changes) {
-        if (party != null) party.setDjinnPreview(field, ticket, changes);
+    void partyPreview(int snapshot, int value, boolean refused, String[] lines) {
+        if (partyPanel != null) partyPanel.preview(snapshot, value, refused, lines);
     }
 
     void party(CompanionPartyView.Member[] members, int selectedId, int field, int[] shortcutWords, String[] shortcutNames, CompanionPartyView.ShopOffer offer) {

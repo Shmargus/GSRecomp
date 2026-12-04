@@ -8990,6 +8990,7 @@ int main(int argc, char** argv) {
             0x02000028u, 0x02000040u, 0x02000438u, 0x02000500u, 0x14Cu, 0x38u, 0x14u,
             kGoldenSunActorContextPtr, gs::ram(0x03001E74u), kChallengeHeroes, 4,
             0u, false, 0x34u,  // max HP at +0x34 in hero records
+            true,              // Djinn gifts keep the picks' totals within one
         };
         gsr::challenge::install(challenge);
     }

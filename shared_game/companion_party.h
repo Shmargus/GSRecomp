@@ -9,6 +9,7 @@
 #include "companion_party_status.h"
 #include "companion_party_give.h"
 #include "companion_party_djinn.h"
+#include "companion_party_transfer.h"
 #include "djinn_tracker.h"
 #include "party_window_fade.h"
 #include "radial_psynergy.h"
@@ -129,7 +130,9 @@ inline std::string item_label(gba::GbaBus& bus, std::uint16_t word, bool show_co
     return label;
 }
 
-inline std::string compare_equipment(gba::GbaBus& bus, const give::Bag& bag, const give::Item& item) {
+// needs_room: the piece must enter this bag (a purchase or a Give); its own holder needs no space.
+inline std::string compare_equipment(gba::GbaBus& bus, const give::Bag& bag, const give::Item& item,
+                                     bool needs_room = true) {
     const int slot = give::replacement_slot(bag, item);
     const give::Item worn = slot < 0 ? give::Item{} : bag.slots[slot];
     std::string label = slot < 0 ? gbarecomp::ui_text("(none)") : item_label(bus, worn.word, false);
@@ -140,7 +143,7 @@ inline std::string compare_equipment(gba::GbaBus& bus, const give::Bag& bag, con
     if (!give::can_wear(bag, item)) label += std::string(" · ") + gbarecomp::ui_text("Cannot equip");
     else if (slot >= 0 && !worn.movable()) label += std::string(" · ") + gbarecomp::ui_text("Locked");
     else label += tracker_text::format(" → %d (%+d)", offered, offered - current);
-    if (give::capacity(bag, item) < 1) label += std::string(" · ") + gbarecomp::ui_text("Bag full");
+    if (needs_room && give::capacity(bag, item) < 1) label += std::string(" · ") + gbarecomp::ui_text("Bag full");
     return label;
 }
 
@@ -225,17 +228,28 @@ inline void party_panel(gba::GbaBus& bus, const Party& party, CompanionPartyPane
         panel.heroes.insert(panel.heroes.end(), {int(member.id), int(i >= 4), member.level, member.stats[0],
                                                  member.stats[1], member.stats[2], member.stats[3]});
         panel.heroes.insert(panel.heroes.end(), member.conditions.begin(), member.conditions.end());
-        const auto add = [&](PartyRow row, int icon, int cost, int count, int flags, std::string label, std::string line) {
+        // Psynergy and Item rows take their target from the FieldTarget mode; the other kinds bring
+        // their own masks, a second mask, their notes and one choice word per hero.
+        const auto add = [&](PartyRow row, int icon, int cost, int count, int flags, std::string label, std::string line,
+                             int mask = 0, int second = 0, int note = -1, const std::array<int, 8>& choices = {}) {
             const int effect = row.effect;
-            row.target = !effect ? 0 : effect == UseInField ? 3 : effect == HealParty ? 2 : 1;
-            const int group = effect == ReviveTarget ? 1 : effect == PoisonTarget ? 2 : effect == HealTarget ? 3 :
-                              effect == HealParty ? 4 : effect == PpTarget ? 5 : effect == AnyAlly ? 6 : 0;
-            const int mask = row.target == 1 || row.target == 2 ? takes(effect) : 0;
-            int state = 0;
-            if (row.target && !party.field) state = 3;
-            else if (row.target && cost > member.stats[2]) state = 1;
-            else if (row.target && row.target != 3 && !mask) state = 2;
-            panel.rows.insert(panel.rows.end(), {int(i), row.kind, icon, cost, count, flags, row.target, group, state, mask});
+            int group = 0, state = 0;
+            if (row.kind <= RowItem) {
+                row.target = !effect ? 0 : effect == UseInField ? 3 : effect == HealParty ? 2 : 1;
+                group = effect == ReviveTarget ? 1 : effect == PoisonTarget ? 2 : effect == HealTarget ? 3 :
+                        effect == HealParty ? 4 : effect == PpTarget ? 5 : effect == AnyAlly ? 6 : 0;
+                mask = row.target == 1 || row.target == 2 ? takes(effect) : 0;
+                if (row.target && !party.field) state = 3;
+                else if (row.target && cost > member.stats[2]) state = 1;
+                else if (row.target && row.target != 3 && !mask) state = 2;
+            } else if (row.kind == RowDjinni) {
+                state = flags & 16 ? 2 : 0;
+            } else {
+                state = !party.field ? 3 : (mask | second) ? 0 : 2;
+            }
+            panel.rows.insert(panel.rows.end(), {int(i), row.kind, icon, cost, count, flags, row.target, group, state,
+                                                 mask, second, note, row.slot});
+            panel.rows.insert(panel.rows.end(), choices.begin(), choices.end());
             panel.labels.push_back(std::move(label));
             panel.descriptions.push_back(std::move(line));
             ids.push_back(row);
@@ -262,9 +276,86 @@ inline void party_panel(gba::GbaBus& bus, const Party& party, CompanionPartyPane
                 if (random_weapons::line_text(*equipment, equipment->description_text + item, line)) line = tracker_text::utf8(line);
                 else line = recovery_description(bus, equipment->description_text, item);
             }
-            const int flags = (word & random_weapons::kEquipped ? 1 : 0) | (word & 0x400 ? 2 : 0);
-            add({member.id, 2, int(slot), word, 0, member.field_items[slot] >> 16}, icon, -1,
-                int(random_weapons::item_count(word)), flags, item_name(item), std::move(line));
+            const auto& held = member.bag.slots[slot];
+            const bool recent = int(i * random_weapons::kItemSlots + slot) == party.recent_slot;
+            const int flags = (word & random_weapons::kEquipped ? 1 : 0) | (word & 0x400 ? 2 : 0) | (recent ? 4 : 0);
+            const int count = int(random_weapons::item_count(word));
+            const auto row = [&](int kind) { return PartyRow{member.id, kind, int(slot), word, 1, 0}; };
+            add({member.id, RowItem, int(slot), word, 0, member.field_items[slot] >> 16}, icon, -1, count, flags,
+                item_name(item), line);
+            // Give: the recipients stock Give takes it to, the quantity or exchange each allows, and those it
+            // refuses with its own message (a saturated stack, a full bag with nothing to exchange).
+            if (held.movable()) {
+                int mask = 0, refused = 0;
+                std::array<int, 8> choices{};
+                for (unsigned j = 0; j < party.count; ++j) {
+                    const auto& to = party.members[j];
+                    if (j == i) continue;
+                    const auto options = give::options(member.bag, slot, to.bag);
+                    if (options.quantity || options.swaps) {
+                        mask |= 1 << to.id;
+                        choices[j] = options.quantity | (options.swaps << 5);
+                    } else if (radial_psynergy::game->give.refused_text) refused |= 1 << to.id;
+                }
+                add(row(RowGive), icon, -1, count, flags, item_name(item), line, mask, refused, -1, choices);
+            }
+            // Equip on its owner (the stock Equip rule), or on another hero as Give of one then Equip.
+            // Each hero's note compares the piece with what that hero wears. A worn piece goes to another
+            // hero this way too (stock Give asks to equip it); its owner has Remove.
+            if (held.wearers && held.movable()) {
+                int mask = !held.equipped() && give::gear_choice(member.bag, slot).action == give::GearChoice::Equip ?
+                           1 << member.id : 0;
+                const int note = int(panel.notes.size());
+                std::array<int, 8> choices{};
+                for (unsigned j = 0; j < party.count; ++j) {
+                    const auto& to = party.members[j];
+                    auto compared = compare_equipment(bus, to.bag, held, j != i);
+                    if (held.flags & 2) compared += std::string("\n") + gbarecomp::ui_text("Locks when equipped");
+                    panel.notes.push_back(std::move(compared));
+                    if (j == i) continue;
+                    // A full bag takes it in exchange for one of its items, as Give does.
+                    const auto options = give::options(member.bag, slot, to.bag);
+                    if (!options.equip || (options.quantity < 1 && !options.swaps)) continue;
+                    mask |= 1 << to.id;
+                    if (!options.quantity) choices[j] = options.swaps << 5;
+                }
+                add(row(RowEquip), icon, -1, count, flags, item_name(item), line, mask, 0, note, choices);
+            }
+            if (held.equipped()) {
+                const bool removable = give::gear_choice(member.bag, slot).action == give::GearChoice::Remove;
+                add(row(RowRemove), icon, -1, count, flags, item_name(item), line, removable ? 1 << member.id : 0);
+            }
+        }
+        // Each Djinni, then for one not recovering: Set or Standby on its hero, and Give or Trade.
+        // Give goes one way only to a hero holding fewer Djinn (stock rule); a trade takes one of the
+        // other hero's Djinn that is not recovering.
+        if (!save_editor::state.game) continue;
+        const auto trades = [&](const Member& hero) {
+            for (const auto& group : hero.djinn)
+                if (group.owned & ~group.recovering) return true;
+            return false;
+        };
+        for (unsigned e = 0; e < member.djinn.size(); ++e) {
+            const auto& group = member.djinn[e];
+            for (auto bits = group.owned; bits; bits &= bits - 1) {
+                const unsigned index = std::countr_zero(bits);
+                const unsigned id = e * djinn::kNameStride + index, bit = 1u << index;
+                const bool recovering = group.recovering & bit, set = group.set & bit;
+                const unsigned word = (id << 2) | (recovering ? 2 : set ? 1 : 0);
+                const auto& name = ability_name(bus, 300 + id);
+                const int flags = (set ? 8 : 0) | (recovering ? 16 : 0);
+                add({member.id, RowDjinni, int(id), word, 0, 0}, int(e), -1, 0, flags, name, "");
+                if (recovering) continue;
+                add({member.id, RowDjinniSet, int(id), word, 1, 0}, int(e), -1, 0, flags, name, "", 1 << member.id);
+                int mask = 0, one_way = 0;
+                for (unsigned j = 0; j < party.count; ++j) {
+                    const auto& to = party.members[j];
+                    if (j == i) continue;
+                    if (djinn::gives_one_way(bus, member.id, to.id)) one_way |= 1 << to.id;
+                    if (trades(to)) mask |= 1 << to.id;
+                }
+                add({member.id, RowDjinniGive, int(id), word, 1, 0}, int(e), -1, 0, flags, name, "", mask | one_way, one_way);
+            }
         }
     }
 }

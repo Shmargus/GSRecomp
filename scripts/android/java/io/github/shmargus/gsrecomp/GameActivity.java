@@ -274,16 +274,16 @@ public class GameActivity extends CompanionActivity {
     }
 
     public void setPartyPanel(int snapshot, int field, String[] names, int[] heroes, String[] labels,
-                              String[] descriptions, int[] rows) {
+                              String[] descriptions, int[] rows, String[] notes) {
         runOnUiThread(() -> {
-            partyPanel = new CompanionPartyPanel.State(snapshot, field, names, heroes, labels, descriptions, rows);
+            partyPanel = new CompanionPartyPanel.State(snapshot, field, names, heroes, labels, descriptions, rows, notes);
             if (companionView != null) companionView.partyPanel(partyPanel);
         });
     }
 
-    public void setDjinnPreview(int field, int ticket, String[] changes) {
+    public void setPartyPreview(int snapshot, int value, boolean refused, String[] lines) {
         runOnUiThread(() -> {
-            if (companionView != null) companionView.setDjinnPreview(field, ticket, changes);
+            if (companionView != null) companionView.partyPreview(snapshot, value, refused, lines);
         });
     }
 

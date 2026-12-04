@@ -109,6 +109,9 @@ struct Game {
     struct {
         std::uint32_t equip, rebuild_abilities;
         bool class_items; // Age rebuilds class before stats and supports additional equipment types.
+        // Stock Give's refusal, "Can't trade it!", then "Can't hold more!" on the next line.
+        // Zero where the text table is not the measured English one.
+        unsigned refused_text;
     } give{};
     struct {
         std::uint32_t set, transfer, list_count; // field Djinn routines and standby list length word

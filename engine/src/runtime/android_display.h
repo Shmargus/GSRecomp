@@ -81,22 +81,31 @@ bool android_set_party(int field, const CompanionShopInventory& inventory, const
                        const std::vector<std::string>& status, const std::vector<std::string>& djinn_names,
                        const std::vector<int>& shortcut_words, const std::vector<std::string>& shortcut_names,
                        const std::vector<std::string>& recovery_text, const CompanionShopOffer& offer);
-void android_set_djinn_preview(int field, int ticket, const std::vector<std::string>& changes);
-// The Party panel: one hero block per joined member and one row per learned Psynergy and bag
-// item, front then reserve. Requests name `snapshot`; `field` is zero while the field is closed.
+// The Party panel: one hero block per joined member and one row per learned Psynergy, bag item,
+// item action and Djinni, front then reserve. Requests name `snapshot`; `field` is zero while the
+// field is closed.
 // heroes, 15 words each: id, reserve, level, HP, max HP, PP, max PP, 8 condition icons (-1 after).
-// rows, 10 words each: hero index into names, kind (1 Psynergy, 2 Item), icon key (-1 none),
-// PP cost (-1 none), item count, flags (1 equipped, 2 broken), target (0 display-only, 1 one
-// hero, 2 whole party, 3 field), group (0 none, 1 Revive, 2 Cure poison, 3 HP one ally,
-// 4 HP party, 5 PP, 6 other ally), state (0 usable, 1 too little PP, 2 nobody it can take,
-// 3 field closed) and the bitmask of hero IDs it can take now (whole party: those it affects).
-// labels and descriptions hold each row's name and the game's line ("" when none).
+// rows, 21 words each: hero index into names, kind (1 Psynergy, 2 Item, 3 Give, 4 Equip, 5 Remove,
+// 6 Djinni Set or Standby, 7 Djinni Give or Trade, 8 Djinni), icon key (-1 none; a Djinni's
+// element), PP cost (-1 none), item count, flags (1 equipped, 2 broken, 4 newly found, 8 Djinni
+// set, 16 Djinni recovering), target (0 display-only, 1 one hero, 2 whole party, 3 field), group
+// (0 none, 1 Revive, 2 Cure poison, 3 HP one ally, 4 HP party, 5 PP, 6 other ally), state (0
+// usable, 1 too little PP, 2 nobody it can take, 3 field closed), the bitmask of hero IDs it can
+// take now (whole party: those it affects), a second mask of hero IDs (Give: those the game
+// refuses with its reason; Djinni Give or Trade: those that take it without a trade), the first
+// of its notes (-1 none; one per hero in `names` order), its bag slot or Djinni ID (a display or
+// spell slot for Psynergy), then one word per hero in `names` order (Give: the largest quantity |
+// the recipient's exchangeable bag slots << 5). A bag item's or Djinni's actions are the rows of
+// the same hero and slot. labels and descriptions hold each row's name and the game's line ("" when none).
 struct CompanionPartyPanel {
     int snapshot = 0, field = 0;
-    std::vector<std::string> names, labels, descriptions;
+    std::vector<std::string> names, labels, descriptions, notes;
     std::vector<int> heroes, rows;
 };
 bool android_set_party_panel(const CompanionPartyPanel& panel);
+// The outcome of a Party Aim, for the snapshot and request value it answers: the game's refusal
+// (refused, one line) or one card per hero the action changes (its name, then the changes).
+void android_set_party_preview(int snapshot, int value, bool refused, const std::vector<std::string>& lines);
 // One Map snapshot: the area and its chart, the party marker, the pins and the header.
 // The header offers destination pickers or ends guidance. A picker sends Back followed by its rows.
 struct CompanionMapSnapshot {
@@ -147,15 +156,16 @@ struct CompanionPartyRequest {
     int djinni = -1;
     bool set_djinni = false;
     // Transfers carry each selected (id << 2 | state) word. -1 means a one-way gift.
-    int offered = -1, returned = -1, ticket = 0;
-    bool confirm = false;
+    int offered = -1, returned = -1;
 };
 // A touch on a companion surface, made on the snapshot `opening` names (zero is none).
 // Battle: a battle opening (companion_battle_opening.h), an action below and its value.
 // Map: the Map snapshot sent with android_set_map, the route as action (zero returns
 // to the party) and the published location as value.
-// Party: the Party panel snapshot, Accept, and row | target << 12 as value (target is a
-// hero ID, 8 for the whole party or 9 for the field).
+// Party: the Party panel snapshot, Accept, and row | target << 12 | extra << 16 as value (target
+// is a hero ID, 8 for the whole party or 9 for the field). Give, Equip, Remove and Djinn rows take
+// Aim first, which previews; Accept then confirms the same value. extra: Give quantity | (bag slot
+// + 1) << 5 for an exchange; a Djinni trade's returned Djinni ID + 1.
 struct CompanionRequest {
     enum Surface { Battle, Map, Party, Surfaces };
     enum {

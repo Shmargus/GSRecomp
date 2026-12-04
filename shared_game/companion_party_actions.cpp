@@ -1,6 +1,7 @@
 #include "companion_party_actions.h"
 #include "companion_party_give.h"
 #include "companion_party_transfer.h"
+#include "companion_party_status.h"
 #include "android_display.h"
 #include "challenge_mode.h"
 #include "party_window_fade.h"
@@ -237,12 +238,99 @@ bool apply_action(gba::GbaBus& bus, const CompanionPartyRequest& request) {
     return applied;
 }
 
+// The live word of Djinni `id` held by `who`, or -1.
+int djinni_word(gba::GbaBus& bus, unsigned who, unsigned id) {
+    const auto* g = save_editor::state.game;
+    const unsigned element = id / djinn::kNameStride, index = id % djinn::kNameStride;
+    if (!g || who >= radial::kCasters || element >= djinn::kElements || index >= g->djinn_per_element) return -1;
+    const auto live = djinn::read(bus, radial::record(who), element, djinn::recovering(bus));
+    const auto bit = 1u << index;
+    if (!(live.owned & bit)) return -1;
+    return int(id << 2) | (live.recovering & bit ? 2 : live.set & bit ? 1 : 0);
+}
+
+// An item, Equip, Remove or Djinn row as the request the existing paths take. They re-check the
+// live bags, gear and Djinn; a quantity or exchange the live bags no longer allow is refused there.
+bool action_row(gba::GbaBus& bus, const PartyRow& row, unsigned target, unsigned extra,
+                CompanionPartyRequest& request) {
+    const unsigned hero = row.hero;
+    if (target >= radial::kCasters || hero >= radial::kCasters) return false;
+    const bool own = target == hero;
+    request.member = int(hero);
+    request.target = int(target);
+    switch (row.kind) {
+    case RowGive: {
+        if (own) return false;
+        const auto from = give::read_bag(bus, hero), to = give::read_bag(bus, target);
+        const int swap = int((extra >> 5) & 15) - 1;
+        if (row.slot < 0 || row.slot >= int(give::kItemSlots) || from.slots[row.slot].word != row.id) return false;
+        request.item_slot = row.slot;
+        request.item_word = int(row.id);
+        request.swap_slot = swap;
+        if (swap >= 0) {
+            request.quantity = from.slots[row.slot].count();
+            request.swap_word = to.slots[swap].word;
+        } else request.quantity = std::max(1u, extra & 31);
+        return true;
+    }
+    case RowEquip:
+    case RowRemove: {
+        const auto bag = give::read_bag(bus, hero);
+        if (row.slot < 0 || row.slot >= int(give::kItemSlots) || bag.slots[row.slot].word != row.id) return false;
+        request.item_slot = row.slot;
+        request.item_word = int(row.id);
+        if (own) {
+            const auto choice = give::gear_choice(bag, row.slot);
+            if (choice.action != (row.kind == RowEquip ? give::GearChoice::Equip : give::GearChoice::Remove)) return false;
+            request.target = CompanionPartyRequest::OwnGear;
+            request.swap_slot = choice.replacement;
+            request.swap_word = choice.replacement < 0 ? 0 : bag.slots[choice.replacement].word;
+            return true;
+        }
+        if (row.kind == RowRemove) return false;
+        // Equip on another hero is Give of one, or an exchange into a full bag, with the stock Equip after it.
+        const auto to = give::read_bag(bus, target);
+        const int old = give::replacement_slot(to, bag.slots[row.slot]);
+        const int swap = int((extra >> 5) & 15) - 1;
+        request.swap_slot = swap;
+        if (swap >= 0) request.swap_word = to.slots[swap].word;
+        request.quantity = swap >= 0 ? bag.slots[row.slot].count() : 1;
+        request.equip = true;
+        request.worn_item = old < 0 ? 0 : to.slots[old].word & 0x5FF;
+        return true;
+    }
+    case RowDjinniSet:
+        if (!own || djinni_word(bus, hero, row.slot) != int(row.id)) return false;
+        request.djinni = row.slot;
+        request.set_djinni = (row.id & 3) == 0;
+        return true;
+    case RowDjinniGive:
+        if (own) return false;
+        request.offered = int(row.id);
+        if (extra) {
+            request.returned = djinni_word(bus, target, extra - 1);
+            if (request.returned < 0) return false;
+        }
+        return true;
+    }
+    return false;
+}
+
 // A Party panel row and its target, checked against the live party. The existing
 // cast and apply_action paths then re-check the hero, slot word, knows and PP.
-bool party_row(gba::GbaBus& bus, const CompanionRequest& asked, CompanionPartyRequest& request) {
-    const unsigned index = asked.value & 0xFFF, target = unsigned(asked.value) >> 12;
-    if (asked.action != CompanionRequest::Accept || index >= published_rows.size()) return false;
+bool party_row(gba::GbaBus& bus, const CompanionRequest& asked, CompanionPartyRequest& request, PartyRow& chosen) {
+    const unsigned index = asked.value & 0xFFF, target = (unsigned(asked.value) >> 12) & 15;
+    const unsigned extra = (unsigned(asked.value) >> 16) & 0x7FFF;
+    if (index >= published_rows.size()) return false;
     const auto& row = published_rows[index];
+    chosen = row;
+    if (row.kind >= RowGive && row.kind <= RowDjinniGive) {
+        if (asked.action != CompanionRequest::Aim && asked.action != CompanionRequest::Accept) return false;
+        request = {};
+        request.field = static_cast<int>(session);
+        return action_row(bus, row, target, extra, request);
+    }
+    if (asked.action != CompanionRequest::Accept || extra) return false;
     if ((row.target == 1 && target >= radial::kCasters) ||
         (row.target == 2 && target != CompanionPartyRequest::WholeParty) ||
         (row.target == 3 && target != CompanionPartyRequest::Field) || row.target < 1 || row.target > 3) return false;
@@ -270,6 +358,93 @@ bool party_row(gba::GbaBus& bus, const CompanionRequest& asked, CompanionPartyRe
         request.item_slot = row.slot;
         request.item_word = static_cast<int>(row.id);
     }
+    return true;
+}
+
+// The one preview owner for Give, Equip, Remove and Djinn. Aim runs the real action on the live
+// records, reads Status before and after and always puts the records and standby list back.
+// Accept runs it again and keeps it only when the bytes before and after are the preview's.
+struct Preview {
+    int snapshot = 0, value = 0;
+    std::vector<std::uint8_t> before, after;
+};
+Preview last_preview;
+
+std::vector<std::uint8_t> save(gba::GbaBus& bus, const std::vector<unsigned>& heroes) {
+    auto* ram = bus.ewram_ptr();
+    const auto end = radial::game->djinn.list_count + 4; // the list and its count word
+    std::vector<std::uint8_t> bytes(ram + (djinn::kStandbyList - 0x02000000u), ram + (end - 0x02000000u));
+    for (const auto who : heroes) {
+        const auto* record = ram + (radial::record(who) - 0x02000000u);
+        bytes.insert(bytes.end(), record, record + radial::kRecordSize);
+    }
+    return bytes;
+}
+
+void restore(gba::GbaBus& bus, const std::vector<unsigned>& heroes, const std::vector<std::uint8_t>& bytes) {
+    auto* ram = bus.ewram_ptr();
+    const auto list = radial::game->djinn.list_count + 4 - djinn::kStandbyList;
+    std::copy_n(bytes.begin(), list, ram + (djinn::kStandbyList - 0x02000000u));
+    for (std::size_t i = 0; i < heroes.size(); ++i)
+        std::copy_n(bytes.begin() + list + i * radial::kRecordSize, radial::kRecordSize,
+                    ram + (radial::record(heroes[i]) - 0x02000000u));
+}
+
+// The stock Give message for a recipient the item cannot go to, or "".
+std::string give_refusal(gba::GbaBus& bus, const CompanionPartyRequest& request) {
+    const unsigned text = radial::game->give.refused_text;
+    const auto from = give::read_bag(bus, request.member), to = give::read_bag(bus, request.target);
+    const auto& item = from.slots[request.item_slot];
+    const auto choices = give::options(from, request.item_slot, to);
+    if (!text || !item.movable() || choices.quantity || choices.swaps) return {};
+    // A saturated stack: the add fails ("Can't hold more!"); a full bag with nothing to exchange.
+    return command_name(bus, give::capacity(to, item) == 0 ? text + 1 : text);
+}
+
+bool preview_action(gba::GbaBus& bus, const CompanionRequest& asked, const CompanionPartyRequest& request,
+                    const PartyRow& row) {
+    const bool confirm = asked.action == CompanionRequest::Accept;
+    const unsigned member = request.member, other = (unsigned(asked.value) >> 12) & 15;
+    std::vector<unsigned> heroes{member};
+    if (other != member) heroes.push_back(other);
+    if (!confirm && row.kind == RowGive && !request.equip) {
+        if (auto reason = give_refusal(bus, request); !reason.empty()) {
+            last_preview = {};
+            android_set_party_preview(asked.opening, asked.value, true, {std::move(reason)});
+            return false;
+        }
+    }
+    const auto start = save(bus, heroes);
+    if (confirm && (last_preview.snapshot != asked.opening || last_preview.value != asked.value ||
+                    start != last_preview.before)) {
+        last_preview = {};
+        return false;
+    }
+    std::vector<Status> before(heroes.size()), after(heroes.size());
+    for (std::size_t i = 0; i < heroes.size(); ++i) read_status(bus, radial::record(heroes[i]), before[i]);
+    // A VBlank inside a guest rebuild must not publish the half-done change (E3).
+    djinn::moving = true;
+    bool ok = apply_action(bus, request);
+    const auto end = save(bus, heroes);
+    if (ok) for (std::size_t i = 0; i < heroes.size(); ++i) read_status(bus, radial::record(heroes[i]), after[i]);
+    if (confirm) ok = ok && end == last_preview.after;
+    if (!confirm || !ok) restore(bus, heroes, start);
+    djinn::moving = false;
+    if (confirm) {
+        last_preview = {};
+        return ok;
+    }
+    if (!ok) {
+        last_preview = {};
+        android_set_party_preview(asked.opening, asked.value, true, {});
+        return false;
+    }
+    last_preview = {asked.opening, asked.value, start, end};
+    std::vector<std::string> cards;
+    for (std::size_t i = 0; i < heroes.size(); ++i)
+        cards.push_back(run_sheet::hero_name(bus, *run_sheet::state.game, heroes[i]) + "\n" +
+                        djinn::changes(bus, before[i], after[i]));
+    android_set_party_preview(asked.opening, asked.value, false, cards);
     return true;
 }
 } // namespace
@@ -364,11 +539,14 @@ FieldPoll poll_field(gba::GbaBus& bus, std::uint32_t field, bool available) {
     }
     poll_frame = runtime_current_frame();
     CompanionPartyRequest request;
+    PartyRow row;
     // A Party tap made on a replaced snapshot, or on rows read before a load, does nothing.
     // The old request waits a poll.
-    if (const auto asked = android_take_request(CompanionRequest::Party);
-        asked.opening && asked.opening == published_snapshot && published_epoch == g_runtime_state_epoch) {
-        if (!party_row(bus, asked, request)) {
+    const auto asked = android_take_request(CompanionRequest::Party);
+    const bool panel = asked.opening && asked.opening == published_snapshot &&
+                       published_epoch == g_runtime_state_epoch;
+    if (panel) {
+        if (!party_row(bus, asked, request, row)) {
             radial::guest(radial::game->sound, 0x72);
             return {0, true};
         }
@@ -387,9 +565,10 @@ FieldPoll poll_field(gba::GbaBus& bus, std::uint32_t field, bool available) {
         radial::guest(radial::game->sound, 0x72);
         return {0, true};
     }
-    const bool applied = apply_action(bus, request);
-    if (request.offered >= 0 && !request.confirm) {
-        if (!applied) android_set_djinn_preview(request.field, request.ticket, {});
+    const bool previewed = panel && row.kind >= RowGive && row.kind <= RowDjinniGive;
+    const bool applied = previewed ? preview_action(bus, asked, request, row) : apply_action(bus, request);
+    if (previewed && asked.action == CompanionRequest::Aim) {
+        if (!applied) radial::guest(radial::game->sound, 0x72);
         return {0, true};
     }
     unsigned success_sound = (request.item_slot >= 0 || request.offered >= 0) ? 0x7E : 0xAD;

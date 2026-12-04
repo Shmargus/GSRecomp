@@ -47,8 +47,8 @@ final class CompanionPartyView extends CompanionScrollView {
         final int id;
         final int fieldTargets;
         final boolean down;
-        final int[] fieldItems, shortcuts, giveOptions, gear, ratings, shopCosts, djinn;
-        final String[] bag, djinnNames, recoveryText;
+        final int[] fieldItems, shortcuts, shopCosts, djinn; // djinn: its words, for the record length
+        final String[] bag, recoveryText;
         final String name, hp, pp, psynergy, status;
 
         Member(String name, int[] records, int at, int index, String[] bags, String psynergy, String status,
@@ -56,13 +56,9 @@ final class CompanionPartyView extends CompanionScrollView {
             recoveryText = descriptions.split("\n", -1);
             this.fieldItems = Arrays.copyOfRange(records, at + ITEMS_OFFSET, at + SPELLS_OFFSET);
             this.shortcuts = Arrays.copyOfRange(records, at + SPELLS_OFFSET, at + GIVE_OFFSET);
-            giveOptions = Arrays.copyOfRange(records, at + GIVE_OFFSET, at + GEAR_OFFSET);
-            gear = Arrays.copyOfRange(records, at + GEAR_OFFSET, at + RATINGS_OFFSET);
-            ratings = Arrays.copyOfRange(records, at + RATINGS_OFFSET, at + SHOP_COSTS_OFFSET);
             shopCosts = Arrays.copyOfRange(records, at + SHOP_COSTS_OFFSET, at + SHOP_COSTS_OFFSET + INVENTORY_SLOTS);
             int count = records[at + FIXED_WORDS - 1];
             djinn = Arrays.copyOfRange(records, at + FIXED_WORDS, at + FIXED_WORDS + count);
-            djinnNames = Arrays.copyOfRange(names, firstDjinn, firstDjinn + count);
             this.name = name;
             id = records[at];
             int currentHp = records[at + 1], maxHp = records[at + 2];
@@ -79,24 +75,6 @@ final class CompanionPartyView extends CompanionScrollView {
             return fieldItems[slot] & 0xFFFF;
         }
 
-        int giveOptions(int slot, int recipient) {
-            return giveOptions[slot * RECIPIENTS + recipient] & ((1 << 21) - 1);
-        }
-
-        int wornSlot(int slot, int recipient) {
-            return (giveOptions[slot * RECIPIENTS + recipient] >>> 21) - 1;
-        }
-
-        boolean looseGear(int slot) {
-            return ratings[slot] != 0 && (itemWord(slot) & 0x200) == 0;
-        }
-
-        boolean canGive(int slot) {
-            for (int id = 0; id < RECIPIENTS; id++)
-                if (giveOptions(slot, id) != 0) return true;
-            return false;
-        }
-
         boolean accepts(int target) {
             return (fieldTargets & target) != 0;
         }
@@ -104,7 +82,7 @@ final class CompanionPartyView extends CompanionScrollView {
 
     private final CompanionSkin skin;
     private final IntConsumer selectMember;
-    private final TextView empty, prompt, cancel, changeOrder, equipment, recentGear;
+    private final TextView empty, prompt, cancel, changeOrder;
     private final LinearLayout targetBar, giveChoices;
     private final LinearLayout shortcutPanel, repairs, shopChoices;
     private ShopOffer shopOffer;
@@ -113,83 +91,14 @@ final class CompanionPartyView extends CompanionScrollView {
     private String[] shortcutNames = {};
     private int shoulder = -1;
     private boolean inBattle;
-    private Member[] shownEquipmentMembers;
-    private boolean equipmentOpen;
-    private Member recentOwner;
-    private int recentSlot;
-    private Gift gift;
-    private DjinnTransfer transfer;
     private Member[] orderMembers; // Roster shown in the position picker, null when closed.
     private int orderSlot = -1;
-    private static int nextTicket;
 
-    private static final class DjinnTransfer {
-        final Member sender;
-        final int slot;
-        Member recipient;
-        int returnedSlot, ticket;
-
-        DjinnTransfer(Member sender, int slot) {
-            this.sender = sender;
-            this.slot = slot;
-        }
-
-        private boolean current(Member expected, Member[] party) {
-            if (expected == null) return true;
-            for (Member m : party)
-                if (m.id == expected.id)
-                    return Arrays.equals(m.djinn, expected.djinn) && m.status.equals(expected.status) &&
-                            m.hp.equals(expected.hp) && m.pp.equals(expected.pp) && m.psynergy.equals(expected.psynergy);
-            return false;
-        }
-
-        boolean current(Member[] party) {
-            return current(sender, party) && current(recipient, party);
-        }
-
-        void request(int field, boolean confirm) {
-            int back = returnedSlot < 0 ? -1 : recipient.djinn[returnedSlot];
-            requestDjinnTransfer(field, sender.id, recipient.id, sender.djinn[slot], back, ticket, confirm);
-        }
-    }
-
-
-    private static final class Gift {
-        final Member sender;
-        final int slot;
-        Member recipient;
-        int quantity, swap = -1;
-
-        Gift(Member sender, int slot) {
-            this.sender = sender;
-            this.slot = slot;
-        }
-
-        boolean current(Member[] members) {
-            boolean foundSender = false, foundRecipient = recipient == null;
-            for (Member member : members) {
-                if (member.id == sender.id) {
-                    foundSender = member.itemWord(slot) == sender.itemWord(slot) &&
-                            Arrays.equals(member.giveOptions, sender.giveOptions) &&
-                            member.ratings[slot] == sender.ratings[slot] && member.gear[slot] == sender.gear[slot];
-                }
-                if (recipient != null && member.id == recipient.id)
-                    foundRecipient = Arrays.equals(member.fieldItems, recipient.fieldItems);
-            }
-            return foundSender && foundRecipient;
-        }
-    }
     private static native void requestSwapPositions(int field, int member, int target, int slot, int targetSlot);
-    private static native void requestDjinnTransfer(int field, int member, int target, int offered, int returned,
-                                                    int ticket, boolean confirm);
-    private static native void requestDjinni(int field, int member, int djinni, boolean set);
     private static native void requestTownChoice(int session, int choice);
     private static native void requestBuyer(int session, int member);
     private static native void requestArtifact(int session, int item);
     private static native void requestShopItem(int session, int member, int slot, int word);
-    private static native void requestGear(int field, int member, int slot, int word, int oldSlot, int oldWord);
-    private static native void requestGive(int field, int member, int target, int slot, int word,
-                                           int quantity, int swapSlot, int swapWord, boolean equip, int wornWord);
     private Member[] members = {};
     private int selectedId = -1, field;
     // The poisoned bit of companion_party::FieldTarget, for the roster's Poisoned word.
@@ -219,18 +128,6 @@ final class CompanionPartyView extends CompanionScrollView {
         repairs = new LinearLayout(context);
         repairs.setOrientation(LinearLayout.VERTICAL);
         panel.addView(repairs);
-        recentGear = choiceButton("", () -> {
-            if (recentOwner != null) {
-                gift = new Gift(recentOwner, recentSlot);
-                equipmentOpen = true;
-                shownEquipmentMembers = null;
-                show(members, selectedId, field);
-                scrollTo(0, 0);
-            }
-        });
-        panel.addView(recentGear);
-        equipment = choiceButton(skin.equipment, this::openEquipment);
-        panel.addView(equipment);
         shortcutPanel = new LinearLayout(context);
         shortcutPanel.setOrientation(LinearLayout.VERTICAL);
         addListText(shortcutPanel, skin.psynergyShortcuts);
@@ -305,16 +202,8 @@ final class CompanionPartyView extends CompanionScrollView {
         row.setBackground(skin.frame(c, true));
         onTap(row, v -> {
             int id = (Integer) v.getTag();
-            if (transfer != null) {
-                for (Member member : members)
-                    if (member.id == id) chooseDjinnRecipient(member);
-            } else if (gift != null) {
-                for (Member member : members)
-                    if (member.id == id) chooseRecipient(member);
-            } else {
-                selectMember.accept(id);
-                if (field != 0 && selectedId == id) revealMember(id);
-            }
+            selectMember.accept(id);
+            if (field != 0 && selectedId == id) revealMember(id);
         });
         table.addView(new MemberDetails(c));
     }
@@ -322,7 +211,7 @@ final class CompanionPartyView extends CompanionScrollView {
     // Span the roster so long gear names wrap without moving HP, PP or the spells off screen.
     private final class MemberDetails extends TableRow {
         final TextView status;
-        final LinearLayout djinn, items, spells;
+        final LinearLayout items, spells;
 
         MemberDetails(Context c) {
             super(c);
@@ -341,12 +230,8 @@ final class CompanionPartyView extends CompanionScrollView {
             inventory.setOrientation(LinearLayout.VERTICAL);
             inventory.setPadding(0, inset, inset, 0);
             lists.addView(inventory, new LinearLayout.LayoutParams(0, -2, 3));
-            djinn = new LinearLayout(c);
-            djinn.setOrientation(LinearLayout.VERTICAL);
-            inventory.addView(djinn);
             items = new LinearLayout(c);
             items.setOrientation(LinearLayout.VERTICAL);
-            items.setPadding(0, inset, 0, 0);
             inventory.addView(items);
             spells = new LinearLayout(c);
             spells.setOrientation(LinearLayout.VERTICAL);
@@ -356,19 +241,14 @@ final class CompanionPartyView extends CompanionScrollView {
     }
 
     private void endTargeting() {
-        equipmentOpen = false;
-        shownEquipmentMembers = null;
         shoulder = -1;
         orderMembers = null;
-        transfer = null;
-        gift = null;
         show(members, selectedId, field);
     }
 
     @Override protected void onVisibilityChanged(View changed, int visibility) {
         super.onVisibilityChanged(changed, visibility);
-        if (visibility != VISIBLE && targetBar != null &&
-                (equipmentOpen || gift != null || transfer != null || orderMembers != null || shoulder >= 0)) {
+        if (visibility != VISIBLE && targetBar != null && (orderMembers != null || shoulder >= 0)) {
             endTargeting();
         }
     }
@@ -562,121 +442,16 @@ final class CompanionPartyView extends CompanionScrollView {
         }
     }
 
-    private void updateRecentGear(Member[] members) {
-        Member pickedUpBy = null;
-        int pickedUpSlot = -1;
-        for (Member member : members) {
-            for (int slot = 0; slot < member.ratings.length; slot++)
-                if ((member.ratings[slot] & (1 << 26)) != 0) {
-                    pickedUpBy = member;
-                    pickedUpSlot = slot;
-                }
-        }
-        if (pickedUpBy != null) {
-            if (recentOwner == null || pickedUpBy.id != recentOwner.id || pickedUpSlot != recentSlot ||
-                    pickedUpBy.itemWord(pickedUpSlot) != recentOwner.itemWord(recentSlot)) {
-                cancelTap();
-                if (!isShown()) scrollTo(0, 0);
-            }
-            setText(recentGear, skin.equip + " " + pickedUpBy.bag[pickedUpSlot], true);
-        }
-        recentOwner = pickedUpBy;
-        recentSlot = pickedUpSlot;
-    }
-
-    private String ratedItem(Member owner, int slot) {
-        int rating = owner.ratings[slot];
-        int attack = (short) rating, defense = (rating >>> 16) & 255;
-        String label = owner.bag[slot];
-        if (attack != 0) label += " · " + skin.attack + " " + attack;
-        if (defense != 0) label += " · " + skin.defense + " " + defense;
-        return label;
-    }
-
-    private String ratingChange(String stat, int worn, int incoming) {
-        return worn == incoming ? "" : " · " + stat + " " + worn + " → " + incoming;
-    }
-
-    private void showEquipment() {
-        shownEquipmentMembers = members;
-        giveChoices.removeAllViews();
-        cancelTap();
-        if (gift == null) {
-            setText(prompt, skin.equipment, true);
-            // Worn battle items can break during the fight. Show their condition
-            // together above the loose pieces the player can compare and equip.
-            for (Member owner : members) {
-                for (int i = 0; i < owner.bag.length; i++) {
-                    if ((owner.ratings[i] & (1 << 27)) != 0)
-                        addListText(giveChoices, owner.name + " · " + owner.bag[i]);
-                }
-            }
-            for (Member owner : members) {
-                for (int i = 0; i < owner.bag.length; i++) {
-                    if (!owner.looseGear(i)) continue;
-                    int slot = i;
-                    giveChoices.addView(choiceButton(owner.bag[i] + " · " + owner.name, () -> {
-                        gift = new Gift(owner, slot);
-                        showEquipment();
-                        scrollTo(0, 0);
-                    }));
-                }
-            }
-            if (giveChoices.getChildCount() == 0) addListText(giveChoices, skin.none);
-            return;
-        }
-        Member owner = gift.sender;
-        int slot = gift.slot;
-        String label = ratedItem(owner, slot);
-        String effect = owner.recoveryText[slot];
-        if (!effect.isEmpty()) label += "\n" + effect;
-        if ((owner.ratings[slot] & (1 << 25)) != 0) label += "\n" + skin.locksWhenEquipped;
-        setText(prompt, label, true);
-        for (Member hero : members) {
-            boolean own = hero.id == owner.id;
-            int old = owner.wornSlot(slot, hero.id);
-            boolean canEquip = own ? (owner.gear[slot] & 15) == GEAR_EQUIP :
-                    (owner.giveOptions(slot, hero.id) & 32) != 0;
-            String title = hero.name + " · " + (old < 0 ? skin.none : hero.bag[old]);
-            if (canEquip) {
-                int current = old < 0 ? 0 : hero.ratings[old], incoming = owner.ratings[slot];
-                title += "\n" + skin.equip + ratingChange(skin.attack, (short) current, (short) incoming) +
-                        ratingChange(skin.defense, (current >>> 16) & 255, (incoming >>> 16) & 255);
-            } else if (old >= 0 && (hero.gear[old] & 15) == GEAR_LOCKED) title += "\n" + skin.locked;
-            TextView button = choiceButton(title, () -> {
-                if (own) {
-                    requestGear(field, owner.id, slot, owner.itemWord(slot), old, old < 0 ? 0 : hero.itemWord(old));
-                    showWearer(hero.id);
-                } else {
-                    chooseRecipient(hero);
-                }
-            });
-            setAvailable(button, canEquip);
-            giveChoices.addView(button);
-        }
-    }
-
-    // The Party panel's Equipment button.
-    void openEquipment() {
-        equipmentOpen = true;
-        shownEquipmentMembers = null;
-        show(members, selectedId, field);
-        scrollTo(0, 0);
-    }
-
-    // The Party panel's Djinn button: the hero's details, Djinn first.
+    // The Party panel's Change order button: the hero's details, with Change order and the shortcuts.
     void openMember(int id) {
-        if (id >= 0) showWearer(id);
+        if (id < 0) return;
+        endTargeting();
+        if (selectedId != id) selectMember.accept(id);
+        revealMember(id);
     }
 
     boolean shopping() {
         return shopOffer != null && (shopOffer.rows.length != 0 || shopOffer.inventorySession != 0);
-    }
-
-    private void showWearer(int id) {
-        endTargeting();
-        if (selectedId != id) selectMember.accept(id);
-        revealMember(id);
     }
 
     private void revealMember(int id) {
@@ -690,254 +465,15 @@ final class CompanionPartyView extends CompanionScrollView {
         });
     }
 
-    private void finishGive(boolean equip) {
-        int back = gift.swap < 0 ? 0 : gift.recipient.itemWord(gift.swap);
-        int id = gift.recipient.id;
-        int worn = gift.sender.wornSlot(gift.slot, id);
-        requestGive(field, gift.sender.id, id, gift.slot, gift.sender.itemWord(gift.slot),
-                gift.quantity, gift.swap, back, equip, worn < 0 ? 0 : gift.recipient.itemWord(worn));
-        if (equipmentOpen) showWearer(id);
-        else endTargeting();
-    }
-
-    private void givePrompt(String question) {
-        String label = gift.sender.bag[gift.slot];
-        if (gift.recipient == null) label = skin.give + " " + label;
-        if (gift.recipient != null) label += " → " + gift.recipient.name;
-        skin.text(prompt, label + "   " + question, true);
-        giveChoices.removeAllViews();
-        scrollTo(0, 0);
-    }
-
-    private void chooseQuantity(int quantity) {
-        gift.quantity = quantity;
-        if (equipmentOpen) {
-            finishGive(true);
-            return;
-        }
-        if ((gift.sender.giveOptions(gift.slot, gift.recipient.id) & 32) == 0) {
-            finishGive(false);
-            return;
-        }
-        givePrompt(skin.equipItem);
-        giveChoices.addView(choiceButton(skin.yes, () -> finishGive(true)));
-        giveChoices.addView(choiceButton(skin.no, () -> finishGive(false)));
-    }
-
-    private void chooseRecipient(Member recipient) {
-        int options = gift.sender.giveOptions(gift.slot, recipient.id);
-        if (options == 0) return;
-        gift.recipient = recipient;
-        int maximum = options & 31;
-        show(members, selectedId, field);
-        if (maximum == 0) {
-            givePrompt(skin.swapFor);
-            for (int i = 0; i < recipient.bag.length; i++) {
-                if (recipient.bag[i].isEmpty()) continue;
-                int slot = i;
-                TextView button = choiceButton(recipient.bag[i], () -> {
-                    gift.swap = slot;
-                    chooseQuantity((gift.sender.itemWord(gift.slot) >>> 11) + 1);
-                });
-                setAvailable(button, (options & (1 << (6 + i))) != 0);
-                giveChoices.addView(button);
-            }
-        } else if (maximum == 1) chooseQuantity(1);
-        else {
-            givePrompt(skin.howMany);
-            // Every legal quantity takes one tap, including the entire stack.
-            int columns = Math.max(1, Math.min(5, getWidth() / CompanionSkin.dp(getContext(), 56)));
-            for (int first = 1; first <= maximum; first += columns) {
-                LinearLayout row = new LinearLayout(getContext());
-                giveChoices.addView(row);
-                for (int i = first; i < first + columns && i <= maximum; i++) {
-                    int count = i;
-                    row.addView(choiceButton(String.valueOf(i), () -> chooseQuantity(count)),
-                            new LinearLayout.LayoutParams(0, -2, 1));
-                }
-            }
-        }
-    }
-
-    // GearChoice in companion_party_give.h. Each button describes the change it submits.
-    private static final int GEAR_EQUIP = 1, GEAR_REMOVE = 2, GEAR_LOCKED = 3;
-
-    private TextView gearButton(Member member, int slot) {
-        int choice = member.gear[slot];
-        int action = choice & 15, old = ((choice >>> 4) & 15) - 1;
-        String label = member.bag[slot];
-        if (action == GEAR_EQUIP) {
-            label = skin.equip + " " + label;
-            if (old >= 0) label += "\n" + String.format(skin.replaces, member.bag[old]);
-            if ((choice & 256) != 0) label += "\n" + skin.locksWhenEquipped;
-        } else if (action == GEAR_REMOVE) label = skin.remove + " " + label;
-        else label += "\n" + skin.locked + (old >= 0 ? " · " + member.bag[old] : "");
-
-        int session = field;
-        TextView button = choiceButton(label, () -> {
-            if (field == session && selectedId == member.id)
-                requestGear(session, member.id, slot, member.itemWord(slot), old, old < 0 ? 0 : member.itemWord(old));
-        });
-        setAvailable(button, action != GEAR_LOCKED);
-        return button;
-    }
-
-    private void showDjinn(LinearLayout list, Member member) {
-        int session = field;
-        String key = member.id + "/" + session + "/" + members.length + "/" + Arrays.toString(member.djinn);
-        if (key.equals(list.getTag())) return;
-        list.setTag(key);
-        list.removeAllViews();
-        if (member.djinn.length == 0) {
-            addListText(list, skin.djinn + "\n" + skin.none);
-            return;
-        }
-        int lastElement = -1;
-        for (int i = 0; i < member.djinn.length; i++) {
-            int id = member.djinn[i] >>> 2, state = member.djinn[i] & 3;
-            int element = id / 20;
-            if (element != lastElement) {
-                addListText(list, skin.djinn + " · " + skin.elements[element]);
-                lastElement = element;
-            }
-            String name = member.djinnNames[i];
-            String status = state == 2 ? skin.recovering : (state == 1 ? skin.set : skin.standby);
-            addListText(list, name + " · " + status);
-            if (state == 2 || session == 0) continue;
-            LinearLayout row = new LinearLayout(getContext());
-            list.addView(row);
-            String action = state == 0 ? skin.set : skin.standby;
-            TextView button = choiceButton(action, () -> {
-                if (field == session && selectedId == member.id) requestDjinni(session, member.id, id, state == 0);
-            });
-            button.setContentDescription(action + " " + name);
-            row.addView(button, new LinearLayout.LayoutParams(0, -2, 1));
-            if (members.length > 1) {
-                int slot = i;
-                String move = skin.give + " / " + skin.trade;
-                TextView transferButton = choiceButton(move, () -> {
-                    if (field != session || selectedId != member.id) return;
-                    // The cached Djinn buttons can outlive an HP or class update.
-                    for (Member live : members)
-                        if (live.id == member.id) transfer = new DjinnTransfer(live, slot);
-                    skin.text(prompt, name + "   " + skin.chooseHero, true);
-                    show(members, selectedId, field);
-                    scrollTo(0, 0);
-                });
-                transferButton.setContentDescription(move + " " + name);
-                row.addView(transferButton, new LinearLayout.LayoutParams(0, -2, 1));
-            }
-        }
-    }
-
-    private void chooseDjinnRecipient(Member member) {
-        DjinnTransfer move = transfer;
-        move.recipient = member;
-        String name = move.sender.djinnNames[move.slot];
-        skin.text(prompt, name + " → " + member.name, true);
-        giveChoices.removeAllViews();
-        boolean giftAllowed = move.sender.djinn.length > member.djinn.length;
-        if (giftAllowed)
-            giveChoices.addView(choiceButton(skin.give + " " + name, () -> previewTransfer(-1)));
-        for (int i = 0; i < member.djinn.length; i++) {
-            int slot = i, state = member.djinn[i] & 3;
-            String status = state == 2 ? skin.recovering : state == 1 ? skin.set : skin.standby;
-            TextView choice = choiceButton(skin.trade + " · " + member.djinnNames[i] + " · " + status,
-                                           () -> previewTransfer(slot));
-            setAvailable(choice, state != 2);
-            giveChoices.addView(choice);
-        }
-        show(members, selectedId, field);
-        scrollTo(0, 0);
-        if (member.djinn.length == 0) previewTransfer(-1);
-        else if (!giftAllowed && member.djinn.length == 1 && (member.djinn[0] & 3) != 2) previewTransfer(0);
-    }
-
-    private void previewTransfer(int slot) {
-        transfer.returnedSlot = slot;
-        nextTicket = nextTicket % 0xfffff + 1;
-        transfer.ticket = nextTicket;
-        transfer.request(field, false);
-    }
-
-    void setDjinnPreview(int session, int ticket, String[] changes) {
-        DjinnTransfer move = transfer;
-        if (session != field || move == null || move.ticket != ticket) return;
-        if (changes.length != 2) {
-            endTargeting();
-            return;
-        }
-        String offered = move.sender.djinnNames[move.slot];
-        String action = move.returnedSlot < 0 ? skin.give : skin.trade;
-        String route = move.returnedSlot < 0 ? offered + " → " + move.recipient.name :
-                offered + " ⇄ " + move.recipient.djinnNames[move.returnedSlot];
-        skin.text(prompt, route, true);
-        cancelTap();
-        giveChoices.removeAllViews();
-        Context context = getContext();
-        LinearLayout comparison = new LinearLayout(context);
-        boolean sideBySide = getWidth() >= CompanionSkin.dp(context, 420);
-        comparison.setOrientation(sideBySide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-        giveChoices.addView(comparison);
-        int inset = CompanionSkin.dp(context, 8);
-        for (int i = 0; i < changes.length; i++) {
-            LinearLayout card = new LinearLayout(context);
-            card.setOrientation(LinearLayout.VERTICAL);
-            card.setPadding(inset, inset, inset, inset);
-            card.setBackground(skin.frame(context, false));
-            LinearLayout.LayoutParams size = sideBySide ? new LinearLayout.LayoutParams(0, -2, 1) :
-                    new LinearLayout.LayoutParams(-1, -2);
-            comparison.addView(card, size);
-            TextView name = skin.label(context, 18, false);
-            skin.text(name, i == 0 ? move.sender.name : move.recipient.name, true);
-            name.setAccessibilityHeading(true);
-            card.addView(name);
-            TextView status = skin.label(context, 16, false);
-            skin.text(status, changes[i], false);
-            card.addView(status);
-        }
-        giveChoices.addView(choiceButton(action, () -> {
-            if (transfer != move || move.ticket != ticket || session != field) return;
-            move.request(field, true);
-            endTargeting();
-        }));
-        scrollTo(0, 0);
-    }
-
+    // The Party panel gives, equips and uses; here the bag is listed.
     private void showItems(LinearLayout items, Member member) {
-        // A stat change between touch-down and release must preserve the button.
-        String key = member.id + "/" + field + "/" +
-                Arrays.toString(member.fieldItems) + Arrays.toString(member.bag) +
-                Arrays.toString(member.giveOptions) + Arrays.toString(member.gear);
+        String key = member.id + "/" + Arrays.toString(member.bag);
         if (key.equals(items.getTag())) return;
         items.setTag(key);
         items.removeAllViews();
         addListText(items, skin.items);
-        for (int slot = 0; slot < member.bag.length; slot++) {
-            String label = member.bag[slot];
-            if (label.isEmpty()) continue;
-            if (field == 0) {
-                addListText(items, label);
-                continue;
-            }
-            int giveSlot = slot;
-            int session = field;
-            TextView give = choiceButton(skin.give, () -> {
-                if (field != session || selectedId != member.id) return;
-                gift = new Gift(member, giveSlot);
-                givePrompt(skin.chooseHero);
-                show(members, selectedId, field);
-            });
-            give.setContentDescription(skin.give + " " + label);
-            setAvailable(give, member.canGive(slot));
-            LinearLayout row = new LinearLayout(getContext());
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            items.addView(row);
-            if (member.gear[slot] != 0) row.addView(gearButton(member, slot));
-            if (row.getChildCount() == 0) addListText(row, label);
-            row.getChildAt(0).setLayoutParams(new LinearLayout.LayoutParams(-2, -2, 1));
-            row.addView(give);
-        }
+        for (String label : member.bag)
+            if (!label.isEmpty()) addListText(items, label);
         if (items.getChildCount() == 1) addListText(items, skin.none);
     }
 
@@ -962,29 +498,20 @@ final class CompanionPartyView extends CompanionScrollView {
     // The roster is read-only in battle: the battle panel takes the picks.
     void battle(boolean active) {
         if (active == inBattle) return;
-        if (inBattle) scrollTo(0, 0); // Bring Equipment back into reach after victory.
+        if (inBattle) scrollTo(0, 0);
         inBattle = active;
         show(members, selectedId, field);
     }
 
     void show(Member[] members, int selectedId, int field) {
         if (this.field != field || this.selectedId != selectedId ||
-                ((shoulder >= 0 || equipmentOpen) && inBattle) ||
-                (orderMembers != null && members.length < 2) ||
-                (transfer != null && !transfer.current(members)) ||
-                (gift != null && !gift.current(members))) {
-            gift = null;
-            transfer = null;
+                (shoulder >= 0 && inBattle) ||
+                (orderMembers != null && members.length < 2)) {
             orderMembers = null;
-            equipmentOpen = false;
-            shownEquipmentMembers = null;
             shoulder = -1;
             cancelTap();
         }
-        if (this.members != members) {
-            updateRecentGear(members);
-            if (shopOffer == null || shopOffer.saleHero < 0) showRepairs(members);
-        }
+        if (this.members != members && (shopOffer == null || shopOffer.saleHero < 0)) showRepairs(members);
         this.members = members;
         this.selectedId = selectedId;
         this.field = field;
@@ -996,7 +523,7 @@ final class CompanionPartyView extends CompanionScrollView {
         }
         setText(cancel, orderMembers != null ? skin.done : skin.cancel, false);
         cancel.setVisibility(VISIBLE);
-        boolean fieldChoice = equipmentOpen || gift != null || transfer != null || orderMembers != null;
+        boolean fieldChoice = orderMembers != null;
         boolean shopping = shopOffer != null && shopOffer.rows.length != 0;
         repairs.setVisibility(!shopping && !inBattle && !fieldChoice && shoulder < 0 ? VISIBLE : GONE);
         shortcutPanel.setVisibility(!shopping && members.length != 0 && !inBattle && !fieldChoice ? VISIBLE : GONE);
@@ -1008,15 +535,11 @@ final class CompanionPartyView extends CompanionScrollView {
             shoulderButtons[i].setEnabled(canAssign);
         }
         fieldChoice |= shoulder >= 0;
-        equipment.setVisibility(field != 0 && members.length > 0 && !inBattle && !fieldChoice ? VISIBLE : GONE);
-        recentGear.setVisibility(recentOwner == null ? GONE : equipment.getVisibility());
         targetBar.setVisibility(fieldChoice ? VISIBLE : GONE);
         // Keep the first header cell so HP and PP stay over their values when order is locked.
         changeOrder.setVisibility(field != 0 && members.length >= 2 && !fieldChoice ? VISIBLE : INVISIBLE);
         empty.setVisibility(members.length == 0 ? VISIBLE : GONE);
-        boolean givingToMember = (gift != null && gift.recipient != null) || (transfer != null && transfer.recipient != null);
-        if (equipmentOpen && !givingToMember && shownEquipmentMembers != members) showEquipment();
-        boolean choosingDetails = equipmentOpen || givingToMember || orderMembers != null || shoulder >= 0;
+        boolean choosingDetails = orderMembers != null || shoulder >= 0;
         giveChoices.setVisibility(choosingDetails ? VISIBLE : GONE);
         table.setVisibility(shopping || members.length == 0 || choosingDetails ? GONE : VISIBLE);
         int childCount = 1 + 2 * members.length; // header, then a row and details for each member
@@ -1033,19 +556,13 @@ final class CompanionPartyView extends CompanionScrollView {
             if (!Integer.valueOf(member.id).equals(row.getTag())) cancelTap();
             row.setTag(member.id);
             row.setSelected(selected);
-            boolean available = true;
-            if (transfer != null) available = member.id != transfer.sender.id;
-            if (gift != null) available = gift.sender.giveOptions(gift.slot, member.id) != 0;
-            setAvailable(row, available);
             String name = member.accepts(POISON_TARGET) ? member.name + "\n" + skin.poisoned : member.name;
             setText((TextView) row.getChildAt(0), name, selected);
             setText((TextView) row.getChildAt(1), member.hp, false);
             setText((TextView) row.getChildAt(2), member.pp, false);
-            boolean expanded = selected && gift == null && transfer == null;
-            details.setVisibility(expanded ? VISIBLE : GONE);
-            if (expanded) {
+            details.setVisibility(selected ? VISIBLE : GONE);
+            if (selected) {
                 setText(details.status, member.status, false);
-                showDjinn(details.djinn, member);
                 showItems(details.items, member);
                 showSpells(details.spells, member);
             }

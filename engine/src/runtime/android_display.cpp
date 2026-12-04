@@ -216,7 +216,7 @@ bool android_set_party(int field, const CompanionShopInventory& inventory, const
 }
 
 bool android_set_party_panel(const CompanionPartyPanel& panel) {
-    return companion_call("setPartyPanel", "(II[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;[I)V",
+    return companion_call("setPartyPanel", "(II[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;[I[Ljava/lang/String;)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto type = env->FindClass("java/lang/String");
             auto names = type ? strings(env, type, panel.names) : nullptr;
@@ -224,16 +224,17 @@ bool android_set_party_panel(const CompanionPartyPanel& panel) {
             auto labels = heroes ? strings(env, type, panel.labels) : nullptr;
             auto descriptions = labels ? strings(env, type, panel.descriptions) : nullptr;
             auto rows = descriptions ? integers(env, panel.rows) : nullptr;
-            if (rows) env->CallVoidMethod(activity, method, panel.snapshot, panel.field, names, heroes, labels,
-                                          descriptions, rows);
+            auto notes = rows ? strings(env, type, panel.notes) : nullptr;
+            if (notes) env->CallVoidMethod(activity, method, panel.snapshot, panel.field, names, heroes, labels,
+                                           descriptions, rows, notes);
         });
 }
 
-void android_set_djinn_preview(int field, int ticket, const std::vector<std::string>& changes) {
-    companion_call("setDjinnPreview", "(II[Ljava/lang/String;)V", [&](JNIEnv* env, jobject activity, jmethodID method) {
+void android_set_party_preview(int snapshot, int value, bool refused, const std::vector<std::string>& lines) {
+    companion_call("setPartyPreview", "(IIZ[Ljava/lang/String;)V", [&](JNIEnv* env, jobject activity, jmethodID method) {
         auto type = env->FindClass("java/lang/String");
-        auto rows = type ? strings(env, type, changes) : nullptr;
-        if (rows) env->CallVoidMethod(activity, method, field, ticket, rows);
+        auto rows = type ? strings(env, type, lines) : nullptr;
+        if (rows) env->CallVoidMethod(activity, method, snapshot, value, jboolean(refused), rows);
     });
 }
 
@@ -280,7 +281,7 @@ namespace {
 // The launcher loads the game engine in the same process. Both use the
 // same SDL queue, even though Java calls into libmain and the game pumps
 // events in its own library. Other SDL_USEREVENT producers use code zero.
-enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleRequest, PartyGive, PartyDjinni, PartyTransfer, PartyReorder, MapRequest, SetDjinnShowAll, BrowseTreasure, TownChoice, SetPuzzleHints, ViewChanged, PartyRequest };
+enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleRequest, PartyReorder, MapRequest, SetDjinnShowAll, BrowseTreasure, TownChoice, SetPuzzleHints, ViewChanged, PartyRequest };
 
 void push_command(int command, jint value = 0) {
     SDL_Event event{};
@@ -300,9 +301,8 @@ void push_party_data(CompanionCommand command, jint field, std::uint32_t heroes,
     SDL_PushEvent(&event);
 }
 
-void push_party_command(CompanionCommand command, jint field, jint member, jint target, std::uint32_t action_data,
-                       std::uint32_t exchange = 0) {
-    push_party_data(command, field, member | ((target + 1) << 8) | (exchange << 12), action_data);
+void push_party_command(CompanionCommand command, jint field, jint member, jint target, std::uint32_t action_data) {
+    push_party_data(command, field, member | ((target + 1) << 8), action_data);
 }
 }
 
@@ -312,22 +312,6 @@ Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestSwapPositions(
     if (field <= 0 || member < 0 || member > 7 || target < 0 || target > 7 || member == target ||
         slot < 0 || slot > 7 || target_slot < 0 || target_slot > 7 || slot == target_slot) return;
     push_party_command(PartyReorder, field, member, target, slot | (target_slot << 3));
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestDjinni(
-        JNIEnv*, jclass, jint field, jint member, jint djinni, jboolean set) {
-    if (field <= 0 || member < 0 || member > 7 || djinni < 0 || djinni >= 80) return;
-    push_party_command(PartyDjinni, field, member, member, (djinni << 1) | (set ? 1 : 0));
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestDjinnTransfer(
-        JNIEnv*, jclass, jint field, jint member, jint target, jint offered, jint returned, jint ticket, jboolean confirm) {
-    if (field <= 0 || member < 0 || member >= 8 || target < 0 || target >= 8 || member == target ||
-        offered < 0 || offered >= 320 || returned < -1 || returned >= 320 || ticket <= 0 || ticket > 0xfffff) return;
-    push_party_command(PartyTransfer, field, member, target,
-                       offered | ((returned + 1) << 9) | (unsigned(confirm) << 18), ticket);
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -356,29 +340,6 @@ Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestBuyer(JNIEnv*, jclass
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestGear(
-        JNIEnv*, jclass, jint field, jint member, jint slot, jint word, jint old_slot, jint old_word) {
-    if (field <= 0 || member < 0 || member > 7 || slot < 0 || slot >= 15 || word <= 0 || word > 0xFFFF ||
-        old_slot < -1 || old_slot >= 15 || old_word < 0 || old_word > 0xFFFF) return;
-    push_party_command(PartyAction, field, member, CompanionPartyRequest::OwnGear,
-                       slot | (word << 8), (old_slot + 1) | (old_word << 4));
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestGive(
-        JNIEnv*, jclass, jint field, jint member, jint target, jint slot, jint word,
-        jint quantity, jint swap_slot, jint swap_word, jboolean equip, jint worn_word) {
-    if (field <= 0 || member < 0 || member > 7 || target < 0 || target > 7 || member == target ||
-        slot < 0 || slot >= 15 || word <= 0 || word > 0xFFFF || quantity < 1 || quantity > 30 ||
-        swap_slot < -1 || swap_slot >= 15 || swap_word < 0 || swap_word > 0xFFFF) return;
-    // Two 32-bit payloads keep the offered, exchanged and displaced items bound to the tap.
-    const unsigned bags = member | (target << 3) | (slot << 6) | ((swap_slot + 1) << 10) |
-                          (unsigned(equip) << 14) | (unsigned(swap_word) << 16);
-    const unsigned items = quantity | ((worn_word & 0x5FF) << 5) | (unsigned(word) << 16);
-    push_party_data(PartyGive, field, bags, items);
-}
-
-extern "C" JNIEXPORT void JNICALL
 Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestFieldSpell(
         JNIEnv*, jclass, jint field, jint member, jint spell, jint target) {
     if (field <= 0 || member < 0 || member > 7 || spell <= 0 || spell > 0x3ff ||
@@ -392,8 +353,7 @@ static CompanionPartyRequest pending_party;
 static Uint32 party_timestamp;
 bool android_read_party_event(const SDL_Event& event) {
     if (event.type != SDL_USEREVENT) return false;
-    if (event.user.code != PartyAction && event.user.code != PartySpell && event.user.code != PartyGive &&
-        event.user.code != PartyDjinni && event.user.code != PartyTransfer && event.user.code != PartyReorder &&
+    if (event.user.code != PartyAction && event.user.code != PartySpell && event.user.code != PartyReorder &&
         event.user.code != TownChoice) return false;
     const int field = static_cast<int>(event.user.windowID);
     const auto heroes = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(event.user.data1));
@@ -404,31 +364,9 @@ bool android_read_party_event(const SDL_Event& event) {
     else if (event.user.code == PartyReorder) {
         pending_party.order_slot = action & 7;
         pending_party.target_order_slot = (action >> 3) & 7;
-    } else if (event.user.code == PartyTransfer) {
-        pending_party.offered = action & 511;
-        pending_party.returned = ((action >> 9) & 511) - 1;
-        pending_party.confirm = (action >> 18) & 1;
-        pending_party.ticket = heroes >> 12;
-    } else if (event.user.code == PartyGive) {
-        pending_party.member = heroes & 7;
-        pending_party.target = (heroes >> 3) & 7;
-        pending_party.item_slot = (heroes >> 6) & 15;
-        pending_party.swap_slot = int((heroes >> 10) & 15) - 1;
-        pending_party.equip = (heroes >> 14) & 1;
-        pending_party.swap_word = heroes >> 16;
-        pending_party.quantity = action & 31;
-        pending_party.worn_item = (action >> 5) & 0x5FF;
-        pending_party.item_word = static_cast<unsigned>(action) >> 16;
-    } else if (event.user.code == PartyDjinni) {
-        pending_party.djinni = action >> 1;
-        pending_party.set_djinni = action & 1;
     } else {
         pending_party.item_slot = action & 255;
         pending_party.item_word = (action >> 8) & 0xFFFF;
-        if (pending_party.target == CompanionPartyRequest::OwnGear) {
-            pending_party.swap_slot = int((heroes >> 12) & 15) - 1;
-            pending_party.swap_word = heroes >> 16;
-        }
     }
     party_timestamp = event.user.timestamp;
     return true;
