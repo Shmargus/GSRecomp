@@ -76,7 +76,6 @@
 #ifdef __ANDROID__
 #include "../../shared_game/companion_battle.h"
 #include "../../shared_game/companion_town_panel.h"
-#include "../../shared_game/companion_town.h"
 #endif
 #include "../../shared_game/enemy_hp_bar.h"
 #include "../../shared_game/battle_retarget.h"
@@ -2100,7 +2099,6 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
         gsr::companion_battle::frame(gsr::companion_battle_list::Layout::Seal,
             GS_ROM(0x08025B2Au), GS_ROM(0x0802773Au), gs::ram(0x03001AE8u), [] {
                 gsr::companion_town_panel::frame(false, GS_ROM(0x080B27B0u));
-                gsr::companion_town::frame(false, GS_ROM(0x080B27B0u));
             });
 #endif
         if (!g_menu_sounds.empty()) play_menu_sounds();

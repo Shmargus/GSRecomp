@@ -31,9 +31,9 @@ final class CompanionSkin {
     final String tapToContinue, tapToConfirm, agility, luck, broken, giveTo, status;
     final String liveMap, browseDoorways, showAll, equipment, attack, defense, repair, coins, fieldPuzzleHints;
     // The Town panel's tab, row reasons (CompanionTownPanel's REASON order from Bag full), verdicts and questions,
-    // and Repair's line for a hero with nothing broken.
+    // and Repair's line for a hero with nothing broken; the Sanctum's reason, the inn's and a donation's questions.
     final String town, bagFull, tooFewCoins, refused, undamaged, unrepairable, cannotEquip, canEquip, stillWant,
-            equipNow, sellFor, repairFor, carried, ok, nothingToRepair, carryMore;
+            equipNow, sellFor, repairFor, carried, ok, nothingToRepair, carryMore, needsNoHealing, stayFor, donateFor;
     final String[] elements;
     // Text inks: white, the cursor's gold and the game's red 0x001F and yellow 0x03FF.
     static final int WHITE = 0, GOLDEN = 1, RED = 2, YELLOW = 3;
@@ -150,6 +150,9 @@ final class CompanionSkin {
         ok = labels[95];
         nothingToRepair = labels[96];
         carryMore = labels[97];
+        needsNoHealing = labels[98];
+        stayFor = labels[99];
+        donateFor = labels[100];
         palette = colors(raw);
         advances = widths;
         this.tiles = tiles;
@@ -201,6 +204,7 @@ final class CompanionSkin {
         for (int i = 0; i < value.length(); i++) {
             char code = value.charAt(i);
             if (code == ' ') width = 0;
+            else if (code == '\u00a0') width += advances[0] & 255; // a no-break space joins its word
             else width += hasGlyph(code) ? advances[code - 32] & 255 : 8;
             longest = Math.max(longest, width);
         }
@@ -331,8 +335,8 @@ final class CompanionSkin {
         float spaceScale = (advances[0] & 255) * scale / view.getPaint().measureText(" ");
         for (int i = 0; i < value.length();) {
             char code = value.charAt(i);
-            if (code == ' ') {
-                // Keep a real space in Android's line breaker, with the game's advance.
+            if (code == ' ' || code == '\u00a0') {
+                // Keep a real space (or no-break space) in Android's line breaker, with the game's advance.
                 s.setSpan(new ScaleXSpan(spaceScale), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 ++i;
             } else if (hasGlyph(code)) {

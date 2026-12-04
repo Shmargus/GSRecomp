@@ -90,7 +90,7 @@ inline std::string changes(gba::GbaBus& bus, const Status& before, const Status&
 
 // The moves and both rebuilds. The Party preview owner (companion_party_actions.cpp) saves both
 // records and the standby list first, holds `moving` and puts them back after a preview or a failure.
-inline bool transfer(gba::GbaBus& bus, const CompanionPartyRequest& r) {
+inline bool transfer(gba::GbaBus& bus, const Action& r) {
     const auto* g = save_editor::state.game;
     if (!g || !run_sheet::state.game || r.member == r.target) return false;
     const auto& profile = radial::game->djinn;

@@ -3652,7 +3652,7 @@ HostWindow::Events HostWindow::pump() {
             SDL_GetWindowSize(b->window, &w, &h);
             touch_controls_menu_gesture(e.tfinger, w, h, quit_modal || config_ui_visible());
         }
-        if (android_read_party_event(e) || android_read_request_event(e) || android_read_map_event(e) || android_read_djinn_event(e)) {
+        if (android_read_request_event(e) || android_read_map_event(e) || android_read_djinn_event(e)) {
             finish_event();
             continue;
         }
@@ -3990,7 +3990,6 @@ HostWindow::Events HostWindow::pump() {
         b->menu_held_keys |= held;
         keys = 0x03FFu;
 #ifdef __ANDROID__
-        android_take_party_request();
         android_drop_companion_input();
 #endif
     } else {

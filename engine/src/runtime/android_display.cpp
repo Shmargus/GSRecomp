@@ -190,23 +190,6 @@ bool android_set_battle_art(const CompanionBattleArt& portraits, const Companion
     });
 }
 
-bool android_set_shop(const CompanionShopInventory& inventory, const CompanionShopOffer& offer,
-                      const std::vector<std::string>& names, const std::vector<int>& records,
-                      const std::vector<std::string>& bags) {
-    return companion_call("setShop", "(IIII[Ljava/lang/String;[I[Ljava/lang/String;II[Ljava/lang/String;I[I[I)V",
-        [&](JNIEnv* env, jobject activity, jmethodID method) {
-            auto type = env->FindClass("java/lang/String");
-            auto members = type ? strings(env, type, names) : nullptr;
-            auto values = members ? integers(env, records) : nullptr;
-            auto items = values ? strings(env, type, bags) : nullptr;
-            auto comparisons = items ? strings(env, type, offer.rows) : nullptr;
-            auto artifacts = comparisons ? integers(env, offer.artifact_ids) : nullptr;
-            auto town = artifacts ? integers(env, offer.town_choices) : nullptr;
-            if (town) env->CallVoidMethod(activity, method, inventory.session, inventory.owner, inventory.sale_hero, inventory.slot, members, values, items,
-                offer.session, offer.recipient, comparisons, offer.artifact, artifacts, town);
-        });
-}
-
 bool android_set_town_panel(const CompanionTownPanel& panel) {
     return companion_call("setTownPanel",
         "(IIILjava/lang/String;Ljava/lang/String;[I[I[I[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;)V",
@@ -295,7 +278,7 @@ namespace {
 // The launcher loads the game engine in the same process. Both use the
 // same SDL queue, even though Java calls into libmain and the game pumps
 // events in its own library. Other SDL_USEREVENT producers use code zero.
-// The codes are positions: PartyAction is no longer sent (the shop has its Town requests).
+// The codes are positions: PartyAction and TownChoice are no longer sent (the Town panel has its Town requests).
 enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, BattleRequest, MapRequest, SetDjinnShowAll, BrowseTreasure, TownChoice, SetPuzzleHints, ViewChanged, PartyRequest, TownRequest };
 
 void push_command(int command, jint value = 0) {
@@ -305,42 +288,6 @@ void push_command(int command, jint value = 0) {
     event.user.data1 = reinterpret_cast<void*>(static_cast<std::intptr_t>(value));
     SDL_PushEvent(&event);
 }
-
-void push_party_data(CompanionCommand command, jint field, std::uint32_t heroes, std::uint32_t action_data) {
-    SDL_Event event{};
-    event.type = SDL_USEREVENT;
-    event.user.code = command;
-    event.user.windowID = field;
-    event.user.data1 = reinterpret_cast<void*>(static_cast<std::intptr_t>(heroes));
-    event.user.data2 = reinterpret_cast<void*>(static_cast<std::intptr_t>(action_data));
-    SDL_PushEvent(&event);
-}
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionShopView_requestTownChoice(JNIEnv*, jclass, jint session, jint choice) {
-    if (session > 0 && unsigned(choice) < 8)
-        push_party_data(TownChoice, -session, choice, 0);
-}
-
-// The SDL pump and the guest field poll both run on the game thread. A field
-// update can span several pumps, so keep a tap until the poll checks it once.
-static CompanionPartyRequest pending_party;
-static Uint32 party_timestamp;
-bool android_read_party_event(const SDL_Event& event) {
-    if (event.type != SDL_USEREVENT) return false;
-    if (event.user.code != TownChoice) return false;
-    const int field = static_cast<int>(event.user.windowID);
-    const auto heroes = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(event.user.data1));
-    pending_party = {.field = field, .member = int(heroes & 255), .target = CompanionPartyRequest::Town};
-    party_timestamp = event.user.timestamp;
-    return true;
-}
-
-CompanionPartyRequest android_take_party_request() {
-    const auto request = pending_party;
-    pending_party = {};
-    return request.field && SDL_GetTicks() - party_timestamp < 250 ? request : CompanionPartyRequest{};
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -516,7 +463,6 @@ bool android_read_view_event(const SDL_Event& event) {
     view.store(attached ? last : 0, std::memory_order_relaxed);
     if (!attached) {
         // A tap must not outlive the controls it was made on.
-        pending_party = {};
         android_drop_companion_input();
         battle_back = 0;
     }

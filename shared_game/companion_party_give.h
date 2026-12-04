@@ -184,7 +184,7 @@ inline bool refresh(int who) {
            gbarecomp::guest_call(second | 1u, who, 0, 0, 0, nullptr);
 }
 
-inline bool apply(gba::GbaBus& bus, const CompanionPartyRequest& request) {
+inline bool apply(gba::GbaBus& bus, const Action& request) {
     const int sender = request.member, recipient = request.target;
     const int slot = request.item_slot, swap = request.swap_slot;
     if (slot < 0 || slot >= int(kItemSlots) || swap < -1 || swap >= int(kItemSlots)) return false;

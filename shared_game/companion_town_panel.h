@@ -1,7 +1,8 @@
-// The Town panel's shop half: one snapshot per stock shop wait during a visit, and the touches
-// made on it (android_display.h CompanionTownPanel). The merchant performs every sale, repair and
-// payment: a touch only moves the stock cursor or quantity (companion_shop.h) and presses A or B
-// through the battle openings' key owner, so a key lands once (C0012).
+// The Town panel: one snapshot per stock shop, inn or Sanctum wait during a visit, and the touches
+// made on it (android_display.h CompanionTownPanel). The merchant, innkeeper and priest perform every
+// sale, repair, rest, treatment and payment: a touch only moves the stock cursor or quantity
+// (companion_shop.h, companion_town.h) and presses A or B through the battle openings' key owner, so a
+// key lands once (C0012).
 #pragma once
 #include "companion_battle_opening.h"
 #include "companion_party_djinn.h"
@@ -21,7 +22,9 @@ using companion_shop::Page;
 enum Header { Coins, Service, Kind, Item, Hero, Count, Most, Unit, Total, Asked };
 enum Row { Key, Word, Slot, Icon, Price, Held, Reason };
 enum Card { Id, Equip, Carried, Worn, Stats };
-enum Reasons { Usable, BagFull, TooFewCoins, Refused, Undamaged, NotRepairable, Locked, StackFull };
+enum TownCard { Hp = 1, MaxHp, Pp, MaxPp, Fees }; // an inn's or Sanctum's card
+enum Reasons { Usable, BagFull, TooFewCoins, Refused, Undamaged, NotRepairable, Locked, StackFull, NoNeed };
+enum Kinds { InnKind = 5, SanctumKind = 6 }; // header Kind after the shop's kinds
 constexpr int kUnseen = 6; // hooks at an unrecognised wait before the panel shows None
 
 // What the next prompts concern: the purchase, sale or repair last chosen.
@@ -36,8 +39,12 @@ struct Carry {
 struct Visit {
     std::uint32_t shop = 0; // the shop struct while a visit is open
     int id = 0, unseen = 0;
+    int town = 0; // InnKind or SanctumKind for the whole inn or Sanctum visit, 0 a shop's
     Context context;
     Carry carry;
+    Page page = Page::None;        // the last hook's page: fees are reread when it changes
+    companion_town::Fees fees{};   // an inn's or Sanctum's, per hero ID and aid (-1 needs none)
+    std::array<unsigned, 4> captions{}; // the Sanctum's service captions, once its icons were seen
 };
 inline Visit visit;
 
@@ -136,10 +143,12 @@ inline void build(gba::GbaBus& bus, bool age, std::uint32_t shop, const companio
     auto& context = visit.context;
     const int coins = int(give::wallet(bus));
     const unsigned heroes = stock::roster_count(age, shop);
-    const int service = wait.page == Page::Services ? -1 : stock::mode(age, shop);
+    const bool town = visit.town != 0;
+    const auto fee = [&](unsigned hero, int aid) { return hero < visit.fees.size() ? visit.fees[hero][aid] : -1; };
+    const int service = town ? wait.service : wait.page == Page::Services ? -1 : stock::mode(age, shop);
     panel.page = int(wait.page);
     panel.cursor = wait.cursor;
-    panel.header = {coins, service, stock::kind(age, shop), 0, -1, 0, 0, 0, 0, 0};
+    panel.header = {coins, service, town ? visit.town : stock::kind(age, shop), 0, -1, 0, 0, 0, 0, 0};
     auto& header = panel.header;
     std::array<give::Bag, radial::kCasters> bags;
     for (unsigned i = 0; i < heroes; ++i) bags[i] = give::read_bag(bus, stock::roster(age, shop, i));
@@ -147,9 +156,23 @@ inline void build(gba::GbaBus& bus, bool age, std::uint32_t shop, const companio
     switch (wait.page) {
     case Page::Services:
     case Page::Confirm:
-        for (int i = 0; i < wait.count; ++i) row(panel, i, 0, -1, -1, -1, 0, Usable);
+        for (int i = 0; i < wait.count; ++i) {
+            // The Sanctum's service no listed hero needs; a Yes the purse cannot pay (stock refuses it after Yes).
+            int reason = Usable;
+            if (town && wait.page == Page::Services) {
+                reason = NoNeed;
+                for (unsigned h = 0; h < heroes; ++h)
+                    if (fee(stock::roster(age, shop, h), i) >= 0) reason = Usable;
+            } else if (town && i == 0 && wait.unit > coins) reason = TooFewCoins;
+            row(panel, i, 0, -1, -1, -1, 0, reason);
+        }
         if (wait.page == Page::Services) break;
         header[Asked] = wait.question;
+        if (town) {
+            header[Hero] = wait.hero;
+            header[Total] = wait.unit;
+            break;
+        }
         header[Item] = context.word;
         header[Hero] = context.hero;
         header[Count] = context.count;
@@ -178,7 +201,7 @@ inline void build(gba::GbaBus& bus, bool age, std::uint32_t shop, const companio
         break;
     case Page::Recipient: {
         offered = give::read_item(bus, stock::chosen(age, shop));
-        const int price = price_of(bus, offered.id());
+        const int price = wait.gift ? -1 : price_of(bus, offered.id()); // the Game Ticket is free
         header[Item] = int(offered.id());
         header[Unit] = price;
         for (unsigned i = 0; i < heroes; ++i) {
@@ -188,6 +211,13 @@ inline void build(gba::GbaBus& bus, bool age, std::uint32_t shop, const companio
         }
         break;
     }
+    case Page::Patients:
+        for (unsigned i = 0; i < heroes; ++i) {
+            const unsigned hero = stock::roster(age, shop, i);
+            const int price = fee(hero, wait.service);
+            row(panel, int(hero), 0, -1, -1, price, 0, price < 0 ? NoNeed : Usable);
+        }
+        break;
     case Page::Quantity:
         header[Item] = context.word;
         header[Hero] = context.hero;
@@ -213,11 +243,23 @@ inline void build(gba::GbaBus& bus, bool age, std::uint32_t shop, const companio
     default:
         break;
     }
+    const bool town_page = town && (wait.page == Page::Services || wait.page == Page::Patients || wait.page == Page::Confirm);
     for (unsigned i = 0; i < heroes; ++i) {
         const unsigned hero = stock::roster(age, shop, i);
+        if (town_page && wait.question == companion_town::Donation && int(hero) != wait.hero) continue;
         panel.cards.insert(panel.cards.end(), {int(hero), -1, -1, -1, -1, -1, -1, -1, -1, -1});
-        if (wait.page != Page::Recipient || !offered.valid) continue;
         int* card = &panel.cards[panel.cards.size() - kTownCard];
+        if (town_page) {
+            // HP and PP as the records hold them (stock_town.md Inn step 6), then the Sanctum's fees.
+            const auto record = radial::record(hero);
+            card[Hp] = std::int16_t(bus.read16(record + 0x38));
+            card[MaxHp] = bus.read16(record + 0x34);
+            card[Pp] = std::int16_t(bus.read16(record + 0x3A));
+            card[MaxPp] = bus.read16(record + 0x36);
+            for (int aid = 0; aid < 4; ++aid) card[Fees + aid] = fee(hero, aid);
+            continue;
+        }
+        if (wait.page != Page::Recipient || !offered.valid) continue;
         if (!give::category(offered)) {
             int held = 0;
             for (const auto& item : bags[i].slots)
@@ -246,11 +288,14 @@ inline std::string hero_name(gba::GbaBus& bus, unsigned hero) {
 }
 
 inline void label(gba::GbaBus& bus, const companion_shop::Wait& wait, CompanionTownPanel& panel) {
-    static constexpr const char* titles[] = {"Items", "Weapons", "Armor", "Shop"};
+    static constexpr const char* titles[] = {"Items", "Weapons", "Armor", "Shop", "Inn", "Sanctum"};
     const int kind = panel.header[Kind];
-    panel.title = gbarecomp::ui_text(titles[kind >= 0 && kind < 3 ? kind : 3]);
+    panel.title = gbarecomp::ui_text(titles[kind >= 0 && kind < 3 ? kind : kind == InnKind ? 4 : kind == SanctumKind ? 5 : 3]);
     const unsigned item = unsigned(panel.header[Item]) & random_weapons::kItemMask;
     if (item) panel.item = companion_party::item_name(item);
+    // Patients and a Donation name the Sanctum's service by its icon caption.
+    if (visit.town && unsigned(wait.service) < visit.captions.size() && visit.captions[wait.service])
+        panel.item = companion_party::command_name(bus, visit.captions[wait.service]);
     for (std::size_t i = 0; i < panel.rows.size(); i += kTownRow) {
         const int* row = &panel.rows[i];
         const unsigned id = unsigned(row[Word]) & random_weapons::kItemMask;
@@ -263,6 +308,7 @@ inline void label(gba::GbaBus& bus, const companion_shop::Wait& wait, CompanionT
             panel.labels.emplace_back(gbarecomp::ui_text(row[Key] ? "No" : "Yes"));
             break;
         case Page::Recipient:
+        case Page::Patients:
             panel.labels.push_back(hero_name(bus, row[Key]));
             break;
         default:
@@ -271,7 +317,7 @@ inline void label(gba::GbaBus& bus, const companion_shop::Wait& wait, CompanionT
     }
     for (std::size_t i = 0; i < panel.cards.size(); i += kTownCard) {
         panel.names.push_back(hero_name(bus, panel.cards[i + Id]));
-        const int worn = panel.cards[i + Worn];
+        const int worn = visit.town ? 0 : panel.cards[i + Worn]; // an inn's or Sanctum's card holds PP there
         panel.names.push_back(worn > 0 ? companion_party::item_name(worn & random_weapons::kItemMask) : "");
     }
 }
@@ -335,15 +381,22 @@ inline void answer(bool age, std::uint32_t shop, const companion_shop::Wait& wai
             if (row[Key] != wait.hero || !live()) return take();
             to = row[Slot];
             break;
+        case Page::Patients:
+            to = int(companion_shop::roster_index(age, shop, row[Key]));
+            if (to >= int(companion_shop::roster_count(age, shop))) return take();
+            break;
         default:
             return take();
         }
     }
+    // The loop already read its hero for this pass: a move waits for the next hook, the request kept.
+    if (wait.redraw && to != wait.cursor) return;
     const bool press = usable && (request.action == CompanionRequest::Accept ||
                                   (request.action == CompanionRequest::Tap && open.aimed == value));
     open.aimed = value;
     if (to != wait.cursor) {
-        companion_shop::aim(age, wait, to);
+        if (visit.town) companion_town::aim(age, wait, to);
+        else companion_shop::aim(age, wait, to);
         open.cursor = to;
         // Age pickers ignore A in the frame that redraws a moved cursor (C0016): A goes at a later hook.
         if (press) return;
@@ -403,8 +456,9 @@ inline void close(gba::GbaBus& bus, unsigned view) {
     send(bus, {}, {}, view);
 }
 
-// The frame hook, inside the battle openings' begin/end bracket. `anchor` is the Sanctum routine
-// that follows the shop in the service module (Seal 080B27B0, Age 0810A898).
+// The frame hook, inside the battle openings' begin/end bracket, the one owner of shop, inn and Sanctum
+// visits. `anchor` is the Sanctum routine that follows the shop in the service module (Seal 080B27B0,
+// Age 0810A898).
 inline void frame(bool age, std::uint32_t anchor) {
     const unsigned view = android_companion_view();
     static unsigned attached = 0;
@@ -428,8 +482,8 @@ inline void frame(bool age, std::uint32_t anchor) {
         epoch = g_runtime_state_epoch;
         close(bus, view);
     }
-    // The service module's object slot holds the shop struct from greeting to farewell. The field
-    // menu uses it too, so a visit starts at the first shop wait and ends when the slot changes.
+    // The service module's object slot holds the shop, inn or Sanctum record from greeting to farewell.
+    // The field menu uses it too, so a visit starts at the first recognised wait and ends when the slot changes.
     const auto shop = bus_read_u32(radial::game->cure.menu_slot);
     if (visit.shop && shop != visit.shop) close(bus, view);
     if (!shop) {
@@ -438,11 +492,16 @@ inline void frame(bool age, std::uint32_t anchor) {
         stale = false;
         return;
     }
-    const auto wait = companion_shop::read(age, anchor, shop);
+    auto wait = companion_shop::read(age, anchor, shop);
+    int town = 0; // the inn or the Sanctum, by its page: the inn marker shares the shop's kind byte
+    if (wait.page == Page::None) {
+        wait = companion_town::read(age, anchor, shop);
+        if (wait.page != Page::None) town = wait.question == companion_town::Inn ? InnKind : SanctumKind;
+    }
     if (!visit.shop) {
-        // The inn's and Sanctum's greetings use the shop's say routine too: only a shop page opens a visit.
+        // The inn's and Sanctum's greetings use the shop's say routine too: only a service page opens a visit.
         if (wait.page == Page::None || wait.page == Page::Message) {
-            // Another owner of the slot (an inn, the field menu) after a reattach: close the stale panel.
+            // Another owner of the slot (the field menu) after a reattach: close the stale panel.
             if (stale && ++quiet >= kUnseen) {
                 send(bus, {}, {}, view);
                 stale = false;
@@ -450,8 +509,17 @@ inline void frame(bool age, std::uint32_t anchor) {
             return;
         }
         visit = {shop, visit.id % 0x7fffffff + 1};
+        visit.town = town;
         stale = false;
     }
+    if (visit.town && wait.page != visit.page && wait.page != Page::None) {
+        // A treatment or a rest always passes a message first: eligibility, fees and captions are read again.
+        visit.fees = companion_town::fees(age, anchor);
+        if (wait.page == Page::Services)
+            for (unsigned pick = 0; pick < visit.captions.size(); ++pick)
+                visit.captions[pick] = companion_town::icon_line(wait.lr, wait.icons, pick);
+    }
+    visit.page = wait.page;
     if (wait.page != Page::None) visit.unseen = 0;
     else if (++visit.unseen < kUnseen) return; // a frame between two waits keeps the last panel
 

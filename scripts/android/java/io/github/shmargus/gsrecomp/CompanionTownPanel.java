@@ -12,10 +12,10 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.function.Consumer;
 
-// The Town panel: the shop's stock menu on the lower screen during a visit. Native reads every page,
-// price, reason and comparison (android_display.h CompanionTownPanel); this view draws the last
-// snapshot on the battle and Party kit and sends Town requests that move the stock cursor or press A
-// or B. The merchant performs every sale, repair and payment. A row's finger-down holds it and shows
+// The Town panel: the shop's, inn's or Sanctum's stock menu on the lower screen during a visit. Native
+// reads every page, price, fee, reason and comparison (android_display.h CompanionTownPanel); this view
+// draws the last snapshot on the battle and Party kit and sends Town requests that move the stock cursor
+// or press A or B. The merchant, innkeeper and priest perform every sale, repair, rest, treatment and payment. A row's finger-down holds it and shows
 // its description, as Party's rows, so a scroll never moves the game's cursor; finger-up on the same
 // row aims the stock cursor there and presses A. A hero card is aimed by its first tap and taken by
 // the second, as the stock picker.
@@ -24,19 +24,22 @@ final class CompanionTownPanel extends LinearLayout {
     static final class State {
         static final int HEADER = 10, ROW = 7, CARD = 10;
         static final int NONE = 0, SERVICES = 1, SHELF = 2, RECIPIENT = 3, QUANTITY = 4, HEROES = 5, BAG = 6, CONFIRM = 7,
-                MESSAGE = 8;
+                MESSAGE = 8, PATIENTS = 9;
         // Header words.
         static final int COINS = 0, SERVICE = 1, KIND = 2, ITEM = 3, HERO = 4, COUNT = 5, MOST = 6, UNIT = 7, TOTAL = 8,
                 ASKED = 9;
         static final int REPAIR_SERVICE = 3; // the SERVICE word's Repair (0 Buy, 1 Sell, 2 Artifacts)
+        static final int INN = 5, SANCTUM = 6; // the KIND word of an inn's or Sanctum's visit
         // Row words and reasons.
         static final int KEY = 0, WORD = 1, SLOT = 2, ICON = 3, PRICE = 4, HELD = 5, REASON = 6;
         static final int USABLE = 0, BAG_FULL = 1, TOO_FEW_COINS = 2, REFUSED = 3, UNDAMAGED = 4, UNREPAIRABLE = 5, LOCKED = 6,
-                STACK_FULL = 7;
+                STACK_FULL = 7, NO_NEED = 8;
         // Card words: hero ID, equip verdict, copies carried, the worn piece, then ATK, DEF and AGL before and after.
         static final int ID = 0, EQUIP = 1, CARRIED = 2, WORN = 3, STATS = 4;
+        // An inn's or Sanctum's card: hero ID, HP, max HP, PP, max PP, then the fee of each of the four services.
+        static final int HP = 1, MAX_HP = 2, PP = 3, MAX_PP = 4, FEES = 5;
         // Confirm questions.
-        static final int STILL_WANT = 1, EQUIP_NOW = 2, SALE = 3, REPAIR = 4;
+        static final int STILL_WANT = 1, EQUIP_NOW = 2, SALE = 3, REPAIR = 4, STAY = 5, DONATION = 6;
         static final int WORN_FLAG = 0x200, BROKEN_FLAG = 0x400;
         static final State CLOSED = new State(0, NONE, -1, "", "", new int[0], new int[0], new int[0], new String[0],
                 new String[0], new String[0]);
@@ -76,6 +79,9 @@ final class CompanionTownPanel extends LinearLayout {
             return -1;
         }
         boolean back() { return page != NONE && page != MESSAGE; }
+        boolean town() { return header(KIND) == INN || header(KIND) == SANCTUM; }
+        // A page of hero cards taken by a first tap that aims and a second that presses A.
+        boolean picks() { return page == RECIPIENT || page == PATIENTS; }
     }
 
     // The smallest pane the panel is drawn for, in the game's pixels, as in the battle and Party panels.
@@ -87,6 +93,8 @@ final class CompanionTownPanel extends LinearLayout {
     private int scale, small, touch, paneWidth, paneHeight;
     // The row held under a finger (-1 none) and the card tapped once on this snapshot (-1 none).
     private int held = -1, tapped = -1;
+    // The stock cursor has reached the tapped card: a later move away cancels its aim, as native's does.
+    private boolean tapReached;
     // A row press: the snapshot and host turn at finger-down.
     private int rowSeen, rowTurn;
     private TextView title, wallet, described, hint, back, count, total;
@@ -95,8 +103,10 @@ final class CompanionTownPanel extends LinearLayout {
     // Each row's view by row index, each hero heading by card index (Heroes), each card by row index (Recipient).
     private View[] rowViews = {}, heads = {}, cardViews = {};
     private View revealed; // the marked row or heading last brought into view
-    // Recipient: the longest word on any card, in pixels as drawn.
+    // An inn's or Sanctum's cards: the longest word on any card, in pixels as drawn.
     private int cardWord;
+    // Recipient: the cards' text size below the name, chosen by buildRecipient so no card line wraps.
+    private int cardText;
 
     CompanionTownPanel(Context context, CompanionSkin skin, Consumer<CompanionView.Tab> selectTab) {
         super(context);
@@ -219,20 +229,27 @@ final class CompanionTownPanel extends LinearLayout {
         count = total = null;
         set(title, now.title.isEmpty() ? skin.town : now.title, false);
         switch (now.page) {
-            case State.SERVICES: buildCells(); break;
+            case State.SERVICES:
+                if (now.town()) buildSanctum();
+                else buildCells();
+                break;
+            case State.PATIENTS: buildPatients(); break;
             case State.SHELF: buildRows(allRows(), pairs(allRows())); break;
             case State.RECIPIENT: buildRecipient(); break;
             case State.QUANTITY: buildQuantity(); break;
             case State.HEROES:
             case State.BAG: buildBags(); break;
-            case State.CONFIRM: buildConfirm(); break;
+            case State.CONFIRM:
+                if (now.town()) buildTownConfirm();
+                else buildConfirm();
+                break;
             case State.MESSAGE: buildMessage(); break;
             default: break;
         }
         // The description lines show on a page that has a description or a reason anywhere; Recipient's
-        // heading names the item and each card gives its own reason.
+        // and Patients' heading names the item or service and each card gives its own reason.
         boolean lines = false;
-        for (int i = 0; i < now.rowCount() && now.page != State.RECIPIENT; i++)
+        for (int i = 0; i < now.rowCount() && !now.picks(); i++)
             lines |= !now.description(i).isEmpty() || now.row(i, State.REASON) != State.USABLE;
         described.setVisibility(lines ? VISIBLE : GONE);
         scroll.scrollTo(0, 0);
@@ -255,6 +272,7 @@ final class CompanionTownPanel extends LinearLayout {
                     break;
                 case State.SHELF:
                 case State.RECIPIENT:
+                case State.PATIENTS:
                     if (i == now.cursor) return i;
                     break;
                 case State.BAG:
@@ -271,12 +289,14 @@ final class CompanionTownPanel extends LinearLayout {
     private void refresh() {
         set(wallet, now.open() ? now.header(State.COINS) + " " + skin.coins : "", false);
         int marked = marked();
+        if (tapped >= 0 && marked == tapped) tapReached = true;
+        else if (tapped >= 0 && tapReached) tapped = -1;
         for (int i = 0; i < rowViews.length; i++) {
             View row = rowViews[i];
             if (row == null) continue;
             boolean chosen = i == marked;
             if (row.getBackground() instanceof CompanionSkin.Cell)
-                ((CompanionSkin.Cell) row.getBackground()).mark(chosen, now.page == State.RECIPIENT && i == tapped, false);
+                ((CompanionSkin.Cell) row.getBackground()).mark(chosen, now.picks() && i == tapped, false);
             row.setSelected(chosen);
             View name = row.findViewWithTag("name");
             if (name instanceof TextView) set((TextView) name, now.page == State.RECIPIENT ?
@@ -291,14 +311,14 @@ final class CompanionTownPanel extends LinearLayout {
         // The held row's, else the marked row's, reason then description.
         int shown = held >= 0 && held < now.rowCount() ? held : marked;
         String text = "";
-        if (shown >= 0 && now.page != State.RECIPIENT) {
+        if (shown >= 0 && !now.picks()) {
             String reason = reason(now.row(shown, State.REASON));
             String about = now.description(shown);
             text = reason.isEmpty() ? about : about.isEmpty() ? reason : reason + "\n" + about;
         }
         set(described, text, false);
         String line = "";
-        if (now.page == State.RECIPIENT) line = tapped >= 0 && tapped == marked && tapped < now.rowCount() &&
+        if (now.picks()) line = tapped >= 0 && tapped == marked && tapped < now.rowCount() &&
                 now.row(tapped, State.REASON) == State.USABLE ? skin.tapToConfirm : skin.chooseHero;
         else if (now.page == State.QUANTITY) line = skin.howMany;
         set(hint, line, false);
@@ -325,6 +345,7 @@ final class CompanionTownPanel extends LinearLayout {
             case State.UNREPAIRABLE: return skin.unrepairable;
             case State.LOCKED: return skin.locked;
             case State.STACK_FULL: return skin.carryMore;
+            case State.NO_NEED: return skin.needsNoHealing;
             default: return "";
         }
     }
@@ -353,8 +374,10 @@ final class CompanionTownPanel extends LinearLayout {
                     (touched ? CompanionTouch.sameHostTurn(rowTurn) : !CompanionTouch.hostOwnsInput())) {
                 if (up == CompanionView.BATTLE_TAP) {
                     tapped = index;
+                    tapReached = false;
                     request(seen, up, index);
-                } else if (now.row(index, State.REASON) == State.USABLE) request(seen, up, index);
+                } else request(seen, now.row(index, State.REASON) == State.USABLE ? up : CompanionView.BATTLE_AIM,
+                        index); // an unusable row only moves the stock cursor
             }
             refresh();
         });
@@ -372,6 +395,7 @@ final class CompanionTownPanel extends LinearLayout {
             cell.setPadding(6 * scale, 3 * scale, 6 * scale, 3 * scale);
             cell.setBackground(skin.new Cell(8 * scale, true));
             say(cell, now.label(i), false);
+            cell.setAlpha(now.row(i, State.REASON) == State.USABLE ? 1f : .5f);
             press(cell, i, CompanionView.BATTLE_ACCEPT);
             rowViews[i] = cells[i] = cell;
             widest = Math.max(widest, width(now.label(i)) + 12);
@@ -535,22 +559,53 @@ final class CompanionTownPanel extends LinearLayout {
     // Recipient: the offered item and its price, then every hero's card with the game's verdict and the
     // stat change; the first tap aims a card, the second takes it.
     private void buildRecipient() {
-        cardWord = 0;
         int unit = now.header(State.UNIT);
         itemHeading(unit >= 0 ? unit + " " + skin.coins : "", "");
-        ArrayList<View> made = new ArrayList<>();
-        for (int i = 0; i < now.rowCount(); i++) {
+        // The fit, as Party's previews (R183): every card in one row with whole lines, the card text a size
+        // smaller per step (not below 3); else as many across as fit whole lines at the panel's size.
+        int n = now.rowCount(), line = 0, name = 0;
+        String[] texts = new String[n];
+        for (int i = 0; i < n; i++) {
             int c = now.cardOf(now.row(i, State.KEY));
-            View card = heroCard(i, c);
+            texts[i] = cardLines(i, c);
+            for (String l : texts[i].split("\n")) line = Math.max(line, width(l));
+            if (c >= 0) name = Math.max(name, width(now.heroName(c)));
+        }
+        cardText = small;
+        int across = across(name, line, small);
+        for (int size = small - 1; across < n && size >= 3; size--)
+            if (across(name, line, size) >= n) {
+                cardText = size;
+                across = n;
+            }
+        ArrayList<View> made = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            View card = heroCard(i, now.cardOf(now.row(i, State.KEY)), texts[i]);
             made.add(card);
             rowViews[i] = cardViews[i] = card;
         }
-        // As many cards across as fit with no word cut (lines may wrap, C0039), the rows evened out: the
-        // frame and padding, the portrait, then the longest name or line word.
+        grid(made, across);
+    }
+
+    // How many cards fit across with their name and lines whole (game-pixel widths) at card text `size`:
+    // the frame and padding, the portrait, then the wider of the name and the longest line.
+    private int across(int name, int line, int size) {
+        int cell = 8 * scale + CompanionBattlePanel.Art.PORTRAIT * small + Math.max(name * scale, line * size) + 4 * scale;
+        return Math.max(1, (paneWidth - 8 * scale) / Math.max(1, cell));
+    }
+
+    // An inn's or Sanctum's cards: as many across as fit with no word cut (lines may wrap, C0039): the
+    // frame and padding, the portrait, then the longest name or line word (cardWord).
+    private void grid(ArrayList<View> made) {
         int cell = 8 * scale + CompanionBattlePanel.Art.PORTRAIT * small + cardWord + 4 * scale;
-        int room = paneWidth - 8 * scale, n = Math.max(1, made.size());
-        int fit = Math.max(1, Math.min(n, room / Math.max(1, cell))), rows = (n + fit - 1) / fit;
-        int columns = (n + rows - 1) / rows;
+        grid(made, (paneWidth - 8 * scale) / Math.max(1, cell));
+    }
+
+    // `fit` cards across at most, the rows evened out (three cards two and one).
+    private void grid(ArrayList<View> made, int fit) {
+        int n = Math.max(1, made.size());
+        fit = Math.max(1, Math.min(n, fit));
+        int rows = (n + fit - 1) / fit, columns = (n + rows - 1) / rows;
         for (int i = 0; i < made.size(); i += columns) {
             View row = made.get(i);
             if (columns > 1) {
@@ -563,9 +618,8 @@ final class CompanionTownPanel extends LinearLayout {
         }
     }
 
-    // A hero card in Party's look: the portrait, the name, then the verdict, the piece it replaces, each
-    // stat before and after, and the reason a purchase would be refused.
-    private View heroCard(int row, int c) {
+    // A hero card in Party's look: the portrait, the name, then its `lines` (cardLines) at cardText.
+    private View heroCard(int row, int c, String lines) {
         LinearLayout card = line();
         card.setGravity(Gravity.CENTER_VERTICAL);
         // Two pixels inside the frame all round, so a marked card's frame never covers the name.
@@ -582,6 +636,20 @@ final class CompanionTownPanel extends LinearLayout {
         name.setTag("name");
         say(name, c >= 0 ? now.heroName(c) : "", false);
         values.addView(name, -1, -2);
+        if (lines.length() > 0) {
+            TextView body = text(false, cardText);
+            say(body, lines, false);
+            values.addView(body, -1, -2);
+        }
+        card.setAlpha(now.row(row, State.REASON) == State.USABLE ? 1f : .5f);
+        card.setContentDescription(name.getText() + (lines.length() == 0 ? "" : ", " + lines.replace('\n', ' ')));
+        press(card, row, CompanionView.BATTLE_TAP);
+        return card;
+    }
+
+    // A Recipient card's lines: the verdict, the piece it replaces, each stat before and after, and the
+    // reason a purchase would be refused.
+    private String cardLines(int row, int c) {
         StringBuilder lines = new StringBuilder();
         if (c >= 0) {
             int equip = now.card(c, State.EQUIP), carried = now.card(c, State.CARRIED);
@@ -601,17 +669,7 @@ final class CompanionTownPanel extends LinearLayout {
         }
         String why = reason(now.row(row, State.REASON));
         if (!why.isEmpty()) append(lines, why);
-        cardWord = Math.max(cardWord, longestWord(name.getText().toString()) * scale);
-        cardWord = Math.max(cardWord, longestWord(lines.toString()) * small);
-        if (lines.length() > 0) {
-            TextView body = text(false, small);
-            say(body, lines.toString(), false);
-            values.addView(body, -1, -2);
-        }
-        card.setAlpha(now.row(row, State.REASON) == State.USABLE ? 1f : .5f);
-        card.setContentDescription(name.getText() + (lines.length() == 0 ? "" : ", " + lines.toString().replace('\n', ' ')));
-        press(card, row, CompanionView.BATTLE_TAP);
-        return card;
+        return lines.toString();
     }
 
     // The widest word of some lines, in game pixels.
@@ -679,6 +737,106 @@ final class CompanionTownPanel extends LinearLayout {
             list.addView(line, -1, -2);
         }
         cells(list);
+    }
+
+    // The Sanctum's four services as cells, then the party's cards, each with the services it needs.
+    private void buildSanctum() {
+        buildCells();
+        cardWord = 0;
+        ArrayList<View> made = new ArrayList<>();
+        for (int c = 0; c < now.cardCount(); c++) made.add(townCard(c, -1));
+        list.addView(spacer(), -1, 2 * scale);
+        grid(made);
+    }
+
+    // Patients: the service, then every hero's card with its fee or why it needs none; the first tap
+    // aims a card, the second takes it.
+    private void buildPatients() {
+        cardWord = 0;
+        itemHeading("", "");
+        ArrayList<View> made = new ArrayList<>();
+        for (int i = 0; i < now.rowCount(); i++) {
+            View card = townCard(now.cardOf(now.row(i, State.KEY)), i);
+            made.add(card);
+            rowViews[i] = cardViews[i] = card;
+        }
+        grid(made);
+    }
+
+    // The inn's offer (every hero's card) or a donation (the patient's card): the question with its
+    // price, the cards, then Yes and No.
+    private void buildTownConfirm() {
+        cardWord = 0;
+        String price = now.header(State.TOTAL) + " " + skin.coins;
+        String question;
+        if (now.header(State.ASKED) == State.STAY) question = skin.stayFor.replace("%s", price);
+        else {
+            String patient = now.heroName(now.cardOf(now.header(State.HERO)));
+            String aid = now.item.isEmpty() ? patient : patient.isEmpty() ? now.item : now.item + " " + patient;
+            int at = skin.donateFor.indexOf("%s");
+            question = at < 0 ? skin.donateFor : skin.donateFor.substring(0, at) + aid +
+                    skin.donateFor.substring(at + 2).replace("%s", price);
+        }
+        TextView line = text(false, scale);
+        line.setPadding(2 * scale, 3 * scale, 2 * scale, 3 * scale);
+        line.setAccessibilityHeading(true);
+        say(line, question, true);
+        list.addView(line, -1, -2);
+        ArrayList<View> made = new ArrayList<>();
+        for (int c = 0; c < now.cardCount(); c++) made.add(townCard(c, -1));
+        grid(made);
+        list.addView(spacer(), -1, 2 * scale);
+        cells(list);
+    }
+
+    // An inn's or Sanctum's hero card: the portrait and name, then on Services each service the hero needs
+    // with its fee, else HP and PP; "Downed" at HP 0 (the inn does not revive). On Patients (`row` >= 0) it
+    // is that row: its fee or why it needs none, taken by a tap.
+    private View townCard(int c, int row) {
+        LinearLayout card = line();
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(2 * scale, 2 * scale, 2 * scale, 2 * scale);
+        card.setBackground(skin.new Cell(8 * scale, false));
+        int id = c >= 0 ? now.card(c, State.ID) : now.row(row, State.KEY);
+        ImageView face = picture();
+        draw(face, art == null ? null : art.portraits.get(id));
+        card.addView(face, centred(CompanionBattlePanel.Art.PORTRAIT * small, 1));
+        LinearLayout values = column();
+        values.setPadding(3 * scale, scale, scale, scale);
+        card.addView(values, new LayoutParams(0, -2, 1));
+        TextView name = text(false, scale);
+        if (row >= 0) name.setTag("name");
+        say(name, c >= 0 ? now.heroName(c) : now.label(row), false);
+        values.addView(name, -1, -2);
+        StringBuilder lines = new StringBuilder();
+        if (c >= 0) {
+            int hp = now.card(c, State.HP);
+            if (now.page == State.SERVICES) {
+                if (hp == 0) append(lines, skin.downed);
+                for (int s = 0; s < 4 && s < now.rowCount(); s++) {
+                    int fee = now.card(c, State.FEES + s);
+                    // A no-break space keeps a fee on the line of its "coins" (CompanionSkin draws it as a space).
+                    if (fee >= 0) append(lines, now.label(s) + " " + fee + "\u00a0" + skin.coins);
+                }
+            } else {
+                append(lines, skin.hp + " " + hp + "/" + now.card(c, State.MAX_HP));
+                append(lines, skin.pp + " " + now.card(c, State.PP) + "/" + now.card(c, State.MAX_PP));
+                if (hp == 0) append(lines, skin.downed);
+            }
+        }
+        boolean usable = row < 0 || now.row(row, State.REASON) == State.USABLE;
+        if (row >= 0) append(lines, usable ? now.row(row, State.PRICE) + "\u00a0" + skin.coins : reason(now.row(row, State.REASON)));
+        cardWord = Math.max(cardWord, longestWord(name.getText().toString()) * scale);
+        cardWord = Math.max(cardWord, longestWord(lines.toString()) * small);
+        if (lines.length() > 0) {
+            TextView body = text(false, small);
+            say(body, lines.toString(), false);
+            values.addView(body, -1, -2);
+        }
+        card.setAlpha(usable ? 1f : .5f);
+        card.setContentDescription(name.getText() + (lines.length() == 0 ? "" : ", " + lines.toString().replace('\n', ' ')));
+        if (row >= 0) press(card, row, CompanionView.BATTLE_TAP);
+        return card;
     }
 
     // Message: a tap anywhere on the page answers it, as in battle.

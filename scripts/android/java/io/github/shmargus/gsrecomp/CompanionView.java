@@ -25,9 +25,6 @@ final class CompanionView extends LinearLayout {
     private int densityDpi;
     private final TextView[] tabs = new TextView[Tab.values().length];
     private final CompanionMapPanel.Viewport viewport;
-    private CompanionShopView shop;
-    // The Party tab shows the panel, or the shop view while a shop, Inn or Sanctum offers rows or a shop has a
-    // hero's bag open (Sell or Repair).
     private CompanionPartyPanel partyPanel;
     private final CompanionPartyPanel.Choice partyChoice;
     private int partyHero = -1, partyPage;
@@ -94,8 +91,6 @@ final class CompanionView extends LinearLayout {
         addView(mapPanel, -1, -1);
         battle = new CompanionBattlePanel(c, skin, showTabs);
         addView(battle, -1, -1);
-        shop = new CompanionShopView(c, skin);
-        addView(shop, -1, -1);
         partyPanel = new CompanionPartyPanel(c, skin, selectTab, (hero, page) -> {
             partyHero = hero;
             partyPage = page;
@@ -127,14 +122,12 @@ final class CompanionView extends LinearLayout {
         if (selected != Tab.Map || inBattle) mapPanel.clearSelection();
         mapPanel.setVisibility(selected == Tab.Map && !inBattle ? VISIBLE : GONE);
         // The battle, Map and Party panels take the whole pane, with their own way to the other tabs.
-        boolean shopping = selected == Tab.Party && shop.shopping();
-        boolean panel = selected == Tab.Map || selected == Tab.Party && !shopping || selected == Tab.Town;
+        boolean panel = selected == Tab.Map || selected == Tab.Party || selected == Tab.Town;
         int inset = panel ? 0 : CompanionSkin.dp(getContext(), 12);
         setPadding(inset, inset, inset, inset);
         strip.setVisibility(panel ? GONE : VISIBLE);
         battle.setVisibility(selected == Tab.Map && inBattle ? VISIBLE : GONE);
-        shop.setVisibility(shopping ? VISIBLE : GONE);
-        partyPanel.setVisibility(selected == Tab.Party && !shopping ? VISIBLE : GONE);
+        partyPanel.setVisibility(selected == Tab.Party ? VISIBLE : GONE);
         townPanel.setVisibility(selected == Tab.Town ? VISIBLE : GONE);
         if (selected == Tab.Journal && journal.getVisibility() != VISIBLE) journal.revealTreasure();
         journal.setVisibility(selected == Tab.Journal ? VISIBLE : GONE);
@@ -205,14 +198,6 @@ final class CompanionView extends LinearLayout {
 
     void partyPreview(int snapshot, int value, boolean refused, String[] lines) {
         if (partyPanel != null) partyPanel.preview(snapshot, value, refused, lines);
-    }
-
-    void shop(CompanionShopView.ShopOffer offer) {
-        if (shop != null) {
-            boolean shopping = shop.shopping();
-            shop.show(offer);
-            if (shopping != shop.shopping()) tab(shown);
-        }
     }
 
     void display(CompanionSettingsView.DisplayState state) {

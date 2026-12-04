@@ -9,8 +9,9 @@
 namespace gsr::companion_shop {
 namespace radial = radial_psynergy;
 
-// The Town panel's pages (android_display.h CompanionTownPanel).
-enum class Page { None, Services, Shelf, Recipient, Quantity, Heroes, Bag, Confirm, Message };
+// The Town panel's pages and waits, shared with the inn and Sanctum (companion_town.h).
+using companion_town::Page;
+using companion_town::Wait;
 // The shop's Yes/No questions, told apart by the code after the call to the shop's Yes/No routine
 // (Seal b0634, Age 08108630): "Still want it?", "Equip it now?", a sale quote, a repair quote.
 enum Question { Other, StillWant, EquipNow, Sale, Repair };
@@ -36,20 +37,6 @@ inline unsigned roster_index(bool age, std::uint32_t shop, unsigned hero) {
     while (index < count && roster(age, shop, index) != hero) ++index;
     return index;
 }
-
-struct Wait {
-    Page page = Page::None;
-    // The game's cursor: Services and Confirm the icon (Confirm: 0 Yes, 1 No), Shelf the stock row,
-    // Recipient and Heroes the roster index, Quantity the count, Bag the bag slot.
-    int cursor = -1;
-    int hero = -1;  // Bag: the bag's hero; a Sale: the seller
-    int count = 0;  // Services, Confirm: icons; Shelf: stock rows; Quantity: the largest count
-    int unit = 0;   // Quantity: the unit price
-    int question = Other;
-    int slot = -1, amount = 0; // a Sale: the bag slot quoted and how many
-    std::uint32_t lr = 0, icons = 0;
-    bool back = true; // B leaves it
-};
 
 inline int question(std::uint32_t caller) {
     const auto at = [&](unsigned k) { return bus_read_u16(caller + 2 * k); };
@@ -117,9 +104,21 @@ inline Wait read(bool age, std::uint32_t anchor, std::uint32_t shop) {
         wait.unit = int(bus_read_u32(sp + 0xc));
         return wait;
     }
-    const auto loop = anchor - lr < 0x2000 ? companion_battle_list::loop_start(lr) : 0;
+    auto loop = anchor - lr < 0x2000 ? companion_battle_list::loop_start(lr) : 0;
+    // Age's Game Ticket picker redraws its portrait page with a wait inside the loop (`cmp r7,#2`), 0x58
+    // bytes after its head (C0042).
+    const bool redraw = age && !loop && anchor - lr < 0x2000 && at(-13) == 0x2f02 && at(-3) == 0x2001;
+    if (redraw) loop = lr - 0x58;
     if (!loop) return wait;
     const auto first = bus_read_u16(loop);
+    const int service = mode(age, shop);
+    // The Game Ticket a purchase earns (Seal b24e4, Age 0810A490): "So who gets this?" in a picker of its
+    // own, the ticket (0xE4) as the shop's item until it is given or declined. Cursor Seal r7 (wrapped as
+    // Recipient's), Age [sp + 4]; redraw Seal r11, Age r7 (stock_shop.md Buy step 8).
+    const bool gift = (service == 0 || service == 2) && chosen(age, shop) == 0xe4 &&
+        (age ? first == 0x2f00 && bus_read_u16(loop + 4) == 0x9c01 && bus_read_u16(loop + 0x3e) == 0x2f02 :
+               first == 0x465b && bus_read_u16(loop + 2) == 0x2b00 && bus_read_u16(loop + 0x18) == 0x23db);
+    if (redraw && !gift) return wait;
     // Buy and Artifacts use the same shelf and recipient redraw loops. Artifacts
     // rebuilds the shop's stock from available copies before entering the shelf.
     const bool shelf = age ? first == 0x23a0 && bus_read_u16(loop + 4) == 0x3302 :
@@ -133,8 +132,8 @@ inline Wait read(bool age, std::uint32_t anchor, std::uint32_t shop) {
         (!age || bus_read_u16(lr + 2) == 0x2000); // exclude the separate service picker
     const bool bag = first == (age ? 0x4649 : 0x4652) &&
         bus_read_u16(loop + 8) == (age ? 0x9806 : 0x9805) && bus_read_u16(lr + 4) == 0x2102;
-    if (shelf || choosing) {
-        const unsigned slot = age ? bus_read_u32(sp + 0x24) : g_cpu.R[7];
+    if (shelf || choosing || gift) {
+        const unsigned slot = age ? bus_read_u32(sp + (gift ? 4 : 0x24)) : g_cpu.R[7];
         if (shelf) {
             const unsigned count = stock_count(age, shop);
             if (slot >= count || count > (age ? 300u : 128u)) return wait;
@@ -147,9 +146,14 @@ inline Wait read(bool age, std::uint32_t anchor, std::uint32_t shop) {
         if (slot >= heroes && (age || (slot != heroes && slot != UINT32_MAX))) return wait;
         wait.page = Page::Recipient;
         wait.cursor = int(slot == UINT32_MAX ? heroes - 1 : slot % heroes);
+        if (gift) {
+            // Both of Age's waits are the one picker: the loop names it, so a cursor move keeps the opening.
+            wait.gift = true;
+            wait.redraw = redraw;
+            wait.lr = loop;
+        }
         return wait;
     }
-    const int service = mode(age, shop);
     if ((!picker && !bag) || (service != 1 && service != 3)) return wait;
     if (picker) {
         const unsigned index = age ? bus_read_u32(sp + 4) : g_cpu.R[7];
@@ -181,9 +185,10 @@ inline void aim(bool age, const Wait& wait, int to) {
         break;
     case Page::Recipient:
         if (age) {
-            bus_write_u32(sp + 0x24, to);
+            bus_write_u32(sp + (wait.gift ? 4 : 0x24), to);
             // A reserve on a different page also needs the four portraits redrawn.
-            g_cpu.R[9] = g_cpu.R[9] == 2 || to / 4 != wait.cursor / 4 ? 2 : 1;
+            auto& redraw = g_cpu.R[wait.gift ? 7 : 9];
+            redraw = redraw == 2 || to / 4 != wait.cursor / 4 ? 2 : 1;
         } else {
             g_cpu.R[7] = to;
             g_cpu.R[11] = 1;

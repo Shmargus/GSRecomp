@@ -112,7 +112,7 @@ bool status_recovery(gba::GbaBus& bus, unsigned id, unsigned effect) {
     return ally_ability(bus, id, 0xC2, 1) && bus.read8(radial::ability(id) + 3) == effect;
 }
 
-bool change_gear(gba::GbaBus& bus, const CompanionPartyRequest& request) {
+bool change_gear(gba::GbaBus& bus, const Action& request) {
     const int who = request.member, slot = request.item_slot;
     if (slot < 0 || slot >= int(random_weapons::kItemSlots)) return false;
     const auto bag = give::read_bag(bus, who);
@@ -141,9 +141,9 @@ bool change_gear(gba::GbaBus& bus, const CompanionPartyRequest& request) {
     return false;
 }
 
-bool apply_action(gba::GbaBus& bus, const CompanionPartyRequest& request) {
+bool apply_action(gba::GbaBus& bus, const Action& request) {
     const unsigned member = request.member;
-    const unsigned target = request.target >= CompanionPartyRequest::WholeParty ? member : request.target;
+    const unsigned target = request.target >= Action::WholeParty ? member : request.target;
     const auto joined = bus.read8(radial::game->joined);
     if (member >= radial::kCasters || target >= radial::kCasters ||
         !(joined & (1u << member)) || !(joined & (1u << target))) return false;
@@ -162,17 +162,17 @@ bool apply_action(gba::GbaBus& bus, const CompanionPartyRequest& request) {
     if (std::find(members.begin(), members.end(), member) == members.end() ||
         std::find(members.begin(), members.end(), target) == members.end()) return false;
 
-    if (CompanionPartyRequest::shortcut_target(request.target)) {
+    if (Action::shortcut_target(request.target)) {
         const unsigned id = request.spell;
         if (!can_assign_shortcut(bus, id) || !radial::knows(bus, member, id)) return false;
-        const auto address = request.target == CompanionPartyRequest::ShortcutL
+        const auto address = request.target == Action::ShortcutL
             ? radial::game->shortcut_l : radial::game->shortcut_r;
         bus.write16(address, id | (member << 10));
         return true;
     }
     if (request.offered >= 0) return djinn::transfer(bus, request);
     if (request.djinni >= 0) return djinn::change(bus, member, request.djinni, request.set_djinni);
-    if (request.target == CompanionPartyRequest::OwnGear) return change_gear(bus, request);
+    if (request.target == Action::OwnGear) return change_gear(bus, request);
     if (request.quantity)
         return request.target == int(target) && member != target && give::apply(bus, request);
 
@@ -189,8 +189,8 @@ bool apply_action(gba::GbaBus& bus, const CompanionPartyRequest& request) {
         const auto& c = radial::game->cure;
         field_item = read_item(bus, request.item_word, radial::guest(c.item_event, item_id) != 0);
         if (!field_item.target ||
-            (field_item.target == HealParty) != (request.target == CompanionPartyRequest::WholeParty) ||
-            (field_item.target == UseInField) != (request.target == CompanionPartyRequest::Field)) return false;
+            (field_item.target == HealParty) != (request.target == Action::WholeParty) ||
+            (field_item.target == UseInField) != (request.target == Action::Field)) return false;
         id = field_item.ability;
         if (field_item.target == UseInField) {
             // The field loop owns the dialogue, script, encounter effect and stack.
@@ -202,7 +202,7 @@ bool apply_action(gba::GbaBus& bus, const CompanionPartyRequest& request) {
     } else {
         cost = field_recovery_cost(bus, id);
         const bool whole_party = recovery_target(id) == HealParty;
-        if (cost < 0 || whole_party != (request.target == CompanionPartyRequest::WholeParty) ||
+        if (cost < 0 || whole_party != (request.target == Action::WholeParty) ||
             !radial::knows(bus, member, id) ||
             static_cast<std::int16_t>(bus.read16(record + radial::kPp)) < cost) return false;
     }
@@ -253,7 +253,7 @@ int djinni_word(gba::GbaBus& bus, unsigned who, unsigned id) {
 // An item, Equip, Remove or Djinn row as the request the existing paths take. They re-check the
 // live bags, gear and Djinn; a quantity or exchange the live bags no longer allow is refused there.
 bool action_row(gba::GbaBus& bus, const PartyRow& row, unsigned target, unsigned extra,
-                CompanionPartyRequest& request) {
+                Action& request) {
     const unsigned hero = row.hero;
     if (target >= radial::kCasters || hero >= radial::kCasters) return false;
     const bool own = target == hero;
@@ -283,7 +283,7 @@ bool action_row(gba::GbaBus& bus, const PartyRow& row, unsigned target, unsigned
         if (own) {
             const auto choice = give::gear_choice(bag, row.slot);
             if (choice.action != (row.kind == RowEquip ? give::GearChoice::Equip : give::GearChoice::Remove)) return false;
-            request.target = CompanionPartyRequest::OwnGear;
+            request.target = Action::OwnGear;
             request.swap_slot = choice.replacement;
             request.swap_word = choice.replacement < 0 ? 0 : bag.slots[choice.replacement].word;
             return true;
@@ -319,7 +319,7 @@ bool action_row(gba::GbaBus& bus, const PartyRow& row, unsigned target, unsigned
 
 // A Party panel row and its target, checked against the live party. The existing
 // cast and apply_action paths then re-check the hero, slot word, knows and PP.
-bool party_row(gba::GbaBus& bus, const CompanionRequest& asked, CompanionPartyRequest& request, PartyRow& chosen) {
+bool party_row(gba::GbaBus& bus, const CompanionRequest& asked, Action& request, PartyRow& chosen) {
     const unsigned index = asked.value & 0xFFF, target = (unsigned(asked.value) >> 12) & 15;
     const unsigned extra = (unsigned(asked.value) >> 16) & 0x7FFF;
     if (index >= published_rows.size()) return false;
@@ -333,7 +333,7 @@ bool party_row(gba::GbaBus& bus, const CompanionRequest& asked, CompanionPartyRe
         request.target = static_cast<int>(target);
         if (row.kind == RowShortcut) {
             request.spell = static_cast<int>(row.id);
-            return CompanionPartyRequest::shortcut_target(request.target);
+            return Action::shortcut_target(request.target);
         }
         // The other hero's slot as published: apply_action checks both live order bytes against it.
         for (const auto& other : published_rows)
@@ -352,8 +352,8 @@ bool party_row(gba::GbaBus& bus, const CompanionRequest& asked, CompanionPartyRe
     }
     if (asked.action != CompanionRequest::Accept || extra) return false;
     if ((row.target == 1 && target >= radial::kCasters) ||
-        (row.target == 2 && target != CompanionPartyRequest::WholeParty) ||
-        (row.target == 3 && target != CompanionPartyRequest::Field) || row.target < 1 || row.target > 3) return false;
+        (row.target == 2 && target != Action::WholeParty) ||
+        (row.target == 3 && target != Action::Field) || row.target < 1 || row.target > 3) return false;
     int effect = 0;
     if (row.kind == 1) {
         effect = field_recovery_cost(bus, row.id) >= 0 ? recovery_target(row.id) :
@@ -371,8 +371,8 @@ bool party_row(gba::GbaBus& bus, const CompanionRequest& asked, CompanionPartyRe
     request = {};
     request.field = static_cast<int>(session);
     request.member = static_cast<int>(row.hero);
-    request.target = row.target == 1 ? int(target) : row.target == 2 ? int(CompanionPartyRequest::WholeParty) :
-                     row.kind == 2 ? int(CompanionPartyRequest::Field) : -1; // -1 casts an exploration spell
+    request.target = row.target == 1 ? int(target) : row.target == 2 ? int(Action::WholeParty) :
+                     row.kind == 2 ? int(Action::Field) : -1; // -1 casts an exploration spell
     if (row.kind == 1) request.spell = static_cast<int>(row.id);
     else {
         request.item_slot = row.slot;
@@ -432,7 +432,7 @@ std::string item_changes(const give::Bag& before, const give::Bag& after) {
 }
 
 // The stock Give message for a recipient the item cannot go to, or "".
-std::string give_refusal(gba::GbaBus& bus, const CompanionPartyRequest& request) {
+std::string give_refusal(gba::GbaBus& bus, const Action& request) {
     const unsigned text = radial::game->give.refused_text;
     const auto from = give::read_bag(bus, request.member), to = give::read_bag(bus, request.target);
     const auto& item = from.slots[request.item_slot];
@@ -442,7 +442,7 @@ std::string give_refusal(gba::GbaBus& bus, const CompanionPartyRequest& request)
     return command_name(bus, give::capacity(to, item) == 0 ? text + 1 : text);
 }
 
-bool preview_action(gba::GbaBus& bus, const CompanionRequest& asked, const CompanionPartyRequest& request,
+bool preview_action(gba::GbaBus& bus, const CompanionRequest& asked, const Action& request,
                     const PartyRow& row) {
     const bool confirm = asked.action == CompanionRequest::Accept;
     const unsigned member = request.member, other = (unsigned(asked.value) >> 12) & 15;
@@ -587,7 +587,7 @@ std::uint32_t poll_field(gba::GbaBus& bus, std::uint32_t field, bool available) 
         last_room = room;
     }
     poll_frame = runtime_current_frame();
-    CompanionPartyRequest request;
+    Action request;
     PartyRow row;
     // A Party tap made on a replaced snapshot, or on rows read before a load, does nothing.
     // The old request waits a poll.
@@ -617,9 +617,9 @@ std::uint32_t poll_field(gba::GbaBus& bus, std::uint32_t field, bool available) 
     }
     unsigned success_sound = (request.item_slot >= 0 || request.offered >= 0) ? 0x7E : 0xAD;
     if (request.djinni >= 0) success_sound = request.set_djinni ? 0x8B : 0xAF;
-    if (request.order_slot >= 0 || CompanionPartyRequest::shortcut_target(request.target))
+    if (request.order_slot >= 0 || Action::shortcut_target(request.target))
         success_sound = retreat_travel::kSelect;
-    if (!applied || request.target != CompanionPartyRequest::Field)
+    if (!applied || request.target != Action::Field)
         radial::guest(radial::game->sound, applied ? success_sound : 0x72);
     return 0;
 }

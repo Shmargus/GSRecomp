@@ -309,7 +309,8 @@ void publish_companion_skin() {
              ui_text("We don't buy those"), ui_text("Not damaged"), ui_text("Can't be repaired"), ui_text("Can't equip"),
              ui_text("Can equip"), ui_text("Still want it?"), ui_text("Equip it now?"), ui_text("Sell for %s?"),
              ui_text("Repair for %s?"), ui_text("Carried: %s"), ui_text("OK"),
-             ui_text("Nothing to repair"), ui_text("Can't carry more")})) g_companion_skin_view = view;
+             ui_text("Nothing to repair"), ui_text("Can't carry more"), ui_text("Needs no healing"),
+             ui_text("Stay the night for %s?"), ui_text("%s for %s?")})) g_companion_skin_view = view;
 }
 #endif
 

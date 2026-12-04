@@ -4,7 +4,6 @@
 #include "challenge_mode.h"
 #include "companion_battle_art.h"
 #include "companion_battle_rows.h"
-#include "companion_town.h"
 #include "companion_icons.h"
 #include "companion_party_actions.h"
 #include "companion_party_status.h"
@@ -39,8 +38,6 @@ struct Member : Status {
 struct Party {
     std::array<Member, 8> members{};
     int field = 0, recent_slot = -1;
-    companion_town::Visit visit;
-    unsigned coins = 0;
     std::array<std::uint16_t, 2> shortcuts{};
     std::array<int, kRevive - kAura + 1> recovery_costs{};
     unsigned count = 0;
@@ -147,69 +144,6 @@ inline std::string compare_equipment(gba::GbaBus& bus, const give::Bag& bag, con
     else label += tracker_text::format(" → %d (%+d)", offered, offered - current);
     if (needs_room && give::capacity(bag, item) < 1) label += std::string(" · ") + gbarecomp::ui_text("Bag full");
     return label;
-}
-
-inline void town_rows(gba::GbaBus& bus, const Party& party, CompanionShopOffer& offer) {
-    using companion_town::Menu;
-    const auto& visit = party.visit;
-    const auto coins = gbarecomp::ui_text("Coins");
-    const auto price = [&](int value) { return std::to_string(value) + " " + coins; };
-    const auto service = [&](int i) {
-        constexpr const char* fallback[] = {"Revive", "Cure poison", "Repel Evil", "Remove Curse"};
-        return visit.service_text ? command_name(bus, visit.service_text + i) : std::string(gbarecomp::ui_text(fallback[i]));
-    };
-    const auto row = [&](int key, std::string text) {
-        offer.town_choices.push_back(key);
-        offer.rows.push_back(std::move(text));
-    };
-    offer.session = visit.session;
-    offer.recipient = visit.cursor;
-    const bool inn = visit.menu == Menu::Inn;
-    const bool donation = visit.menu == Menu::Donation;
-    std::string title = inn ? std::string(gbarecomp::ui_text("Inn")) + " · " + price(visit.price) :
-        visit.service >= 0 ? service(visit.service) : gbarecomp::ui_text("Sanctum");
-    if (donation) {
-        for (unsigned i = 0; i < party.count; ++i)
-            if (int(party.members[i].id) == visit.patient)
-                title += " · " + tracker_text::utf8(party.members[i].name.data());
-        title += " · " + price(visit.price);
-    }
-    offer.rows.push_back(title + "\n" + gbarecomp::ui_text("Your Coins") + "  " + std::to_string(party.coins) +
-                         "     A · " + gbarecomp::ui_text("Confirm"));
-    if (visit.menu == Menu::Services) {
-        for (int i = 0; i < 4; ++i) {
-            std::string patients;
-            for (unsigned j = 0; j < party.count; ++j) {
-                const auto& hero = party.members[j];
-                if (int fee = visit.fees[hero.id][i]) {
-                    if (!patients.empty()) patients += ", ";
-                    patients += tracker_text::utf8(hero.name.data()) + " · " + price(fee);
-                }
-            }
-            row(i, service(i) + "\n" + (patients.empty() ? gbarecomp::ui_text("(none)") : patients));
-        }
-        return;
-    }
-    bool needs_rest = false;
-    for (unsigned j = 0; !donation && j < party.count; ++j) {
-        const auto& hero = party.members[j];
-        const auto name = tracker_text::utf8(hero.name.data());
-        if (inn) {
-            const auto& s = hero.stats;
-            needs_rest |= s[0] > 0 && (s[0] < s[1] || s[2] < s[3]);
-            row(-1, name + (s[0] <= 0 ? " · " + service(0) : tracker_text::format("   %s %d/%d   %s %d/%d",
-                gbarecomp::ui_text("HP"), s[0], s[1], gbarecomp::ui_text("PP"), s[2], s[3])));
-        } else {
-            const int fee = visit.fees[hero.id][visit.service];
-            row(fee ? int(hero.id) : -1, name + " · " + (fee ? price(fee) : gbarecomp::ui_text("(none)")));
-        }
-    }
-    if (inn)
-        offer.rows[0] += std::string("\n") + gbarecomp::ui_text(needs_rest ? "A rest would help" : "No rest needed");
-    if (inn || donation) {
-        row(0, gbarecomp::ui_text("Yes"));
-        row(1, gbarecomp::ui_text("No"));
-    }
 }
 
 // The stock Status page of one hero, as the page draws it (facts.md T3.c1), for battle's Status
@@ -485,8 +419,6 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number, const companion_b
 
     Party party;
     party.field = field_session();
-    party.visit = companion_town::current;
-    if (party.visit.session) party.coins = give::wallet(bus);
     if (const auto* profile = radial_psynergy::game)
         party.shortcuts = {bus.read16(profile->shortcut_l), bus.read16(profile->shortcut_r)};
     for (unsigned id = kAura; id <= kRevive; ++id)
@@ -530,9 +462,6 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number, const companion_b
     const bool same = same_save && party == last;
     if (same && shown == view) return;
     if (same_save && !same) party.recent_slot = recently_acquired(last, party, shown != view);
-    // The inn and the Sanctum; the shop has its own Town panel (companion_town_panel.h).
-    CompanionShopOffer shop;
-    if (party.visit.session) town_rows(bus, party, shop);
     // Requests name the snapshot they were made on: its rows, the state and the view.
     // HP, PP, conditions and the field session change what a row may do, not which row it is;
     // the Status page words are shown, never touched, so they are not part of it either.
@@ -553,9 +482,8 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number, const companion_b
         snapshot = snapshot % 0x7fffffff + 1;
     }
     panel.snapshot = snapshot;
-    const bool panel_sent = android_set_party_panel(panel);
-    if (panel_sent) publish_rows(snapshot, std::move(rows));
-    if (android_set_shop({}, shop, {}, {}, {}) && panel_sent) {
+    if (android_set_party_panel(panel)) {
+        publish_rows(snapshot, std::move(rows));
         last = party;
         shown = view;
         epoch = g_runtime_state_epoch;

@@ -19,6 +19,23 @@ int field_spell_cost(gba::GbaBus& bus, unsigned id); // -1 for inspection-only a
 constexpr unsigned kAura = 87, kWish = 96, kPureWish = 98, kCurePoison = 99, kRevive = 101;
 int field_recovery_cost(gba::GbaBus& bus, unsigned id);
 
+// One Party action, decoded from a Party request (party_row) for give, transfer and the field actions.
+struct Action {
+    enum { WholeParty = 8, Field = 9, OwnGear = 10, ShortcutL = 11, ShortcutR = 12 };
+    static bool shortcut_target(int target) { return target == ShortcutL || target == ShortcutR; }
+    int field = 0, member = -1, target = -1;
+    int order_slot = -1, target_order_slot = -1;
+    int item_slot = -1, item_word = 0;
+    int spell = 0;
+    int quantity = 0, swap_slot = -1, swap_word = 0; // positive quantity requests Give
+    bool equip = false;
+    int worn_item = 0; // expected displaced item ID and broken bit for Give + Equip
+    int djinni = -1;
+    bool set_djinni = false;
+    // Transfers carry each selected (id << 2 | state) word. -1 means a one-way gift.
+    int offered = -1, returned = -1;
+};
+
 // Field target modes of the Party panel's rows.
 enum FieldTarget { HealTarget = 1, PoisonTarget = 2, ReviveTarget = 4, PpTarget = 8,
                    AnyAlly = 16, HealParty = 32, UseInField = 64 };

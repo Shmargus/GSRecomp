@@ -92,7 +92,6 @@
 #ifdef __ANDROID__
 #include "../../shared_game/companion_battle.h"
 #include "../../shared_game/companion_town_panel.h"
-#include "../../shared_game/companion_town.h"
 #endif
 #include "tla.h"
 #include "../../shared_game/autosave.h"
@@ -1004,7 +1003,6 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
         gsr::companion_battle::frame(gsr::companion_battle_list::Layout::Age,
             TLA_ROM(0x0804A32Eu), TLA_ROM(0x0804C354u), 0x03001150u, [] {
                 gsr::companion_town_panel::frame(true, TLA_ROM(0x0810A898u));
-                gsr::companion_town::frame(true, TLA_ROM(0x0810A898u));
             });
 #endif
         hold_frame_entry();
