@@ -39,8 +39,10 @@ public class GameActivity extends CompanionActivity {
     private volatile CompanionView.Tab selectedTab = CompanionView.Tab.Map;
     private int volume = -1, maxVolume;
     private boolean mute;
-    private CompanionShopView.Member[] party = {};
-    private CompanionShopView.ShopOffer shopOffer = new CompanionShopView.ShopOffer(0, -1, new String[0], 0, new int[0], new int[0], 0, -1, -1, -1);
+    private CompanionShopView.ShopOffer shopOffer = new CompanionShopView.ShopOffer(0, -1, new String[0], new int[0]);
+    private CompanionTownPanel.State townPanel = CompanionTownPanel.State.CLOSED;
+    // The tab shown when the shop visit opened Town, returned to at its end if Town is still shown.
+    private CompanionView.Tab visitTab = CompanionView.Tab.Map;
     // The Party panel's hero ID and page, kept across a rebuild.
     private int partyHero = -1, partyPage = CompanionPartyPanel.PSYNERGY_PAGE;
     private DjinnTrackerView.Snapshot djinn;
@@ -244,16 +246,34 @@ public class GameActivity extends CompanionActivity {
         });
     }
 
+    // The shop's Town panel snapshot (android_display.h CompanionTownPanel), the one owner of a visit's
+    // tab: the visit's first snapshot opens Town, attached or not, and remembers the tab it replaced; the
+    // visit's end returns there only while Town is still shown. A tab picked during the visit stays.
+    public void setTownPanel(int snapshot, int page, int cursor, String title, String item, int[] header, int[] rows,
+                             int[] cards, String[] labels, String[] names, String[] descriptions) {
+        runOnUiThread(() -> {
+            boolean was = townPanel.open();
+            townPanel = new CompanionTownPanel.State(snapshot, page, cursor, title, item, header, rows, cards, labels, names,
+                    descriptions);
+            if (companionView != null) companionView.townPanel(townPanel);
+            if (townPanel.open() && !was) {
+                visitTab = selectedTab;
+                selectTab(CompanionView.Tab.Town);
+            } else if (!townPanel.open() && was && selectedTab == CompanionView.Tab.Town) {
+                selectTab(visitTab);
+            }
+        });
+    }
+
+    // The inn's and Sanctum's rows; the shop's fields are no longer sent (android_display.h android_set_shop).
     public void setShop(int inventorySession, int owner, int saleHero, int slot, String[] names, int[] records, String[] bags,
                         int buySession, int buyer, String[] offerRows, int artifact, int[] artifactIds, int[] townChoices) {
         runOnUiThread(() -> {
-            boolean enteringShop = (shopOffer.inventorySession == 0 && inventorySession != 0) || (shopOffer.rows.length == 0 && offerRows.length != 0);
-            shopOffer = new CompanionShopView.ShopOffer(buySession, buyer, offerRows, artifact, artifactIds, townChoices, inventorySession, owner, saleHero, slot);
-            party = new CompanionShopView.Member[names.length];
-            for (int i = 0; i < names.length; i++) party[i] = new CompanionShopView.Member(names[i], records, i, bags);
+            boolean enteringShop = shopOffer.rows.length == 0 && offerRows.length != 0;
+            shopOffer = new CompanionShopView.ShopOffer(buySession, buyer, offerRows, townChoices);
             if (enteringShop && companionView != null && selectedTab == CompanionView.Tab.Map)
                 selectTab(CompanionView.Tab.Party);
-            if (companionView != null) companionView.shop(party, shopOffer);
+            if (companionView != null) companionView.shop(shopOffer);
         });
     }
 
@@ -316,7 +336,8 @@ public class GameActivity extends CompanionActivity {
         view.battlePanel(battlePanel, selectedTab);
         view.partyChoice(partyHero, partyPage);
         view.partyPanel(partyPanel);
-        view.shop(party, shopOffer);
+        view.shop(shopOffer);
+        view.townPanel(townPanel);
         view.tab(selectedTab);
         view.audio(volume, mute, maxVolume);
         view.display(displayState);
@@ -328,8 +349,10 @@ public class GameActivity extends CompanionActivity {
     }
 
     private void selectTab(CompanionView.Tab tab) {
+        if (tab == CompanionView.Tab.Town && !townPanel.open()) return; // a press made as the visit ended
         selectedTab = tab;
-        if (tab != CompanionView.Tab.Map) lastPage = tab;
+        // Town is not a page battle's corner returns to: no visit outlives the field.
+        if (tab != CompanionView.Tab.Map && tab != CompanionView.Tab.Town) lastPage = tab;
         if (companionView != null) companionView.tab(tab);
         Log.d(TAG, "Companion selected " + tab);
     }

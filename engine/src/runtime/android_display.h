@@ -63,12 +63,68 @@ struct CompanionShopOffer {
     std::vector<int> town_choices; // one per row after the heading, -1 for information
 };
 
-// The shop, Inn and Sanctum rows (CompanionShopView), until 1.5 gives them their own snapshot.
+// The Inn and Sanctum rows (CompanionShopView), until 1.5 gives them their own snapshot. The shop
+// has its own (CompanionTownPanel): inventory is empty and names, records and bags are not sent.
 // records, per hero in game order: hero ID, 15 bag item words, then 15 unit sale prices (zero for a
 // refused sale) or repair costs (-1 when unavailable); bags holds each hero's 15 bag labels in turn.
 bool android_set_shop(const CompanionShopInventory& inventory, const CompanionShopOffer& offer,
                       const std::vector<std::string>& names, const std::vector<int>& records,
                       const std::vector<std::string>& bags);
+// The Town panel: one snapshot per stock shop wait during a shop visit (companion_town_panel.h).
+// The merchant performs every sale, repair and payment; requests only move the stock cursor or
+// quantity and press A or B. A new snapshot id comes with a new visit, page, row, card or header word
+// (other than Quantity's count and total), loaded state or companion view, never with a cursor move.
+// snapshot: zero when no shop is open (every other field is then empty). title: the shop's kind as
+// Map names it ("Items", "Weapons", "Armor", "Shop").
+// page: 0 None (a wait the panel does not answer), 1 Services (Buy, Sell, Artifacts, Repair icons),
+// 2 Shelf (Buy or Artifacts stock), 3 Recipient ("Which one of you gets this?"), 4 Quantity (the
+// spinner), 5 Heroes (Sell or Repair: whose bag), 6 Bag (the open bag), 7 Confirm (Yes/No), 8 Message
+// (the merchant's text, waiting for A).
+// cursor: the game's cursor. Services: icon index; Shelf, Recipient: row index; Quantity: the count;
+// Heroes: the card index of the highlighted hero; Bag: the bag slot; Confirm: 0 Yes, 1 No; else -1.
+// header, kTownHeader words: coins; service (-1 none yet, 0 Buy, 1 Sell, 2 Artifacts, 3 Repair); shop
+// kind (0 items, 1 weapons, 2 armour, 3 mixed, 4 Age artifacts); item word (Recipient, Quantity and
+// Confirm: the item bought, sold or repaired, ID | 0x400 broken | count - 1 << 11; a sale quote names the
+// bag word it quotes, which after "Equip it now?" is the piece taken off; 0 unknown); hero ID it concerns
+// (Bag: the bag's; Quantity, Confirm: the buyer, seller or repairer; else -1); count
+// (Quantity, Confirm); largest count (Quantity); unit price (Recipient, Quantity, Confirm); total price
+// (Quantity: count x unit; Confirm: the quote, or the price asked; -1 unknown); question (Confirm: 0 other,
+// 1 "Still want it?" after "can't equip", 2 "Equip it now?", 3 sale quote, 4 repair quote).
+// rows, kTownRow words each, labels one each: key (Services, Confirm: icon index; Shelf: stock slot;
+// Recipient, Heroes, Bag: hero ID), item word (Shelf: item ID; Recipient: the offered item ID; Heroes,
+// Bag: the bag word with 0x200 worn and 0x400 broken), bag slot (Heroes, Bag; else -1), icon key (the
+// item record's icon, -1 none), price (Shelf, Recipient: unit price; Sell: unit sale price; Repair:
+// repair cost; else -1), item count (Heroes, Bag; else 0), reason. Labels: the cartridge's caption,
+// item or hero name; Confirm "Yes", "No". Heroes lists every bag item of each listed hero; Bag only the
+// open bag's items. A hero with an empty bag has no row (stock buzzes).
+// reason (Accept and a pressing Tap only aim at an unusable row): 0 usable, 1 "Bag full", 2 not enough
+// coins, 3 "we don't buy those" (no sale price), 4 not damaged (nothing to repair), 5 not repairable
+// (wrong kind), 6 "Locked" (worn and cursed: it won't come off), 7 "Can't carry more" (Recipient: the hero's
+// stack of it is full; a free slot would not help).
+// cards, kTownCard words each, one per listed hero in the shop's roster order, names two each (the
+// hero's name, then the worn piece's name or ""): hero ID; equip (-1 no verdict: category 0 or not
+// Recipient; 0 "Cannot equip", which stock still sells after "Still want it?"; 1 can equip; 2 can equip,
+// but the worn piece of its type is cursed, so stock skips "Equip it now?"; plus 4 when 1 or 2 and the
+// offer itself is cursed: it locks when equipped); held (category
+// 0 on Recipient: copies already carried; else -1); worn word (Recipient, category 1 or 2, can equip and
+// the piece it replaces is not cursed: that piece, 0 none; else -1); then ATK, DEF and AGL, each before and
+// after equipping the offer (stock's whole-hero totals; -1 without a comparison, as for "Cannot equip" or a
+// cursed piece worn). Recipient's cards follow its rows.
+// item: the header item word's name from the cartridge, "" for none. descriptions, one per row: the
+// row item's description line from the cartridge, "" for none (Services, Confirm).
+// Requests: CompanionRequest Surface Town, opening = snapshot. Aim value = row index (Quantity: the
+// count) moves the stock cursor; Accept = Aim then A; Tap = Aim, or A when that row is aimed already
+// (Heroes: aims the hero and, on A, opens the bag at that item and presses A there too); Back = B on
+// every page but Message and None; Continue = A on Message. Requests on another snapshot are dropped.
+enum { kTownHeader = 10, kTownRow = 7, kTownCard = 10 };
+struct CompanionTownPanel {
+    int snapshot = 0, page = 0, cursor = -1;
+    std::string title, item;
+    std::vector<int> header, rows, cards;
+    std::vector<std::string> labels, names, descriptions;
+    bool operator==(const CompanionTownPanel&) const = default;
+};
+bool android_set_town_panel(const CompanionTownPanel& panel);
 // The Party panel: one hero block per joined member and one row per learned Psynergy, bag item,
 // item action and Djinni, an order row per hero and a shortcut row per assignable spell, front then
 // reserve. Requests name `snapshot`; `field` is zero while the field is closed.
@@ -136,7 +192,7 @@ bool android_set_companion_skin(const std::uint8_t* tiles, const std::uint8_t* w
 
 // Companion gestures travel on SDL's event queue to the owning game pump.
 struct CompanionPartyRequest {
-    enum { WholeParty = 8, Field = 9, OwnGear = 10, ShortcutL = 11, ShortcutR = 12, ShopItem = 13, BuyItem = 14, Town = 15 };
+    enum { WholeParty = 8, Field = 9, OwnGear = 10, ShortcutL = 11, ShortcutR = 12, Town = 15 };
     static bool shortcut_target(int target) { return target == ShortcutL || target == ShortcutR; }
     int field = 0, member = -1, target = -1;
     int order_slot = -1, target_order_slot = -1;
@@ -159,8 +215,9 @@ struct CompanionPartyRequest {
 // Order row's target is the hero it exchanges places with). Give, Equip, Remove and Djinn rows take
 // Aim first, which previews; Accept then confirms the same value. extra: Give quantity | (bag slot
 // + 1) << 5 for an exchange; a Djinni trade's returned Djinni ID + 1.
+// Town: the shop's Town panel snapshot (CompanionTownPanel), an action below and its value.
 struct CompanionRequest {
-    enum Surface { Battle, Map, Party, Surfaces };
+    enum Surface { Battle, Map, Party, Town, Surfaces };
     enum {
         Aim = 1,  // move the cursor to value, a row or a unit ID
         Accept,   // move the cursor to the row and press A

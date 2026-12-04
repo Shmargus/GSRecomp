@@ -196,14 +196,17 @@ inline void target_frame() {
 // The frame hook of both games. `held_word` is the game's held-key word.
 // Openings are followed without a companion too, so one that is open when it
 // attaches keeps its id; without a touch to answer they only read.
+// `field` runs the field hooks that press keys through the same openings (the shop).
+template <class Field>
 inline void frame(companion_battle_list::Layout layout, std::uint32_t spell_draw, std::uint32_t command_check,
-                  std::uint32_t held_word) {
+                  std::uint32_t held_word, Field&& field) {
     static bool searched = false;
     if (!searched && hp::game().target_loop_return) {
         companion_battle_list::find_scripted_slot(hp::game().target_loop_return);
         searched = true;
     }
     opening::begin(held_word);
+    field();
     target_frame();
     companion_battle_list::frame(layout, spell_draw, command_check);
     companion_battle_rows::frame();

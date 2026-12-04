@@ -134,6 +134,8 @@ final class CompanionMapPanel extends LinearLayout {
     private TextView live;
     private Mark locate, zoomOut, zoomIn;
     private boolean pressing; // a row is held: its name stands on the caption line
+    private TextView townButton;
+    private boolean townOpen; // a shop visit is open: the caption offers Town
     private static final int HELD_NONE = 0, HELD_ACTION = 1, HELD_CHOICE = 2, HELD_PIN = 3;
     private int heldRole, heldId;
     private String heldLabel;
@@ -147,6 +149,11 @@ final class CompanionMapPanel extends LinearLayout {
         setOrientation(VERTICAL);
         setMotionEventSplittingEnabled(false);
         setBackgroundColor(skin.palette[7]);
+    }
+
+    void town(boolean open) {
+        townOpen = open;
+        if (townButton != null) townButton.setVisibility(open ? VISIBLE : GONE);
     }
 
     static boolean isPicker(int[] actions) {
@@ -198,6 +205,12 @@ final class CompanionMapPanel extends LinearLayout {
         step.setPadding(scale, 0, 2 * scale, 0);
         step.setMaxLines(1);
         routeLine.addView(step, new LayoutParams(0, -2, 1));
+        townButton = text(true, small);
+        say(townButton, skin.town, false);
+        townButton.setMinHeight(touch);
+        CompanionTouch.hostPress(townButton, () -> 1, null, seen -> selectTab.accept(CompanionView.Tab.Town), null);
+        townButton.setVisibility(townOpen ? VISIBLE : GONE);
+        caption.addView(townButton, new LayoutParams(-2, touch));
         CompanionView.Tab[] tabs = {CompanionView.Tab.Party, CompanionView.Tab.Journal, CompanionView.Tab.Settings};
         String[] labels = {skin.party, skin.journal, skin.settings};
         for (int i = 0; i < tabs.length; i++) {

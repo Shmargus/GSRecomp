@@ -4,7 +4,6 @@
 #include "challenge_mode.h"
 #include "companion_battle_art.h"
 #include "companion_battle_rows.h"
-#include "companion_shop.h"
 #include "companion_town.h"
 #include "companion_icons.h"
 #include "companion_party_actions.h"
@@ -42,11 +41,6 @@ struct Party {
     int field = 0, recent_slot = -1;
     companion_town::Visit visit;
     unsigned coins = 0;
-    CompanionShopInventory inventory;
-    companion_shop::BuyOffer offer;
-    std::vector<std::pair<int, int>> artifacts; // item ID and current unit price, in shelf order
-    give::Item merchandise;
-    int price = 0;
     std::array<std::uint16_t, 2> shortcuts{};
     std::array<int, kRevive - kAura + 1> recovery_costs{};
     unsigned count = 0;
@@ -96,6 +90,16 @@ inline const std::string& recovery_description(gba::GbaBus& bus, unsigned base, 
         if (party_text(bus).decode(line, &raw)) it->second = tracker_text::utf8(raw);
     }
     return it->second;
+}
+
+// An item's description line from the cartridge, "" for none (the Party's bag rows and the Town panel's).
+inline std::string item_description(gba::GbaBus& bus, unsigned item) {
+    const auto* sheet = run_sheet::state.game;
+    const auto* equipment = sheet ? sheet->equipment : nullptr;
+    std::string line;
+    if (!equipment || !item || item > equipment->last_item) return line;
+    if (random_weapons::line_text(*equipment, equipment->description_text + item, line)) return tracker_text::utf8(line);
+    return recovery_description(bus, equipment->description_text, item);
 }
 
 inline std::string item_label(gba::GbaBus& bus, std::uint16_t word, bool show_count, bool battle = false) {
@@ -381,8 +385,7 @@ inline void party_panel(gba::GbaBus& bus, const Party& party, CompanionPartyPane
             std::string line;
             if (equipment && item <= equipment->last_item) {
                 icon = bus.read16(equipment->item_table + item * random_weapons::kRecordSize + 6);
-                if (random_weapons::line_text(*equipment, equipment->description_text + item, line)) line = tracker_text::utf8(line);
-                else line = recovery_description(bus, equipment->description_text, item);
+                line = item_description(bus, item);
             }
             const auto& held = member.bag.slots[slot];
             const bool recent = int(i * random_weapons::kItemSlots + slot) == party.recent_slot;
@@ -483,19 +486,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number, const companion_b
     Party party;
     party.field = field_session();
     party.visit = companion_town::current;
-    if (party.visit.session && save_editor::state.game) party.coins = bus.read32(save_editor::state.game->coins);
-    party.offer = companion_shop::current_offer;
-    if (party.offer.id) {
-        party.merchandise = give::read_item(bus, party.offer.id);
-        const auto* items = save_editor::state.game->items;
-        party.price = give::shop_price(bus, items->item_table + party.offer.id * random_weapons::kRecordSize);
-        for (unsigned i = 0; i < party.offer.artifact_count; ++i) {
-            const auto id = bus.read16(party.offer.artifact_stock + 2 * i);
-            if (id && id <= items->last_item)
-                party.artifacts.emplace_back(id, give::shop_price(bus, items->item_table + id * random_weapons::kRecordSize));
-        }
-    }
-    party.inventory = companion_shop::inventory;
+    if (party.visit.session) party.coins = give::wallet(bus);
     if (const auto* profile = radial_psynergy::game)
         party.shortcuts = {bus.read16(profile->shortcut_l), bus.read16(profile->shortcut_r)};
     for (unsigned id = kAura; id <= kRevive; ++id)
@@ -539,60 +530,9 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number, const companion_b
     const bool same = same_save && party == last;
     if (same && shown == view) return;
     if (same_save && !same) party.recent_slot = recently_acquired(last, party, shown != view);
-    std::vector<std::string> names, bags;
-    std::vector<int> records;
+    // The inn and the Sanctum; the shop has its own Town panel (companion_town_panel.h).
     CompanionShopOffer shop;
-    shop.session = party.offer.session;
-    shop.recipient = party.offer.recipient;
-    const bool equipment = party.merchandise.type == random_weapons::kWeapon || random_weapons::armour_type(party.merchandise.type);
-    if (party.visit.session) {
-        town_rows(bus, party, shop);
-    } else if (party.inventory.sale_hero >= 0) {
-        shop.rows.emplace_back(gbarecomp::ui_text(party.inventory.owner < 0 ?
-            "Choose a copy, then press A to open its bag." : "Press A to review the sale."));
-    } else if (party.offer.artifact_stock) {
-        shop.artifact = party.offer.id;
-        shop.rows.emplace_back(gbarecomp::ui_text("Artifacts"));
-        for (const auto& [id, price] : party.artifacts) {
-            shop.artifact_ids.push_back(id);
-            shop.rows.push_back(item_label(bus, id, false) + tracker_text::format(" · %d %s", price, gbarecomp::ui_text("Coins")));
-        }
-    } else if (party.offer.id) {
-        auto& title = shop.rows.emplace_back(item_label(bus, party.offer.id, false));
-        if (random_weapons::armour_type(party.merchandise.type))
-            title += tracker_text::format(" · %s %d", gbarecomp::ui_text("Defense"), party.merchandise.defense);
-        title += tracker_text::format(" · %d %s", party.price, gbarecomp::ui_text("Coins"));
-        if (equipment && (party.merchandise.flags & 2)) title += std::string(" · ") + gbarecomp::ui_text("Locks when equipped");
-    }
-    for (unsigned i = 0; i < party.count; ++i) {
-        const auto& member = party.members[i];
-        names.push_back(tracker_text::utf8(member.name.data()));
-        if (party.offer.id && !party.offer.artifact_stock) {
-            auto& label = shop.rows.emplace_back();
-            if (party.offer.roster & (1u << member.id)) {
-                label = names.back() + " · ";
-                if (equipment) label += compare_equipment(bus, member.bag, party.merchandise);
-                else {
-                    int count = 0;
-                    for (const auto& held : member.bag.slots)
-                        if (held.id() == party.offer.id) count += held.count();
-                    label += item_name(party.offer.id) + " x" + std::to_string(count);
-                    if (party.merchandise.wearers && !give::can_wear(member.bag, party.merchandise))
-                        label += std::string(" · ") + gbarecomp::ui_text("Cannot equip");
-                    if (give::capacity(member.bag, party.merchandise) < 1)
-                        label += std::string(" · ") + gbarecomp::ui_text("Bag full");
-                }
-            }
-        }
-        // The shop rows' words: the bag's labels and items, then sale prices or repair costs.
-        records.push_back(member.id);
-        for (unsigned slot = 0; slot < member.bag.slots.size(); ++slot) {
-            const auto word = member.bag.slots[slot].word;
-            bags.push_back(item_label(bus, word, (member.field_items[slot] >> 16) != 0));
-            records.push_back(word);
-        }
-        for (const auto& item : member.bag.slots) records.push_back(party.inventory.sale_hero >= 0 ? item.sale_price : item.repair_cost);
-    }
+    if (party.visit.session) town_rows(bus, party, shop);
     // Requests name the snapshot they were made on: its rows, the state and the view.
     // HP, PP, conditions and the field session change what a row may do, not which row it is;
     // the Status page words are shown, never touched, so they are not part of it either.
@@ -615,7 +555,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number, const companion_b
     panel.snapshot = snapshot;
     const bool panel_sent = android_set_party_panel(panel);
     if (panel_sent) publish_rows(snapshot, std::move(rows));
-    if (android_set_shop(party.inventory, shop, names, records, bags) && panel_sent) {
+    if (android_set_shop({}, shop, {}, {}, {}) && panel_sent) {
         last = party;
         shown = view;
         epoch = g_runtime_state_epoch;

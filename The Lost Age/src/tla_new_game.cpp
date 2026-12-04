@@ -91,7 +91,7 @@
 #include "runtime_bus_bridge.h"
 #ifdef __ANDROID__
 #include "../../shared_game/companion_battle.h"
-#include "../../shared_game/companion_shop.h"
+#include "../../shared_game/companion_town_panel.h"
 #include "../../shared_game/companion_town.h"
 #endif
 #include "tla.h"
@@ -1001,10 +1001,11 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
     }
     if (pc == TLA_ROM(0x08013560u)) {
 #ifdef __ANDROID__
-        gsr::companion_shop::frame(true, TLA_ROM(0x0810A898u));
-        gsr::companion_town::frame(true, TLA_ROM(0x0810A898u));
         gsr::companion_battle::frame(gsr::companion_battle_list::Layout::Age,
-            TLA_ROM(0x0804A32Eu), TLA_ROM(0x0804C354u), 0x03001150u);
+            TLA_ROM(0x0804A32Eu), TLA_ROM(0x0804C354u), 0x03001150u, [] {
+                gsr::companion_town_panel::frame(true, TLA_ROM(0x0810A898u));
+                gsr::companion_town::frame(true, TLA_ROM(0x0810A898u));
+            });
 #endif
         hold_frame_entry();
         gsr::random_djinn::frame(rd_game());

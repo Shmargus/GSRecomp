@@ -75,7 +75,7 @@
 #include "battle_speed.h"
 #ifdef __ANDROID__
 #include "../../shared_game/companion_battle.h"
-#include "../../shared_game/companion_shop.h"
+#include "../../shared_game/companion_town_panel.h"
 #include "../../shared_game/companion_town.h"
 #endif
 #include "../../shared_game/enemy_hp_bar.h"
@@ -2097,10 +2097,11 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
     gsr::battle_retarget::on_entry(entry_pc);
     if (entry_pc == GS_ROM(0x080030F8u)) {  // Func_30f8, the frame routine
 #ifdef __ANDROID__
-        gsr::companion_shop::frame(false, GS_ROM(0x080B27B0u));
-        gsr::companion_town::frame(false, GS_ROM(0x080B27B0u));
         gsr::companion_battle::frame(gsr::companion_battle_list::Layout::Seal,
-            GS_ROM(0x08025B2Au), GS_ROM(0x0802773Au), gs::ram(0x03001AE8u));
+            GS_ROM(0x08025B2Au), GS_ROM(0x0802773Au), gs::ram(0x03001AE8u), [] {
+                gsr::companion_town_panel::frame(false, GS_ROM(0x080B27B0u));
+                gsr::companion_town::frame(false, GS_ROM(0x080B27B0u));
+            });
 #endif
         if (!g_menu_sounds.empty()) play_menu_sounds();
         gsr::random_djinn::tbs::frame();

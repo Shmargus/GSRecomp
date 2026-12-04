@@ -207,6 +207,24 @@ bool android_set_shop(const CompanionShopInventory& inventory, const CompanionSh
         });
 }
 
+bool android_set_town_panel(const CompanionTownPanel& panel) {
+    return companion_call("setTownPanel",
+        "(IIILjava/lang/String;Ljava/lang/String;[I[I[I[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;)V",
+        [&](JNIEnv* env, jobject activity, jmethodID method) {
+            auto title = env->NewStringUTF(panel.title.c_str());
+            auto item = title ? env->NewStringUTF(panel.item.c_str()) : nullptr;
+            auto header = item ? integers(env, panel.header) : nullptr;
+            auto rows = header ? integers(env, panel.rows) : nullptr;
+            auto cards = rows ? integers(env, panel.cards) : nullptr;
+            auto type = cards ? env->FindClass("java/lang/String") : nullptr;
+            auto labels = type ? strings(env, type, panel.labels) : nullptr;
+            auto names = labels ? strings(env, type, panel.names) : nullptr;
+            auto descriptions = names ? strings(env, type, panel.descriptions) : nullptr;
+            if (descriptions) env->CallVoidMethod(activity, method, panel.snapshot, panel.page, panel.cursor, title, item,
+                                                  header, rows, cards, labels, names, descriptions);
+        });
+}
+
 bool android_set_party_panel(const CompanionPartyPanel& panel) {
     return companion_call("setPartyPanel",
         "(II[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;[I[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;)V",
@@ -277,7 +295,8 @@ namespace {
 // The launcher loads the game engine in the same process. Both use the
 // same SDL queue, even though Java calls into libmain and the game pumps
 // events in its own library. Other SDL_USEREVENT producers use code zero.
-enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, BattleRequest, MapRequest, SetDjinnShowAll, BrowseTreasure, TownChoice, SetPuzzleHints, ViewChanged, PartyRequest };
+// The codes are positions: PartyAction is no longer sent (the shop has its Town requests).
+enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, BattleRequest, MapRequest, SetDjinnShowAll, BrowseTreasure, TownChoice, SetPuzzleHints, ViewChanged, PartyRequest, TownRequest };
 
 void push_command(int command, jint value = 0) {
     SDL_Event event{};
@@ -296,23 +315,6 @@ void push_party_data(CompanionCommand command, jint field, std::uint32_t heroes,
     event.user.data2 = reinterpret_cast<void*>(static_cast<std::intptr_t>(action_data));
     SDL_PushEvent(&event);
 }
-
-void push_party_command(CompanionCommand command, jint field, jint member, jint target, std::uint32_t action_data) {
-    push_party_data(command, field, member | ((target + 1) << 8), action_data);
-}
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionShopView_requestShopItem(
-        JNIEnv*, jclass, jint session, jint member, jint slot, jint word) {
-    if (session <= 0 || unsigned(member) >= 8 || unsigned(slot) >= 15 || unsigned(word) > 0xffff) return;
-    push_party_command(PartyAction, -session, member, CompanionPartyRequest::ShopItem, slot | (word << 8));
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionShopView_requestArtifact(JNIEnv*, jclass, jint session, jint item) {
-    if (session > 0 && item > 0 && item <= 0x1ff)
-        push_party_command(PartyAction, -session, 0, CompanionPartyRequest::BuyItem, item << 8);
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -321,28 +323,16 @@ Java_io_github_shmargus_gsrecomp_CompanionShopView_requestTownChoice(JNIEnv*, jc
         push_party_data(TownChoice, -session, choice, 0);
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionShopView_requestBuyer(JNIEnv*, jclass, jint session, jint member) {
-    if (session > 0 && unsigned(member) < 8)
-        push_party_command(PartyAction, -session, member, CompanionPartyRequest::BuyItem, 0);
-}
-
 // The SDL pump and the guest field poll both run on the game thread. A field
 // update can span several pumps, so keep a tap until the poll checks it once.
 static CompanionPartyRequest pending_party;
 static Uint32 party_timestamp;
 bool android_read_party_event(const SDL_Event& event) {
     if (event.type != SDL_USEREVENT) return false;
-    if (event.user.code != PartyAction && event.user.code != TownChoice) return false;
+    if (event.user.code != TownChoice) return false;
     const int field = static_cast<int>(event.user.windowID);
     const auto heroes = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(event.user.data1));
-    const int action = static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data2));
-    pending_party = {.field = field, .member = int(heroes & 255), .target = int((heroes >> 8) & 15) - 1};
-    if (event.user.code == TownChoice) pending_party.target = CompanionPartyRequest::Town;
-    else {
-        pending_party.item_slot = action & 255;
-        pending_party.item_word = (action >> 8) & 0xFFFF;
-    }
+    pending_party = {.field = field, .member = int(heroes & 255), .target = CompanionPartyRequest::Town};
     party_timestamp = event.user.timestamp;
     return true;
 }
@@ -386,7 +376,7 @@ bool android_read_map_event(const SDL_Event& event) {
 }
 
 // Each surface keeps the code it had before the requests shared one record.
-constexpr int request_codes[CompanionRequest::Surfaces] = {BattleRequest, MapRequest, PartyRequest};
+constexpr int request_codes[CompanionRequest::Surfaces] = {BattleRequest, MapRequest, PartyRequest, TownRequest};
 
 extern "C" JNIEXPORT void JNICALL
 Java_io_github_shmargus_gsrecomp_CompanionView_request(JNIEnv*, jclass, jint surface, jint opening, jint action, jint value) {

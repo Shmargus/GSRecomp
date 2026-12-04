@@ -4,7 +4,6 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.drawable.BitmapDrawable;
 import android.text.Layout;
-import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -163,7 +162,9 @@ final class CompanionPartyPanel extends LinearLayout {
     private int orderFrom = -1, shoulder = -1;
     private String listKey = "", heroKey = "", listPlace = "", actionsKey = "";
 
-    private TextView mapButton, described, hint, cancel, order, partyTitle, orderHint;
+    private TextView mapButton, described, hint, cancel, order, partyTitle, orderHint, townButton;
+    // A shop visit is open: the caption offers Town.
+    private boolean townOpen;
     private LinearLayout roster, reserves, list, strip, hintLine, actions;
     private CompanionScrollView scroll;
     private final TextView[] pages = new TextView[6];
@@ -189,6 +190,11 @@ final class CompanionPartyPanel extends LinearLayout {
         hero = heroId;
         page = pageIndex;
         if (scale != 0) refresh(true);
+    }
+
+    void town(boolean open) {
+        townOpen = open;
+        if (townButton != null) townButton.setVisibility(open ? VISIBLE : GONE);
     }
 
     void battle(boolean active) {
@@ -429,6 +435,11 @@ final class CompanionPartyPanel extends LinearLayout {
             refresh(false);
         }, null);
         caption.addView(order, new LayoutParams(-2, touch));
+        townButton = text(true, small);
+        say(townButton, skin.town, false);
+        CompanionTouch.hostPress(townButton, () -> 1, null, seen -> selectTab.accept(CompanionView.Tab.Town), null);
+        townButton.setVisibility(townOpen ? VISIBLE : GONE);
+        caption.addView(townButton, new LayoutParams(-2, touch));
         CompanionView.Tab[] tabs = {CompanionView.Tab.Map, CompanionView.Tab.Journal, CompanionView.Tab.Settings};
         String[] labels = {inBattle ? skin.monsters : skin.map, skin.journal, skin.settings};
         for (int i = 0; i < tabs.length; i++) {
@@ -1530,71 +1541,22 @@ final class CompanionPartyPanel extends LinearLayout {
         });
     }
 
-    // Rows of equal cells in order, as the battle panel's.
-    private void fill(LinearLayout group, View[] cells, int columns) {
-        group.removeAllViews();
-        LinearLayout row = null;
-        for (int i = 0; i < cells.length; i++) {
-            if (i % columns == 0) {
-                row = line();
-                group.addView(row, new LayoutParams(-1, -2));
-            }
-            row.addView(cells[i], new LayoutParams(0, -1, 1));
-        }
-        for (int i = cells.length; row != null && i % columns != 0; i++)
-            row.addView(new Space(getContext()), new LayoutParams(0, -1, 1));
-    }
+    // Rows of equal cells in order, as the battle panel's (CompanionKit).
+    private void fill(LinearLayout group, View[] cells, int columns) { CompanionKit.fill(group, cells, columns, false, 0); }
 
-    private LinearLayout line() {
-        LinearLayout view = new LinearLayout(getContext());
-        view.setBaselineAligned(false);
-        view.setMotionEventSplittingEnabled(false);
-        return view;
-    }
+    private LinearLayout line() { return CompanionKit.line(getContext()); }
 
-    private LinearLayout column() {
-        LinearLayout view = line();
-        view.setOrientation(VERTICAL);
-        return view;
-    }
+    private LinearLayout column() { return CompanionKit.column(getContext()); }
 
-    private TextView text(boolean control, int size) {
-        TextView view = skin.label(getContext(), 8, control);
-        view.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8 * size);
-        if (control) {
-            view.setBackground(skin.new Cell(8 * size, true));
-            view.setPadding(6 * size, 2 * size, 6 * size, 2 * size);
-            view.setMinHeight(touch);
-        }
-        return view;
-    }
+    private TextView text(boolean control, int size) { return CompanionKit.text(skin, getContext(), size, control, touch); }
 
-    private void say(TextView view, String value, boolean gold) {
-        skin.text(view, value, gold);
-        view.setActivated(gold);
-    }
+    private void say(TextView view, String value, boolean gold) { CompanionKit.say(skin, view, value, gold); }
 
-    private void set(TextView view, String value, boolean gold) {
-        if (view.isActivated() == gold && value.contentEquals(view.getText())) return;
-        say(view, value, gold);
-    }
+    private void set(TextView view, String value, boolean gold) { CompanionKit.set(skin, view, value, gold); }
 
-    private ImageView picture() {
-        ImageView view = new ImageView(getContext());
-        view.setScaleType(ImageView.ScaleType.FIT_XY);
-        view.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO); // its name is beside it
-        return view;
-    }
+    private ImageView picture() { return CompanionKit.picture(getContext()); }
 
-    private LayoutParams centred(int side) {
-        LayoutParams size = new LayoutParams(side * scale, side * scale);
-        size.gravity = Gravity.CENTER;
-        return size;
-    }
+    private LayoutParams centred(int side) { return CompanionKit.centred(side, scale); }
 
-    private void draw(ImageView view, Bitmap picture) {
-        BitmapDrawable next = picture == null ? null : new BitmapDrawable(getResources(), picture);
-        if (next != null) next.setFilterBitmap(false);
-        view.setImageDrawable(next);
-    }
+    private void draw(ImageView view, Bitmap picture) { CompanionKit.draw(view, picture); }
 }

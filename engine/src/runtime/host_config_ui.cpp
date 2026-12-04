@@ -305,7 +305,11 @@ void publish_companion_skin() {
              ui_text("Equipment"), ui_text("Attack"), ui_text("Defense"), ui_text("Repair"), ui_text("Coins"),
              ui_text("Field puzzle hints"), ui_text("Tap to continue"), ui_text("Tap again to confirm"),
              ui_text("Agility"), ui_text("Luck"), ui_text("Broken"), ui_text("Give it to whom?"),
-             ui_text("Status")})) g_companion_skin_view = view;
+             ui_text("Status"), ui_text("Town"), ui_text("Bag full"), ui_text("Not enough coins"),
+             ui_text("We don't buy those"), ui_text("Not damaged"), ui_text("Can't be repaired"), ui_text("Can't equip"),
+             ui_text("Can equip"), ui_text("Still want it?"), ui_text("Equip it now?"), ui_text("Sell for %s?"),
+             ui_text("Repair for %s?"), ui_text("Carried: %s"), ui_text("OK"),
+             ui_text("Nothing to repair"), ui_text("Can't carry more")})) g_companion_skin_view = view;
 }
 #endif
 

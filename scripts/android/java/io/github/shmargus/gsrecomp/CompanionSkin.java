@@ -30,6 +30,10 @@ final class CompanionSkin {
     final String recover, wounded, downed, ppRecovery, oneAlly, use, noRecovery;
     final String tapToContinue, tapToConfirm, agility, luck, broken, giveTo, status;
     final String liveMap, browseDoorways, showAll, equipment, attack, defense, repair, coins, fieldPuzzleHints;
+    // The Town panel's tab, row reasons (CompanionTownPanel's REASON order from Bag full), verdicts and questions,
+    // and Repair's line for a hero with nothing broken.
+    final String town, bagFull, tooFewCoins, refused, undamaged, unrepairable, cannotEquip, canEquip, stillWant,
+            equipNow, sellFor, repairFor, carried, ok, nothingToRepair, carryMore;
     final String[] elements;
     // Text inks: white, the cursor's gold and the game's red 0x001F and yellow 0x03FF.
     static final int WHITE = 0, GOLDEN = 1, RED = 2, YELLOW = 3;
@@ -130,6 +134,22 @@ final class CompanionSkin {
         broken = labels[79];
         giveTo = labels[80];
         status = labels[81];
+        town = labels[82];
+        bagFull = labels[83];
+        tooFewCoins = labels[84];
+        refused = labels[85];
+        undamaged = labels[86];
+        unrepairable = labels[87];
+        cannotEquip = labels[88];
+        canEquip = labels[89];
+        stillWant = labels[90];
+        equipNow = labels[91];
+        sellFor = labels[92];
+        repairFor = labels[93];
+        carried = labels[94];
+        ok = labels[95];
+        nothingToRepair = labels[96];
+        carryMore = labels[97];
         palette = colors(raw);
         advances = widths;
         this.tiles = tiles;

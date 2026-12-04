@@ -23,6 +23,32 @@ inline std::uint32_t call_target(std::uint32_t pc) {
     return (pc + 4 + high * 4096 + (lo & 0x7ff) * 2) | 1u;
 }
 
+// The common field icon picker's input loop at `lr`: its icon block (R8), or zero for another wait.
+// The four service icons, the inn's Yes/No and the shop's services and Yes/No all use it.
+inline std::uint32_t icon_picker(bool age, std::uint32_t lr) {
+    return bus_read_u16(lr) == (age ? 0x6872 : 0x683a) && bus_read_u16(lr + 2) == 0x2301 &&
+        bus_read_u16(lr - 6) == 0x2001 && (bus_read_u16(lr - 0x20) & 0xff00) == 0x4b00 ? g_cpu.R[8] : 0;
+}
+
+// The text line of icon `pick`'s caption, as the loop draws it.
+inline unsigned icon_line(std::uint32_t lr, std::uint32_t icons, unsigned pick) {
+    const auto literal = ((lr - 0x20 + 4) & ~3u) + (bus_read_u16(lr - 0x20) & 255) * 4;
+    const auto base = bus_read_u16(icons + 0x92);
+    return base ? base + pick : bus_read_u32(literal) + bus_read_u8(icons + 0x84 + pick);
+}
+
+// The portrait callbacks follow the cursor word. Repaint its caption with
+// the same clear and draw calls that follow a D-pad change in this loop.
+inline bool move_icon(std::uint32_t lr, std::uint32_t icons, unsigned pick) {
+    const auto clear = call_target(lr - 0x50), draw = call_target(lr - 0x14);
+    if (!clear || !draw) return false;
+    const auto window = bus_read_u32(icons + 0x78);
+    bus_write_u16(icons + 0x8c, pick);
+    gbarecomp::guest_call(clear, window, 0, 0, 0, nullptr);
+    gbarecomp::guest_call(draw, icon_line(lr, icons, pick), window, 0, 0, nullptr);
+    return true;
+}
+
 inline void enter(Menu menu, int service, bool age, std::uint32_t anchor) {
     static unsigned long long epoch = 0;
     static int next = 0;
@@ -91,9 +117,7 @@ inline void frame(bool age, std::uint32_t anchor) {
     }
     // The four service icons and the inn's Yes/No use the common field icon picker.
     // Identify its input loop and its caller before inspecting either stack frame.
-    if (bus_read_u16(lr) == (age ? 0x6872 : 0x683a) && bus_read_u16(lr + 2) == 0x2301 &&
-        bus_read_u16(lr - 6) == 0x2001 && (bus_read_u16(lr - 0x20) & 0xff00) == 0x4b00) {
-        const auto icons = g_cpu.R[8];
+    if (const auto icons = icon_picker(age, lr)) {
         const auto count = bus_read_u16(icons + 0x8e);
         const auto caller = bus_read_u32(sp + (count == 4 ? 0x24 : 0x40)) & ~1u;
         const bool service = count == 4 && bus_read_u32(icons + 0x84) == 0x1c1b1a19 &&
@@ -119,20 +143,8 @@ inline void frame(bool age, std::uint32_t anchor) {
             current.cursor = index;
             if (question) current.price = bus_read_u32(sp + (inn && !age ? 0x38 : 0x34));
             const int pick = choice();
-            if (unsigned(pick) < count && unsigned(pick) != index) {
-                // The portrait callbacks follow the cursor word. Repaint its caption with
-                // the same clear and draw calls that follow a D-pad change in this loop.
-                const auto clear = call_target(lr - 0x50), draw = call_target(lr - 0x14);
-                const auto window = bus_read_u32(icons + 0x78);
-                if (clear && draw) {
-                    bus_write_u16(icons + 0x8c, pick);
-                    const auto base = bus_read_u16(icons + 0x92);
-                    const auto line = base ? base + pick : bus_read_u32(literal) + bus_read_u8(icons + 0x84 + pick);
-                    gbarecomp::guest_call(clear, window, 0, 0, 0, nullptr);
-                    gbarecomp::guest_call(draw, line, window, 0, 0, nullptr);
-                    current.cursor = pick;
-                }
-            }
+            if (unsigned(pick) < count && unsigned(pick) != index && move_icon(lr, icons, pick))
+                current.cursor = pick;
             return;
         }
     }

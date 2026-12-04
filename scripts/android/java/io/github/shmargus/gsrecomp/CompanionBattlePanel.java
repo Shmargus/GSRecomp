@@ -8,10 +8,8 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
-import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.util.SparseArray;
-import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -909,74 +907,33 @@ final class CompanionBattlePanel extends LinearLayout {
         fill(commands, cells, columns, true);
     }
 
-    // Rows of equal cells in order. A Space is the gap of a fallen enemy.
+    // Rows of equal cells in order (CompanionKit). A Space is the gap of a fallen enemy.
     private void fill(LinearLayout group, View[] cells, int columns, boolean stretch) {
-        group.removeAllViews();
-        LinearLayout row = null;
-        for (int i = 0; i < cells.length; i++) {
-            if (i % columns == 0) {
-                row = line();
-                group.addView(row, stretch ? new LayoutParams(-1, 0, 1) : new LayoutParams(-1, -2));
-            }
-            boolean gap = cells[i] instanceof Space;
-            cells[i].setTag(i);
-            row.addView(cells[i], gap ? new LayoutParams(GAP * scale, -1) : new LayoutParams(0, -1, 1));
-        }
-        // Keep a short last row's cells the size of the others.
-        for (int i = cells.length; row != null && i % columns != 0; i++)
-            row.addView(new Space(getContext()), new LayoutParams(0, -1, 1));
+        for (int i = 0; i < cells.length; i++) cells[i].setTag(i);
+        CompanionKit.fill(group, cells, columns, stretch, GAP * scale);
     }
 
-    private LinearLayout line() {
-        LinearLayout view = new LinearLayout(getContext());
-        view.setBaselineAligned(false);
-        view.setMotionEventSplittingEnabled(false);
-        return view;
-    }
+    private LinearLayout line() { return CompanionKit.line(getContext()); }
 
-    private LinearLayout column() {
-        LinearLayout view = line();
-        view.setOrientation(VERTICAL);
-        return view;
-    }
+    private LinearLayout column() { return CompanionKit.column(getContext()); }
 
     private TextView text(int gravity) {
-        TextView view = skin.label(getContext(), 8, false);
-        view.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8 * scale);
+        TextView view = CompanionKit.text(skin, getContext(), scale, false, 0);
         view.setGravity(gravity);
         return view;
     }
 
-    private void set(TextView view, String value, boolean gold) {
-        if (view.isActivated() == gold && value.contentEquals(view.getText())) return;
-        view.setActivated(gold);
-        skin.text(view, value, gold);
-    }
+    private void set(TextView view, String value, boolean gold) { CompanionKit.set(skin, view, value, gold); }
 
     private Bitmap portrait(int hero) {
         return art == null ? null : art.portraits.get(now.hero(hero, 0));
     }
 
-    private ImageView picture() {
-        ImageView view = new ImageView(getContext());
-        view.setScaleType(ImageView.ScaleType.FIT_XY);
-        view.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO); // its name is beside it
-        return view;
-    }
+    private ImageView picture() { return CompanionKit.picture(getContext()); }
 
-    private LayoutParams centred(int side) {
-        LayoutParams size = new LayoutParams(side * scale, side * scale);
-        size.gravity = Gravity.CENTER;
-        return size;
-    }
+    private LayoutParams centred(int side) { return CompanionKit.centred(side, scale); }
 
-    private void draw(ImageView view, Bitmap picture) {
-        BitmapDrawable shown = (BitmapDrawable) view.getDrawable();
-        if ((shown == null ? null : shown.getBitmap()) == picture) return;
-        BitmapDrawable next = picture == null ? null : new BitmapDrawable(getResources(), picture);
-        if (next != null) next.setFilterBitmap(false);
-        view.setImageDrawable(next);
-    }
+    private void draw(ImageView view, Bitmap picture) { CompanionKit.draw(view, picture); }
 
     // Nothing more is sent once the finger leaves the view or a second one lands.
     private void touch(View view, IntConsumer down, IntConsumer up) {

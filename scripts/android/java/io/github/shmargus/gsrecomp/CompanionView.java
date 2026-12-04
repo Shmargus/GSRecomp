@@ -13,7 +13,7 @@ import java.util.function.IntConsumer;
 // Placement and selection belong to GameActivity. This view can be rebuilt
 // at the new display's density from its activity's last complete snapshot.
 final class CompanionView extends LinearLayout {
-    enum Tab { Map, Party, Journal, Settings }
+    enum Tab { Map, Party, Journal, Settings, Town }
 
     private final Consumer<Tab> selectTab;
     private final IntConsumer selectDjinni;
@@ -39,6 +39,9 @@ final class CompanionView extends LinearLayout {
     private CompanionBattlePanel battle;
     private boolean inBattle;
     private CompanionJournalView journal;
+    // The shop's panel, offered on the tab strip and Party's caption only while a visit is open.
+    private CompanionTownPanel townPanel;
+    private boolean townOpen;
 
     CompanionView(Context context, CompanionMapPanel.Viewport viewport, Consumer<Tab> tab, IntConsumer slot,
                   Consumer<CompanionJournalView.Page> journalPage, Consumer<CompanionSettingsView.Page> page,
@@ -100,6 +103,8 @@ final class CompanionView extends LinearLayout {
         });
         partyPanel.choose(partyHero, partyPage);
         addView(partyPanel, -1, -1);
+        townPanel = new CompanionTownPanel(c, skin, selectTab);
+        addView(townPanel, -1, -1);
         journal = new CompanionJournalView(c, skin, selectJournal, selectDjinni);
         addView(journal, -1, -1);
         settings = new CompanionSettingsView(c, skin, selectPage, chooseScreen);
@@ -109,12 +114,13 @@ final class CompanionView extends LinearLayout {
     void tab(Tab selected) {
         if (skin == null) return;
         shown = selected;
-        String[] labels = {inBattle ? skin.monsters : skin.map, skin.party, skin.journal, skin.settings};
+        String[] labels = {inBattle ? skin.monsters : skin.map, skin.party, skin.journal, skin.settings, skin.town};
         for (Tab tab : Tab.values()) {
             TextView button = tabs[tab.ordinal()];
             button.setSelected(tab == selected);
             skin.text(button, labels[tab.ordinal()], tab == selected);
         }
+        tabs[Tab.Town.ordinal()].setVisibility(townOpen ? VISIBLE : GONE);
         TextView active = tabs[selected.ordinal()];
         active.post(() -> active.requestRectangleOnScreen(
                 new Rect(0, 0, active.getWidth(), active.getHeight()), true));
@@ -122,20 +128,21 @@ final class CompanionView extends LinearLayout {
         mapPanel.setVisibility(selected == Tab.Map && !inBattle ? VISIBLE : GONE);
         // The battle, Map and Party panels take the whole pane, with their own way to the other tabs.
         boolean shopping = selected == Tab.Party && shop.shopping();
-        boolean panel = selected == Tab.Map || selected == Tab.Party && !shopping;
+        boolean panel = selected == Tab.Map || selected == Tab.Party && !shopping || selected == Tab.Town;
         int inset = panel ? 0 : CompanionSkin.dp(getContext(), 12);
         setPadding(inset, inset, inset, inset);
         strip.setVisibility(panel ? GONE : VISIBLE);
         battle.setVisibility(selected == Tab.Map && inBattle ? VISIBLE : GONE);
         shop.setVisibility(shopping ? VISIBLE : GONE);
         partyPanel.setVisibility(selected == Tab.Party && !shopping ? VISIBLE : GONE);
+        townPanel.setVisibility(selected == Tab.Town ? VISIBLE : GONE);
         if (selected == Tab.Journal && journal.getVisibility() != VISIBLE) journal.revealTreasure();
         journal.setVisibility(selected == Tab.Journal ? VISIBLE : GONE);
         settings.setVisibility(selected == Tab.Settings ? VISIBLE : GONE);
     }
 
     // Surfaces and battle actions from CompanionRequest in android_display.h.
-    static final int SURFACE_BATTLE = 0, SURFACE_MAP = 1, SURFACE_PARTY = 2;
+    static final int SURFACE_BATTLE = 0, SURFACE_MAP = 1, SURFACE_PARTY = 2, SURFACE_TOWN = 3;
     static final int BATTLE_AIM = 1, BATTLE_ACCEPT = 2, BATTLE_TAP = 3, BATTLE_BACK = 4, BATTLE_CONTINUE = 5;
     static native void request(int surface, int opening, int action, int value);
     static void requestBattle(int opening, int action, int value) { request(SURFACE_BATTLE, opening, action, value); }
@@ -148,6 +155,8 @@ final class CompanionView extends LinearLayout {
     static final int PARTY_AIM = 1, PARTY_USE = 2;
     static void requestParty(int snapshot, int row, int target) { request(SURFACE_PARTY, snapshot, PARTY_USE, row | target << 12); }
     static void requestPartyAction(int snapshot, int action, int value) { request(SURFACE_PARTY, snapshot, action, value); }
+    // A Town panel request: a battle action above on the Town snapshot (row index, or Quantity's count).
+    static void requestTown(int snapshot, int action, int value) { request(SURFACE_TOWN, snapshot, action, value); }
 
     void partyPanel(CompanionPartyPanel.State state) {
         if (partyPanel != null) partyPanel.show(state);
@@ -179,16 +188,29 @@ final class CompanionView extends LinearLayout {
     void battleArt(CompanionBattlePanel.Art art) {
         if (battle != null) battle.art(art);
         if (partyPanel != null && art != null) partyPanel.art(art);
+        if (townPanel != null && art != null) townPanel.art(art);
+    }
+
+    // The shop's snapshot; an open visit offers Town on the tab strip and Party's and Map's captions.
+    void townPanel(CompanionTownPanel.State state) {
+        if (townPanel == null) return;
+        townPanel.show(state);
+        partyPanel.town(state.open());
+        mapPanel.town(state.open());
+        if (townOpen != state.open()) {
+            townOpen = state.open();
+            tab(shown);
+        }
     }
 
     void partyPreview(int snapshot, int value, boolean refused, String[] lines) {
         if (partyPanel != null) partyPanel.preview(snapshot, value, refused, lines);
     }
 
-    void shop(CompanionShopView.Member[] members, CompanionShopView.ShopOffer offer) {
+    void shop(CompanionShopView.ShopOffer offer) {
         if (shop != null) {
             boolean shopping = shop.shopping();
-            shop.show(offer, members);
+            shop.show(offer);
             if (shopping != shop.shopping()) tab(shown);
         }
     }

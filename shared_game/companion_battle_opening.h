@@ -1,6 +1,7 @@
 // Android battle openings: the stock picker or message wait that is open now,
 // and the touches made on it. Each opening has its own id, so a touch on one
-// that has closed does nothing.
+// that has closed does nothing. Shop waits (companion_town_panel.h) press their keys
+// through the same opening, inside the battle frame hook's begin/end bracket.
 #pragma once
 
 #include "android_display.h"
@@ -12,7 +13,8 @@
 namespace gsr::companion_battle_opening {
 
 // The list kinds are also the battle panel's list kind (CompanionBattlePanel.State).
-enum class Kind { Closed, Psynergy, Item, Djinn, Summon, Command, Status, SwitchReserve, Target, Message };
+// Town is a shop wait other than a message (companion_town_panel.h); battle never sees it.
+enum class Kind { Closed, Psynergy, Item, Djinn, Summon, Command, Status, SwitchReserve, Target, Message, Town };
 inline constexpr int kNoAim = -1, kWholeGroup = 0x100; // other aims are unit IDs
 inline constexpr std::uint16_t kA = 1, kB = 2;         // KEYINPUT bits
 inline constexpr std::uint32_t kKeyInput = 0x04000130;
@@ -28,6 +30,10 @@ struct Opening {
     // return. A message has no slot, and keeps the wait's own address.
     std::uint32_t sp = 0, slot = 0, caller = 0;
     unsigned long long epoch = 0;
+    // The surface whose requests answer it, and the id they name: the opening's own in
+    // battle, the Town snapshot for a shop wait.
+    CompanionRequest::Surface surface = CompanionRequest::Battle;
+    int answers = 0;
 };
 inline Opening current;
 // The game's VBlank handler turns KEYINPUT into held keys in this word, and its
@@ -56,18 +62,21 @@ inline void begin(std::uint32_t game_held_word) {
 }
 
 // Called by the one recogniser that finds its own wait at this hook.
-inline void wait(Kind kind, std::uint32_t slot, std::uint32_t caller, bool back, bool same = true) {
+inline void wait(Kind kind, std::uint32_t slot, std::uint32_t caller, bool back, bool same = true,
+                 CompanionRequest::Surface surface = CompanionRequest::Battle) {
     const auto sp = g_cpu.R[13];
-    if (!same || current.kind != kind || current.sp != sp || current.slot != slot || current.caller != caller) {
+    if (!same || current.kind != kind || current.sp != sp || current.slot != slot || current.caller != caller ||
+        current.surface != surface) {
         static int next = 0;
         next = next % 0x7fffffff + 1;
         current = {};
-        current.id = next;
+        current.id = current.answers = next;
         current.kind = kind;
         current.sp = sp;
         current.slot = slot;
         current.caller = caller;
         current.epoch = g_runtime_state_epoch;
+        current.surface = surface;
     }
     current.waiting = true;
     current.back = back;
@@ -75,9 +84,9 @@ inline void wait(Kind kind, std::uint32_t slot, std::uint32_t caller, bool back,
 
 // The touch on this opening, left in place until it is answered.
 inline CompanionRequest pending() {
-    const auto request = android_peek_request(CompanionRequest::Battle);
-    if (request.opening && request.opening != current.id) {
-        android_take_request(CompanionRequest::Battle);
+    const auto request = android_peek_request(current.surface);
+    if (request.opening && request.opening != current.answers) {
+        android_take_request(current.surface);
         return {};
     }
     return request;
@@ -135,12 +144,13 @@ inline void end() {
     const auto request = pending();
     if (current.waiting) {
         if (request.action == CompanionRequest::Back && (!current.back || press(kB)))
-            android_take_request(CompanionRequest::Battle);
+            android_take_request(current.surface);
         if (request.action == CompanionRequest::Continue && (current.kind != Kind::Message || press(kA)))
-            android_take_request(CompanionRequest::Battle);
+            android_take_request(current.surface);
     }
-    // Back answers a picker only from the companion.
-    android_set_battle_back(current.back && android_companion_view() ? current.id : 0);
+    // Back answers a picker only from the companion. Android Back steps out of battle openings only.
+    android_set_battle_back(current.back && current.surface == CompanionRequest::Battle && android_companion_view() ?
+                            current.id : 0);
 }
 
 } // namespace gsr::companion_battle_opening

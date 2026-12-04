@@ -101,6 +101,28 @@ inline bool can_wear(const Bag& bag, const Item& item) {
     return bag.wearer < 8 && (item.wearers & (1u << bag.wearer));
 }
 
+// The party's coins, as the merchants, the innkeeper and the priest read them ([0x02000240 + 0x10]).
+inline unsigned wallet(gba::GbaBus& bus) {
+    const auto* game = save_editor::state.game;
+    return game ? bus.read32(game->coins) : 0;
+}
+
+// The stock shop's item category (Seal 0x08078480, Age 0x080AEC68): 1 weapon, 2 armour, 0 anything else.
+inline int category(const Item& item) {
+    switch (item.type) {
+    case 1: return 1;
+    case 7: case 10: return radial::game->give.class_items ? 1 : 0;
+    case 2: case 3: case 4: case 5: case 9: return 2;
+    default: return 0;
+    }
+}
+
+// The shop's equip verdict: none for category 0 (-1), whose rings and Psynergy items stock never
+// refuses and whose consumables it counts instead; else can_wear, as stock tests the same mask.
+inline int shop_wearer(const Bag& bag, const Item& item) {
+    return category(item) ? int(can_wear(bag, item)) : -1;
+}
+
 inline int replacement_slot(const Bag& bag, const Item& item) {
     // Ability-granting items and Age's equipped quest items can coexist.
     if (item.type == 6 || (radial::game->give.class_items && item.type == 11)) return -1;
