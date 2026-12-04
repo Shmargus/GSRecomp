@@ -39,12 +39,9 @@ public class GameActivity extends CompanionActivity {
     private volatile CompanionView.Tab selectedTab = CompanionView.Tab.Map;
     private int volume = -1, maxVolume;
     private boolean mute;
-    private CompanionPartyView.Member[] party = {};
-    private int[] shortcutWords = {};
-    private String[] shortcutNames = {};
-    private CompanionPartyView.ShopOffer shopOffer = new CompanionPartyView.ShopOffer(0, -1, new String[0], 0, new int[0], new int[0], 0, -1, -1, -1);
-    private int selectedMember = -1, fieldSession;
-    // The Party panel's hero ID and page, kept across a rebuild as selectedMember is.
+    private CompanionShopView.Member[] party = {};
+    private CompanionShopView.ShopOffer shopOffer = new CompanionShopView.ShopOffer(0, -1, new String[0], 0, new int[0], new int[0], 0, -1, -1, -1);
+    // The Party panel's hero ID and page, kept across a rebuild.
     private int partyHero = -1, partyPage = CompanionPartyPanel.PSYNERGY_PAGE;
     private DjinnTrackerView.Snapshot djinn;
     private int selectedDjinni; // Element-major tracker slot, retained with the game session.
@@ -247,36 +244,25 @@ public class GameActivity extends CompanionActivity {
         });
     }
 
-    public void setParty(int field, int inventorySession, int owner, int saleHero, int slot, String[] names, int[] records, String[] bags, String[] psynergy, String[] status,
-                         String[] djinnNames, int[] shortcutWords, String[] shortcutNames, String[] recoveryText,
-                         int buySession, int buyer, String[] offerRows, int artifact, int[] artifactIds, int[] townChoices) {
+    public void setShop(int inventorySession, int owner, int saleHero, int slot, String[] names, int[] records, String[] bags,
+                        int buySession, int buyer, String[] offerRows, int artifact, int[] artifactIds, int[] townChoices) {
         runOnUiThread(() -> {
             boolean enteringShop = (shopOffer.inventorySession == 0 && inventorySession != 0) || (shopOffer.rows.length == 0 && offerRows.length != 0);
-            shopOffer = new CompanionPartyView.ShopOffer(buySession, buyer, offerRows, artifact, artifactIds, townChoices, inventorySession, owner, saleHero, slot);
-            fieldSession = field;
-            this.shortcutWords = shortcutWords;
-            this.shortcutNames = shortcutNames;
-            party = new CompanionPartyView.Member[names.length];
-            boolean stillJoined = false;
-            int at = 0, firstDjinn = 0;
-            for (int i = 0; i < names.length; i++) {
-                party[i] = new CompanionPartyView.Member(names[i], records, at, i, bags, psynergy[i], status[i],
-                                                        djinnNames, firstDjinn, recoveryText[i]);
-                at += CompanionPartyView.Member.FIXED_WORDS + party[i].djinn.length;
-                firstDjinn += party[i].djinn.length;
-                if (party[i].id == selectedMember) stillJoined = true;
-            }
-            if (!stillJoined) selectedMember = -1;
+            shopOffer = new CompanionShopView.ShopOffer(buySession, buyer, offerRows, artifact, artifactIds, townChoices, inventorySession, owner, saleHero, slot);
+            party = new CompanionShopView.Member[names.length];
+            for (int i = 0; i < names.length; i++) party[i] = new CompanionShopView.Member(names[i], records, i, bags);
             if (enteringShop && companionView != null && selectedTab == CompanionView.Tab.Map)
                 selectTab(CompanionView.Tab.Party);
-            if (companionView != null) companionView.party(party, selectedMember, fieldSession, shortcutWords, shortcutNames, shopOffer);
+            if (companionView != null) companionView.shop(party, shopOffer);
         });
     }
 
     public void setPartyPanel(int snapshot, int field, String[] names, int[] heroes, String[] labels,
-                              String[] descriptions, int[] rows, String[] notes) {
+                              String[] descriptions, int[] rows, String[] notes, int[] status, String[] statusNames,
+                              String[] shortcuts) {
         runOnUiThread(() -> {
-            partyPanel = new CompanionPartyPanel.State(snapshot, field, names, heroes, labels, descriptions, rows, notes);
+            partyPanel = new CompanionPartyPanel.State(snapshot, field, names, heroes, labels, descriptions, rows, notes,
+                    status, statusNames, shortcuts);
             if (companionView != null) companionView.partyPanel(partyPanel);
         });
     }
@@ -285,11 +271,6 @@ public class GameActivity extends CompanionActivity {
         runOnUiThread(() -> {
             if (companionView != null) companionView.partyPreview(snapshot, value, refused, lines);
         });
-    }
-
-    private void selectMember(int id) {
-        selectedMember = selectedMember == id ? -1 : id;
-        if (companionView != null) companionView.party(party, selectedMember, fieldSession, shortcutWords, shortcutNames, shopOffer);
     }
 
     public void setCompanionAudio(int level, boolean muted, int maximum) {
@@ -335,7 +316,7 @@ public class GameActivity extends CompanionActivity {
         view.battlePanel(battlePanel, selectedTab);
         view.partyChoice(partyHero, partyPage);
         view.partyPanel(partyPanel);
-        view.party(party, selectedMember, fieldSession, shortcutWords, shortcutNames, shopOffer);
+        view.shop(party, shopOffer);
         view.tab(selectedTab);
         view.audio(volume, mute, maxVolume);
         view.display(displayState);
@@ -355,7 +336,7 @@ public class GameActivity extends CompanionActivity {
 
     @Override
     protected View createCompanionContent(Context context) {
-        CompanionView view = new CompanionView(context, mapViewport, this::selectTab, this::selectMember, slot -> {
+        CompanionView view = new CompanionView(context, mapViewport, this::selectTab, slot -> {
             selectedDjinni = slot;
             if (companionView != null) companionView.djinn(djinn, slot);
             Log.d(TAG, "Companion selected Djinni slot=" + slot);

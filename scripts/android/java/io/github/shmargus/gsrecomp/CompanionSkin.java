@@ -28,7 +28,7 @@ final class CompanionSkin {
     final String set, standby, recovering, trade;
     final String changeOrder, choosePair, swapWith, frontLine, reserves, done, psynergyShortcuts, cast;
     final String recover, wounded, downed, ppRecovery, oneAlly, use, noRecovery;
-    final String tapToContinue, tapToConfirm, agility, luck, broken, giveTo;
+    final String tapToContinue, tapToConfirm, agility, luck, broken, giveTo, status;
     final String liveMap, browseDoorways, showAll, equipment, attack, defense, repair, coins, fieldPuzzleHints;
     final String[] elements;
     // Text inks: white, the cursor's gold and the game's red 0x001F and yellow 0x03FF.
@@ -129,6 +129,7 @@ final class CompanionSkin {
         luck = labels[78];
         broken = labels[79];
         giveTo = labels[80];
+        status = labels[81];
         palette = colors(raw);
         advances = widths;
         this.tiles = tiles;

@@ -9,10 +9,9 @@ namespace gsr::companion_party {
 // Both games' Cure Poison target checks read this byte of the character record.
 constexpr unsigned kPoisonOffset = 0x131;
 
-// A validated shortcut word when Party requests an exploration spell. handled: a Party
-// tap was acted on or refused this poll. The poll's own A rules still read the physical pad.
-struct FieldPoll { std::uint32_t cast; bool handled; };
-FieldPoll poll_field(gba::GbaBus& bus, std::uint32_t field, bool available);
+// A validated shortcut word when Party requests an exploration spell, else zero.
+// The poll's own A rules still read the physical pad.
+std::uint32_t poll_field(gba::GbaBus& bus, std::uint32_t field, bool available);
 void reset_field();
 int field_session();
 bool can_assign_shortcut(gba::GbaBus& bus, unsigned id);
@@ -20,7 +19,7 @@ int field_spell_cost(gba::GbaBus& bus, unsigned id); // -1 for inspection-only a
 constexpr unsigned kAura = 87, kWish = 96, kPureWish = 98, kCurePoison = 99, kRevive = 101;
 int field_recovery_cost(gba::GbaBus& bus, unsigned id);
 
-// Field target modes shared with CompanionPartyView.
+// Field target modes of the Party panel's rows.
 enum FieldTarget { HealTarget = 1, PoisonTarget = 2, ReviveTarget = 4, PpTarget = 8,
                    AnyAlly = 16, HealParty = 32, UseInField = 64 };
 int recovery_target(unsigned spell);
@@ -29,12 +28,14 @@ int field_item_target(gba::GbaBus& bus, unsigned word);
 int field_targets(gba::GbaBus& bus, unsigned id);
 
 // Party panel row kinds (android_display.h CompanionPartyPanel). Give to Djinni Give or Trade
-// preview on Aim and confirm on Accept.
-enum PartyRowKind { RowPsynergy = 1, RowItem, RowGive, RowEquip, RowRemove, RowDjinniSet, RowDjinniGive, RowDjinni };
+// preview on Aim and confirm on Accept. Order (exchange places with the target hero) and Shortcut
+// (put the spell on L or R) take Accept only.
+enum PartyRowKind { RowPsynergy = 1, RowItem, RowGive, RowEquip, RowRemove, RowDjinniSet, RowDjinniGive, RowDjinni,
+                    RowOrder, RowShortcut };
 
-// A published Party panel row: hero ID, kind, display or bag slot (a Djinni's ID), spell ID,
-// item word or Djinni word (ID << 2 | state: 0 standby, 1 set, 2 recovering), target kind
-// (0 display-only, 1 one hero, 2 whole party, 3 field) and the FieldTarget mode it was published with.
+// A published Party panel row: hero ID, kind, display or bag slot (a Djinni's ID, an order slot),
+// spell ID, item word, Djinni word (ID << 2 | state: 0 standby, 1 set, 2 recovering) or the hero ID
+// (Order), target kind (0 display-only, 1 one hero, 2 whole party, 3 field) and the FieldTarget mode it was published with.
 struct PartyRow {
     unsigned hero = 0;
     int kind = 0, slot = 0;

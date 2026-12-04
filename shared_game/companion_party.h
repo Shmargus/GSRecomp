@@ -2,6 +2,8 @@
 #pragma once
 #include "android_display.h"
 #include "challenge_mode.h"
+#include "companion_battle_art.h"
+#include "companion_battle_rows.h"
 #include "companion_shop.h"
 #include "companion_town.h"
 #include "companion_icons.h"
@@ -31,6 +33,7 @@ struct Member : Status {
     companion_icons::Conditions conditions{};
     give::Bag bag{};
     std::array<int, random_weapons::kItemSlots> field_items{};
+    std::vector<int> page; // its Status page words (status_page)
     bool operator==(const Member&) const = default;
 };
 
@@ -210,12 +213,112 @@ inline void town_rows(gba::GbaBus& bus, const Party& party, CompanionShopOffer& 
     }
 }
 
+// The stock Status page of one hero, as the page draws it (facts.md T3.c1), for battle's Status
+// list and the Party panel's Status page. Read from the hero record; levels are the game's element
+// levels (-1 unread). words: class id (-1 none), Lv, Exp, Attack, Defense, Agility, Luck, then per
+// element (Venus, Mercury, Mars, Jupiter) Lv, Power, Resist, Djinn set, Djinn total (both -1 when
+// the party has no Djinn), then the Psynergy, Djinn and Item counts (-1 each: the title's page has
+// none), then per Psynergy (ability id, icon, PP cost), per Djinni (id: element * 20 + index,
+// StatusDjinn), per item (item word, icon, count, flags 1 equipped, 2 broken). The Lost Age's A
+// pages, Psynergy, Djinn and Items, follow in the same words.
+enum StatusDjinn { DjinniSet, DjinniStandby, DjinniRecovering };
+inline constexpr unsigned kStatusWords = 7 + 4 * 5 + 3;
+// The page's labels from Source::status_labels on: Attack, Defense, Agility, Luck, Lv, Power,
+// Resist, Djinn, Exp, Normal, Unable to fight (Seal 0x8B0.., Age 0xD10..).
+inline constexpr std::array<unsigned, 11> kStatusLabels{0, 1, 2, 3, 5, 6, 7, 9, 10, 13, 14};
+
+inline void status_page(gba::GbaBus& bus, const companion_battle_art::Source& source, unsigned hero,
+                        const std::array<int, 4>& levels, std::vector<int>& words) {
+    const auto record = radial_psynergy::record(hero);
+    // The Broken Seal's page shows at most seven digits (facts.md (f)).
+    const unsigned exp = source.exp_cap ? std::min(bus.read32(record + 0x124), 9999999u) : bus.read32(record + 0x124);
+    words = {source.class_names ? int(bus.read8(record + 0x129)) : -1, bus.read8(record + 0x0f), static_cast<int>(exp),
+             bus.read16(record + 0x3c), bus.read16(record + 0x3e), bus.read16(record + 0x40), bus.read8(record + 0x42)};
+    // The Djinn row is drawn when 0x08077290(-1) / 0x080AD250 is nonzero: it sums the
+    // Djinn totals (+0x118..) over the party.
+    const auto* game = party_window_fade::game;
+    const unsigned joined = bus.read8(game->joined);
+    unsigned party_djinn = 0;
+    for (unsigned id = 0; id < radial_psynergy::kCasters; ++id)
+        for (unsigned e = 0; (joined >> id & 1u) && e < 4; ++e) party_djinn += bus.read8(radial_psynergy::record(id) + 0x118 + e);
+    for (unsigned e = 0; e < 4; ++e)
+        words.insert(words.end(), {levels[e],
+                                   static_cast<std::int16_t>(bus.read16(record + 0x48 + 4 * e)),
+                                   static_cast<std::int16_t>(bus.read16(record + 0x4a + 4 * e)),
+                                   party_djinn ? int(bus.read8(record + 0x11c + e)) : -1,
+                                   party_djinn ? int(bus.read8(record + 0x118 + e)) : -1});
+    if (!source.pages) {
+        words.insert(words.end(), {-1, -1, -1});
+        return;
+    }
+    std::vector<int> psynergy, djinn_rows, items;
+    Status status;
+    read_psynergy(bus, record, status);
+    const auto* abilities = radial_psynergy::game;
+    for (const unsigned id : status.psynergy) {
+        if (!id) break;
+        const int cost = id < abilities->ability_count ? bus.read8(radial_psynergy::ability(id) + radial_psynergy::kCostOffset) : -1;
+        psynergy.insert(psynergy.end(), {int(id), companion_icons::psynergy_icon(bus, id), cost});
+    }
+    if (save_editor::state.game) {
+        const auto recovery = djinn::recovering(bus);
+        for (unsigned e = 0; e < djinn::kElements; ++e) {
+            const auto group = djinn::read(bus, record, e, recovery);
+            for (auto bits = group.owned; bits; bits &= bits - 1) {
+                const unsigned index = std::countr_zero(bits), bit = 1u << index;
+                const int state = group.recovering & bit ? DjinniRecovering : group.set & bit ? DjinniSet : DjinniStandby;
+                djinn_rows.insert(djinn_rows.end(), {int(e * djinn::kNameStride + index), state});
+            }
+        }
+    }
+    const auto* sheet = run_sheet::state.game;
+    const auto* equipment = sheet ? sheet->equipment : nullptr;
+    for (unsigned slot = 0; slot < random_weapons::kItemSlots; ++slot) {
+        const auto word = random_weapons::item_slot(bus, record, slot);
+        const unsigned item = word & random_weapons::kItemMask;
+        if (!item) continue;
+        int icon = -1;
+        if (equipment && item <= equipment->last_item && source.item_icons)
+            icon = bus.read16(equipment->item_table + item * random_weapons::kRecordSize + 6);
+        const int flags = (word & random_weapons::kEquipped ? 1 : 0) | (word & 0x400 ? 2 : 0);
+        items.insert(items.end(), {int(word), icon, int(random_weapons::item_count(word)), flags});
+    }
+    words.insert(words.end(), {int(psynergy.size() / 3), int(djinn_rows.size() / 2), int(items.size() / 4)});
+    words.insert(words.end(), psynergy.begin(), psynergy.end());
+    words.insert(words.end(), djinn_rows.begin(), djinn_rows.end());
+    words.insert(words.end(), items.begin(), items.end());
+}
+
+// The class name, labels and names that go with the Status words.
+inline void status_names(gba::GbaBus& bus, const companion_battle_art::Source& source, const std::vector<int>& words,
+                         std::vector<std::string>& names) {
+    if (words.size() < kStatusWords) return;
+    names.push_back(words[0] >= 0 ? recovery_description(bus, source.class_names, words[0]) : "");
+    for (const unsigned label : kStatusLabels)
+        names.push_back(source.status_labels ? recovery_description(bus, source.status_labels, label) : std::string());
+    const int psynergy = std::max(0, words[kStatusWords - 3]), djinn_count = std::max(0, words[kStatusWords - 2]),
+              items = std::max(0, words[kStatusWords - 1]);
+    if (words.size() < kStatusWords + 3u * psynergy + 2u * djinn_count + 4u * items) return;
+    auto at = words.begin() + kStatusWords;
+    for (int i = 0; i < psynergy; ++i, at += 3) names.push_back(ability_name(bus, *at));
+    for (int i = 0; i < djinn_count; ++i, at += 2) names.push_back(ability_name(bus, 300 + *at));
+    for (int i = 0; i < items; ++i, at += 4) names.push_back(item_name(*at & random_weapons::kItemMask));
+}
+
 // The Party panel's heroes and rows (android_display.h), with each row's identity for requests.
 inline void party_panel(gba::GbaBus& bus, const Party& party, CompanionPartyPanel& panel, std::vector<PartyRow>& ids) {
     const auto* sheet = run_sheet::state.game;
     const auto* equipment = sheet ? sheet->equipment : nullptr;
     const unsigned spell_text = sheet && sheet->psynergy ? sheet->psynergy->description_text : 0;
     panel.field = party.field;
+    int joined = 0;
+    for (unsigned j = 0; j < party.count; ++j) joined |= 1 << party.members[j].id;
+    for (const unsigned word : party.shortcuts) {
+        auto& label = panel.shortcuts.emplace_back();
+        if (!word) continue;
+        label = ability_name(bus, word & radial_psynergy::kWordId);
+        if (sheet && (word >> 10) < radial_psynergy::kCasters) label += " · " + run_sheet::hero_name(bus, *sheet, word >> 10);
+    }
     const auto takes = [&](int effect) {
         int mask = 0;
         for (unsigned j = 0; j < party.count; ++j)
@@ -254,6 +357,8 @@ inline void party_panel(gba::GbaBus& bus, const Party& party, CompanionPartyPane
             panel.descriptions.push_back(std::move(line));
             ids.push_back(row);
         };
+        // Its place in the order: any other joined hero may exchange places with it (stock rule, facts.md (c)).
+        add({member.id, RowOrder, int(i), member.id, 1, 0}, -1, -1, 0, 0, "", "", joined & ~(1 << member.id));
         unsigned index = 0;
         for (const unsigned id : member.psynergy) {
             if (!id) break;
@@ -263,8 +368,16 @@ inline void party_panel(gba::GbaBus& bus, const Party& party, CompanionPartyPane
             int cost = recovery_cost >= 0 ? recovery_cost : field_cost;
             if (cost < 0 && radial_psynergy::game && id < radial_psynergy::game->ability_count)
                 cost = bus.read8(radial_psynergy::ability(id) + radial_psynergy::kCostOffset);
-            add({member.id, 1, int(index++), id, 0, effect}, companion_icons::psynergy_icon(bus, id), cost, 0, 0,
+            add({member.id, 1, int(index), id, 0, effect}, companion_icons::psynergy_icon(bus, id), cost, 0, 0,
                 ability_name(bus, id), recovery_description(bus, spell_text, id));
+            // The stock shortcut list: spells with a field effect, PP checked at the shoulder press.
+            if (can_assign_shortcut(bus, id)) {
+                const unsigned word = id | (member.id << 10);
+                const int flags = (word == party.shortcuts[0] ? 32 : 0) | (word == party.shortcuts[1] ? 64 : 0);
+                add({member.id, RowShortcut, int(index), id, 0, 0}, companion_icons::psynergy_icon(bus, id), cost, 0, flags,
+                    ability_name(bus, id), recovery_description(bus, spell_text, id), 1 << member.id);
+            }
+            ++index;
         }
         for (unsigned slot = 0; slot < member.bag.slots.size(); ++slot) {
             const unsigned word = member.bag.slots[slot].word, item = word & random_weapons::kItemMask;
@@ -360,7 +473,7 @@ inline void party_panel(gba::GbaBus& bus, const Party& party, CompanionPartyPane
     }
 }
 
-inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
+inline void sample(gba::GbaBus& bus, std::uint32_t map_number, const companion_battle_art::Source& source) {
     using Clock = std::chrono::steady_clock;
     static Clock::time_point next{};
     const auto now = Clock::now();
@@ -420,6 +533,8 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
             const int target = field_item_target(bus, word);
             member.field_items[slot] = (target << 16) | word;
         }
+        // Without the cartridge's Status labels there is no page, as battle keeps the stock one.
+        if (source.status_labels) status_page(bus, source, id, companion_battle_rows::field_level(bus, id), member.page);
     }
 
     static Party last;
@@ -429,9 +544,8 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     const bool same = same_save && party == last;
     if (same && shown == view) return;
     if (same_save && !same) party.recent_slot = recently_acquired(last, party, shown != view);
-    std::vector<std::string> names, bags, psynergy, status, djinn_names, recovery_text;
+    std::vector<std::string> names, bags;
     std::vector<int> records;
-    std::vector<int> shortcut_words(party.shortcuts.begin(), party.shortcuts.end());
     CompanionShopOffer shop;
     shop.session = party.offer.session;
     shop.recipient = party.offer.recipient;
@@ -455,14 +569,6 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
         title += tracker_text::format(" · %d %s", party.price, gbarecomp::ui_text("Coins"));
         if (equipment && (party.merchandise.flags & 2)) title += std::string(" · ") + gbarecomp::ui_text("Locks when equipped");
     }
-    std::vector<std::string> shortcut_names;
-    for (const unsigned word : party.shortcuts) {
-        auto& label = shortcut_names.emplace_back();
-        if (!word) continue;
-        label = ability_name(bus, word & radial_psynergy::kWordId);
-        if (const auto* sheet = run_sheet::state.game; sheet && (word >> 10) < radial_psynergy::kCasters)
-            label += " · " + run_sheet::hero_name(bus, *sheet, word >> 10);
-    }
     for (unsigned i = 0; i < party.count; ++i) {
         const auto& member = party.members[i];
         names.push_back(tracker_text::utf8(member.name.data()));
@@ -483,104 +589,28 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
                 }
             }
         }
-        auto& summary = status.emplace_back();
-        if (const auto* sheet = run_sheet::state.game)
-            summary = command_name(bus, sheet->class_name_text + member.character_class) + "   ";
-        const auto& stats = member.combat_stats;
-        summary += tracker_text::format("%s %d   %s %d   %s %d   %s %d", gbarecomp::ui_text("Attack"), stats[0],
-                                        gbarecomp::ui_text("Defense"), stats[1], gbarecomp::ui_text("Agility"), stats[2],
-                                        gbarecomp::ui_text("Luck"), stats[3]);
+        // The shop rows' words: the bag's labels and items, then sale prices or repair costs.
         records.push_back(member.id);
-        records.insert(records.end(), member.stats.begin(), member.stats.end());
-        records.push_back(member.field_targets);
-        records.insert(records.end(), member.field_items.begin(), member.field_items.end());
-        auto& descriptions = recovery_text.emplace_back();
-        const auto* sheet = run_sheet::state.game;
-        // One line per bag slot, followed by one per learned spell in the same display order.
-        // Keep the stock strength and the physical slot of each remedy.
         for (unsigned slot = 0; slot < member.bag.slots.size(); ++slot) {
             const auto word = member.bag.slots[slot].word;
-            const int target = member.field_items[slot] >> 16;
-            bags.push_back(item_label(bus, word, target != 0));
-            const bool remedy = target & (HealTarget | HealParty | ReviveTarget | PoisonTarget | PpTarget);
-            if (party.field && sheet && sheet->equipment && (remedy || member.bag.slots[slot].wearers)) {
-                const auto& equipment = *sheet->equipment;
-                const unsigned id = word & random_weapons::kItemMask;
-                std::string shuffled;
-                if (random_weapons::line_text(equipment, equipment.description_text + id, shuffled))
-                    descriptions += tracker_text::utf8(shuffled);
-                else descriptions += recovery_description(bus, equipment.description_text, id);
-            }
-            descriptions += '\n';
-        }
-        auto& spells = psynergy.emplace_back();
-        std::array<int, radial_psynergy::kAbilitySlots> shortcuts{};
-        unsigned index = 0;
-        for (auto id : member.psynergy) {
-            if (!id) break;
-            if (!spells.empty()) spells += '\n';
-            const auto& name = ability_name(bus, id);
-            spells += name;
-            if (party.field && can_assign_shortcut(bus, id)) {
-                shortcut_words.push_back(id | (member.id << 10));
-                shortcut_names.push_back(name + " · " + names.back());
-            }
-            const int recovery_cost = id >= kAura && id <= kRevive ? party.recovery_costs[id - kAura] : -1;
-            const int cost = recovery_cost >= 0 ? recovery_cost : field_spell_cost(bus, id);
-            if (cost >= 0) {
-                spells += tracker_text::format(" (%d %s)", cost, gbarecomp::ui_text("PP"));
-                const int word = id | ((recovery_cost >= 0 ? recovery_target(id) : 0) << 16);
-                shortcuts[index] = member.stats[2] >= cost ? word : -word;
-            }
-            if (party.field && sheet && sheet->psynergy && recovery_cost >= 0)
-                descriptions += recovery_description(bus, sheet->psynergy->description_text, id);
-            descriptions += '\n';
-            ++index;
-        }
-        records.insert(records.end(), shortcuts.begin(), shortcuts.end());
-        for (unsigned slot = 0; slot < member.bag.slots.size(); ++slot) {
-            std::array<int, 8> choices{};
-            const auto& item = member.bag.slots[slot];
-            if (party.field && item.movable()) {
-                for (unsigned j = 0; j < party.count; ++j) {
-                    const auto& recipient = party.members[j];
-                    auto& choice = choices[recipient.id];
-                    if (i != j) choice = give::options(member.bag, slot, recipient.bag).packed();
-                    if (item.wearers)
-                        choice |= (give::replacement_slot(recipient.bag, item) + 1) << 21;
-                }
-            }
-            records.insert(records.end(), choices.begin(), choices.end());
-        }
-        for (unsigned slot = 0; slot < member.bag.slots.size(); ++slot)
-            records.push_back(party.field ? give::gear_choice(member.bag, slot).packed() : 0);
-        for (unsigned slot = 0; slot < member.bag.slots.size(); ++slot) {
-            const auto& item = member.bag.slots[slot];
-            const bool recent = int(i * random_weapons::kItemSlots + slot) == party.recent_slot;
-            records.push_back(item.wearers ? (1 << 24) | (int(bool(item.flags & 2)) << 25) |
-                (int(recent) << 26) | (int(item.use == random_weapons::kUsable && item.equipped()) << 27) |
-                (int(item.defense) << 16) | std::uint16_t(item.attack) : 0);
+            bags.push_back(item_label(bus, word, (member.field_items[slot] >> 16) != 0));
+            records.push_back(word);
         }
         for (const auto& item : member.bag.slots) records.push_back(party.inventory.sale_hero >= 0 ? item.sale_price : item.repair_cost);
-        const auto count_at = records.size();
-        records.push_back(0);
-        for (unsigned e = 0; e < member.djinn.size(); ++e) {
-            const auto& group = member.djinn[e];
-            for (auto bits = group.owned; bits; bits &= bits - 1) {
-                const unsigned index = std::countr_zero(bits);
-                const unsigned id = e * djinn::kNameStride + index, bit = 1u << index;
-                const int state = group.recovering & bit ? 2 : (group.set & bit ? 1 : 0);
-                records.push_back((id << 2) | state);
-                djinn_names.push_back(ability_name(bus, 300 + id));
-                ++records[count_at];
-            }
-        }
     }
     // Requests name the snapshot they were made on: its rows, the state and the view.
-    // HP, PP, conditions and the field session change what a row may do, not which row it is.
+    // HP, PP, conditions and the field session change what a row may do, not which row it is;
+    // the Status page words are shown, never touched, so they are not part of it either.
     CompanionPartyPanel panel;
     std::vector<PartyRow> rows;
     party_panel(bus, party, panel, rows);
+    for (unsigned i = 0; i < party.count; ++i) {
+        const auto& page = party.members[i].page;
+        const auto named = panel.status_names.size();
+        status_names(bus, source, page, panel.status_names);
+        panel.status.insert(panel.status.end(), {int(page.size()), int(panel.status_names.size() - named)});
+        panel.status.insert(panel.status.end(), page.begin(), page.end());
+    }
     static int snapshot = 0;
     static std::tuple<std::vector<PartyRow>, unsigned long long, unsigned> snapshot_of{};
     if (std::tuple of{rows, g_runtime_state_epoch, view}; !snapshot || of != snapshot_of) {
@@ -590,8 +620,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number) {
     panel.snapshot = snapshot;
     const bool panel_sent = android_set_party_panel(panel);
     if (panel_sent) publish_rows(snapshot, std::move(rows));
-    if (android_set_party(party.field, party.inventory, names, records, bags, psynergy, status, djinn_names,
-                          shortcut_words, shortcut_names, recovery_text, shop) && panel_sent) {
+    if (android_set_shop(party.inventory, shop, names, records, bags) && panel_sent) {
         last = party;
         shown = view;
         epoch = g_runtime_state_epoch;

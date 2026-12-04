@@ -105,8 +105,6 @@ struct GearChoice {
     Action action = None;
     int replacement = -1;
     bool locks_on_equip = false;
-
-    int packed() const { return action | ((replacement + 1) << 4) | (int(locks_on_equip) << 8); }
 };
 
 inline GearChoice gear_choice(const Bag& bag, int slot) {
@@ -122,7 +120,6 @@ inline GearChoice gear_choice(const Bag& bag, int slot) {
 struct Options {
     int quantity = 0, swaps = 0;
     bool equip = false;
-    int packed() const { return quantity | (int(equip) << 5) | (swaps << 6); }
 };
 
 inline Options options(const Bag& from, int slot, const Bag& to) {

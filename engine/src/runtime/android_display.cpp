@@ -190,33 +190,26 @@ bool android_set_battle_art(const CompanionBattleArt& portraits, const Companion
     });
 }
 
-bool android_set_party(int field, const CompanionShopInventory& inventory, const std::vector<std::string>& names, const std::vector<int>& records,
-                       const std::vector<std::string>& bags, const std::vector<std::string>& psynergy,
-                       const std::vector<std::string>& status, const std::vector<std::string>& djinn_names,
-                       const std::vector<int>& shortcut_words, const std::vector<std::string>& shortcut_names,
-                       const std::vector<std::string>& recovery_text, const CompanionShopOffer& offer) {
-    return companion_call("setParty", "(IIIII[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;II[Ljava/lang/String;I[I[I)V",
+bool android_set_shop(const CompanionShopInventory& inventory, const CompanionShopOffer& offer,
+                      const std::vector<std::string>& names, const std::vector<int>& records,
+                      const std::vector<std::string>& bags) {
+    return companion_call("setShop", "(IIII[Ljava/lang/String;[I[Ljava/lang/String;II[Ljava/lang/String;I[I[I)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto type = env->FindClass("java/lang/String");
             auto members = type ? strings(env, type, names) : nullptr;
-            auto items = members ? strings(env, type, bags) : nullptr;
-            auto spells = items ? strings(env, type, psynergy) : nullptr;
-            auto summaries = spells ? strings(env, type, status) : nullptr;
-            auto djinn = summaries ? strings(env, type, djinn_names) : nullptr;
-            auto values = djinn ? integers(env, records) : nullptr;
-            auto words = values ? integers(env, shortcut_words) : nullptr;
-            auto labels = words ? strings(env, type, shortcut_names) : nullptr;
-            auto effects = labels ? strings(env, type, recovery_text) : nullptr;
-            auto comparisons = effects ? strings(env, type, offer.rows) : nullptr;
+            auto values = members ? integers(env, records) : nullptr;
+            auto items = values ? strings(env, type, bags) : nullptr;
+            auto comparisons = items ? strings(env, type, offer.rows) : nullptr;
             auto artifacts = comparisons ? integers(env, offer.artifact_ids) : nullptr;
             auto town = artifacts ? integers(env, offer.town_choices) : nullptr;
-            if (town) env->CallVoidMethod(activity, method, field, inventory.session, inventory.owner, inventory.sale_hero, inventory.slot, members, values, items,
-                spells, summaries, djinn, words, labels, effects, offer.session, offer.recipient, comparisons, offer.artifact, artifacts, town);
+            if (town) env->CallVoidMethod(activity, method, inventory.session, inventory.owner, inventory.sale_hero, inventory.slot, members, values, items,
+                offer.session, offer.recipient, comparisons, offer.artifact, artifacts, town);
         });
 }
 
 bool android_set_party_panel(const CompanionPartyPanel& panel) {
-    return companion_call("setPartyPanel", "(II[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;[I[Ljava/lang/String;)V",
+    return companion_call("setPartyPanel",
+        "(II[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;[I[Ljava/lang/String;[I[Ljava/lang/String;[Ljava/lang/String;)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto type = env->FindClass("java/lang/String");
             auto names = type ? strings(env, type, panel.names) : nullptr;
@@ -225,8 +218,11 @@ bool android_set_party_panel(const CompanionPartyPanel& panel) {
             auto descriptions = labels ? strings(env, type, panel.descriptions) : nullptr;
             auto rows = descriptions ? integers(env, panel.rows) : nullptr;
             auto notes = rows ? strings(env, type, panel.notes) : nullptr;
-            if (notes) env->CallVoidMethod(activity, method, panel.snapshot, panel.field, names, heroes, labels,
-                                           descriptions, rows, notes);
+            auto status = notes ? integers(env, panel.status) : nullptr;
+            auto status_names = status ? strings(env, type, panel.status_names) : nullptr;
+            auto shortcuts = status_names ? strings(env, type, panel.shortcuts) : nullptr;
+            if (shortcuts) env->CallVoidMethod(activity, method, panel.snapshot, panel.field, names, heroes, labels,
+                                               descriptions, rows, notes, status, status_names, shortcuts);
         });
 }
 
@@ -281,7 +277,7 @@ namespace {
 // The launcher loads the game engine in the same process. Both use the
 // same SDL queue, even though Java calls into libmain and the game pumps
 // events in its own library. Other SDL_USEREVENT producers use code zero.
-enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, PartySpell, BattleRequest, PartyReorder, MapRequest, SetDjinnShowAll, BrowseTreasure, TownChoice, SetPuzzleHints, ViewChanged, PartyRequest };
+enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, BattleRequest, MapRequest, SetDjinnShowAll, BrowseTreasure, TownChoice, SetPuzzleHints, ViewChanged, PartyRequest };
 
 void push_command(int command, jint value = 0) {
     SDL_Event event{};
@@ -307,44 +303,28 @@ void push_party_command(CompanionCommand command, jint field, jint member, jint 
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestSwapPositions(
-        JNIEnv*, jclass, jint field, jint member, jint target, jint slot, jint target_slot) {
-    if (field <= 0 || member < 0 || member > 7 || target < 0 || target > 7 || member == target ||
-        slot < 0 || slot > 7 || target_slot < 0 || target_slot > 7 || slot == target_slot) return;
-    push_party_command(PartyReorder, field, member, target, slot | (target_slot << 3));
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestShopItem(
+Java_io_github_shmargus_gsrecomp_CompanionShopView_requestShopItem(
         JNIEnv*, jclass, jint session, jint member, jint slot, jint word) {
     if (session <= 0 || unsigned(member) >= 8 || unsigned(slot) >= 15 || unsigned(word) > 0xffff) return;
     push_party_command(PartyAction, -session, member, CompanionPartyRequest::ShopItem, slot | (word << 8));
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestArtifact(JNIEnv*, jclass, jint session, jint item) {
+Java_io_github_shmargus_gsrecomp_CompanionShopView_requestArtifact(JNIEnv*, jclass, jint session, jint item) {
     if (session > 0 && item > 0 && item <= 0x1ff)
         push_party_command(PartyAction, -session, 0, CompanionPartyRequest::BuyItem, item << 8);
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestTownChoice(JNIEnv*, jclass, jint session, jint choice) {
+Java_io_github_shmargus_gsrecomp_CompanionShopView_requestTownChoice(JNIEnv*, jclass, jint session, jint choice) {
     if (session > 0 && unsigned(choice) < 8)
         push_party_data(TownChoice, -session, choice, 0);
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestBuyer(JNIEnv*, jclass, jint session, jint member) {
+Java_io_github_shmargus_gsrecomp_CompanionShopView_requestBuyer(JNIEnv*, jclass, jint session, jint member) {
     if (session > 0 && unsigned(member) < 8)
         push_party_command(PartyAction, -session, member, CompanionPartyRequest::BuyItem, 0);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionPartyView_requestFieldSpell(
-        JNIEnv*, jclass, jint field, jint member, jint spell, jint target) {
-    if (field <= 0 || member < 0 || member > 7 || spell <= 0 || spell > 0x3ff ||
-        target < -1 || (target > CompanionPartyRequest::WholeParty && !CompanionPartyRequest::shortcut_target(target))) return;
-    push_party_command(PartySpell, field, member, target, spell);
 }
 
 // The SDL pump and the guest field poll both run on the game thread. A field
@@ -353,18 +333,13 @@ static CompanionPartyRequest pending_party;
 static Uint32 party_timestamp;
 bool android_read_party_event(const SDL_Event& event) {
     if (event.type != SDL_USEREVENT) return false;
-    if (event.user.code != PartyAction && event.user.code != PartySpell && event.user.code != PartyReorder &&
-        event.user.code != TownChoice) return false;
+    if (event.user.code != PartyAction && event.user.code != TownChoice) return false;
     const int field = static_cast<int>(event.user.windowID);
     const auto heroes = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(event.user.data1));
     const int action = static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data2));
     pending_party = {.field = field, .member = int(heroes & 255), .target = int((heroes >> 8) & 15) - 1};
     if (event.user.code == TownChoice) pending_party.target = CompanionPartyRequest::Town;
-    else if (event.user.code == PartySpell) pending_party.spell = action;
-    else if (event.user.code == PartyReorder) {
-        pending_party.order_slot = action & 7;
-        pending_party.target_order_slot = (action >> 3) & 7;
-    } else {
+    else {
         pending_party.item_slot = action & 255;
         pending_party.item_word = (action >> 8) & 0xFFFF;
     }

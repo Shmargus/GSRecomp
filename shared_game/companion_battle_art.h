@@ -31,6 +31,7 @@ struct Source {
     // Items pages (The Lost Age).
     std::uint32_t element_level = 0, status_labels = 0;
     bool pages = false;
+    bool exp_cap = false; // the Status page shows at most 7 digits of Exp (The Broken Seal)
 };
 
 inline constexpr unsigned kPortraitSide = 32, kIconSide = 24, kSmallIconSide = 16, kStatusIcons = 19;

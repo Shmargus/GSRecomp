@@ -26,7 +26,7 @@ struct Enemy {
     bool operator==(const Enemy&) const = default;
 };
 
-// Single-target recovery modes from the game's picker, shared with CompanionPartyView.
+// Single-target recovery modes from the game's picker, shared with the Party panel.
 enum class Recovery { None, CurePoison = 3, Revive = 5 };
 
 struct Battle {

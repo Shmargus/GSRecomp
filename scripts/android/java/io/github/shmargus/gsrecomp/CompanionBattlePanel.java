@@ -38,8 +38,6 @@ final class CompanionBattlePanel extends LinearLayout {
         static final int WHITE = 0, RED = 1, YELLOW = 2;
         static final int EQUIPPED = 1, BROKEN = 2, REFUSED = 4, UNUSABLE = 8, SET = 16, STANDBY = 32, RECOVERING = 64,
                 QUEUED = 128;
-        // Status: the page's words before its Psynergy, Djinn and Items, and a Djinni's states.
-        static final int STATUS_WORDS = 30, DJINNI_SET = 0, DJINNI_STANDBY = 1, DJINNI_RECOVERING = 2;
         static final State CLOSED = new State(new int[] {0, 0, 0, 0, -1, -1, 0, 0}, "", new String[0], new int[0],
                 new String[0], new int[0], new String[0], new int[0], new String[0], new int[0], new String[0],
                 new String[0], new int[0]);
@@ -753,142 +751,15 @@ final class CompanionBattlePanel extends LinearLayout {
         }
     }
 
-    // The Status page of the cursor hero (companion_battle_panel.h has the words): Lv and Exp,
-    // HP and PP, the four stats, per element Lv, Power, Resist and Djinn, the conditions, then
-    // The Lost Age's Psynergy, Djinn and Items pages in the same scroll.
+    // The Status page of the cursor hero (companion_battle_panel.h has the words), drawn by CompanionStatusPage.
     private void buildPage() {
         page.removeAllViews();
-        int[] d = now.detail();
-        String[] names = now.detailNames();
         int hero = -1;
         for (int i = 0; i < now.heroes.length; i++)
             if (now.hero(i, 0) == now.actor()) hero = i;
-        if (hero < 0 || d.length < State.STATUS_WORDS || names.length < 12) return;
-        // names after the class: Attack, Defense, Agility, Luck, Lv, Power, Resist, Djinn, Exp, Normal, Unable to fight.
-        pair(names[5] + " " + d[1], names[9] + " " + d[2]);
-        pair(skin.hp + " " + now.hero(hero, 1) + "/" + now.hero(hero, 2),
-                skin.pp + " " + now.hero(hero, 3) + "/" + now.hero(hero, 4));
-        pair(names[1] + " " + d[3], names[2] + " " + d[4]);
-        pair(names[3] + " " + d[5], names[4] + " " + d[6]);
-        // A column per element under its orb; Lv and Djinn rows only when known and drawn.
-        LinearLayout orbs = line();
-        orbs.setPadding(0, 4 * scale, 0, 0);
-        orbs.addView(new Space(getContext()), new LayoutParams(0, 1, 2));
-        for (int e = 0; e < 4; e++) {
-            LinearLayout cell = line();
-            cell.setGravity(Gravity.CENTER);
-            ImageView picture = picture();
-            draw(picture, orb(e));
-            cell.addView(picture, new LayoutParams(8 * scale, 8 * scale));
-            orbs.addView(cell, new LayoutParams(0, -2, 1));
-        }
-        page.addView(orbs, -1, -2);
-        for (int row = 0; row < 4; row++) {
-            String[] cells = new String[4];
-            boolean any = false;
-            for (int e = 0; e < 4; e++) {
-                int at = 7 + 5 * e, value = d[at + row];
-                boolean shown = row == 1 || row == 2 || value >= 0;
-                cells[e] = !shown ? "" : row == 3 ? value + "/" + d[at + 4] : String.valueOf(value);
-                any |= shown;
-            }
-            if (!any) continue;
-            LinearLayout line = line();
-            TextView label = text(Gravity.START);
-            set(label, names[5 + row], false);
-            line.addView(label, new LayoutParams(0, -2, 2));
-            for (int e = 0; e < 4; e++) {
-                TextView value = text(Gravity.CENTER);
-                set(value, cells[e], false);
-                value.setContentDescription(skin.elements[e] + " " + cells[e]); // the orb above is not read
-                line.addView(value, new LayoutParams(0, -2, 1));
-            }
-            page.addView(line, -1, -2);
-        }
-        // The conditions' icons, as the stock page; Normal without any. Unable to fight stands for
-        // the down icon (16) where the cartridge's icons are not read.
-        int[] icons = now.heroConditions(hero);
-        boolean down = now.hero(hero, 1) == 0 && (art == null || art.conditions.get(16) == null);
-        LinearLayout state = line();
-        state.setGravity(Gravity.CENTER_VERTICAL);
-        state.setPadding(0, 4 * scale, 0, 0);
-        if (down || icons.length == 0) {
-            TextView word = text(Gravity.START);
-            set(word, down ? names[11] : names[10], false);
-            word.setPadding(0, 0, 4 * scale, 0);
-            state.addView(word, -2, -2);
-        }
-        if (icons.length > 0) {
-            Conditions view = new Conditions(getContext(), scale, art);
-            view.show(icons);
-            state.addView(view, -2, -2);
-        }
-        page.addView(state, -1, -2);
-        int psynergy = d[State.STATUS_WORDS - 3], djinn = d[State.STATUS_WORDS - 2], items = d[State.STATUS_WORDS - 1];
-        if (psynergy < 0 || djinn < 0 || items < 0 || d.length < State.STATUS_WORDS + 3 * psynergy + 2 * djinn + 4 * items ||
-                names.length < 12 + psynergy + djinn + items) return;
-        int at = State.STATUS_WORDS, name = 12;
-        heading(skin.psynergy, psynergy);
-        for (int i = 0; i < psynergy; i++, at += 3)
-            entry(art == null ? null : art.psynergy.get(d[at + 1]), false, names[name++],
-                    d[at + 2] < 0 ? "" : d[at + 2] + " " + skin.pp, CompanionSkin.WHITE, false);
-        heading(skin.djinn, djinn);
-        for (int i = 0; i < djinn; i++, at += 2) {
-            int element = d[at] / 20, kind = d[at + 1];
-            entry(orb(element), true, names[name++], kind == State.DJINNI_SET ? skin.set :
-                    kind == State.DJINNI_STANDBY ? skin.standby : skin.recovering, kind == State.DJINNI_SET ?
-                    CompanionSkin.WHITE : kind == State.DJINNI_STANDBY ? CompanionSkin.RED : CompanionSkin.YELLOW, false);
-        }
-        heading(skin.items, items);
-        for (int i = 0; i < items; i++, at += 4) {
-            int flags = d[at + 3];
-            String count = String.valueOf(d[at + 2]);
-            entry(art == null ? null : art.items.get(d[at + 1]), false, names[name++],
-                    (flags & State.EQUIPPED) != 0 ? count + " [E]" : count, CompanionSkin.WHITE, (flags & State.BROKEN) != 0);
-        }
-    }
-
-    // Two values side by side.
-    private void pair(String left, String right) {
-        LinearLayout line = line();
-        for (String value : new String[] {left, right}) {
-            TextView view = text(Gravity.START);
-            set(view, value, false);
-            line.addView(view, new LayoutParams(0, -2, 1));
-        }
-        page.addView(line, -1, -2);
-    }
-
-    private void heading(String title, int count) {
-        TextView view = text(Gravity.START);
-        view.setPadding(0, 6 * scale, 0, 2 * scale);
-        set(view, title, true);
-        view.setAccessibilityHeading(true);
-        page.addView(view, -1, -2);
-        if (count != 0) return;
-        TextView none = text(Gravity.START);
-        set(none, skin.none, false);
-        page.addView(none, -1, -2);
-    }
-
-    // A page row: its icon, the name, which wraps, and a value at the end.
-    private void entry(Bitmap icon, boolean orb, String name, String value, int ink, boolean broken) {
-        LinearLayout row = line();
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView picture = picture();
-        draw(picture, icon);
-        if (orb) picture.setPadding(4 * scale, 4 * scale, 4 * scale, 4 * scale);
-        if (broken) picture.setForeground(new Broken(scale));
-        row.addView(picture, centred(Art.SMALL_ICON));
-        TextView label = text(Gravity.START);
-        label.setPadding(4 * scale, 0, 4 * scale, 0);
-        skin.text(label, name, ink);
-        if (broken) label.setContentDescription(name + ", " + skin.broken); // the stroke on the icon is not read
-        row.addView(label, new LayoutParams(0, -2, 1));
-        TextView end = text(Gravity.END);
-        skin.text(end, value, ink);
-        row.addView(end, -2, -2);
-        page.addView(row, -1, -2);
+        if (hero < 0) return;
+        CompanionStatusPage.build(page, skin, scale, art, now.detail(), now.detailNames(), now.hero(hero, 1),
+                now.hero(hero, 2), now.hero(hero, 3), now.hero(hero, 4), now.heroConditions(hero));
     }
 
     // What a screen reader says for a hero or enemy: the conditions shown as icons are named where the skin has a word.

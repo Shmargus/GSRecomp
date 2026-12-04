@@ -16,7 +16,6 @@ final class CompanionView extends LinearLayout {
     enum Tab { Map, Party, Journal, Settings }
 
     private final Consumer<Tab> selectTab;
-    private final IntConsumer selectMember;
     private final IntConsumer selectDjinni;
     private final Consumer<CompanionJournalView.Page> selectJournal;
     private final Consumer<CompanionSettingsView.Page> selectPage;
@@ -26,13 +25,12 @@ final class CompanionView extends LinearLayout {
     private int densityDpi;
     private final TextView[] tabs = new TextView[Tab.values().length];
     private final CompanionMapPanel.Viewport viewport;
-    private CompanionPartyView party;
-    // The Party tab shows the panel; the old view only while a shop, Inn or Sanctum offers rows, a shop has a
-    // hero's bag open (Sell or Repair), or after the panel's Change order button, until Party is chosen again.
+    private CompanionShopView shop;
+    // The Party tab shows the panel, or the shop view while a shop, Inn or Sanctum offers rows or a shop has a
+    // hero's bag open (Sell or Repair).
     private CompanionPartyPanel partyPanel;
     private final CompanionPartyPanel.Choice partyChoice;
     private int partyHero = -1, partyPage;
-    private boolean partyOld;
     private Tab shown = Tab.Map;
     private CompanionSettingsView settings;
     private CompanionMapPanel mapPanel;
@@ -42,19 +40,14 @@ final class CompanionView extends LinearLayout {
     private boolean inBattle;
     private CompanionJournalView journal;
 
-    CompanionView(Context context, CompanionMapPanel.Viewport viewport, Consumer<Tab> tab, IntConsumer member, IntConsumer slot,
+    CompanionView(Context context, CompanionMapPanel.Viewport viewport, Consumer<Tab> tab, IntConsumer slot,
                   Consumer<CompanionJournalView.Page> journalPage, Consumer<CompanionSettingsView.Page> page,
                   Runnable chooseScreen, Runnable showTabs, Consumer<CompanionView> restore,
                   CompanionPartyPanel.Choice partyChoice) {
         super(context);
         this.viewport = viewport;
-        // Choosing Party again, from the strip or a panel's caption, returns to the panel.
-        selectTab = selected -> {
-            if (selected == Tab.Party) partyOld = false;
-            tab.accept(selected);
-        };
+        selectTab = tab;
         this.partyChoice = partyChoice;
-        selectMember = member;
         selectDjinni = slot;
         selectJournal = journalPage;
         selectPage = page;
@@ -98,23 +91,12 @@ final class CompanionView extends LinearLayout {
         addView(mapPanel, -1, -1);
         battle = new CompanionBattlePanel(c, skin, showTabs);
         addView(battle, -1, -1);
-        // A hero chosen in the old view (Change order, shops) is the panel's hero on return.
-        party = new CompanionPartyView(c, skin, id -> {
-            selectMember.accept(id);
-            if (partyPanel == null || id < 0 || id == partyHero) return;
-            partyHero = id;
-            this.partyChoice.chose(id, partyPage);
-            partyPanel.choose(id, partyPage);
-        });
-        addView(party, -1, -1);
+        shop = new CompanionShopView(c, skin);
+        addView(shop, -1, -1);
         partyPanel = new CompanionPartyPanel(c, skin, selectTab, (hero, page) -> {
             partyHero = hero;
             partyPage = page;
             partyChoice.chose(hero, page);
-        }, () -> {
-            partyOld = true;
-            party.openMember(partyHero);
-            tab(shown);
         });
         partyPanel.choose(partyHero, partyPage);
         addView(partyPanel, -1, -1);
@@ -139,14 +121,14 @@ final class CompanionView extends LinearLayout {
         if (selected != Tab.Map || inBattle) mapPanel.clearSelection();
         mapPanel.setVisibility(selected == Tab.Map && !inBattle ? VISIBLE : GONE);
         // The battle, Map and Party panels take the whole pane, with their own way to the other tabs.
-        boolean oldParty = selected == Tab.Party && (partyOld || party.shopping());
-        boolean panel = selected == Tab.Map || selected == Tab.Party && !oldParty;
+        boolean shopping = selected == Tab.Party && shop.shopping();
+        boolean panel = selected == Tab.Map || selected == Tab.Party && !shopping;
         int inset = panel ? 0 : CompanionSkin.dp(getContext(), 12);
         setPadding(inset, inset, inset, inset);
         strip.setVisibility(panel ? GONE : VISIBLE);
         battle.setVisibility(selected == Tab.Map && inBattle ? VISIBLE : GONE);
-        party.setVisibility(oldParty ? VISIBLE : GONE);
-        partyPanel.setVisibility(selected == Tab.Party && !oldParty ? VISIBLE : GONE);
+        shop.setVisibility(shopping ? VISIBLE : GONE);
+        partyPanel.setVisibility(selected == Tab.Party && !shopping ? VISIBLE : GONE);
         if (selected == Tab.Journal && journal.getVisibility() != VISIBLE) journal.revealTreasure();
         journal.setVisibility(selected == Tab.Journal ? VISIBLE : GONE);
         settings.setVisibility(selected == Tab.Settings ? VISIBLE : GONE);
@@ -190,7 +172,6 @@ final class CompanionView extends LinearLayout {
         if (battle == null) return;
         boolean shown = battle.getVisibility() == VISIBLE;
         battle.show(state);
-        party.battle(inBattle); // its roster is read-only in battle
         partyPanel.battle(inBattle);
         if (was != inBattle || shown != (inBattle && selected == Tab.Map)) tab(selected);
     }
@@ -204,13 +185,11 @@ final class CompanionView extends LinearLayout {
         if (partyPanel != null) partyPanel.preview(snapshot, value, refused, lines);
     }
 
-    void party(CompanionPartyView.Member[] members, int selectedId, int field, int[] shortcutWords, String[] shortcutNames, CompanionPartyView.ShopOffer offer) {
-        if (party != null) {
-            boolean shopping = party.shopping();
-            party.setShopOffer(offer, members);
-            party.setShortcuts(shortcutWords, shortcutNames);
-            party.show(members, selectedId, field);
-            if (shopping != party.shopping()) tab(shown);
+    void shop(CompanionShopView.Member[] members, CompanionShopView.ShopOffer offer) {
+        if (shop != null) {
+            boolean shopping = shop.shopping();
+            shop.show(offer, members);
+            if (shopping != shop.shopping()) tab(shown);
         }
     }
 

@@ -116,6 +116,47 @@ inline void read_levels(gba::GbaBus& bus, int opening, int hero) {
     }
 }
 
+// The same levels outside battle, per joined hero, read at the field poll (poll_field) and kept
+// with the loaded state and the hero record's bytes they were read from: a changed record reads
+// -1 (unread) until the next poll.
+struct FieldLevels {
+    unsigned long long epoch = 0;
+    std::array<std::uint8_t, radial_psynergy::kRecordSize> record{};
+    std::array<int, 4> values{-1, -1, -1, -1};
+    bool read = false;
+};
+inline std::array<FieldLevels, radial_psynergy::kCasters> field_levels;
+
+inline bool same_record(gba::GbaBus& bus, const FieldLevels& kept, unsigned hero) {
+    const auto at = radial_psynergy::record(hero);
+    for (unsigned i = 0; i < kept.record.size(); ++i)
+        if (kept.record[i] != bus.read8(at + i)) return false;
+    return kept.read && kept.epoch == g_runtime_state_epoch;
+}
+
+inline void read_field_levels(gba::GbaBus& bus) {
+    const auto* game = radial_psynergy::game;
+    if (!element_level || !game) return;
+    const unsigned joined = bus.read8(game->joined);
+    for (unsigned hero = 0; hero < field_levels.size(); ++hero) {
+        auto& kept = field_levels[hero];
+        if (!(joined >> hero & 1u) || same_record(bus, kept, hero)) continue;
+        kept = {g_runtime_state_epoch};
+        const auto at = radial_psynergy::record(hero);
+        for (unsigned i = 0; i < kept.record.size(); ++i) kept.record[i] = bus.read8(at + i);
+        for (unsigned e = 0; e < 4; ++e) {
+            std::uint32_t level = 0;
+            if (gbarecomp::guest_call(element_level | 1u, hero, e, 0, 0, &level)) kept.values[e] = static_cast<int>(level);
+        }
+        kept.read = true;
+    }
+}
+
+inline std::array<int, 4> field_level(gba::GbaBus& bus, unsigned hero) {
+    if (hero >= field_levels.size() || !same_record(bus, field_levels[hero], hero)) return {-1, -1, -1, -1};
+    return field_levels[hero].values;
+}
+
 // After the list frame, with the picker's stack still in sp.
 inline void frame() {
     const auto& open = list::current;

@@ -18,28 +18,34 @@ import java.util.function.IntConsumer;
 // The Party panel. Native builds every hero block and row and answers the touches: this view draws
 // the last snapshot on the battle panel's kit and sends the row and target touched. It decides no
 // eligibility; each row's state and targets say what a touch may do. Give, Equip, Remove and Djinn
-// first ask native for a preview (Aim) and confirm on a second tap of the same choice.
+// first ask native for a preview (Aim) and confirm on a second tap of the same choice. Change order
+// exchanges two heroes' places by their Order rows; L and R take a Shortcut row.
 final class CompanionPartyPanel extends LinearLayout {
     // One snapshot from companion_party.h; the layout is CompanionPartyPanel in android_display.h.
     static final class State {
         static final int CONDITIONS = 8, HERO_WORDS = 7 + CONDITIONS, ROW_WORDS = 21;
         // Row kinds, flags, targets, groups and states.
-        static final int PSYNERGY = 1, ITEM = 2, GIVE = 3, EQUIP = 4, REMOVE = 5, DJINNI_SET = 6, DJINNI_GIVE = 7, DJINNI = 8;
-        static final int EQUIPPED = 1, BROKEN = 2, NEW = 4, SET = 8, RECOVERING = 16;
+        static final int PSYNERGY = 1, ITEM = 2, GIVE = 3, EQUIP = 4, REMOVE = 5, DJINNI_SET = 6, DJINNI_GIVE = 7, DJINNI = 8,
+                ORDER = 9, SHORTCUT = 10;
+        static final int EQUIPPED = 1, BROKEN = 2, NEW = 4, SET = 8, RECOVERING = 16, SHORTCUT_L = 32, SHORTCUT_R = 64;
         static final int DISPLAY = 0, ONE_HERO = 1, WHOLE_PARTY = 2, FIELD = 3;
         static final int NO_GROUP = 0, REVIVE = 1, CURE_POISON = 2, HP_ONE = 3, HP_PARTY = 4, PP = 5, OTHER_ALLY = 6;
         static final int USABLE = 0, LOW_PP = 1, NOBODY = 2, FIELD_CLOSED = 3;
         // Request targets beside hero IDs.
-        static final int TARGET_PARTY = 8, TARGET_FIELD = 9;
+        static final int TARGET_PARTY = 8, TARGET_FIELD = 9, TARGET_L = 11, TARGET_R = 12;
         static final State EMPTY = new State(0, 0, new String[0], new int[0], new String[0], new String[0], new int[0],
-                new String[0]);
+                new String[0], new int[0], new String[0], new String[0]);
         final int snapshot, field;
-        private final String[] names, labels, descriptions, notes;
+        private final String[] names, labels, descriptions, notes, shortcuts;
         private final int[] heroes, rows;
+        // Each hero's Status page words and names, in `names` order.
+        private final int[][] pages;
+        private final String[][] pageNames;
 
         State(int snapshot, int field, String[] names, int[] heroes, String[] labels, String[] descriptions, int[] rows,
-              String[] notes) {
+              String[] notes, int[] status, String[] statusNames, String[] shortcuts) {
             this.snapshot = snapshot;
+            this.shortcuts = shortcuts;
             this.field = field;
             this.names = names;
             this.heroes = heroes;
@@ -47,6 +53,19 @@ final class CompanionPartyPanel extends LinearLayout {
             this.descriptions = descriptions;
             this.rows = rows;
             this.notes = notes;
+            pages = new int[names.length][];
+            pageNames = new String[names.length][];
+            for (int i = 0, at = 0, named = 0; i < names.length; i++) {
+                boolean whole = at + 2 <= status.length && at + 2 + status[at] <= status.length &&
+                        named + status[at + 1] <= statusNames.length;
+                pages[i] = whole ? Arrays.copyOfRange(status, at + 2, at + 2 + status[at]) : new int[0];
+                pageNames[i] = whole ? Arrays.copyOfRange(statusNames, named, named + status[at + 1]) : new String[0];
+                if (!whole) at = status.length;
+                else {
+                    named += status[at + 1];
+                    at += 2 + status[at];
+                }
+            }
         }
 
         int heroCount() { return names.length; }
@@ -59,6 +78,10 @@ final class CompanionPartyPanel extends LinearLayout {
         int maxHp(int i) { return hero(i, 4); }
         int pp(int i) { return hero(i, 5); }
         int maxPp(int i) { return hero(i, 6); }
+        int[] page(int i) { return pages[i]; }
+        // The spell and caster on L (side 0) or R, "" for none.
+        String shortcut(int side) { return side < shortcuts.length ? shortcuts[side] : ""; }
+        String[] pageNames(int i) { return pageNames[i]; }
         int[] conditions(int i) {
             int at = i * HERO_WORDS + 7, n = 0;
             while (n < CONDITIONS && heroes[at + n] >= 0) n++;
@@ -89,7 +112,7 @@ final class CompanionPartyPanel extends LinearLayout {
         int choice(int i, int hero) { return row(i, 13 + hero); } // Give: quantity | exchangeable slots << 5
     }
 
-    static final int PSYNERGY_PAGE = 0, ITEMS_PAGE = 1, RECOVER_PAGE = 2, EQUIPMENT_PAGE = 3, DJINN_PAGE = 4;
+    static final int PSYNERGY_PAGE = 0, ITEMS_PAGE = 1, RECOVER_PAGE = 2, EQUIPMENT_PAGE = 3, DJINN_PAGE = 4, STATUS_PAGE = 5;
 
     // The activity keeps the chosen hero and page across a rebuild.
     interface Choice { void chose(int hero, int page); }
@@ -99,8 +122,6 @@ final class CompanionPartyPanel extends LinearLayout {
     private final CompanionSkin skin;
     private final Consumer<CompanionView.Tab> selectTab;
     private final Choice choice;
-    // Opens the old view for what the panel does not offer yet (Change order, L/R shortcuts); T4 removes it.
-    private final Runnable openOld;
     private CompanionBattlePanel.Art art;
     private State now = State.EMPTY;
     private int scale, small, touch, paneWidth, paneHeight;
@@ -120,21 +141,23 @@ final class CompanionPartyPanel extends LinearLayout {
     // The arm a card was pressed under: its release does nothing once that arm has ended.
     private int cardArm;
     private boolean cardDown, actDown;
+    // Change order: on until Done, a page or tab change, battle or the field closing; the hero marked
+    // first (-1 none). The L (0) or R (1) shortcut chooser open in the list (-1 none).
+    private boolean orderMode;
+    private int orderFrom = -1, shoulder = -1;
     private String listKey = "", heroKey = "", listPlace = "", actionsKey = "";
 
     private TextView mapButton, described, hint, cancel, order;
     private LinearLayout roster, reserves, list, hintLine, actions;
     private CompanionScrollView scroll;
-    private final TextView[] pages = new TextView[5];
+    private final TextView[] pages = new TextView[6];
     private final ArrayList<View> cards = new ArrayList<>();
 
-    CompanionPartyPanel(Context context, CompanionSkin skin, Consumer<CompanionView.Tab> selectTab, Choice choice,
-                        Runnable openOld) {
+    CompanionPartyPanel(Context context, CompanionSkin skin, Consumer<CompanionView.Tab> selectTab, Choice choice) {
         super(context);
         this.skin = skin;
         this.selectTab = selectTab;
         this.choice = choice;
-        this.openOld = openOld;
         setOrientation(VERTICAL);
         setMotionEventSplittingEnabled(false);
         setBackgroundColor(skin.palette[7]);
@@ -155,6 +178,7 @@ final class CompanionPartyPanel extends LinearLayout {
     void battle(boolean active) {
         if (inBattle == active) return;
         inBattle = active;
+        if (active) endModes(false);
         if (mapButton != null) say(mapButton, inBattle ? skin.monsters : skin.map, false);
         if (scale != 0) refresh(false);
     }
@@ -166,7 +190,10 @@ final class CompanionPartyPanel extends LinearLayout {
         else if (aimed >= 0 && (state.targets(armed) & 1 << aimed) == 0 &&
                 (state.kind(armed) != State.GIVE || (state.second(armed) & 1 << aimed) == 0)) aimed = -1;
         if (aimed < 0) forget();
+        if (state.field == 0) endModes(false);
         now = state;
+        // A swap renumbers the snapshot: order mode stays on, its marked hero kept while it is offered.
+        if (orderFrom >= 0 && orderRow(orderFrom) < 0) orderFrom = -1;
         if (scale != 0) refresh(false);
     }
 
@@ -196,9 +223,20 @@ final class CompanionPartyPanel extends LinearLayout {
         }
     }
 
+    // Done, Cancel, a page or tab change, battle and the field closing end order mode and the chooser.
+    private void endModes(boolean redraw) {
+        if (!orderMode && shoulder < 0) return;
+        orderMode = false;
+        orderFrom = shoulder = -1;
+        if (redraw && scale != 0) refresh(false);
+    }
+
     @Override protected void onVisibilityChanged(View changed, int visibility) {
         super.onVisibilityChanged(changed, visibility);
-        if (visibility != VISIBLE) disarm();
+        if (visibility != VISIBLE) {
+            disarm();
+            endModes(true);
+        }
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
@@ -253,7 +291,7 @@ final class CompanionPartyPanel extends LinearLayout {
         top.addView(roster, -1, -2);
         reserves = column();
         top.addView(reserves, -1, -2);
-        // Psynergy, Items, Recover, Equipment and Djinn pages.
+        // Psynergy, Items, Recover, Equipment, Djinn and Status pages.
         LinearLayout tabsLine = line();
         tabsLine.setPadding(scale, scale, scale, 0);
         top.addView(tabsLine, -1, -2);
@@ -272,12 +310,14 @@ final class CompanionPartyPanel extends LinearLayout {
                 if (index != page) {
                     page = index;
                     disarm();
+                    endModes(false);
                     choice.chose(hero, page);
                     refresh(true);
                 }
             }, null);
             pages[i] = button;
-            tabsLine.addView(button, new LayoutParams(0, touch, 1));
+            // Each button's share follows its name, so six fit where equal shares would cut the longest.
+            tabsLine.addView(button, new LayoutParams(0, touch, width(names[i]) + 8));
         }
         addView(scroll, new LayoutParams(-1, 0, 1));
         list = column();
@@ -297,17 +337,27 @@ final class CompanionPartyPanel extends LinearLayout {
         strip.addView(hintLine, -1, touch);
         actions = line();
         hintLine.addView(actions, -2, touch);
+        // The hint wraps to a second line beside the actions rather than being cut.
         hint = text(false, small);
         hint.setPadding(2 * scale, 0, 0, 0);
-        hintLine.addView(hint, new LayoutParams(0, 9 * small, 1));
+        hint.setGravity(Gravity.CENTER_VERTICAL);
+        hintLine.addView(hint, new LayoutParams(0, touch, 1));
         cancel = text(true, small);
         say(cancel, skin.cancel, false);
-        CompanionTouch.hostPress(cancel, () -> 1, null, seen -> disarm(), null);
+        CompanionTouch.hostPress(cancel, () -> 1, null, seen -> {
+            disarm();
+            endModes(true);
+        }, null);
         hintLine.addView(cancel, new LayoutParams(-2, touch));
-        // Change order takes Cancel's place while nothing is chosen, on the field only.
+        // Change order takes Cancel's place while nothing is chosen, while a hero can move.
         order = text(true, small);
         say(order, skin.changeOrder, false);
-        CompanionTouch.hostPress(order, () -> 1, null, seen -> openOld.run(), null);
+        CompanionTouch.hostPress(order, () -> 1, null, seen -> {
+            disarm();
+            shoulder = orderFrom = -1;
+            orderMode = true;
+            refresh(false);
+        }, null);
         hintLine.addView(order, new LayoutParams(-2, touch));
         listKey = heroKey = actionsKey = "";
         refresh(true);
@@ -321,6 +371,12 @@ final class CompanionPartyPanel extends LinearLayout {
     }
 
     private void refresh(boolean rebuildList) {
+        boolean status = false; // no page without the cartridge's Status labels
+        for (int i = 0; i < now.heroCount(); i++) status |= now.page(i).length > 0;
+        if (!status && now.heroCount() > 0 && page == STATUS_PAGE) {
+            page = PSYNERGY_PAGE;
+            choice.chose(hero, page);
+        }
         if (heroIndex(hero) < 0 && now.heroCount() > 0) {
             hero = now.heroId(0);
             choice.chose(hero, page);
@@ -335,13 +391,24 @@ final class CompanionPartyPanel extends LinearLayout {
         int[] shown = pageRows();
         int over = overlay();
         StringBuilder rows = new StringBuilder().append(page).append('/').append(hero).append(':');
-        if (over != NO_OVERLAY) {
+        if (over == SHORTCUTS) {
+            rows.append("shortcuts").append(shoulder).append(now.snapshot);
+            for (int i : kindRows(State.SHORTCUT)) rows.append(i).append(now.label(i)).append(Arrays.toString(rowWords(i)));
+        } else if (over != NO_OVERLAY) {
             rows.append("over").append(over).append('/').append(armed).append('/').append(aimed).append('/')
                     .append(extra).append('/').append(previewed).append(refused).append(Arrays.toString(preview))
                     .append(Arrays.toString(rowWords(overlayRow()))).append(now.snapshot);
-        } else for (int i : shown) {
-            rows.append(i).append(now.label(i)).append(Arrays.toString(rowWords(i)));
-            if (page == RECOVER_PAGE || page == EQUIPMENT_PAGE) rows.append(now.name(now.rowHero(i)));
+        } else if (page == STATUS_PAGE) {
+            int at = heroIndex(hero);
+            if (at >= 0) rows.append(Arrays.toString(now.page(at))).append(Arrays.toString(now.pageNames(at)))
+                    .append(now.hp(at)).append('/').append(now.maxHp(at)).append('/').append(now.pp(at)).append('/')
+                    .append(now.maxPp(at)).append(Arrays.toString(now.conditions(at)));
+        } else {
+            if (page == PSYNERGY_PAGE) rows.append(now.shortcut(0)).append('/').append(now.shortcut(1)).append(usable(State.SHORTCUT));
+            for (int i : shown) {
+                rows.append(i).append(now.label(i)).append(Arrays.toString(rowWords(i)));
+                if (page == RECOVER_PAGE || page == EQUIPMENT_PAGE) rows.append(now.name(now.rowHero(i)));
+            }
         }
         // New values on the same snapshot wait while a finger is on a row, so the press is not cancelled.
         if (rebuildList || rowSeen != now.snapshot && !rows.toString().equals(listKey)) {
@@ -349,6 +416,7 @@ final class CompanionPartyPanel extends LinearLayout {
             // A used row's new values keep the list where it was; another page, hero or choice starts at the top.
             String place = page + "/" + hero + "/" + scale + "/" + over;
             if (over != NO_OVERLAY) buildOverlay(over, !place.equals(listPlace));
+            else if (page == STATUS_PAGE) buildStatus(!place.equals(listPlace));
             else buildRows(shown, !place.equals(listPlace));
             listPlace = place;
         }
@@ -358,6 +426,9 @@ final class CompanionPartyPanel extends LinearLayout {
             set(pages[i], pageName(i), on);
             pages[i].setSelected(on);
         }
+        pages[STATUS_PAGE].setVisibility(status || now.heroCount() == 0 ? VISIBLE : GONE);
+        // The Status page arms nothing: its rows take the description's lines.
+        described.setVisibility(page == STATUS_PAGE ? GONE : VISIBLE);
         showActions();
         showMarks();
     }
@@ -365,7 +436,7 @@ final class CompanionPartyPanel extends LinearLayout {
     private String pageName(int button) {
         // The Items string carries the old view's legend after a wide gap.
         String items = skin.items.split("   ")[0];
-        return new String[] {skin.psynergy, items, skin.recover, skin.equipment, skin.djinn}[button];
+        return new String[] {skin.psynergy, items, skin.recover, skin.equipment, skin.djinn, skin.status}[button];
     }
 
     private int[] heroIds() {
@@ -384,6 +455,7 @@ final class CompanionPartyPanel extends LinearLayout {
     // hero's gear (Equip and Remove rows), the newly found piece first; then snapshot order.
     private int[] pageRows() {
         ArrayList<Integer> rows = new ArrayList<>();
+        if (page == STATUS_PAGE) return new int[0];
         int at = heroIndex(hero);
         int kind = page == ITEMS_PAGE ? State.ITEM : page == DJINN_PAGE ? State.DJINNI : State.PSYNERGY;
         for (int i = 0; i < now.rowCount(); i++) {
@@ -399,6 +471,29 @@ final class CompanionPartyPanel extends LinearLayout {
                 Integer.compare(now.group(a), now.group(b)) : Integer.compare(a, b));
         if (page == EQUIPMENT_PAGE) rows.sort((a, b) -> Integer.compare(now.flags(b) & State.NEW, now.flags(a) & State.NEW));
         return rows.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+    // The rows of one kind, in snapshot order.
+    private int[] kindRows(int kind) {
+        ArrayList<Integer> rows = new ArrayList<>();
+        for (int i = 0; i < now.rowCount(); i++)
+            if (now.kind(i) == kind) rows.add(i);
+        return rows.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+    // Whether native offers any row of the kind now.
+    private boolean usable(int kind) {
+        for (int i : kindRows(kind))
+            if (now.state(i) == State.USABLE) return true;
+        return false;
+    }
+
+    // Hero `id`'s Order row, or -1.
+    private int orderRow(int id) {
+        int at = heroIndex(id);
+        for (int i : kindRows(State.ORDER))
+            if (now.rowHero(i) == at) return i;
+        return -1;
     }
 
     // A bag item's or Djinni's action rows: the rows of its hero and slot, in snapshot order.
@@ -570,12 +665,13 @@ final class CompanionPartyPanel extends LinearLayout {
         }
     }
 
-    // Marks: the chosen hero when nothing is armed; the affected heroes of a whole-party row; the aimed hero.
+    // Marks: the chosen hero when nothing is armed; the affected heroes of a whole-party row; the aimed hero;
+    // in order mode only the hero marked to move.
     private void showMarks() {
         boolean party = armed >= 0 && now.target(armed) == State.WHOLE_PARTY;
         for (View card : cards) {
             int id = (Integer) card.getTag();
-            boolean chosen = armed < 0 && id == hero, aim = armed >= 0 && id == aimed;
+            boolean chosen = orderMode ? id == orderFrom : armed < 0 && id == hero, aim = armed >= 0 && id == aimed;
             boolean affected = party && (now.targets(armed) & 1 << id) != 0;
             ((CompanionSkin.Cell) card.getBackground()).mark(chosen || aim, aim, affected);
             card.setSelected(chosen || aim);
@@ -599,11 +695,15 @@ final class CompanionPartyPanel extends LinearLayout {
         }
         set(described, text, false);
         // Cancel keeps its place while hidden, so arming never reflows the strip.
-        boolean ordering = marked < 0 && !inBattle && now.field != 0;
-        cancel.setVisibility(marked >= 0 ? VISIBLE : ordering ? GONE : INVISIBLE);
+        boolean busy = marked >= 0 || orderMode || shoulder >= 0;
+        boolean ordering = !busy && !inBattle && usable(State.ORDER);
+        cancel.setVisibility(busy ? VISIBLE : ordering ? GONE : INVISIBLE);
+        set(cancel, orderMode ? skin.done : skin.cancel, false);
         order.setVisibility(ordering ? VISIBLE : GONE);
         String line = "";
-        if (use) line = party || aimed >= 0 ? skin.tapToConfirm : skin.chooseTarget;
+        if (orderMode) line = orderFrom < 0 ? skin.choosePair : String.format(skin.swapWith, nameOf(orderFrom));
+        else if (shoulder >= 0) line = skin.psynergy + " → " + (shoulder == 0 ? "L" : "R");
+        else if (use) line = party || aimed >= 0 ? skin.tapToConfirm : skin.chooseTarget;
         else if (armed >= 0 && previewed >= 0 && !refused) line = skin.tapToConfirm;
         else if (armed >= 0 && aimed >= 0 && options(aimed).length > 1)
             line = now.kind(armed) == State.GIVE && (now.choice(armed, heroIndex(aimed)) & 31) > 1 ? skin.howMany :
@@ -630,6 +730,7 @@ final class CompanionPartyPanel extends LinearLayout {
             say(none, now.heroCount() == 0 ? skin.noParty : skin.none, false);
             list.addView(none, -1, -2);
         }
+        if (page == PSYNERGY_PAGE && now.heroCount() > 0) shortcutButtons();
         int nameWidth = 0;
         boolean owners = page == RECOVER_PAGE || page == EQUIPMENT_PAGE, family = familyPage();
         if (owners)
@@ -693,7 +794,7 @@ final class CompanionPartyPanel extends LinearLayout {
                 held = -1;
                 // The row's live state: its values may have changed while it was held.
                 if (seen == 0 || seen != now.snapshot || !v.isShown() || (touched ? !CompanionTouch.sameHostTurn(rowTurn) :
-                        CompanionTouch.hostOwnsInput()) || !acts || !offered(index)) {
+                        CompanionTouch.hostOwnsInput()) || !acts || !offered(index) || orderMode) {
                     refresh(false);
                     return;
                 }
@@ -718,6 +819,25 @@ final class CompanionPartyPanel extends LinearLayout {
         if (top) scroll.scrollTo(0, 0);
     }
 
+    // The chosen hero's Status page, as the stock page and battle's Status show it.
+    private void buildStatus(boolean top) {
+        scroll.cancelTap();
+        held = -1;
+        rowSeen = 0;
+        list.removeAllViews();
+        int at = heroIndex(hero);
+        // The class, which battle's Status shows beside the portrait.
+        String[] names = at < 0 ? new String[0] : now.pageNames(at);
+        if (names.length > 0 && !names[0].isEmpty()) {
+            TextView title = text(false, scale);
+            say(title, names[0], false);
+            list.addView(title, -1, -2);
+        }
+        if (at >= 0) CompanionStatusPage.build(list, skin, scale, art, now.page(at), now.pageNames(at), now.hp(at),
+                now.maxHp(at), now.pp(at), now.maxPp(at), now.conditions(at));
+        if (top) scroll.scrollTo(0, 0);
+    }
+
     private void confirm(int row, int seen) {
         int target = now.target(row);
         if (target == State.FIELD) {
@@ -735,12 +855,47 @@ final class CompanionPartyPanel extends LinearLayout {
         }
     }
 
-    // A card with nothing armed chooses the hero for the pages; with a row armed it aims, then sends.
+    // L and R with what they hold; each opens the chooser of every hero's assignable spells.
+    private void shortcutButtons() {
+        LinearLayout line = line();
+        list.addView(line, -1, -2);
+        boolean offered = usable(State.SHORTCUT);
+        for (int side = 0; side < 2; side++) {
+            String held = now.shortcut(side).isEmpty() ? skin.none : now.shortcut(side);
+            TextView button = text(true, scale);
+            say(button, (side == 0 ? "L  " : "R  ") + held, side == shoulder);
+            ((CompanionSkin.Cell) button.getBackground()).mark(side == shoulder, false, false);
+            button.setAlpha(offered ? 1f : .5f);
+            line.addView(button, new LayoutParams(0, -2, 1));
+            int chosen = side;
+            listTap(button, false, seen -> {
+                if (orderMode || !usable(State.SHORTCUT)) return;
+                disarm();
+                shoulder = chosen;
+                refresh(false);
+            });
+        }
+    }
+
+    // A card with nothing armed chooses the hero for the pages; with a row armed it aims, then sends. In order
+    // mode the first card is marked, the same card unmarks and another exchanges places with it.
     private void tapHero(int seen, int id) {
         boolean pressed = cardDown; // a screen reader's click has no finger down
         cardDown = false;
         if (pressed && cardArm != armed) return;
         if (!pressed) pressDrawn = drawn;
+        if (orderMode) {
+            int row = orderRow(id), from = orderRow(orderFrom);
+            if (row < 0 || now.state(row) != State.USABLE) return;
+            if (from < 0 || orderFrom == id) {
+                orderFrom = orderFrom == id ? -1 : id;
+            } else if ((now.targets(from) & 1 << id) != 0) {
+                CompanionView.requestParty(seen, from, id);
+                orderFrom = -1;
+            }
+            showMarks();
+            return;
+        }
         if (armed < 0) {
             if (id == hero) return;
             disarm(); // an item or Djinni chosen without an action belongs to the hero shown
@@ -901,12 +1056,13 @@ final class CompanionPartyPanel extends LinearLayout {
 
     // What the list shows instead of the page's rows: Equip's comparison per hero before a hero is
     // chosen, or a hero's choices and native's preview.
-    private static final int NO_OVERLAY = 0, NOTES = 1, CHOICES = 2;
+    private static final int NO_OVERLAY = 0, NOTES = 1, CHOICES = 2, SHORTCUTS = 3;
 
     // A chosen Equip row nobody can take still shows each hero's comparison (cards ignore taps).
     private int overlayRow() { return armed >= 0 ? armed : base; }
 
     private int overlay() {
+        if (shoulder >= 0) return SHORTCUTS;
         if (armed < 0 && base >= 0 && base < now.rowCount() && now.kind(base) == State.EQUIP) return NOTES;
         if (armed < 0 || armed >= now.rowCount() || now.kind(armed) <= State.ITEM) return NO_OVERLAY;
         if (previewed >= 0 || aimed >= 0 && options(aimed).length > 1) return CHOICES;
@@ -918,7 +1074,36 @@ final class CompanionPartyPanel extends LinearLayout {
         held = -1;
         rowSeen = 0;
         list.removeAllViews();
-        if (over == NOTES) {
+        if (over == SHORTCUTS) {
+            // Every hero's assignable spells as "Spell · Hero", the one on this shoulder marked; a tap assigns it.
+            int flag = shoulder == 0 ? State.SHORTCUT_L : State.SHORTCUT_R, side = shoulder;
+            for (int i : kindRows(State.SHORTCUT)) {
+                boolean current = (now.flags(i) & flag) != 0;
+                TextView button = text(true, scale);
+                say(button, now.label(i) + " · " + now.name(now.rowHero(i)), current);
+                ((CompanionSkin.Cell) button.getBackground()).mark(current, false, false);
+                // The spell's icon as on the Psynergy page rows, where the game's art is loaded.
+                int icon = now.icon(i);
+                if (art != null && icon >= 0 && art.psynergy.get(icon) != null) {
+                    BitmapDrawable picture = new BitmapDrawable(getResources(), art.psynergy.get(icon));
+                    picture.setFilterBitmap(false);
+                    int edge = CompanionBattlePanel.Art.SMALL_ICON * scale;
+                    picture.setBounds(0, 0, edge, edge);
+                    button.setCompoundDrawables(picture, null, null, null);
+                    button.setCompoundDrawablePadding(4 * scale);
+                    button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                }
+                button.setAlpha(now.state(i) == State.USABLE ? 1f : .5f);
+                list.addView(button, -1, -2);
+                int row = i;
+                listTap(button, false, seen -> {
+                    if (shoulder != side || now.state(row) != State.USABLE) return;
+                    CompanionView.requestParty(seen, row, side == 0 ? State.TARGET_L : State.TARGET_R);
+                    shoulder = -1;
+                    refresh(false);
+                });
+            }
+        } else if (over == NOTES) {
             for (int at = 0; at < now.heroCount(); at++) {
                 int id = now.heroId(at);
                 View card = card(now.name(at), now.note(overlayRow(), at), -1);
@@ -1032,8 +1217,13 @@ final class CompanionPartyPanel extends LinearLayout {
         return card;
     }
 
-    // A choice in the list: the rows' press rule, made on the snapshot seen at finger-down.
+    // A choice in the list: the rows' press rule, made on the snapshot seen at finger-down. An armed
+    // row's choice needs its arm; the shortcut buttons and chooser do not.
     private void listTap(View view, IntConsumer act) {
+        listTap(view, true, act);
+    }
+
+    private void listTap(View view, boolean armedOnly, IntConsumer act) {
         scroll.onTap(view, () -> {
             rowSeen = now.snapshot;
             rowTurn = CompanionTouch.hostTurn();
@@ -1046,7 +1236,7 @@ final class CompanionPartyPanel extends LinearLayout {
             if (!touched) pressDrawn = drawn; // a screen reader's click has no finger down
             int seen = touched ? rowSeen : now.snapshot;
             rowSeen = 0;
-            if (seen == 0 || seen != now.snapshot || !v.isShown() || armed < 0 ||
+            if (seen == 0 || seen != now.snapshot || !v.isShown() || armedOnly && armed < 0 ||
                     (touched ? !CompanionTouch.sameHostTurn(rowTurn) : CompanionTouch.hostOwnsInput())) {
                 post(() -> refresh(false));
                 return;

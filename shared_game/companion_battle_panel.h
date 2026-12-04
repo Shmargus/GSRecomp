@@ -34,23 +34,13 @@ using opening::Kind;
 // detail: Summon: values = the actor's Djinn on standby per element (-1 unread).
 //   Djinn, when the cursor row's comparison ran: names = class before, class after;
 //   values = row, then HP, PP, Attack, Defense, Agility, Luck before, then after.
-//   Status, the cursor hero's page (facts.md T3.c1): values = class id (-1 none), Lv, Exp,
-//   Attack, Defense, Agility, Luck, then per element (Venus, Mercury, Mars, Jupiter) Lv (-1
-//   unread), Power, Resist, Djinn set, Djinn total (both -1 when the party has no Djinn), then
-//   the Psynergy, Djinn and Item counts (-1 each: the title's page has none), then per Psynergy
-//   (ability id, icon, PP cost), per Djinni (id: element * 20 + index, StatusDjinn), per item
-//   (item word, icon, count, RowFlag bits). names = class name, the kStatusLabels in order,
-//   then the Psynergy, Djinn and item names.
+//   Status, the cursor hero's page: values = its Status page words (companion_party::status_page,
+//   item flags are RowFlag bits); names = companion_party::status_names.
 enum class Layout { Closed, Round, Opening, Command, List, EnemyTarget, Status, AllyTarget, Reserve };
 enum EnemyMark { Cursor = 1, Affected = 2, Aimed = 4 };
 enum RowColour { White, Red, Yellow };
 enum RowFlag { Equipped = 1, Broken = 2, Refused = 4, Unusable = 8, Set = 16, Standby = 32, Recovering = 64, Queued = 128 };
 inline constexpr unsigned kEnemyWords = 4 + row_facts::kConditions, kHeroWords = 7 + row_facts::kConditions, kRowWords = 9;
-enum StatusDjinn { DjinniSet, DjinniStandby, DjinniRecovering };
-inline constexpr unsigned kStatusWords = 7 + 4 * 5 + 3;
-// The page's labels from Source::status_labels on: Attack, Defense, Agility, Luck, Lv, Power,
-// Resist, Djinn, Exp, Normal, Unable to fight (Seal 0x8B0.., Age 0xD10..).
-inline constexpr std::array<unsigned, 11> kStatusLabels{0, 1, 2, 3, 5, 6, 7, 9, 10, 13, 14};
 inline constexpr unsigned kFormation = 4;
 
 // The row last highlighted before a target pick, for the name of the action.
@@ -333,8 +323,7 @@ inline void read_rows(gba::GbaBus& bus, const companion_battle_art::Source& sour
     }
 }
 
-// The Status list's heroes as rows, and the cursor hero's page as the stock page draws it
-// (facts.md T3.c1). The Lost Age's A pages, Psynergy, Djinn and Items, follow in the same words.
+// The Status list's heroes as rows, and the cursor hero's page (companion_party::status_page).
 inline void read_status(gba::GbaBus& bus, const companion_battle_art::Source& source, Picker& picker) {
     picker.rows.clear();
     picker.detail.clear();
@@ -346,84 +335,10 @@ inline void read_status(gba::GbaBus& bus, const companion_battle_art::Source& so
         picker.rows.push_back(row);
     }
     if (picker.actor < 0) return;
-    const auto record = radial_psynergy::record(static_cast<unsigned>(picker.actor));
-    auto& words = picker.detail;
-    words = {source.class_names ? int(bus.read8(record + 0x129)) : -1, bus.read8(record + 0x0f),
-             static_cast<int>(bus.read32(record + 0x124)), bus.read16(record + 0x3c), bus.read16(record + 0x3e),
-             bus.read16(record + 0x40), bus.read8(record + 0x42)};
-    // The Djinn row is drawn when 0x08077290(-1) / 0x080AD250 is nonzero: it sums the
-    // Djinn totals (+0x118..) over the party.
-    const auto* game = party_window_fade::game;
-    const unsigned joined = bus.read8(game->joined);
-    unsigned party_djinn = 0;
-    for (unsigned id = 0; id < radial_psynergy::kCasters; ++id)
-        for (unsigned e = 0; (joined >> id & 1u) && e < 4; ++e) party_djinn += bus.read8(radial_psynergy::record(id) + 0x118 + e);
     const auto& levels = row_facts::levels;
     const bool known = levels.opening == open.opening && levels.hero == picker.actor && levels.epoch == g_runtime_state_epoch;
-    for (unsigned e = 0; e < 4; ++e)
-        words.insert(words.end(), {known ? levels.values[e] : -1,
-                                   static_cast<std::int16_t>(bus.read16(record + 0x48 + 4 * e)),
-                                   static_cast<std::int16_t>(bus.read16(record + 0x4a + 4 * e)),
-                                   party_djinn ? int(bus.read8(record + 0x11c + e)) : -1,
-                                   party_djinn ? int(bus.read8(record + 0x118 + e)) : -1});
-    if (!source.pages) {
-        words.insert(words.end(), {-1, -1, -1});
-        return;
-    }
-    std::vector<int> psynergy, djinn, items;
-    companion_party::Status status;
-    companion_party::read_psynergy(bus, record, status);
-    const auto* abilities = radial_psynergy::game;
-    for (const unsigned id : status.psynergy) {
-        if (!id) break;
-        const int cost = id < abilities->ability_count ? bus.read8(radial_psynergy::ability(id) + radial_psynergy::kCostOffset) : -1;
-        psynergy.insert(psynergy.end(), {int(id), psynergy_icon(bus, id), cost});
-    }
-    if (save_editor::state.game) {
-        namespace djinn_record = companion_party::djinn;
-        const auto recovery = djinn_record::recovering(bus);
-        for (unsigned e = 0; e < djinn_record::kElements; ++e) {
-            const auto group = djinn_record::read(bus, record, e, recovery);
-            for (auto bits = group.owned; bits; bits &= bits - 1) {
-                const unsigned index = std::countr_zero(bits), bit = 1u << index;
-                const int state = group.recovering & bit ? DjinniRecovering : group.set & bit ? DjinniSet : DjinniStandby;
-                djinn.insert(djinn.end(), {int(e * djinn_record::kNameStride + index), state});
-            }
-        }
-    }
-    const auto* sheet = run_sheet::state.game;
-    const auto* equipment = sheet ? sheet->equipment : nullptr;
-    for (unsigned slot = 0; slot < random_weapons::kItemSlots; ++slot) {
-        const auto word = random_weapons::item_slot(bus, record, slot);
-        const unsigned item = word & random_weapons::kItemMask;
-        if (!item) continue;
-        int icon = -1;
-        if (equipment && item <= equipment->last_item && source.item_icons)
-            icon = bus.read16(equipment->item_table + item * random_weapons::kRecordSize + 6);
-        const int flags = (word & random_weapons::kEquipped ? Equipped : 0) | (word & 0x400 ? Broken : 0);
-        items.insert(items.end(), {int(word), icon, int(random_weapons::item_count(word)), flags});
-    }
-    words.insert(words.end(), {int(psynergy.size() / 3), int(djinn.size() / 2), int(items.size() / 4)});
-    words.insert(words.end(), psynergy.begin(), psynergy.end());
-    words.insert(words.end(), djinn.begin(), djinn.end());
-    words.insert(words.end(), items.begin(), items.end());
-}
-
-// The class name, labels and names that go with the Status words.
-inline void status_names(gba::GbaBus& bus, const companion_battle_art::Source& source, const std::vector<int>& words,
-                         std::vector<std::string>& names) {
-    if (words.size() < kStatusWords) return;
-    names.push_back(words[0] >= 0 ? companion_party::recovery_description(bus, source.class_names, words[0]) : "");
-    for (const unsigned label : kStatusLabels)
-        names.push_back(source.status_labels ? companion_party::recovery_description(bus, source.status_labels, label)
-                                             : std::string());
-    const int psynergy = std::max(0, words[kStatusWords - 3]), djinn = std::max(0, words[kStatusWords - 2]),
-              items = std::max(0, words[kStatusWords - 1]);
-    if (words.size() < kStatusWords + 3u * psynergy + 2u * djinn + 4u * items) return;
-    auto at = words.begin() + kStatusWords;
-    for (int i = 0; i < psynergy; ++i, at += 3) names.push_back(companion_party::ability_name(bus, *at));
-    for (int i = 0; i < djinn; ++i, at += 2) names.push_back(companion_party::ability_name(bus, 300 + *at));
-    for (int i = 0; i < items; ++i, at += 4) names.push_back(companion_party::item_name(*at & random_weapons::kItemMask));
+    companion_party::status_page(bus, source, static_cast<unsigned>(picker.actor),
+                                 known ? levels.values : std::array<int, 4>{-1, -1, -1, -1}, picker.detail);
 }
 
 inline std::string row_name(gba::GbaBus& bus, const Picker& picker, const Row& row) {
@@ -480,7 +395,7 @@ inline bool send(gba::GbaBus& bus, const Snapshot& now, const companion_battle_a
     detail.values = picker.detail;
     for (const int id : picker.classes)
         if (id >= 0) detail.names.push_back(companion_party::recovery_description(bus, source.class_names, id));
-    if (picker.layout == Layout::Status) status_names(bus, source, picker.detail, detail.names);
+    if (picker.layout == Layout::Status) companion_party::status_names(bus, source, picker.detail, detail.names);
     const bool list = picker.layout == Layout::List;
     // Reserve: the action is the outgoing hero's name.
     const bool reserve = picker.layout == Layout::Reserve && picker.actor >= 0;

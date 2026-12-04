@@ -63,44 +63,36 @@ struct CompanionShopOffer {
     std::vector<int> town_choices; // one per row after the heading, -1 for information
 };
 
-// Records contain hero ID, current/max HP, current/max PP, field recovery target flags,
-// 15 bag slots (use target mode << 16 | word), 32 field spell words (recovery target mode << 16 | ID),
-// Give choices for each slot and recipient (quantity | equip << 5 | exchange mask << 6 | (worn slot + 1) << 21),
-// then 15 own-bag GearChoice values (action | (replacement + 1) << 4 | locks_on_equip << 8).
-// Then 15 equipment ratings (signed Attack in low 16 bits, Defense in next 8, wearable, curse and recent pickup in bits 24-26, worn breakable in bit 27).
-// Then 15 unit sale prices (zero for a refused sale) or repair costs (-1 when unavailable).
-// Each record ends with the owned Djinn count and that many (element * 20 + index) << 2 | state
-// entries. States are standby (0), set (1), recovering (2). djinn_names follows the same order.
-// recovery_text includes gear and remedy descriptions in bag-slot then spell-slot order.
-// A negative spell word means the member lacks PP, zero means no field shortcut.
-// shortcut_words and shortcut_names start with the saved L and R assignments, followed
-// by eligible caster/spell pairs in party order. A shortcut word is spell | caster << 10.
-// field is the current field-control session, or zero while Party is inspection-only.
-bool android_set_party(int field, const CompanionShopInventory& inventory, const std::vector<std::string>& names, const std::vector<int>& records,
-                       const std::vector<std::string>& bags, const std::vector<std::string>& psynergy,
-                       const std::vector<std::string>& status, const std::vector<std::string>& djinn_names,
-                       const std::vector<int>& shortcut_words, const std::vector<std::string>& shortcut_names,
-                       const std::vector<std::string>& recovery_text, const CompanionShopOffer& offer);
+// The shop, Inn and Sanctum rows (CompanionShopView), until 1.5 gives them their own snapshot.
+// records, per hero in game order: hero ID, 15 bag item words, then 15 unit sale prices (zero for a
+// refused sale) or repair costs (-1 when unavailable); bags holds each hero's 15 bag labels in turn.
+bool android_set_shop(const CompanionShopInventory& inventory, const CompanionShopOffer& offer,
+                      const std::vector<std::string>& names, const std::vector<int>& records,
+                      const std::vector<std::string>& bags);
 // The Party panel: one hero block per joined member and one row per learned Psynergy, bag item,
-// item action and Djinni, front then reserve. Requests name `snapshot`; `field` is zero while the
-// field is closed.
+// item action and Djinni, an order row per hero and a shortcut row per assignable spell, front then
+// reserve. Requests name `snapshot`; `field` is zero while the field is closed.
 // heroes, 15 words each: id, reserve, level, HP, max HP, PP, max PP, 8 condition icons (-1 after).
 // rows, 21 words each: hero index into names, kind (1 Psynergy, 2 Item, 3 Give, 4 Equip, 5 Remove,
-// 6 Djinni Set or Standby, 7 Djinni Give or Trade, 8 Djinni), icon key (-1 none; a Djinni's
-// element), PP cost (-1 none), item count, flags (1 equipped, 2 broken, 4 newly found, 8 Djinni
-// set, 16 Djinni recovering), target (0 display-only, 1 one hero, 2 whole party, 3 field), group
+// 6 Djinni Set or Standby, 7 Djinni Give or Trade, 8 Djinni, 9 Order, 10 Shortcut), icon key (-1 none;
+// a Djinni's element), PP cost (-1 none), item count, flags (1 equipped, 2 broken, 4 newly found, 8
+// Djinni set, 16 Djinni recovering, 32 the L shortcut, 64 the R shortcut), target (0 display-only, 1 one hero, 2 whole party, 3 field), group
 // (0 none, 1 Revive, 2 Cure poison, 3 HP one ally, 4 HP party, 5 PP, 6 other ally), state (0
 // usable, 1 too little PP, 2 nobody it can take, 3 field closed), the bitmask of hero IDs it can
 // take now (whole party: those it affects), a second mask of hero IDs (Give: those the game
 // refuses with its reason; Djinni Give or Trade: those that take it without a trade), the first
 // of its notes (-1 none; one per hero in `names` order), its bag slot or Djinni ID (a display or
-// spell slot for Psynergy), then one word per hero in `names` order (Give: the largest quantity |
+// spell slot for Psynergy and Shortcut, the order slot for Order), then one word per hero in `names` order (Give: the largest quantity |
 // the recipient's exchangeable bag slots << 5). A bag item's or Djinni's actions are the rows of
 // the same hero and slot. labels and descriptions hold each row's name and the game's line ("" when none).
+// Order: its mask holds every other joined hero, the heroes it can exchange places with. Shortcut: the
+// spell its hero can be given on L or R (stock's list); shortcuts holds the current L and R ("" none).
+// status, per hero in `names` order: its Status page word count, its name count, then the words
+// (companion_party::status_page); status_names holds each hero's names (status_names) in turn.
 struct CompanionPartyPanel {
     int snapshot = 0, field = 0;
-    std::vector<std::string> names, labels, descriptions, notes;
-    std::vector<int> heroes, rows;
+    std::vector<std::string> names, labels, descriptions, notes, status_names, shortcuts;
+    std::vector<int> heroes, rows, status;
 };
 bool android_set_party_panel(const CompanionPartyPanel& panel);
 // The outcome of a Party Aim, for the snapshot and request value it answers: the game's refusal
@@ -163,7 +155,8 @@ struct CompanionPartyRequest {
 // Map: the Map snapshot sent with android_set_map, the route as action (zero returns
 // to the party) and the published location as value.
 // Party: the Party panel snapshot, Accept, and row | target << 12 | extra << 16 as value (target
-// is a hero ID, 8 for the whole party or 9 for the field). Give, Equip, Remove and Djinn rows take
+// is a hero ID, 8 for the whole party, 9 for the field, 11 or 12 for a Shortcut row's L or R; an
+// Order row's target is the hero it exchanges places with). Give, Equip, Remove and Djinn rows take
 // Aim first, which previews; Accept then confirms the same value. extra: Give quantity | (bag slot
 // + 1) << 5 for an exchange; a Djinni trade's returned Djinni ID + 1.
 struct CompanionRequest {
