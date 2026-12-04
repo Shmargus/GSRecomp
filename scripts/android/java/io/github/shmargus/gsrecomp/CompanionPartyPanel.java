@@ -3,9 +3,11 @@ package io.github.shmargus.gsrecomp;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.drawable.BitmapDrawable;
+import android.text.Layout;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.Space;
@@ -145,6 +147,11 @@ final class CompanionPartyPanel extends LinearLayout {
     private int drawn = -1, pressDrawn = -1;
     private boolean refused;
     private String[] preview = new String[0];
+    // The overlay's hero cards, stepped down in onMeasure while they would scroll: 0 as built (one or two
+    // columns), 1 as many columns as fit across, then the card text a size smaller per step (not below 3).
+    // The overlay drawn in the list, and whether it holds cards.
+    private int cardStep, overlayDrawn = NO_OVERLAY;
+    private boolean overlayCards;
     // A row press: the snapshot and host turn at finger-down.
     private int rowSeen, rowTurn;
     // The arm a card was pressed under: its release does nothing once that arm has ended.
@@ -272,6 +279,25 @@ final class CompanionPartyPanel extends LinearLayout {
             }
             super.onMeasure(widthSpec, heightSpec);
         }
+        // Then the overlay's hero cards, the roster's form kept: while they would scroll, they take more
+        // columns, then smaller text. What fits no step scrolls.
+        while (!rosterScrolls && overlayCards && scroll.getChildCount() > 0 &&
+                scroll.getChildAt(0).getMeasuredHeight() > scroll.getMeasuredHeight() && smallerCards()) {
+            buildOverlay(overlayDrawn, false);
+            super.onMeasure(widthSpec, heightSpec);
+        }
+    }
+
+    // The card ladder's next step; false past the last. Reset only where the overlay is built for new content.
+    private boolean smallerCards() {
+        if (cardStep > 0 && cardText() <= 3) return false;
+        cardStep++;
+        return true;
+    }
+
+    // The card lines' text size at the card step: the panel's small text, a size smaller each step after the first.
+    private int cardText() {
+        return cardStep <= 1 ? small : Math.max(3, small - (cardStep - 1));
     }
 
     @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
@@ -282,7 +308,11 @@ final class CompanionPartyPanel extends LinearLayout {
         int marked = base >= 0 ? base : armed;
         for (int i = 0; i < list.getChildCount(); i++) {
             View row = list.getChildAt(i);
-            if (!Integer.valueOf(marked).equals(row.getTag())) continue;
+            boolean hit = Integer.valueOf(marked).equals(row.getTag());
+            if (!hit && row.getTag() == null && row instanceof LinearLayout) // a line holding two rows
+                for (int c = 0; c < ((ViewGroup) row).getChildCount(); c++)
+                    hit |= Integer.valueOf(marked).equals(((ViewGroup) row).getChildAt(c).getTag());
+            if (!hit) continue;
             int top = list.getTop() + row.getTop(), bottom = list.getTop() + row.getBottom(), y = scroll.getScrollY();
             if (bottom > y + scroll.getHeight()) scroll.scrollTo(0, Math.min(top, bottom - scroll.getHeight()));
             else if (top < y) scroll.scrollTo(0, top);
@@ -539,6 +569,8 @@ final class CompanionPartyPanel extends LinearLayout {
             listKey = rows.toString();
             // A used row's new values keep the list where it was; another page, hero or choice starts at the top.
             String place = page + "/" + hero + "/" + scale + "/" + over;
+            overlayCards = false;
+            cardStep = 0; // new content is fitted again from the first card step (onMeasure steps it down)
             if (over != NO_OVERLAY) buildOverlay(over, !place.equals(listPlace));
             else if (page == STATUS_PAGE) buildStatus(!place.equals(listPlace));
             else buildRows(shown, !place.equals(listPlace));
@@ -684,6 +716,28 @@ final class CompanionPartyPanel extends LinearLayout {
         return Math.max(Math.min(3, scale), rosterScale - 1);
     }
 
+    // The value at a list row's right: PP cost, count, [E], or a Djinni's state.
+    private String rowEnd(int i) {
+        int kind = now.kind(i);
+        boolean item = kind >= State.ITEM && kind <= State.REMOVE, djinni = kind == State.DJINNI;
+        String end = "";
+        if (!item && !djinni && now.cost(i) >= 0) end = now.cost(i) + " " + skin.pp;
+        if (item && now.count(i) > 1) end = String.valueOf(now.count(i));
+        if ((now.flags(i) & State.EQUIPPED) != 0) end = end.isEmpty() ? "[E]" : end + " [E]";
+        if (djinni) end = (now.flags(i) & State.RECOVERING) != 0 ? skin.recovering :
+                (now.flags(i) & State.SET) != 0 ? skin.set : skin.standby;
+        return end;
+    }
+
+    // Whether a list row fits half the panel (game pixels): padding, icon, the name's longest word and the value
+    // as drawn (width() counts a gap after its last word). Earthquake 7 PP fits (117); Granite Recovering does not.
+    private boolean halfWidth(int i) {
+        int word = 0;
+        for (String w : now.label(i).split(" ")) word = Math.max(word, skin.wordWidth(w));
+        String end = rowEnd(i);
+        return 12 + CompanionBattlePanel.Art.SMALL_ICON + 8 + word + (end.isEmpty() ? 0 : width(end) - 4) <= GRID_WIDTH / 2 - 4;
+    }
+
     // A line's width in game pixels: its words and a space between them.
     private int width(String line) {
         int total = 0;
@@ -827,9 +881,13 @@ final class CompanionPartyPanel extends LinearLayout {
         }
         int marked = base >= 0 ? base : armed;
         for (int i = 0; i < list.getChildCount(); i++) {
-            View row = list.getChildAt(i);
-            if (row.getBackground() instanceof CompanionSkin.Cell && row.getTag() instanceof Integer)
-                ((CompanionSkin.Cell) row.getBackground()).mark(Integer.valueOf(marked).equals(row.getTag()), false, false);
+            View line = list.getChildAt(i);
+            boolean pair = line.getTag() == null && line instanceof LinearLayout; // a line holding two rows
+            for (int c = 0; c < (pair ? ((ViewGroup) line).getChildCount() : 1); c++) {
+                View row = pair ? ((ViewGroup) line).getChildAt(c) : line;
+                if (row.getBackground() instanceof CompanionSkin.Cell && row.getTag() instanceof Integer)
+                    ((CompanionSkin.Cell) row.getBackground()).mark(Integer.valueOf(marked).equals(row.getTag()), false, false);
+            }
         }
         String text = "";
         boolean use = armed >= 0 && now.kind(armed) <= State.ITEM;
@@ -902,6 +960,11 @@ final class CompanionPartyPanel extends LinearLayout {
         boolean owners = page == RECOVER_PAGE || page == EQUIPMENT_PAGE, family = familyPage();
         if (owners)
             for (int i = 0; i < now.heroCount(); i++) nameWidth = Math.max(nameWidth, width(now.name(i)));
+        // Pages without an owner column put two rows to a line, when every row's longest word, icon and
+        // value fit half the width; otherwise the page keeps full-width rows, so no name is cut.
+        boolean paired = !owners;
+        for (int i : shown) paired &= halfWidth(i);
+        LinearLayout pair = null;
         for (int i : shown) {
             int target = now.target(i), state = now.state(i), kind = now.kind(i);
             LinearLayout row = line();
@@ -928,12 +991,7 @@ final class CompanionPartyPanel extends LinearLayout {
             say(name, now.label(i), found); // a newly found piece in gold
             if (broken) name.setContentDescription(now.label(i) + ", " + skin.broken);
             row.addView(name, new LayoutParams(0, -2, 1));
-            String end = "";
-            if (!item && !djinni && now.cost(i) >= 0) end = now.cost(i) + " " + skin.pp;
-            if (item && now.count(i) > 1) end = String.valueOf(now.count(i));
-            if ((now.flags(i) & State.EQUIPPED) != 0) end = end.isEmpty() ? "[E]" : end + " [E]";
-            if (djinni) end = (now.flags(i) & State.RECOVERING) != 0 ? skin.recovering :
-                    (now.flags(i) & State.SET) != 0 ? skin.set : skin.standby;
+            String end = rowEnd(i);
             TextView value = text(false, scale);
             say(value, end, false);
             row.addView(value, -2, -2);
@@ -981,8 +1039,16 @@ final class CompanionPartyPanel extends LinearLayout {
                     (broken ? now.label(i) + ", " + skin.broken : now.label(i)) + (end.isEmpty() ? "" : ", " + end) +
                     (now.description(i).isEmpty() ? "" : ", " + now.description(i)));
             row.setTag(i);
-            list.addView(row, -1, -2);
+            if (!paired) list.addView(row, -1, -2);
+            else {
+                if (pair == null || pair.getChildCount() == 2) {
+                    pair = line();
+                    list.addView(pair, -1, -2);
+                }
+                pair.addView(row, new LayoutParams(0, -1, 1));
+            }
         }
+        if (pair != null && pair.getChildCount() == 1) pair.addView(new Space(getContext()), new LayoutParams(0, -1, 1));
         if (top) scroll.scrollTo(0, 0);
     }
 
@@ -1241,6 +1307,8 @@ final class CompanionPartyPanel extends LinearLayout {
         held = -1;
         rowSeen = 0;
         list.removeAllViews();
+        overlayDrawn = over;
+        overlayCards = false;
         if (over == SHORTCUTS) {
             // Every hero's assignable spells as "Spell · Hero", the one on this shoulder marked; a tap assigns it.
             int flag = shoulder == 0 ? State.SHORTCUT_L : State.SHORTCUT_R, side = shoulder;
@@ -1279,6 +1347,7 @@ final class CompanionPartyPanel extends LinearLayout {
                 listTap(card, seen -> aim(seen, id));
                 notes.add(card);
             }
+            overlayCards = !notes.isEmpty();
             pairs(notes, -1);
         } else {
             int[] options = aimed >= 0 ? options(aimed) : new int[0];
@@ -1299,6 +1368,7 @@ final class CompanionPartyPanel extends LinearLayout {
                 if (!refused && id >= 0) listTap(card, seen -> send(seen, id, choice));
                 made.add(card);
             }
+            overlayCards = !made.isEmpty();
             at = pairs(made, at);
             if (first > 0 && at > first) {
                 View chosen = list.getChildAt(first - 1), last = list.getChildAt(at - 1), head = list.getChildAt(0);
@@ -1376,11 +1446,12 @@ final class CompanionPartyPanel extends LinearLayout {
         LinearLayout card = column();
         card.setPadding(6 * scale, 3 * scale, 6 * scale, 3 * scale);
         card.setBackground(skin.new Cell(8 * scale, false));
-        TextView name = text(false, scale);
+        // The name a size above the lines, as built (the panel's scale) or at the card step's smaller text.
+        TextView name = text(false, cardStep <= 1 ? scale : cardText() + 1);
         say(name, title, !refused);
         card.addView(name, -1, -2);
         if (!lines.isEmpty()) {
-            TextView body = text(false, small);
+            TextView body = text(false, cardText());
             say(body, lines, false);
             card.addView(body, -1, -2);
         }
@@ -1389,14 +1460,34 @@ final class CompanionPartyPanel extends LinearLayout {
     }
 
     // Hero cards into the list at `at` (-1: the end), two to a row when the widest fits half the list,
-    // so both heroes' cards and what is named above them show together. Returns the index after them.
+    // so both heroes' cards and what is named above them show together. From the first card step, as
+    // many to a row as fit across with no card line wrapping more than once, the rows evened out (eight
+    // cards four by two, not five and three). Returns the index after them.
     private int pairs(ArrayList<View> made, int at) {
         int widest = 0;
         for (View card : made) {
             card.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED);
             widest = Math.max(widest, card.getMeasuredWidth());
         }
-        int columns = made.size() > 1 && 2 * widest <= paneWidth - 8 * scale ? 2 : 1;
+        int room = paneWidth - 8 * scale, columns = made.size() > 1 && 2 * widest <= room ? 2 : 1;
+        if (cardStep > 0 && made.size() > 1) {
+            // The card's side padding and half its widest line, and never narrower than its longest word
+            // (an item name cannot wrap).
+            int pad = 12 * scale, cell = pad + (widest - pad + 1) / 2;
+            for (View card : made)
+                for (int i = 0; i < ((ViewGroup) card).getChildCount(); i++) {
+                    TextView line = (TextView) ((ViewGroup) card).getChildAt(i);
+                    CharSequence text = line.getText(); // the game's glyphs are spans: measured with them
+                    for (int start = 0, end; start < text.length(); start = end + 1) {
+                        end = start;
+                        while (end < text.length() && !Character.isWhitespace(text.charAt(end))) end++;
+                        if (end > start) cell = Math.max(cell, pad +
+                                (int) Math.ceil(Layout.getDesiredWidth(text, start, end, line.getPaint())));
+                    }
+                }
+            int fit = Math.max(1, Math.min(made.size(), room / Math.max(1, cell))), rows = (made.size() + fit - 1) / fit;
+            columns = Math.max(columns, (made.size() + rows - 1) / rows);
+        }
         for (int i = 0; i < made.size(); i += columns) {
             View row = made.get(i);
             if (columns > 1) {

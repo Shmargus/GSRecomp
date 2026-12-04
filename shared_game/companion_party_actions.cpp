@@ -410,6 +410,27 @@ void restore(gba::GbaBus& bus, const std::vector<unsigned>& heroes, const std::v
                     ram + (radial::record(heroes[i]) - 0x02000000u));
 }
 
+// The items whose count changed in one hero's bag across a Give, by the cartridge's names ("Herb 2 → 1").
+std::string item_changes(const give::Bag& before, const give::Bag& after) {
+    std::vector<std::pair<unsigned, std::array<int, 2>>> counts; // item ID, count before and after
+    const auto add = [&](const give::Bag& bag, int side) {
+        for (const auto& item : bag.slots) {
+            if (!item.id()) continue;
+            auto at = std::find_if(counts.begin(), counts.end(), [&](const auto& c) { return c.first == item.id(); });
+            if (at == counts.end()) at = counts.insert(counts.end(), {item.id(), {0, 0}});
+            at->second[side] += item.count();
+        }
+    };
+    add(before, 0);
+    add(after, 1);
+    std::string text;
+    for (const auto& [id, count] : counts)
+        if (count[0] != count[1])
+            text += (text.empty() ? "" : "\n") + item_name(id) + " " +
+                    djinn::difference(std::to_string(count[0]), std::to_string(count[1]));
+    return text;
+}
+
 // The stock Give message for a recipient the item cannot go to, or "".
 std::string give_refusal(gba::GbaBus& bus, const CompanionPartyRequest& request) {
     const unsigned text = radial::game->give.refused_text;
@@ -442,11 +463,16 @@ bool preview_action(gba::GbaBus& bus, const CompanionRequest& asked, const Compa
     }
     std::vector<Status> before(heroes.size()), after(heroes.size());
     for (std::size_t i = 0; i < heroes.size(); ++i) read_status(bus, radial::record(heroes[i]), before[i]);
+    // A Give card shows the bags' changed counts, and Status only where it changed (worn gear given away).
+    const bool gives = !confirm && row.kind == RowGive;
+    std::vector<give::Bag> bags_before, bags_after;
+    if (gives) for (const auto who : heroes) bags_before.push_back(give::read_bag(bus, who));
     // A VBlank inside a guest rebuild must not publish the half-done change (E3).
     djinn::moving = true;
     bool ok = apply_action(bus, request);
     const auto end = save(bus, heroes);
     if (ok) for (std::size_t i = 0; i < heroes.size(); ++i) read_status(bus, radial::record(heroes[i]), after[i]);
+    if (ok && gives) for (const auto who : heroes) bags_after.push_back(give::read_bag(bus, who));
     if (confirm) ok = ok && end == last_preview.after;
     if (!confirm || !ok) restore(bus, heroes, start);
     djinn::moving = false;
@@ -461,9 +487,12 @@ bool preview_action(gba::GbaBus& bus, const CompanionRequest& asked, const Compa
     }
     last_preview = {asked.opening, asked.value, start, end};
     std::vector<std::string> cards;
-    for (std::size_t i = 0; i < heroes.size(); ++i)
-        cards.push_back(run_sheet::hero_name(bus, *run_sheet::state.game, heroes[i]) + "\n" +
-                        djinn::changes(bus, before[i], after[i]));
+    for (std::size_t i = 0; i < heroes.size(); ++i) {
+        std::string lines = gives ? item_changes(bags_before[i], bags_after[i]) : "";
+        if (!gives || !(before[i] == after[i]))
+            lines += (lines.empty() ? "" : "\n") + djinn::changes(bus, before[i], after[i]);
+        cards.push_back(run_sheet::hero_name(bus, *run_sheet::state.game, heroes[i]) + "\n" + lines);
+    }
     android_set_party_preview(asked.opening, asked.value, false, cards);
     return true;
 }

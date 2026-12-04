@@ -98,11 +98,6 @@ inline const std::string& recovery_description(gba::GbaBus& bus, unsigned base, 
     return it->second;
 }
 
-inline std::string item_name(unsigned item) {
-    const char* name = tracker_text::decoded_reward_name(item, false);
-    return name ? name : "#" + std::to_string(item);
-}
-
 inline std::string item_label(gba::GbaBus& bus, std::uint16_t word, bool show_count, bool battle = false) {
     const unsigned item = word & random_weapons::kItemMask;
     if (!item) return {};

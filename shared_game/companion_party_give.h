@@ -4,7 +4,18 @@
 #include "android_display.h"
 #include "radial_psynergy.h"
 #include "save_editor.h"
+#include "tracker_text.h"
 #include <array>
+
+namespace gsr::companion_party {
+
+// An item's name from the cartridge, as the Party lists, battle rows and Give previews show it.
+inline std::string item_name(unsigned item) {
+    const char* name = tracker_text::decoded_reward_name(item, false);
+    return name ? name : "#" + std::to_string(item);
+}
+
+} // namespace gsr::companion_party
 
 namespace gsr::companion_party::give {
 namespace radial = radial_psynergy;
