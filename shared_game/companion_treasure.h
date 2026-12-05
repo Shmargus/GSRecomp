@@ -25,16 +25,17 @@ struct Row {
     bool operator==(const Row&) const = default;
 };
 
-inline bool publish(bool located, int location, std::span<const companion_map::RouteDestination> destinations,
-                    const companion_map::RouteDestination& selected, bool open_map) {
+// The Journal's Treasure page (companion_journal.h publishes it with the Djinn page).
+inline void page(CompanionJournal& out, bool located, int location,
+                 std::span<const companion_map::RouteDestination> destinations,
+                 const companion_map::RouteDestination& selected) {
     namespace tt = treasure_tracker;
     const auto& game = *tt::game;
     const int place = located ? tt::current_place.load(std::memory_order_relaxed) : -1;
     const bool chests = gbarecomp::game_option_get(tt::kChestsOnlyKey, 0) != 0;
     const bool contents = gbarecomp::game_option_get(tt::kContentsKey, 0) != 0;
 
-    static std::vector<Row> rows, last_rows;
-    rows.clear();
+    std::vector<Row> rows;
     if (place >= 0) {
         for (std::size_t i = 0; i < tt::all.size(); ++i) {
             const auto& t = tt::all[i];
@@ -53,13 +54,6 @@ inline bool publish(bool located, int location, std::span<const companion_map::R
             rows.push_back(row);
         }
     }
-    static int last_place = -2, last_location = 0, last_selection = 0;
-    static bool last_chests, last_contents;
-    static unsigned shown = 0;
-    const unsigned view = android_companion_view();
-    if (!open_map && shown == view && place == last_place && location == last_location && selected.number == last_selection &&
-        chests == last_chests && contents == last_contents && rows == last_rows) return true;
-
     const std::string name = place >= 0 ? tracker_text::name(game.places[place])
                                         : gbarecomp::ui_text("No tracked treasure here");
     // Pin the chosen entry (and its chamber) first. Keep other mapped
@@ -77,8 +71,10 @@ inline bool publish(bool located, int location, std::span<const companion_map::R
     };
     auto ordered = rows;
     std::stable_sort(ordered.begin(), ordered.end(), [&](const Row& a, const Row& b) { return order(a) < order(b); });
-    std::vector<std::string> labels;
-    std::vector<int> keys;
+    auto& labels = out.rows;
+    auto& keys = out.keys;
+    labels.clear();
+    keys.clear();
     int done = 0, previous_room = -1;
     for (const auto& row : ordered) {
         if (rooms.size() > 1 && row.picture >= 0 && row.picture != previous_room) {
@@ -94,17 +90,10 @@ inline bool publish(bool located, int location, std::span<const companion_map::R
         keys.push_back(row.key);
         if (row.entry.taken) ++done;
     }
-    const auto progress = place >= 0 ? tracker_text::format("%s  %d/%zu",
+    out.progress = place >= 0 ? tracker_text::format("%s  %d/%zu",
         gbarecomp::ui_text(chests ? "Chests" : "Treasures"), done, rows.size()) : "";
-    if (!android_set_treasure(location, name, progress, labels, keys, chosen, open_map))
-        return false;
-    shown = view;
-    last_rows.swap(rows);
-    last_place = place;
-    last_location = location;
-    last_selection = selected.number;
-    last_chests = chests;
-    last_contents = contents;
-    return true;
+    out.location = location;
+    out.area = name;
+    out.selected = chosen;
 }
 } // namespace gsr::companion_treasure

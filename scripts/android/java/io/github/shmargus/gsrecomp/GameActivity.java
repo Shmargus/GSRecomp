@@ -44,10 +44,10 @@ public class GameActivity extends CompanionActivity {
     private CompanionView.Tab visitTab = CompanionView.Tab.Map;
     // The Party panel's hero ID and page, kept across a rebuild.
     private int partyHero = -1, partyPage = CompanionPartyPanel.PSYNERGY_PAGE;
-    private DjinnTrackerView.Snapshot djinn;
+    private CompanionJournalPanel.State journal = CompanionJournalPanel.State.EMPTY;
+    private SparseArray<Bitmap> journalArt; // the Djinn pictures by element
     private int selectedDjinni; // Element-major tracker slot, retained with the game session.
-    private CompanionJournalView.Page journalPage = CompanionJournalView.Page.Djinn;
-    private CompanionJournalView.Treasure treasure;
+    private CompanionJournalPanel.Page journalPage = CompanionJournalPanel.Page.Djinn;
 
     private static final int MAX_TRACE_BYTES = 512 * 1024;
 
@@ -175,21 +175,25 @@ public class GameActivity extends CompanionActivity {
     }
 
     // A game owns its snapshot and selection while displays come and go.
-    // Native publishes copied, element-major rows using the same text as Menu > Trackers.
-    public void setDjinnTracker(String title, String[] elements, String[] choices, String[] details,
-                                String[] locations, boolean showAll) {
+    // One Journal snapshot from native android_set_journal (android_display.h CompanionJournal), in the same text
+    // as Menu > Trackers. openMap: a Journal chest route just started, so the Treasure page turns to Map.
+    public void setJournal(int snapshot, int flags, int perElement, int[] djinn, String[] elements, String[] names,
+                           String[] labels, String[] locations, int location, int selected, String area, String progress,
+                           String[] rows, int[] keys, String chestsOnly, boolean openMap) {
         runOnUiThread(() -> {
-            djinn = new DjinnTrackerView.Snapshot(title, elements, choices, details, locations, showAll);
-            if (companionView != null) companionView.djinn(djinn, selectedDjinni);
+            journal = new CompanionJournalPanel.State(snapshot, flags, perElement, djinn, elements, names, labels,
+                    locations, location, selected, area, progress, rows, keys, chestsOnly);
+            if (companionView != null) companionView.journal(journal);
+            if (openMap && selectedTab == CompanionView.Tab.Journal && journalPage == CompanionJournalPanel.Page.Treasure)
+                selectTab(CompanionView.Tab.Map);
         });
     }
 
-    public void setTreasure(int location, String area, String progress, String[] rows, int[] keys, int selected, boolean openMap) {
+    // The four Djinn pictures stock draws, 32 x 32 by element, once per companion view.
+    public void setJournalArt(int[] ids, short[] pixels) {
         runOnUiThread(() -> {
-            treasure = new CompanionJournalView.Treasure(location, area, progress, rows, keys, selected);
-            if (companionView != null) companionView.treasure(treasure);
-            if (openMap && selectedTab == CompanionView.Tab.Journal && journalPage == CompanionJournalView.Page.Treasure)
-                selectTab(CompanionView.Tab.Map);
+            journalArt = CompanionBattlePanel.Art.cut(ids, pixels, CompanionBattlePanel.Art.PORTRAIT);
+            if (companionView != null) companionView.journalArt(journalArt);
         });
     }
 
@@ -328,8 +332,9 @@ public class GameActivity extends CompanionActivity {
         view.audio(volume, mute, maxVolume);
         view.display(displayState);
         view.settingsPage(settingsPage);
-        view.djinn(djinn, selectedDjinni);
-        view.treasure(treasure);
+        view.journalArt(journalArt);
+        view.journal(journal);
+        view.djinni(selectedDjinni);
         view.journalPage(journalPage);
         view.map(map);
     }
@@ -347,7 +352,7 @@ public class GameActivity extends CompanionActivity {
     protected View createCompanionContent(Context context) {
         CompanionView view = new CompanionView(context, mapViewport, this::selectTab, slot -> {
             selectedDjinni = slot;
-            if (companionView != null) companionView.djinn(djinn, slot);
+            if (companionView != null) companionView.djinni(slot);
             Log.d(TAG, "Companion selected Djinni slot=" + slot);
         }, page -> {
             journalPage = page;

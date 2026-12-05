@@ -7,71 +7,8 @@
 #include "tracker_text.h"
 #include <cstddef>
 #include <cstdint>
-#if defined(__ANDROID__) && defined(GBARECOMP_HAVE_IMGUI)
-#include "android_display.h"
-#include <chrono>
-#include <cstdlib>
-#include <utility>
-#endif
 
 namespace gsr::trackers {
-
-#if defined(__ANDROID__) && defined(GBARECOMP_HAVE_IMGUI)
-inline void (*previous_draw)() = nullptr;
-
-// The host draws during play and in the menu, after the guest has sampled
-// ownership. Use the same spot/ownership interpretation as the Trackers page.
-inline void update_companion() {
-    if (previous_draw) previous_draw();
-    using Clock = std::chrono::steady_clock;
-    static Clock::time_point next_check{};
-    const auto now = Clock::now();
-    const unsigned view = android_companion_view();
-    static unsigned polled = 0, shown = 0;
-    if (now < next_check && view == polled) return;
-    polled = view;
-    next_check = now + std::chrono::milliseconds(250);
-    const int requested = android_take_djinn_show_all();
-    if (requested >= 0) gbarecomp::game_option_set(djinn_tracker::kShowAllKey, requested);
-    if (!view) return;
-    const auto& game = *djinn_tracker::game;
-    auto found = djinn_tracker::found_now(game);
-    const bool show_all = gbarecomp::game_option_get(djinn_tracker::kShowAllKey, 0) != 0;
-    const bool localized = tracker_text::ready.load(std::memory_order_acquire);
-    static djinn_tracker::Found last;
-    static bool last_show_all = false, last_localized = false;
-    if (found.have == last.have && found.shows == last.shows &&
-        show_all == last_show_all && localized == last_localized && shown == view) return;
-
-    std::vector<std::string> elements, choices, details, locations;
-    for (int e = 0; e < djinn_tracker::kElements; ++e) {
-        elements.push_back(tracker_text::format("%s  %d/%d",
-            gbarecomp::ui_text(djinn_tracker::kElementNames[e]), found.found[e], game.per_element));
-        for (int i = 0; i < game.per_element; ++i) {
-            const int slot = e * game.per_element + i;
-            const int reward = found.shows[slot];
-            const bool have = (found.have[e] & (1u << i)) != 0;
-            std::string detail = djinn_tracker::entry_name(game, found, slot, show_all);
-            if (have) detail = "✓ " + detail;
-            choices.push_back(have ? detail : show_all ? tracker_text::name(game.djinn[reward].name) : "?");
-            // A shuffled spot stays in its original element and keeps its route.
-            // Explain the reward's element only when the tracker reveals its name.
-            if ((have || show_all) && reward / game.per_element != e) {
-                detail += ", ";
-                detail += gbarecomp::ui_text(djinn_tracker::kElementNames[reward / game.per_element]);
-            }
-            details.push_back(std::move(detail));
-            locations.push_back(djinn_tracker::entry_location(game, slot));
-        }
-    }
-    if (android_set_djinn_tracker(djinn_tracker::title(game, found), elements, choices, details, locations, show_all)) {
-        shown = view;
-        last = std::move(found);
-        last_show_all = show_all;
-        last_localized = localized;
-    }
-}
-#endif
 
 #ifdef GBARECOMP_HAVE_IMGUI
 // The phone's Trackers page: both trackers at once, the Djinn beside the
@@ -107,10 +44,6 @@ inline void install(const djinn_tracker::Game& djinn, const treasure_tracker::Ga
 #ifdef GBARECOMP_HAVE_IMGUI
 #if defined(__ANDROID__)
     gbarecomp::config_ui_set_trackers_page(draw_page);
-    if (std::getenv("GSR_COMPANION_PICKER")) {
-        previous_draw = gbarecomp::g_config_ui_extra_draw;
-        gbarecomp::g_config_ui_extra_draw = update_companion;
-    }
 #else
     tracker_window::chain(djinn_tracker::window, djinn_tracker::draw);
     tracker_window::chain(treasure_tracker::window, treasure_tracker::draw);

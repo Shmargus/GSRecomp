@@ -2,6 +2,7 @@
 // optional GPU field capture. Never run the guest map menu to obtain a chart.
 #pragma once
 #include "android_display.h"
+#include "companion_journal.h"
 #include "companion_treasure.h"
 #include "companion_junctions.h"
 #include "companion_field_puzzle.h"
@@ -803,8 +804,9 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     const auto now = Clock::now();
     const unsigned view = android_companion_view();
     static unsigned polled = 0, shown = 0;
-    // A pending Map request is answered at once, before it expires.
-    const bool due = now >= next || (view && view != polled) || android_peek_request(CompanionRequest::Map).opening;
+    // A pending Map or Journal request is answered at once, before it expires.
+    const bool due = now >= next || (view && view != polled) || android_peek_request(CompanionRequest::Map).opening ||
+                     android_peek_request(CompanionRequest::Journal).opening;
     if ((!due && door_history.source < 0) || !treasure_tracker::game || !tracker_text::config) return;
     const unsigned room_at = 0x02000000u + treasure_tracker::game->current_room;
     const unsigned room = bus.read16(room_at), door = bus.read16(room_at + 2);
@@ -927,6 +929,7 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
             router.locate(game, int(key), world, area);
         }
     }
+    companion_journal::take_request(); // Chests only first: the catalog below reads it
     const ChestCatalog catalog{treasure_tracker::all, bus.ewram_ptr(),
                                gbarecomp::game_option_get(treasure_tracker::kChestsOnlyKey, 0) != 0};
     const TravelState travel = dungeon || world ? TravelState::read(bus, game) : TravelState{};
@@ -1133,7 +1136,7 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
         }
     }
     if (!view) return;
-    if (companion_treasure::publish(located && map != 1, int(key), destinations, journal_chest, open_chest_map))
+    if (companion_journal::publish(located && map != 1, int(key), destinations, journal_chest, open_chest_map))
         open_chest_map = false;
     // Keep the Map preview until Journal starts a route. A new view gets the live room, which this
     // sample built, with a snapshot its Journal taps can name.

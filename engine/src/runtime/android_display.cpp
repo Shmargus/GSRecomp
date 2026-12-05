@@ -115,34 +115,6 @@ jintArray integers(JNIEnv* env, const std::vector<int>& values) {
 }
 }
 
-bool android_set_djinn_tracker(const std::string& title, const std::vector<std::string>& elements,
-                               const std::vector<std::string>& choices, const std::vector<std::string>& details,
-                               const std::vector<std::string>& locations, bool show_all) {
-    return companion_call("setDjinnTracker", "(Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;Z)V",
-        [&](JNIEnv* env, jobject activity, jmethodID method) {
-            auto type = env->FindClass("java/lang/String");
-            auto heading = type ? env->NewStringUTF(title.c_str()) : nullptr;
-            auto buttons = heading ? strings(env, type, elements) : nullptr;
-            auto entries = buttons ? strings(env, type, choices) : nullptr;
-            auto captions = entries ? strings(env, type, details) : nullptr;
-            auto routes = captions ? strings(env, type, locations) : nullptr;
-            if (routes) env->CallVoidMethod(activity, method, heading, buttons, entries, captions, routes, show_all);
-        });
-}
-
-bool android_set_treasure(int location, const std::string& area, const std::string& progress,
-                          const std::vector<std::string>& rows, const std::vector<int>& keys, int selected, bool open_map) {
-    return companion_call("setTreasure", "(ILjava/lang/String;Ljava/lang/String;[Ljava/lang/String;[IIZ)V",
-        [&](JNIEnv* env, jobject activity, jmethodID method) {
-            auto name = env->NewStringUTF(area.c_str());
-            auto count = name ? env->NewStringUTF(progress.c_str()) : nullptr;
-            auto type = count ? env->FindClass("java/lang/String") : nullptr;
-            auto entries = type ? strings(env, type, rows) : nullptr;
-            auto ids = entries ? integers(env, keys) : nullptr;
-            if (ids) env->CallVoidMethod(activity, method, location, name, count, entries, ids, selected, jboolean(open_map));
-        });
-}
-
 bool android_set_battle_panel(const std::vector<int>& state, const std::string& action, const CompanionBattleRows& commands,
                               const CompanionBattleRows& enemies, const CompanionBattleRows& heroes,
                               const CompanionBattleRows& rows, const std::vector<std::string>& texts,
@@ -206,6 +178,36 @@ bool android_set_town_panel(const CompanionTownPanel& panel) {
             if (descriptions) env->CallVoidMethod(activity, method, panel.snapshot, panel.page, panel.cursor, title, item,
                                                   header, rows, cards, labels, names, descriptions);
         });
+}
+
+bool android_set_journal(const CompanionJournal& journal, bool open_map) {
+    return companion_call("setJournal",
+        "(III[I[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;II"
+        "Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;[ILjava/lang/String;Z)V",
+        [&](JNIEnv* env, jobject activity, jmethodID method) {
+            auto type = env->FindClass("java/lang/String");
+            auto djinn = type ? integers(env, journal.djinn) : nullptr;
+            auto elements = djinn ? strings(env, type, journal.elements) : nullptr;
+            auto names = elements ? strings(env, type, journal.names) : nullptr;
+            auto labels = names ? strings(env, type, journal.labels) : nullptr;
+            auto locations = labels ? strings(env, type, journal.locations) : nullptr;
+            auto area = locations ? env->NewStringUTF(journal.area.c_str()) : nullptr;
+            auto progress = area ? env->NewStringUTF(journal.progress.c_str()) : nullptr;
+            auto rows = progress ? strings(env, type, journal.rows) : nullptr;
+            auto keys = rows ? integers(env, journal.keys) : nullptr;
+            auto chests_only = keys ? env->NewStringUTF(journal.chests_only.c_str()) : nullptr;
+            if (chests_only) env->CallVoidMethod(activity, method, journal.snapshot, journal.flags, journal.per_element,
+                                                 djinn, elements, names, labels, locations, journal.location, journal.selected,
+                                                 area, progress, rows, keys, chests_only, jboolean(open_map));
+        });
+}
+
+bool android_set_journal_art(const CompanionBattleArt& djinn) {
+    return companion_call("setJournalArt", "([I[S)V", [&](JNIEnv* env, jobject activity, jmethodID method) {
+        auto ids = integers(env, djinn.ids);
+        auto pixels = ids ? colors(env, djinn.pixels.data(), djinn.pixels.size()) : nullptr;
+        if (pixels) env->CallVoidMethod(activity, method, ids, pixels);
+    });
 }
 
 bool android_set_party_panel(const CompanionPartyPanel& panel) {
@@ -278,8 +280,9 @@ namespace {
 // The launcher loads the game engine in the same process. Both use the
 // same SDL queue, even though Java calls into libmain and the game pumps
 // events in its own library. Other SDL_USEREVENT producers use code zero.
-// The codes are positions: PartyAction and TownChoice are no longer sent (the Town panel has its Town requests).
-enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, BattleRequest, MapRequest, SetDjinnShowAll, BrowseTreasure, TownChoice, SetPuzzleHints, ViewChanged, PartyRequest, TownRequest, ShowTown };
+// The codes are positions: PartyAction and TownChoice are no longer sent (the Town panel has its Town requests),
+// nor SetDjinnShowAll (the Journal panel has its Journal requests).
+enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, BattleRequest, MapRequest, SetDjinnShowAll, BrowseTreasure, TownChoice, SetPuzzleHints, ViewChanged, PartyRequest, TownRequest, ShowTown, JournalRequest };
 
 void push_command(int command, jint value = 0) {
     SDL_Event event{};
@@ -291,25 +294,7 @@ void push_command(int command, jint value = 0) {
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_DjinnTrackerView_requestShowAll(JNIEnv*, jclass, jboolean enabled) {
-    push_command(SetDjinnShowAll, enabled ? 1 : 0);
-}
-
-// JNI and the running title can be in different libraries. Use their shared
-// SDL queue, then apply the last requested value in the title's tracker poll.
-static int pending_djinn_show_all = -1;
-bool android_read_djinn_event(const SDL_Event& event) {
-    if (event.type != SDL_USEREVENT || event.user.code != SetDjinnShowAll) return false;
-    pending_djinn_show_all = event.user.data1 ? 1 : 0;
-    return true;
-}
-
-int android_take_djinn_show_all() {
-    return std::exchange(pending_djinn_show_all, -1);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionJournalView_browseTreasure(JNIEnv*, jclass, jboolean visible) {
+Java_io_github_shmargus_gsrecomp_CompanionJournalPanel_browseTreasure(JNIEnv*, jclass, jboolean visible) {
     push_command(BrowseTreasure, visible ? 1 : 0);
 }
 
@@ -337,7 +322,8 @@ bool android_read_map_event(const SDL_Event& event) {
 }
 
 // Each surface keeps the code it had before the requests shared one record.
-constexpr int request_codes[CompanionRequest::Surfaces] = {BattleRequest, MapRequest, PartyRequest, TownRequest};
+constexpr int request_codes[CompanionRequest::Surfaces] = {BattleRequest, MapRequest, PartyRequest, TownRequest,
+                                                          JournalRequest};
 
 extern "C" JNIEXPORT void JNICALL
 Java_io_github_shmargus_gsrecomp_CompanionView_request(JNIEnv*, jclass, jint surface, jint opening, jint action, jint value) {
@@ -477,6 +463,7 @@ bool android_read_view_event(const SDL_Event& event) {
     view.store(attached ? last : 0, std::memory_order_relaxed);
     if (!attached) {
         town_shown.store(false, std::memory_order_relaxed);
+        browsing_treasure = false;
         // A tap must not outlive the controls it was made on.
         android_drop_companion_input();
         battle_back = 0;

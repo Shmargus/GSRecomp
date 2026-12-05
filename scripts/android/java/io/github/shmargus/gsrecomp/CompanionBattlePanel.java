@@ -141,7 +141,7 @@ final class CompanionBattlePanel extends LinearLayout {
             this.conditions = cut(conditionIds, conditions, SMALL_ICON);
         }
 
-        private static SparseArray<Bitmap> cut(int[] ids, short[] raw, int side) {
+        static SparseArray<Bitmap> cut(int[] ids, short[] raw, int side) {
             int[] colors = CompanionSkin.colors(raw);
             for (int i = 0; i < raw.length; i++)
                 if (raw[i] >= 0) colors[i] = 0; // bit 15 marks an opaque pixel

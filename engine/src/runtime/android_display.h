@@ -21,13 +21,7 @@ void android_show_town();
 union SDL_Event;
 bool android_read_view_event(const SDL_Event& event);
 
-// Copies one tracker update to the game activity. False if it could not be delivered.
-bool android_set_djinn_tracker(const std::string& title, const std::vector<std::string>& elements,
-                              const std::vector<std::string>& choices, const std::vector<std::string>& details,
-                              const std::vector<std::string>& locations, bool show_all);
-// Positive keys start chest routes. Passive rows keep the negated key, and chamber headings use zero.
-bool android_set_treasure(int location, const std::string& area, const std::string& progress,
-                          const std::vector<std::string>& rows, const std::vector<int>& keys, int selected, bool open_map);
+// The Treasure page is shown (CompanionJournalPanel); false once the companion detaches.
 bool android_browsing_treasure();
 // The battle panel (companion_battle_panel.h has the meaning of each value).
 struct CompanionBattleRows {
@@ -130,6 +124,38 @@ struct CompanionTownPanel {
     bool operator==(const CompanionTownPanel&) const = default;
 };
 bool android_set_town_panel(const CompanionTownPanel& panel);
+// The Journal panel: the Djinn page and the Treasure page in one snapshot (companion_journal.h), from the
+// stock trackers and their settings. A new snapshot id comes with a new companion view or a changed flag,
+// never with a row or a found Djinni; anything else that differs is sent again under the same id.
+// flags: kCompanionJournalShowAll (the stock tracker's Show all) | kCompanionJournalChestsOnly (its Chests only).
+// Djinn: per_element Djinn per element; djinn, one word per slot, element-major: the element 0-3 whose
+// picture stock draws there (the reward's: in a Random Djinn run a spot can give another element's Djinni)
+// | 4 found | 8 named (found, or Show all). elements: the four element names. names, per slot: the name line
+// ("✓ " before a found one, "Unfound Djinni" when not named, ", <Element>" after a shuffled reward's name),
+// labels, per slot: the bare name the cell shows under its picture when named (sent either way, so the
+// cells keep one width through Show all),
+// locations: where the slot's Djinni is found.
+// Treasure: location, the Map's published location; area, the place's name ("No tracked treasure here"
+// outside one); progress ("Chests  2/5", "" outside a place); rows, labels one each, and keys: > 0 a chest
+// that starts a Map route (CompanionRequest Map, value location, action the key), < 0 a passive entry
+// (its negated key), 0 a room heading; selected, the chosen chest's key (0 none).
+// chests_only: the "Chests only" label. open_map: a Journal chest route just started; Java turns to Map.
+// Requests: CompanionRequest Surface Journal, opening = snapshot, action Tap, value kCompanionJournalShowAll
+// or kCompanionJournalChestsOnly, plus kCompanionJournalWanted to turn it on. Other snapshots are dropped.
+enum { kCompanionJournalShowAll = 1, kCompanionJournalChestsOnly = 2, kCompanionJournalWanted = 0x100 };
+struct CompanionJournal {
+    int snapshot = 0, flags = 0, per_element = 0;
+    std::vector<int> djinn;
+    std::vector<std::string> elements, names, labels, locations;
+    int location = 0, selected = 0;
+    std::string area, progress, chests_only;
+    std::vector<std::string> rows;
+    std::vector<int> keys;
+    bool operator==(const CompanionJournal&) const = default;
+};
+bool android_set_journal(const CompanionJournal& journal, bool open_map);
+// The Djinn pictures stock draws, one 32 x 32 per element (id 0-3), as android_set_battle_art's.
+bool android_set_journal_art(const CompanionBattleArt& djinn);
 // The Party panel: one hero block per joined member and one row per learned Psynergy, bag item,
 // item action and Djinni, an order row per hero and a shortcut row per assignable spell, front then
 // reserve. Requests name `snapshot`; `field` is zero while the field is closed.
@@ -206,8 +232,9 @@ bool android_set_companion_skin(const std::uint8_t* tiles, const std::uint8_t* w
 // Aim first, which previews; Accept then confirms the same value. extra: Give quantity | (bag slot
 // + 1) << 5 for an exchange; a Djinni trade's returned Djinni ID + 1.
 // Town: the shop's Town panel snapshot (CompanionTownPanel), an action below and its value.
+// Journal: the Journal snapshot (CompanionJournal), Tap and a toggle.
 struct CompanionRequest {
-    enum Surface { Battle, Map, Party, Town, Surfaces };
+    enum Surface { Battle, Map, Party, Town, Journal, Surfaces };
     enum {
         Aim = 1,  // move the cursor to value, a row or a unit ID
         Accept,   // move the cursor to the row and press A
@@ -217,8 +244,6 @@ struct CompanionRequest {
     };
     int opening = 0, action = 0, value = 0;
 };
-bool android_read_djinn_event(const SDL_Event& event);
-int android_take_djinn_show_all();
 bool android_read_map_event(const SDL_Event& event);
 bool android_read_request_event(const SDL_Event& event);
 // The surface's request, or none once it is 250 ms old.

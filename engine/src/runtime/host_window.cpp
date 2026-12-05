@@ -3652,7 +3652,7 @@ HostWindow::Events HostWindow::pump() {
             SDL_GetWindowSize(b->window, &w, &h);
             touch_controls_menu_gesture(e.tfinger, w, h, quit_modal || config_ui_visible());
         }
-        if (android_read_request_event(e) || android_read_map_event(e) || android_read_djinn_event(e)) {
+        if (android_read_request_event(e) || android_read_map_event(e)) {
             finish_event();
             continue;
         }
