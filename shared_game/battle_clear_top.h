@@ -1,6 +1,8 @@
 // Android: while the player chooses in battle with the companion on screen, the
 // top screen shows only the arena and the fighters. The party's HP and PP strip
-// stays off for the whole battle, as the companion shows the heroes. Both games.
+// stays off for the whole battle, as the companion shows the heroes. While the
+// Town tab shows a shop's, inn's or Sanctum's choice, the top screen keeps the
+// room and the keeper's portrait and message. Both games.
 #pragma once
 
 #include <atomic>
@@ -13,6 +15,13 @@ struct Cut {
     unsigned gem = ~0u;   // the target cursors' tile
     bool refusal = false; // the "No effect" box
     bool strip = false;   // only the party's HP and PP strip leaves; the menus stay
+    int keep = 0;         // a shop's: the rows kept at the top; its windows below them leave
+    // A shop's windows that open below tile row 0 but reach into the kept rows (the quantity bar beside the
+    // portrait): their parts within them, in pixels, masked from BG0. -1: none can be masked, keep_all instead.
+    struct Box { int x0 = 0, y0 = 0, x1 = 0, y1 = 0; };
+    Box masks[4]{};
+    int mask_count = 0;
+    int keep_all = 0;     // the kept rows with those windows whole: the fallback
 };
 
 // The last captured frame leaves its menus off the top; host overlays over them stay off too.
@@ -24,9 +33,11 @@ inline std::atomic<bool> menus_cut{false};
 #include "android_display.h"
 #include "battle_view.h"
 #include "companion_battle.h"
+#include "companion_town.h"
 #include "field_scene.h"
 #include "game_options.h"
 #include "runtime_arm.h"
+#include <algorithm>
 #include <cstring>
 
 namespace gsr::battle_clear_top {
@@ -120,6 +131,56 @@ inline bool enabled() {
     return android_companion_view() && gbarecomp::game_option_get(gbarecomp::kOptionClearTopInBattle, 1);
 }
 
+// The rows of the keeper's portrait and message, which open at the top of BG0 (screen base 4 in
+// both games): cut.keep, 0 for none. A window whose top corner lies lower within them, as the
+// quantity bar beside the portrait, leaves: its part within them goes to cut.masks. cut.keep_all
+// keeps such windows whole (the fallback). Every window's frame uses the same corner tiles.
+inline void message_rows(const std::uint8_t* io, const std::uint8_t* vram, Cut& cut) {
+    const unsigned map = (io[9] & 31u) * 0x800u;
+    const auto id = [&](unsigned row, unsigned column) {
+        std::uint16_t cell = 0;
+        std::memcpy(&cell, vram + map + row * 64 + column * 2, sizeof cell);
+        return cell & 0x3ffu;
+    };
+    constexpr unsigned kTopLeft = 0x10, kTopRight = 0x12, kBottomLeft = 0x13, kRows = 20, kColumns = 30;
+    const auto bottom_of = [&](unsigned row, unsigned column) {
+        for (unsigned below = row + 1; below < kRows; ++below)
+            if (id(below, column) == kBottomLeft) return below + 1;
+        return 0u;
+    };
+    unsigned band = 0, bottom = 0;
+    for (unsigned column = 0; column < kColumns; ++column)
+        if (id(0, column) == kTopLeft) band = std::max(band, bottom_of(0, column));
+    bottom = band;
+    for (unsigned row = 1; row < kRows && row < bottom; ++row)
+        for (unsigned column = 0; column < kColumns; ++column) {
+            if (id(row, column) != kTopLeft) continue;
+            const unsigned below = bottom_of(row, column);
+            bottom = std::max(bottom, below);
+            if (row >= band || cut.mask_count < 0) continue;
+            unsigned right = column + 1;
+            while (right < kColumns && id(row, right) != kTopRight) ++right;
+            if (right == kColumns || !below || cut.mask_count == int(std::size(cut.masks))) {
+                cut.mask_count = -1;
+                continue;
+            }
+            cut.masks[cut.mask_count++] = {int(column * 8), int(row * 8), int((right + 1) * 8),
+                                           int(std::min(below, band) * 8)};
+        }
+    cut.keep = int(band * 8);
+    cut.keep_all = int(bottom * 8);
+}
+
+// A shop's, inn's or Sanctum's choice the Town tab shows: its windows leave the top screen, and stay
+// off through the keeper's messages after it. The messages stay on the top screen.
+inline std::optional<Cut> shop(const std::uint8_t* io, const std::uint8_t* vram) {
+    if (!companion_town::choice || !android_companion_town_shown() || !enabled()) return {};
+    Cut cut;
+    message_rows(io, vram, cut);
+    if (!cut.keep) return {}; // no message window: stock, as a cut with nothing kept would be battle's
+    return cut;
+}
+
 // At capture: empty for the stock picture.
 inline std::optional<Cut> sample(const FieldScene& scene, const std::uint8_t* vram) {
     const auto* io = scene.registers_for_row(FieldScene::kRows - 1);
@@ -127,7 +188,7 @@ inline std::optional<Cut> sample(const FieldScene& scene, const std::uint8_t* vr
     menus_cut = held.panel && enabled();
     if (!held.panel) {
         // The panel shows the heroes for the whole battle, messages included.
-        if (!held.battle) return {};
+        if (!held.battle) return shop(io, vram);
         Cut cut;
         cut.strip = true;
         return cut;
@@ -146,6 +207,54 @@ inline std::optional<Cut> sample(const FieldScene& scene, const std::uint8_t* vr
 // At drawing, on a copy: the capture keeps the stock scene for F12.
 inline void apply(FieldScene& scene, const std::optional<Cut>& cut) {
     if (!cut || !enabled()) return;
+    if (cut->keep) {
+        // A masked row takes WIN0 over the window's columns. A row the game already windows, or two masks
+        // on one row, keep the lower windows whole instead.
+        bool masked = cut->mask_count > 0;
+        std::array<bool, FieldScene::kRows> taken{};
+        for (int i = 0; masked && i < cut->mask_count; ++i)
+            for (int y = cut->masks[i].y0; y < cut->masks[i].y1; ++y) {
+                if ((scene.registers_for_row(y)[1] & 0xe0u) || taken[y]) masked = false;
+                taken[y] = true;
+            }
+        const int keep = masked || cut->mask_count == 0 ? cut->keep : cut->keep_all;
+        const auto row = [&](int y) -> std::array<std::uint8_t, FieldScene::kLineIoBytes>& {
+            if (!scene.row_io_valid[y]) {
+                scene.row_io[y] = scene.io_bytes;
+                scene.row_io_valid[y] = true;
+            }
+            return scene.row_io[y];
+        };
+        // Every shop window is on BG0 at priority 0, with its sprites; the room is BG1-3 and sprites behind.
+        for (int y = keep; y < FieldScene::kRows; ++y) row(y)[1] &= 0xfeu;
+        // WIN0H/WIN0V the box; WININ every layer but BG0; WINOUT every layer.
+        for (int i = 0; masked && i < cut->mask_count; ++i) {
+            const auto& box = cut->masks[i];
+            for (int y = box.y0; y < box.y1; ++y) {
+                auto& io = row(y);
+                io[0x01] |= 0x20u;
+                io[0x40] = std::uint8_t(box.x1), io[0x41] = std::uint8_t(box.x0);
+                io[0x44] = std::uint8_t(box.y1), io[0x45] = std::uint8_t(box.y0);
+                io[0x48] = 0x3eu;
+                io[0x4a] = 0x3fu;
+            }
+        }
+        // The portrait and the message's letters lie wholly within the kept rows, clear of the masks. The
+        // press-A arrow, the one 8 x 16 sprite at priority 0 (both games), hangs over a three-line message's
+        // bottom edge. A masked window's sprites (the quantity bar's gauge) lie on it.
+        for (auto& object : scene.objects) {
+            if (object.priority != 0) continue;
+            const int scale = object.double_size ? 2 : 1, right = object.x + object.width * scale,
+                      bottom = object.y + object.height * scale;
+            bool hide = bottom > keep && !(object.width == 8 && object.height == 16 && object.y < keep);
+            for (int i = 0; masked && i < cut->mask_count; ++i) {
+                const auto& box = cut->masks[i];
+                hide |= object.x < box.x1 && right > box.x0 && object.y < box.y1 && bottom > box.y0;
+            }
+            if (hide) object.present = false;
+        }
+        return;
+    }
     constexpr int kStripBottom = 27, kPanelTop = 136, kBoxTop = 64, kBoxBottom = 88;
     for (int y = 0; y < FieldScene::kRows; ++y) {
         if (!scene.row_io_valid[y]) {

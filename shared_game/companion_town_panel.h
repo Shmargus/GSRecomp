@@ -19,7 +19,7 @@ namespace give = companion_party::give;
 namespace opening = companion_battle_opening;
 using companion_shop::Page;
 
-enum Header { Coins, Service, Kind, Item, Hero, Count, Most, Unit, Total, Asked };
+enum Header { Coins, Service, Kind, Item, Hero, Count, Most, Unit, Total, Asked, ItemIcon };
 enum Row { Key, Word, Slot, Icon, Price, Held, Reason };
 enum Card { Id, Equip, Carried, Worn, Stats };
 enum TownCard { Hp = 1, MaxHp, Pp, MaxPp, Fees }; // an inn's or Sanctum's card
@@ -27,9 +27,15 @@ enum Reasons { Usable, BagFull, TooFewCoins, Refused, Undamaged, NotRepairable, 
 enum Kinds { InnKind = 5, SanctumKind = 6 }; // header Kind after the shop's kinds
 constexpr int kUnseen = 6; // hooks at an unrecognised wait before the panel shows None
 
-// What the next prompts concern: the purchase, sale or repair last chosen.
+// What the next prompts concern: the purchase, sale or repair last chosen, and the buyer's Recipient card
+// as it was chosen (empty for a sale or repair), which stock's windows keep showing until the purchase ends.
 struct Context {
     int hero = -1, word = 0, count = 1, unit = 0;
+    std::vector<int> card;
+    int slot = -1; // a bag pick's slot: the message after it shows the piece as it is now (mended by a repair)
+    // A quote outside Sell for the piece a purchase or repair took off, or the Game Ticket picker a purchase
+    // opened, and their messages.
+    bool follows = false;
 };
 // A Heroes row taken: the bag opens on its item, and presses A there for a press.
 struct Carry {
@@ -45,6 +51,7 @@ struct Visit {
     Page page = Page::None;        // the last hook's page: fees are reread when it changes
     companion_town::Fees fees{};   // an inn's or Sanctum's, per hero ID and aid (-1 needs none)
     std::array<unsigned, 4> captions{}; // the Sanctum's service captions, once its icons were seen
+    std::string have; // the cartridge's "You have" caption of stock's quantity window, "" unknown
 };
 inline Visit visit;
 
@@ -53,6 +60,7 @@ inline void forget() {
     const int id = visit.id;
     visit = {};
     visit.id = id;
+    companion_town::choice = false;
 }
 
 // Stock's comparison (Seal b1260, Age 081093A4), rerun for one hero and item (C0015).
@@ -118,6 +126,23 @@ inline int price_of(gba::GbaBus& bus, unsigned id) {
     return id && id <= items->last_item ? give::shop_price(bus, items->item_table + id * random_weapons::kRecordSize) : 0;
 }
 
+// The caption before the count in stock's "You have 3" window beside the quantity spinner: the line its
+// helper (Seal b1470, Age 081095B0) loads first, Seal 0xC90 and Age 0x123D "You have \x16", cut at the count's
+// code. The load sits a fixed distance before `anchor`; "" where its code differs.
+inline std::string you_have(gba::GbaBus& bus, bool age, std::uint32_t anchor) {
+    const auto at = anchor - (age ? 0x12a8 : 0x12f4); // ldr r0, =line, after a bl
+    const auto op = bus_read_u16(at);
+    if ((op & 0xff00) != 0x4800 || (bus_read_u16(at - 4) & 0xf800) != 0xf000) return {};
+    const auto line = bus_read_u32(((at + 4) & ~3u) + (op & 0xff) * 4);
+    std::string text;
+    if (line > 0xffff || !companion_party::party_text(bus).decode(line, &text, 40)) return {};
+    const auto end = text.find('\x16');
+    if (end == std::string::npos) return {};
+    text.resize(end);
+    while (!text.empty() && text.back() == ' ') text.pop_back();
+    return tracker_text::utf8(text);
+}
+
 // Sell (Seal b19cc / b1f4c, Age 08109A98 / 0810A108) and Repair (Seal b20e8 / b2328, Age 0810A2AC /
 // 0810A2D8): the unit price or cost, and the merchant's refusal in stock order.
 inline std::pair<int, int> bag_offer(gba::GbaBus& bus, const give::Item& item, bool selling, int coins) {
@@ -148,7 +173,7 @@ inline void build(gba::GbaBus& bus, bool age, std::uint32_t shop, const companio
     const int service = town ? wait.service : wait.page == Page::Services ? -1 : stock::mode(age, shop);
     panel.page = int(wait.page);
     panel.cursor = wait.cursor;
-    panel.header = {coins, service, town ? visit.town : stock::kind(age, shop), 0, -1, 0, 0, 0, 0, 0};
+    panel.header = {coins, service, town ? visit.town : stock::kind(age, shop), 0, -1, 0, 0, 0, 0, 0, -1};
     auto& header = panel.header;
     std::array<give::Bag, radial::kCasters> bags;
     for (unsigned i = 0; i < heroes; ++i) bags[i] = give::read_bag(bus, stock::roster(age, shop, i));
@@ -164,7 +189,8 @@ inline void build(gba::GbaBus& bus, bool age, std::uint32_t shop, const companio
                 for (unsigned h = 0; h < heroes; ++h)
                     if (fee(stock::roster(age, shop, h), i) >= 0) reason = Usable;
             } else if (town && i == 0 && wait.unit > coins) reason = TooFewCoins;
-            row(panel, i, 0, -1, -1, -1, 0, reason);
+            // The picker's own icon, an entry of the command-icon container (Art.icons).
+            row(panel, i, 0, -1, bus_read_u8(wait.icons + 0x84 + i), -1, 0, reason);
         }
         if (wait.page == Page::Services) break;
         header[Asked] = wait.question;
@@ -225,6 +251,27 @@ inline void build(gba::GbaBus& bus, bool age, std::uint32_t shop, const companio
         header[Most] = wait.count;
         header[Unit] = wait.unit;
         header[Total] = wait.cursor * wait.unit;
+        // The buyer's or seller's bag, as Bag's rows, beside stock's "You have" count.
+        for (unsigned i = 0; i < heroes; ++i) {
+            if (int(stock::roster(age, shop, i)) != context.hero) continue;
+            for (int slot = 0; slot < int(random_weapons::kItemSlots); ++slot) {
+                const auto& item = bags[i].slots[slot];
+                if (item.id()) row(panel, context.hero, item.word, slot, icon_of(bus, item.id()), -1, item.count(), Usable);
+            }
+        }
+        break;
+    case Page::Message:
+        if (town || !context.word) break;
+        // The choice it follows: its item, hero and price.
+        header[Item] = context.word;
+        header[Hero] = context.hero;
+        header[Count] = context.count;
+        header[Unit] = context.unit;
+        header[Total] = context.unit >= 0 ? context.unit * context.count : -1;
+        if (context.hero >= 0 && context.slot >= 0) {
+            const int live = bus_read_u16(radial::record(context.hero) + random_weapons::kItems + 2 * context.slot);
+            if ((live & random_weapons::kItemMask) == (context.word & random_weapons::kItemMask)) header[Item] = live;
+        }
         break;
     case Page::Heroes:
     case Page::Bag:
@@ -243,7 +290,28 @@ inline void build(gba::GbaBus& bus, bool age, std::uint32_t shop, const companio
     default:
         break;
     }
-    const bool town_page = town && (wait.page == Page::Services || wait.page == Page::Patients || wait.page == Page::Confirm);
+    if (header[Item]) header[ItemIcon] = icon_of(bus, unsigned(header[Item]) & random_weapons::kItemMask);
+    // The purchase's prompts and the messages after a choice keep the chosen hero's card, as frozen on Recipient.
+    if (!town && context.hero >= 0 &&
+        (wait.page == Page::Quantity || (wait.page == Page::Message && context.word) ||
+         (wait.page == Page::Confirm && (wait.question == stock::StillWant || wait.question == stock::EquipNow)))) {
+        panel.cards = context.card;
+        if (panel.cards.size() != kTownCard || panel.cards[Id] != context.hero) {
+            panel.cards.assign(kTownCard, -1);
+            panel.cards[Id] = context.hero;
+        }
+        // A message counts the hero's copies as the bag holds them now (a receipt: the purchase added them).
+        const unsigned at = stock::roster_index(age, shop, unsigned(context.hero));
+        if (wait.page == Page::Message && panel.cards[Carried] >= 0 && at < heroes) {
+            int held = 0;
+            for (const auto& item : bags[at].slots)
+                if (int(item.id()) == (context.word & int(random_weapons::kItemMask))) held += item.count();
+            panel.cards[Carried] = held;
+        }
+        return;
+    }
+    const bool town_page = town && (wait.page == Page::Services || wait.page == Page::Patients ||
+                                    wait.page == Page::Confirm || wait.page == Page::Message);
     for (unsigned i = 0; i < heroes; ++i) {
         const unsigned hero = stock::roster(age, shop, i);
         if (town_page && wait.question == companion_town::Donation && int(hero) != wait.hero) continue;
@@ -320,6 +388,7 @@ inline void label(gba::GbaBus& bus, const companion_shop::Wait& wait, CompanionT
         const int worn = visit.town ? 0 : panel.cards[i + Worn]; // an inn's or Sanctum's card holds PP there
         panel.names.push_back(worn > 0 ? companion_party::item_name(worn & random_weapons::kItemMask) : "");
     }
+    panel.names.push_back(visit.have); // "You have" before a count, once per panel
 }
 
 // What the next prompts concern, from the cursor as this hook leaves it (a request may have moved it).
@@ -329,13 +398,25 @@ inline void remember(bool age, std::uint32_t shop, const companion_shop::Wait& w
     if (wait.page == Page::Recipient && unsigned(cursor) < companion_shop::roster_count(age, shop)) {
         const int hero = int(companion_shop::roster(age, shop, cursor));
         context = {hero, panel.header[Item], 1, panel.header[Unit]};
+        context.follows = wait.gift; // the Game Ticket a purchase earned: stock keeps that purchase on top
+        for (std::size_t i = 0; i < panel.cards.size(); i += kTownCard)
+            if (panel.cards[i + Id] == hero) context.card.assign(panel.cards.begin() + i, panel.cards.begin() + i + kTownCard);
     }
+    // A sale quote is the choice the next messages follow: its piece, seller and price.
+    else if (wait.page == Page::Confirm && wait.question == companion_shop::Sale && panel.header[Hero] >= 0) {
+        context = {panel.header[Hero], panel.header[Item], panel.header[Count], panel.header[Unit]};
+        context.follows = companion_shop::mode(age, shop) != 1;
+    }
+    // A new choice starts: the messages after it name nothing yet.
+    else if (wait.page == Page::Services || wait.page == Page::Shelf || wait.page == Page::Heroes)
+        context = {};
     else if (wait.page == Page::Quantity) {
         context.count = cursor;
         context.unit = wait.unit;
     } else if (wait.page == Page::Bag) {
         for (std::size_t i = 0; i < panel.rows.size(); i += kTownRow)
-            if (panel.rows[i + Slot] == cursor) context = {wait.hero, panel.rows[i + Word], 1, panel.rows[i + Price]};
+            if (panel.rows[i + Slot] == cursor)
+                context = {wait.hero, panel.rows[i + Word], 1, panel.rows[i + Price], {}, cursor};
     }
 }
 
@@ -510,6 +591,9 @@ inline void frame(bool age, std::uint32_t anchor) {
         }
         visit = {shop, visit.id % 0x7fffffff + 1};
         visit.town = town;
+        if (!town) visit.have = you_have(bus, age, anchor);
+        // Java selects Town a frame or more later; after a reattach it may still show this visit on another tab.
+        if (!stale) android_show_town();
         stale = false;
     }
     if (visit.town && wait.page != visit.page && wait.page != Page::None) {
@@ -520,8 +604,22 @@ inline void frame(bool age, std::uint32_t anchor) {
                 visit.captions[pick] = companion_town::icon_line(wait.lr, wait.icons, pick);
     }
     visit.page = wait.page;
+    // The top screen keeps a choice's cut through the keeper's messages that follow it, and gets it back at such
+    // a message after an animation's unrecognised frames dropped it. A Quantity or a shop's Confirm that names
+    // a choice this visit did not see (attached or loaded there; a sale quote reads its own piece) keeps stock's
+    // windows, which name the item, the price and the buyer. So does a quote outside Sell, for the piece a
+    // purchase or repair just took off, the Game Ticket picker a purchase opened, and the keeper's replies:
+    // stock keeps that purchase's item, price and comparison beside them.
+    const bool missed = !visit.town && !visit.context.word &&
+        (wait.page == Page::Quantity || (wait.page == Page::Confirm && wait.question != companion_shop::Sale));
+    const bool follows = !visit.town && companion_shop::mode(age, shop) != 1 &&
+        ((wait.page == Page::Confirm && wait.question == companion_shop::Sale) ||
+         (wait.page == Page::Recipient && wait.gift) || (wait.page == Page::Message && visit.context.follows));
+    if (missed || follows) companion_town::choice = false;
+    else if (wait.page != Page::None && (wait.page != Page::Message || visit.context.word)) companion_town::choice = true;
     if (wait.page != Page::None) visit.unseen = 0;
     else if (++visit.unseen < kUnseen) return; // a frame between two waits keeps the last panel
+    else companion_town::choice = false;
 
     CompanionTownPanel panel;
     build(bus, age, shop, wait, panel);

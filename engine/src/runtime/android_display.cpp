@@ -279,7 +279,7 @@ namespace {
 // same SDL queue, even though Java calls into libmain and the game pumps
 // events in its own library. Other SDL_USEREVENT producers use code zero.
 // The codes are positions: PartyAction and TownChoice are no longer sent (the Town panel has its Town requests).
-enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, BattleRequest, MapRequest, SetDjinnShowAll, BrowseTreasure, TownChoice, SetPuzzleHints, ViewChanged, PartyRequest, TownRequest };
+enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, BattleRequest, MapRequest, SetDjinnShowAll, BrowseTreasure, TownChoice, SetPuzzleHints, ViewChanged, PartyRequest, TownRequest, ShowTown };
 
 void push_command(int command, jint value = 0) {
     SDL_Event event{};
@@ -313,10 +313,24 @@ Java_io_github_shmargus_gsrecomp_CompanionJournalView_browseTreasure(JNIEnv*, jc
     push_command(BrowseTreasure, visible ? 1 : 0);
 }
 
+// Queued like the attachment, so a detach clears it before the next view's first tab; read at capture.
+static std::atomic<bool> town_shown{false};
+bool android_companion_town_shown() { return town_shown.load(std::memory_order_relaxed); }
+void android_show_town() { town_shown.store(true, std::memory_order_relaxed); }
+
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_shmargus_gsrecomp_CompanionView_showTown(JNIEnv*, jclass, jboolean shown) {
+    push_command(ShowTown, shown ? 1 : 0);
+}
+
 static bool browsing_treasure = false;
 bool android_browsing_treasure() { return browsing_treasure; }
 
 bool android_read_map_event(const SDL_Event& event) {
+    if (event.type == SDL_USEREVENT && event.user.code == ShowTown) {
+        town_shown.store(event.user.data1 != nullptr, std::memory_order_relaxed);
+        return true;
+    }
     if (event.type != SDL_USEREVENT || event.user.code != BrowseTreasure) return false;
     browsing_treasure = event.user.data1 != nullptr;
     return true;
@@ -462,6 +476,7 @@ bool android_read_view_event(const SDL_Event& event) {
     if (attached && ++last == 0) last = 2;
     view.store(attached ? last : 0, std::memory_order_relaxed);
     if (!attached) {
+        town_shown.store(false, std::memory_order_relaxed);
         // A tap must not outlive the controls it was made on.
         android_drop_companion_input();
         battle_back = 0;

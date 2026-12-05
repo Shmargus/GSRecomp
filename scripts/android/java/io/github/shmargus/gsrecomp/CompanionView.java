@@ -109,6 +109,7 @@ final class CompanionView extends LinearLayout {
     void tab(Tab selected) {
         if (skin == null) return;
         shown = selected;
+        showTown(selected == Tab.Town);
         String[] labels = {inBattle ? skin.monsters : skin.map, skin.party, skin.journal, skin.settings, skin.town};
         for (Tab tab : Tab.values()) {
             TextView button = tabs[tab.ordinal()];
@@ -138,6 +139,8 @@ final class CompanionView extends LinearLayout {
     static final int SURFACE_BATTLE = 0, SURFACE_MAP = 1, SURFACE_PARTY = 2, SURFACE_TOWN = 3;
     static final int BATTLE_AIM = 1, BATTLE_ACCEPT = 2, BATTLE_TAP = 3, BATTLE_BACK = 4, BATTLE_CONTINUE = 5;
     static native void request(int surface, int opening, int action, int value);
+    // The top screen leaves the visit's choice to the Town tab only while it is shown (battle_clear_top.h).
+    private static native void showTown(boolean shown);
     static void requestBattle(int opening, int action, int value) { request(SURFACE_BATTLE, opening, action, value); }
     // The Map snapshot on screen, which Map and Journal requests name. Written on the UI thread.
     static int mapSnapshot;

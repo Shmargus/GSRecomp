@@ -14,6 +14,10 @@ void android_set_frame_rate(double hz);
 // The companion view on screen: zero without one, and a new number for each
 // attachment. A publisher that has not served this number sends a full snapshot.
 unsigned android_companion_view();
+// The companion shows its Town tab (CompanionView.tab); false once it detaches.
+bool android_companion_town_shown();
+// A visit opened: Java turns to the Town tab then (GameActivity.setTownPanel), its later tabs still count.
+void android_show_town();
 union SDL_Event;
 bool android_read_view_event(const SDL_Event& event);
 
@@ -71,14 +75,19 @@ bool android_set_battle_art(const CompanionBattleArt& portraits, const Companion
 // (Quantity, Confirm); largest count (Quantity); unit price (Recipient, Quantity, Confirm); total price
 // (Quantity: count x unit; Confirm: the quote, or the price asked, the inn's price or the donation's fee;
 // -1 unknown); question (Confirm: 0 other, 1 "Still want it?" after "can't equip", 2 "Equip it now?", 3 sale
-// quote, 4 repair quote, 5 the inn's "Would you like to stay?", 6 the Sanctum's donation "OK?").
+// quote, 4 repair quote, 5 the inn's "Would you like to stay?", 6 the Sanctum's donation "OK?"); item icon
+// (the item word's icon key, -1 none). A shop Message after a choice (a Recipient, Quantity or Bag pick or a
+// sale quote, until the next Services, Shelf or Heroes page) carries that choice's item, hero, count, unit
+// and total.
 // rows, kTownRow words each, labels one each: key (Services, Confirm: icon index; Shelf: stock slot;
-// Recipient, Heroes, Bag, Patients: hero ID), item word (Shelf: item ID; Recipient: the offered item ID; Heroes,
-// Bag: the bag word with 0x200 worn and 0x400 broken), bag slot (Heroes, Bag; else -1), icon key (the
-// item record's icon, -1 none), price (Shelf, Recipient: unit price; Sell: unit sale price; Repair:
-// repair cost; Patients: the service's fee, -1 not needed; else -1), item count (Heroes, Bag; else 0),
-// reason. Labels: the cartridge's caption, item or hero name; Confirm "Yes", "No". Heroes lists every bag
-// item of each listed hero; Bag only the open bag's items. A hero with an empty bag has no row (stock
+// Recipient, Heroes, Bag, Patients, Quantity: hero ID), item word (Shelf: item ID; Recipient: the offered item
+// ID; Heroes, Bag, Quantity: the bag word with 0x200 worn and 0x400 broken), bag slot (Heroes, Bag, Quantity;
+// else -1), icon key (the item record's icon; Services, Confirm: the picker's icon, an index of the
+// cartridge's command-icon container; -1 none), price (Shelf, Recipient: unit price; Sell: unit sale price;
+// Repair: repair cost; Patients: the service's fee, -1 not needed; else -1), item count (Heroes, Bag,
+// Quantity; else 0), reason. Labels: the cartridge's caption, item or hero name; Confirm "Yes", "No". Heroes
+// lists every bag item of each listed hero; Bag only the open bag's items; Quantity the buyer's or seller's
+// bag (shown, never taken). A hero with an empty bag has no row (stock
 // buzzes). Patients: one row per roster hero. Fees and eligibility come from the Sanctum's own routines.
 // reason (Accept and a pressing Tap only aim at an unusable row): 0 usable, 1 "Bag full", 2 not enough
 // coins, 3 "we don't buy those" (no sale price), 4 not damaged (nothing to repair), 5 not repairable
@@ -94,9 +103,14 @@ bool android_set_battle_art(const CompanionBattleArt& portraits, const Companion
 // 0 on Recipient: copies already carried; else -1); worn word (Recipient, category 1 or 2, can equip and
 // the piece it replaces is not cursed: that piece, 0 none; else -1); then ATK, DEF and AGL, each before and
 // after equipping the offer (stock's whole-hero totals; -1 without a comparison, as for "Cannot equip" or a
-// cursed piece worn). Recipient's cards follow its rows. On the inn's and Sanctum's Services, Patients
-// and Confirm pages instead (names: the hero's name, then ""): hero ID; HP; max HP; PP; max PP (the
-// record's); the fee of each of the four services (-1 not needed); -1. The donation lists only its patient.
+// cursed piece worn). Recipient's cards follow its rows. Quantity, a shop's Confirm for "Still want it?" and
+// "Equip it now?", and a shop Message after a choice list only the chosen hero's card, as it was when chosen
+// on Recipient (else bare: hero ID, then -1s; a Message's held count is the bag's now). After the cards'
+// names, one more: the cartridge's "You have" caption that stock shows before a count ("" unknown or at an
+// inn or Sanctum). On the inn's and Sanctum's Services, Patients, Confirm and Message
+// pages instead (names: the hero's name, then ""): hero ID; HP; max HP; PP; max PP (the
+// record's, live); the fee of each of the four services (-1 not needed); -1. The donation lists only its
+// patient. Other shop pages list every roster hero's bare card.
 // item: the header item word's name from the cartridge, "" for none; Patients and the donation: the
 // service's caption from the Sanctum's icons ("" when they were not seen this visit). descriptions, one per row: the
 // row item's description line from the cartridge, "" for none (Services, Confirm).
@@ -105,7 +119,7 @@ bool android_set_battle_art(const CompanionBattleArt& portraits, const Companion
 // (Heroes: aims the hero and, on A, opens the bag at that item and presses A there too; Patients: hero
 // cards, a first Tap aims and a second presses A); Back = B on
 // every page but Message and None; Continue = A on Message. Requests on another snapshot are dropped.
-enum { kTownHeader = 10, kTownRow = 7, kTownCard = 10 };
+enum { kTownHeader = 11, kTownRow = 7, kTownCard = 10 };
 struct CompanionTownPanel {
     int snapshot = 0, page = 0, cursor = -1;
     std::string title, item;

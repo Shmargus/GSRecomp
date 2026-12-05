@@ -6,10 +6,15 @@
 #include "android_display.h"
 #include "companion_battle_list.h"
 #include "party_window_fade.h"
+#include <atomic>
 
 namespace gsr::companion_town {
 // The Town panel's pages (android_display.h CompanionTownPanel).
 enum class Page { None, Services, Shelf, Recipient, Quantity, Heroes, Bag, Confirm, Message, Patients };
+// The Town panel's visit has shown a choice, held through the keeper's messages after it; false
+// without a visit or after an unrecognised wait (companion_town_panel.h). The top screen leaves
+// the windows below the keeper's message to the panel (battle_clear_top.h).
+inline std::atomic<bool> choice{false};
 // The inn's and the Sanctum's Yes/No questions, after the shop's (companion_shop::Question).
 enum Question { Inn = 5, Donation = 6 };
 
