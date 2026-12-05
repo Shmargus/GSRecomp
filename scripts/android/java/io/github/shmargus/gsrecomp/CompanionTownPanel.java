@@ -25,12 +25,12 @@ import java.util.function.IntSupplier;
 final class CompanionTownPanel extends LinearLayout {
     // One snapshot from companion_town_panel.h; the layout is CompanionTownPanel in android_display.h.
     static final class State {
-        static final int HEADER = 11, ROW = 7, CARD = 10;
+        static final int HEADER = 12, ROW = 7, CARD = 10;
         static final int NONE = 0, SERVICES = 1, SHELF = 2, RECIPIENT = 3, QUANTITY = 4, HEROES = 5, BAG = 6, CONFIRM = 7,
                 MESSAGE = 8, PATIENTS = 9;
         // Header words.
         static final int COINS = 0, SERVICE = 1, KIND = 2, ITEM = 3, HERO = 4, COUNT = 5, MOST = 6, UNIT = 7, TOTAL = 8,
-                ASKED = 9, ITEM_ICON = 10;
+                ASKED = 9, ITEM_ICON = 10, AIMED = 11;
         static final int REPAIR_SERVICE = 3; // the SERVICE word's Repair (0 Buy, 1 Sell, 2 Artifacts)
         static final int INN = 5, SANCTUM = 6; // the KIND word of an inn's or Sanctum's visit
         // Row words and reasons.
@@ -96,10 +96,8 @@ final class CompanionTownPanel extends LinearLayout {
     private CompanionBattlePanel.Art art;
     private State now = State.CLOSED;
     private int scale, small, touch, paneWidth, paneHeight;
-    // The row held under a finger (-1 none) and the card tapped once on this snapshot (-1 none).
-    private int held = -1, tapped = -1;
-    // The stock cursor has reached the tapped card: a later move away cancels its aim, as native's does.
-    private boolean tapReached;
+    // The row held under a finger (-1 none). The card a first tap aimed is native's (header AIMED).
+    private int held = -1;
     // A row press: the snapshot and host turn at finger-down.
     private int rowSeen, rowTurn;
     private TextView title, wallet, described, hint, back, count, total;
@@ -143,7 +141,7 @@ final class CompanionTownPanel extends LinearLayout {
         boolean rebuild = state.snapshot != now.snapshot || state.page != now.page;
         now = state;
         if (rebuild) {
-            held = tapped = -1;
+            held = -1;
             rowSeen = 0;
             cardStep = 0;
         }
@@ -343,14 +341,15 @@ final class CompanionTownPanel extends LinearLayout {
     private void refresh() {
         set(wallet, now.open() ? now.header(State.COINS) + " " + skin.coins : "", false);
         int marked = marked();
-        if (tapped >= 0 && marked == tapped) tapReached = true;
-        else if (tapped >= 0 && tapReached) tapped = -1;
+        int tapped = now.picks() ? now.header(State.AIMED) : -1;
+        // Framed only where a second tap presses A: native aims an unusable card but never presses it.
+        if (tapped >= now.rowCount() || (tapped >= 0 && now.row(tapped, State.REASON) != State.USABLE)) tapped = -1;
         for (int i = 0; i < rowViews.length; i++) {
             View row = rowViews[i];
             if (row == null) continue;
             boolean chosen = i == marked;
             if (row.getBackground() instanceof CompanionSkin.Cell)
-                ((CompanionSkin.Cell) row.getBackground()).mark(chosen, now.picks() && i == tapped, false);
+                ((CompanionSkin.Cell) row.getBackground()).mark(chosen, i == tapped, false);
             row.setSelected(chosen);
             View name = row.findViewWithTag("name");
             if (name instanceof TextView) set((TextView) name, now.page == State.RECIPIENT ?
@@ -438,11 +437,8 @@ final class CompanionTownPanel extends LinearLayout {
             held = -1;
             if (seen != 0 && seen == now.snapshot && v.isShown() && index < now.rowCount() &&
                     (touched ? CompanionTouch.sameHostTurn(rowTurn) : !CompanionTouch.hostOwnsInput())) {
-                if (up == CompanionView.BATTLE_TAP) {
-                    tapped = index;
-                    tapReached = false;
-                    request(seen, up, index);
-                } else request(seen, now.row(index, State.REASON) == State.USABLE ? up : CompanionView.BATTLE_AIM,
+                if (up == CompanionView.BATTLE_TAP) request(seen, up, index);
+                else request(seen, now.row(index, State.REASON) == State.USABLE ? up : CompanionView.BATTLE_AIM,
                         index); // an unusable row only moves the stock cursor
             }
             refresh();
@@ -1004,8 +1000,9 @@ final class CompanionTownPanel extends LinearLayout {
                     if (fee >= 0) append(lines, now.label(s) + " " + fee + "\u00a0" + skin.coins);
                 }
             } else {
-                append(lines, skin.hp + " " + hp + "/" + now.card(c, State.MAX_HP));
-                append(lines, skin.pp + " " + now.card(c, State.PP) + "/" + now.card(c, State.MAX_PP));
+                // No-break spaces as the fee line's: "HP 177/177" stays on one line (CompanionSkin draws a space).
+                append(lines, skin.hp + "\u00a0" + hp + "/" + now.card(c, State.MAX_HP));
+                append(lines, skin.pp + "\u00a0" + now.card(c, State.PP) + "/" + now.card(c, State.MAX_PP));
                 if (hp == 0) append(lines, skin.downed);
             }
         }

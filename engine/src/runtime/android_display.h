@@ -87,7 +87,9 @@ bool android_set_battle_art(const CompanionBattleArt& portraits, const Companion
 // (Quantity: count x unit; Confirm: the quote, or the price asked, the inn's price or the donation's fee;
 // -1 unknown); question (Confirm: 0 other, 1 "Still want it?" after "can't equip", 2 "Equip it now?", 3 sale
 // quote, 4 repair quote, 5 the inn's "Would you like to stay?", 6 the Sanctum's donation "OK?"); item icon
-// (the item word's icon key, -1 none). A shop Message after a choice (a Recipient, Quantity or Bag pick or a
+// (the item word's icon key, -1 none); aimed (Recipient, Patients: the hero row a first Tap aimed, which a
+// second Tap on it presses; it goes when the stock cursor leaves that hero or with a new snapshot; else -1;
+// never part of the snapshot id). A shop Message after a choice (a Recipient, Quantity or Bag pick or a
 // sale quote, until the next Services, Shelf or Heroes page) carries that choice's item, hero, count, unit
 // and total.
 // rows, kTownRow words each, labels one each: key (Services, Confirm: icon index; Shelf: stock slot;
@@ -132,7 +134,7 @@ bool android_set_battle_art(const CompanionBattleArt& portraits, const Companion
 // cards, a first Tap aims and a second presses A); Back = B on
 // every page but Message and None; Continue = A on Message (none on the repair's busy
 // Message, asked 4: the hammer runs on its own). Requests on another snapshot are dropped.
-enum { kTownHeader = 11, kTownRow = 7, kTownCard = 10 };
+enum { kTownHeader = 12, kTownRow = 7, kTownCard = 10 };
 struct CompanionTownPanel {
     int snapshot = 0, page = 0, cursor = -1;
     std::string title, item;

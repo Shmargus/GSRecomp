@@ -121,8 +121,13 @@ inline Wait read(bool age, std::uint32_t anchor, std::uint32_t shop) {
     auto loop = anchor - lr < 0x2000 ? companion_battle_list::loop_start(lr) : 0;
     // Age's Game Ticket picker redraws its portrait page with a wait inside the loop (`cmp r7,#2`), 0x58
     // bytes after its head (C0042).
+    // Age's recipient picker redraws a new page of four portraits the same way (`mov r2,r9; cmp r2,#2`),
+    // 0x70 bytes after its head (08108E30): unnamed, that hook would close the opening and its aim.
     const bool redraw = age && !loop && anchor - lr < 0x2000 && at(-13) == 0x2f02 && at(-3) == 0x2001;
+    const bool paged = age && !loop && anchor - lr < 0x2000 && at(-14) == 0x464a && at(-13) == 0x2a02 &&
+        at(-3) == 0x2001;
     if (redraw) loop = lr - 0x58;
+    if (paged) loop = lr - 0x70;
     if (!loop) return wait;
     const auto first = bus_read_u16(loop);
     const int service = mode(age, shop);
@@ -140,6 +145,7 @@ inline Wait read(bool age, std::uint32_t anchor, std::uint32_t shop) {
     const bool choosing = first == (age ? 0x4659 : 0x9801) &&
         bus_read_u16(loop + 2) == (age ? 0x2900 : 0x2800) && bus_read_u16(loop + 4) == 0xd006 &&
         bus_read_u16(loop + 0x14) == (age ? 0x4649 : 0x465b);
+    if (paged && !choosing) return wait;
     // Sell shares the hero picker, and Age also shares the inventory grid.
     const bool picker = first == (age ? 0x2f00 : 0x464b) &&
         bus_read_u16(loop + (age ? 4 : 2)) == (age ? 0x9c01 : 0x2b00) &&
@@ -160,10 +166,10 @@ inline Wait read(bool age, std::uint32_t anchor, std::uint32_t shop) {
         if (slot >= heroes && (age || (slot != heroes && slot != UINT32_MAX))) return wait;
         wait.page = Page::Recipient;
         wait.cursor = int(slot == UINT32_MAX ? heroes - 1 : slot % heroes);
-        if (gift) {
+        if (gift || age) {
             // Both of Age's waits are the one picker: the loop names it, so a cursor move keeps the opening.
-            wait.gift = true;
-            wait.redraw = redraw;
+            wait.gift = gift;
+            wait.redraw = redraw || paged;
             wait.lr = loop;
         }
         return wait;

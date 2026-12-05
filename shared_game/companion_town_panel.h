@@ -19,7 +19,7 @@ namespace give = companion_party::give;
 namespace opening = companion_battle_opening;
 using companion_shop::Page;
 
-enum Header { Coins, Service, Kind, Item, Hero, Count, Most, Unit, Total, Asked, ItemIcon };
+enum Header { Coins, Service, Kind, Item, Hero, Count, Most, Unit, Total, Asked, ItemIcon, Aimed };
 enum Row { Key, Word, Slot, Icon, Price, Held, Reason };
 enum Card { Id, Equip, Carried, Worn, Stats };
 enum TownCard { Hp = 1, MaxHp, Pp, MaxPp, Fees }; // an inn's or Sanctum's card
@@ -174,7 +174,7 @@ inline void build(gba::GbaBus& bus, bool age, std::uint32_t shop, const companio
     const int service = town ? wait.service : wait.page == Page::Services ? -1 : stock::mode(age, shop);
     panel.page = int(wait.page);
     panel.cursor = wait.cursor;
-    panel.header = {coins, service, town ? visit.town : stock::kind(age, shop), 0, -1, 0, 0, 0, 0, 0, -1};
+    panel.header = {coins, service, town ? visit.town : stock::kind(age, shop), 0, -1, 0, 0, 0, 0, 0, -1, -1};
     auto& header = panel.header;
     std::array<give::Bag, radial::kCasters> bags;
     for (unsigned i = 0; i < heroes; ++i) bags[i] = give::read_bag(bus, stock::roster(age, shop, i));
@@ -667,6 +667,11 @@ inline void frame(bool age, std::uint32_t anchor) {
             request.action == CompanionRequest::Tap)
             answer(age, shop, wait, panel, request);
         remember(age, shop, wait, panel, opening::current.cursor);
+        // The hero card a first tap aimed, after this hook's answer: outside the snapshot (an aim keeps the id),
+        // so Java's frame and "Tap again" follow the one aim that presses A.
+        if ((wait.page == Page::Recipient || wait.page == Page::Patients) && open.aimed >= 0 &&
+            std::size_t(open.aimed) * kTownRow < panel.rows.size() && panel.rows[open.aimed * kTownRow + Slot] < 0)
+            panel.header[Aimed] = open.aimed;
     }
     send(bus, wait, std::move(panel), view);
 }
