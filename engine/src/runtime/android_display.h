@@ -124,7 +124,7 @@ bool android_set_battle_art(const CompanionBattleArt& portraits, const Companion
 // record's, live); the fee of each of the four services (-1 not needed); -1. The donation lists only its
 // patient. Other shop pages list every roster hero's bare card.
 // item: the header item word's name from the cartridge, "" for none; Patients and the donation: the
-// service's caption from the Sanctum's icons ("" when they were not seen this visit). descriptions, one per row: the
+// service's caption from the Sanctum's icons (read from the cartridge, "" when not found). descriptions, one per row: the
 // row item's description line from the cartridge, "" for none (Services, Confirm).
 // Requests: CompanionRequest Surface Town, opening = snapshot. Aim value = row index (Quantity: the
 // count) moves the stock cursor; Accept = Aim then A; Tap = Aim, or A when that row is aimed already

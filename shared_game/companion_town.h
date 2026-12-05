@@ -43,18 +43,51 @@ inline std::uint32_t call_target(std::uint32_t pc) {
     return (pc + 4 + high * 4096 + (lo & 0x7ff) * 2) | 1u;
 }
 
-// The common field icon picker's input loop at `lr`: its icon block (R8), or zero for another wait.
+// Whether `lr` is the common field icon picker's input loop; icon_picker: its icon block (R8), or zero for another wait.
 // The four service icons, the inn's Yes/No and the shop's services and Yes/No all use it.
-inline std::uint32_t icon_picker(bool age, std::uint32_t lr) {
+inline bool icon_loop(bool age, std::uint32_t lr) {
     return bus_read_u16(lr) == (age ? 0x6872 : 0x683a) && bus_read_u16(lr + 2) == 0x2301 &&
-        bus_read_u16(lr - 6) == 0x2001 && (bus_read_u16(lr - 0x20) & 0xff00) == 0x4b00 ? g_cpu.R[8] : 0;
+        bus_read_u16(lr - 6) == 0x2001 && (bus_read_u16(lr - 0x20) & 0xff00) == 0x4b00;
+}
+inline std::uint32_t icon_picker(bool age, std::uint32_t lr) { return icon_loop(age, lr) ? g_cpu.R[8] : 0; }
+
+// The loop's literal word (its `ldr r3` before the wait): the first text line of the icons' captions.
+inline std::uint32_t icon_literal(std::uint32_t lr) {
+    return ((lr - 0x20 + 4) & ~3u) + (bus_read_u16(lr - 0x20) & 255) * 4;
 }
 
 // The text line of icon `pick`'s caption, as the loop draws it.
 inline unsigned icon_line(std::uint32_t lr, std::uint32_t icons, unsigned pick) {
-    const auto literal = ((lr - 0x20 + 4) & ~3u) + (bus_read_u16(lr - 0x20) & 255) * 4;
     const auto base = bus_read_u16(icons + 0x92);
-    return base ? base + pick : bus_read_u32(literal) + bus_read_u8(icons + 0x84 + pick);
+    return base ? base + pick : bus_read_u32(icon_literal(lr)) + bus_read_u8(icons + 0x84 + pick);
+}
+
+// The text line of the Sanctum's service icon `aid` caption, from the ROM, so a visit that opens past the
+// services (an attach or a state load at a donation) names its service too; 0 when not found. The Sanctum
+// routine (`anchor`) calls the common picker for its four icons (0x19 + aid) where `neg r1, r1` follows the
+// call by 6 bytes (read()), through a veneer (`ldr r4, [pc]; bx r4`). The picker's first calls run the
+// input loop (Seal 080284DC, Age 0804D0DC), which draws the captions from its literal: the Sanctum leaves
+// the icon block's base 0 (checked on the Thor, both titles).
+inline unsigned service_line(bool age, std::uint32_t anchor, unsigned aid) {
+    static bool cached_age = false;
+    static std::uint32_t cached = 0;
+    static unsigned first = 0;
+    if (cached != anchor || cached_age != age) {
+        cached = anchor;
+        cached_age = age;
+        first = 0;
+        for (auto c = anchor + 4; !first && c < anchor + 0x400; c += 2) {
+            auto picker = bus_read_u16(c + 6) == 0x4249 ? call_target(c - 4) & ~1u : 0;
+            if (picker && bus_read_u16(picker) == 0x4c00 && bus_read_u16(picker + 2) == 0x4720)
+                picker = bus_read_u32(picker + 4) & ~1u;
+            for (auto at = picker; picker && !first && at < picker + 0x40; at += 2) {
+                const auto input = call_target(at) & ~1u;
+                for (auto x = input + 0x20; input && !first && x < input + 0x400; x += 2)
+                    if (icon_loop(age, x)) first = bus_read_u32(icon_literal(x)) + 0x19;
+            }
+        }
+    }
+    return first && aid < 4 ? first + aid : 0;
 }
 
 // The portrait callbacks follow the cursor word. Repaint its caption with

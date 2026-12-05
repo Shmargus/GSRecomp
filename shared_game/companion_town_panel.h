@@ -50,7 +50,8 @@ struct Visit {
     Carry carry;
     Page page = Page::None;        // the last hook's page: fees are reread when it changes
     companion_town::Fees fees{};   // an inn's or Sanctum's, per hero ID and aid (-1 needs none)
-    std::array<unsigned, 4> captions{}; // the Sanctum's service captions, once its icons were seen
+    bool age = false;
+    std::uint32_t anchor = 0; // the Sanctum routine, which names its services (companion_town::service_line)
     std::string have; // the cartridge's "You have" caption of stock's quantity window, "" unknown
 };
 inline Visit visit;
@@ -373,8 +374,9 @@ inline void label(gba::GbaBus& bus, const companion_shop::Wait& wait, CompanionT
     const unsigned item = unsigned(panel.header[Item]) & random_weapons::kItemMask;
     if (item) panel.item = companion_party::item_name(item);
     // Patients and a Donation name the Sanctum's service by its icon caption.
-    if (visit.town && unsigned(wait.service) < visit.captions.size() && visit.captions[wait.service])
-        panel.item = companion_party::command_name(bus, visit.captions[wait.service]);
+    if (const auto line = visit.town && wait.service >= 0
+            ? companion_town::service_line(visit.age, visit.anchor, unsigned(wait.service)) : 0)
+        panel.item = companion_party::command_name(bus, line);
     for (std::size_t i = 0; i < panel.rows.size(); i += kTownRow) {
         const int* row = &panel.rows[i];
         const unsigned id = unsigned(row[Word]) & random_weapons::kItemMask;
@@ -606,17 +608,16 @@ inline void frame(bool age, std::uint32_t anchor) {
         }
         visit = {shop, visit.id % 0x7fffffff + 1};
         visit.town = town;
+        visit.age = age;
+        visit.anchor = anchor;
         if (!town) visit.have = you_have(bus, age, anchor);
         // Java selects Town a frame or more later; after a reattach it may still show this visit on another tab.
         if (!stale) android_show_town();
         stale = false;
     }
     if (visit.town && wait.page != visit.page && wait.page != Page::None) {
-        // A treatment or a rest always passes a message first: eligibility, fees and captions are read again.
+        // A treatment or a rest always passes a message first: eligibility and fees are read again.
         visit.fees = companion_town::fees(age, anchor);
-        if (wait.page == Page::Services)
-            for (unsigned pick = 0; pick < visit.captions.size(); ++pick)
-                visit.captions[pick] = companion_town::icon_line(wait.lr, wait.icons, pick);
     }
     visit.page = wait.page;
     // The top screen keeps a choice's cut through the keeper's messages that follow it, and gets it back at such
