@@ -5,8 +5,10 @@ import android.graphics.Bitmap;
 import android.text.StaticLayout;
 import android.util.Log;
 import android.util.SparseArray;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -88,25 +90,34 @@ final class CompanionJournalPanel extends LinearLayout {
 
     private static final String TAG = "GSRJournal";
     // The smallest pane the panel is drawn for, in the game's pixels, as in the battle, Party and Town panels.
-    private static final int GRID_WIDTH = 248, GRID_HEIGHT = 200, PICTURE = 32;
+    private static final int GRID_WIDTH = 248, GRID_HEIGHT = 200;
     private final CompanionSkin skin;
     private final Consumer<CompanionView.Tab> selectTab;
     private final Consumer<Page> selectPage;
     private final IntConsumer selectSlot;
     private CompanionBattlePanel.Art art; // the font's orb colours
-    private SparseArray<Bitmap> bright, dim; // the Djinn pictures by element, as stock draws found and unfound
+    private SparseArray<Bitmap> given; // the element pictures as setJournalArt sent them
+    // The Djinn pictures by element, as stock draws found and unfound, cut to their opaque pixels.
+    private SparseArray<Bitmap> bright, dim;
     private State now = State.EMPTY;
     private Page page = Page.Djinn;
     private int slot; // the chosen Djinni, element-major (GameActivity keeps it)
     private int scale, small, touch, bar, paneWidth, paneHeight;
     // The body's text and cell scale: the panel's, less one per step while the page would scroll (not below 3).
     private int step, ladderRoom;
+    // The caption's fit (logged when it changes) and the scale the strip's line counts were measured at.
+    private int captionFit = -1, stripAt;
+    private int tabSide; // the element tabs' side padding, which Show all aside shares
     // The Djinni or Treasure row held under a finger (-1 none), and a row press's Map snapshot and host turn.
     private int held = -1, heldRow = -1, rowSeen, rowTurn;
     private int pressed = -1; // the Djinni a finger went down on (-1 none), marked or not
     private TextView djinnButton, treasureButton, townButton, mapButton, name, where, areaText, progressText;
+    private TextView show; // the Djinn page's Show all, in the caption after the switch or aside
     private boolean townOpen, inBattle; // as Party's caption: Town while a visit is open, Monsters in battle
-    private LinearLayout caption, head, tabRow, list, strip; // tabRow: the element tabs when the head has no room
+    // aside: Show all at the tab line's right (no caption fit had room).
+    private boolean aside;
+    // head: the Treasure page's area and Chests only; tabRow: the Djinn page's element tabs.
+    private LinearLayout caption, head, tabRow, list, strip;
     private CompanionScrollView scroll;
     private View[] cells = {}, rowViews = {};
     // The strip's line counts for each element page: the longest name and place at the strip's width.
@@ -129,13 +140,16 @@ final class CompanionJournalPanel extends LinearLayout {
         if (scale != 0) render();
     }
 
-    // The four element pictures (setJournalArt), and their dimmed copies for an unfound Djinni under Show all.
+    // The four element pictures (setJournalArt), and their dimmed copies for an unfound Djinni under Show all,
+    // each cut to its opaque pixels so the row's icon is the Djinni, not stock's 32-pixel square.
     void pictures(SparseArray<Bitmap> pictures) {
-        if (pictures == null || pictures == bright) return;
-        bright = pictures;
+        if (pictures == null || pictures == given) return;
+        given = pictures;
+        bright = new SparseArray<>();
         dim = new SparseArray<>();
         for (int i = 0; i < pictures.size(); i++) {
-            Bitmap from = pictures.valueAt(i);
+            Bitmap from = trim(pictures.valueAt(i));
+            bright.put(pictures.keyAt(i), from);
             int[] p = new int[from.getWidth() * from.getHeight()];
             from.getPixels(p, 0, from.getWidth(), 0, 0, from.getWidth(), from.getHeight());
             for (int k = 0; k < p.length; k++) {
@@ -146,6 +160,21 @@ final class CompanionJournalPanel extends LinearLayout {
             dim.put(pictures.keyAt(i), Bitmap.createBitmap(p, from.getWidth(), from.getHeight(), Bitmap.Config.ARGB_8888));
         }
         if (scale != 0) renderBody();
+    }
+
+    private static Bitmap trim(Bitmap from) {
+        int w = from.getWidth(), h = from.getHeight(), left = w, top = h, right = -1, bottom = -1;
+        int[] p = new int[w * h];
+        from.getPixels(p, 0, w, 0, 0, w, h);
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                if ((p[y * w + x] >>> 24) == 0) continue;
+                left = Math.min(left, x);
+                right = Math.max(right, x);
+                top = Math.min(top, y);
+                bottom = Math.max(bottom, y);
+            }
+        return right < 0 ? from : Bitmap.createBitmap(from, left, top, right - left + 1, bottom - top + 1);
     }
 
     // A snapshot that changes what a page shows rebuilds it; otherwise only the marks move.
@@ -237,46 +266,94 @@ final class CompanionJournalPanel extends LinearLayout {
         fitCaption(width);
         super.onMeasure(widthSpec, heightSpec);
         // Town's ladder: while the page would scroll, the body's text and cells step down a scale; what fits no
-        // step scrolls. A pass with more room than the steps were taken in starts the ladder again.
-        if (step > 0 && scroll.getMeasuredHeight() > ladderRoom) {
+        // step scrolls. A pass with more room than the steps were taken in starts the ladder again; the room
+        // counts the strip, which shrinks with the body's scale, so a step's own gain is not taken for more room.
+        if (step > 0 && room() > ladderRoom) {
             step = 0;
             renderBody();
             super.onMeasure(widthSpec, heightSpec);
         }
-        while (list.getMeasuredHeight() > scroll.getMeasuredHeight() &&
-                (body() > Math.min(scale, 3) || page == Page.Djinn && !bare())) {
+        while (list.getMeasuredHeight() > scroll.getMeasuredHeight() && body() > Math.min(scale, 3)) {
             Log.d(TAG, "fit " + page + " step " + step + ": body " + list.getMeasuredHeight() + " > room " +
-                    scroll.getMeasuredHeight() + " at scale " + body() + " art " + art() + (bare() ? " bare" : ""));
-            ladderRoom = scroll.getMeasuredHeight();
+                    scroll.getMeasuredHeight() + " at scale " + body());
+            ladderRoom = room();
             step++;
             renderBody();
             super.onMeasure(widthSpec, heightSpec);
         }
     }
 
-    // Six buttons while a visit is open can be wider than the pane: their side padding steps down (6, 3, 1 per
-    // text pixel) until the row fits; the text and the touch height stay.
+    private int room() {
+        return scroll.getMeasuredHeight() + (strip.getVisibility() == VISIBLE ? strip.getMeasuredHeight() : 0);
+    }
+
+    // Six buttons while a visit is open, with the Djinn page's Show all, can be wider than the pane: their side
+    // padding steps down (6, 4, 3 per text pixel; less lets text touch the frame) until the row fits; then Show
+    // all takes the tab line's right and the steps run for the rest, with 1 last so a narrow pane keeps
+    // Settings on it. The text and the touch height stay. Views move only when the fit changes.
     private void fitCaption(int width) {
-        int[] sides = {6 * small, 3 * small, small};
-        for (int side : sides) {
-            for (int i = 0; i < caption.getChildCount(); i++) {
-                View child = caption.getChildAt(i);
-                if (child instanceof TextView && child.getPaddingLeft() != side)
-                    child.setPadding(side, child.getPaddingTop(), side, child.getPaddingBottom());
+        int[] sides = {6 * small, 4 * small, 3 * small, small};
+        for (int pass = show == null ? 1 : 0; pass < 2; pass++) {
+            boolean beside = pass == 0; // Show all in the caption
+            for (int i = 0; i < sides.length - (beside ? 1 : 0); i++) {
+                pad(sides[i], beside);
+                int need = captionWidth(beside);
+                if (need > width && (pass == 0 || i < sides.length - 1)) continue;
+                if (show != null && aside == beside) place(!beside);
+                else if (show != null && !beside) pad(show, tabSide); // the beside pass measured it with its own
+                int fit = (townOpen ? 1000 : 0) + page.ordinal() * 100 + pass * 10 + i;
+                if (fit != captionFit) {
+                    captionFit = fit;
+                    Log.d(TAG, "caption " + page + (townOpen ? " with Town" : "") + ": " + (show == null ? "" :
+                            aside ? "Show all aside, " : "Show all beside, ") + "side " + sides[i] / small +
+                            ", width " + need + " of " + width);
+                }
+                return;
             }
-            caption.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
-                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
-            if (caption.getMeasuredWidth() <= width) return;
         }
     }
 
+    private void pad(int side, boolean beside) {
+        for (int i = 0; i < caption.getChildCount(); i++) {
+            View child = caption.getChildAt(i);
+            if (child instanceof TextView && child != show) pad(child, side);
+        }
+        if (show != null && beside) pad(show, side); // aside: djinnTabs pads it as the tabs
+    }
+
+    private static void pad(View view, int side) {
+        if (view.getPaddingLeft() != side) view.setPadding(side, view.getPaddingTop(), side, view.getPaddingBottom());
+    }
+
+    private int captionWidth(boolean beside) {
+        int sum = caption.getPaddingLeft() + caption.getPaddingRight();
+        for (int i = 0; i < caption.getChildCount(); i++) {
+            View child = caption.getChildAt(i);
+            if (child != show && child.getVisibility() != GONE) sum += natural(child);
+        }
+        return beside && show != null ? sum + natural(show) : sum;
+    }
+
+    // The Djinn switch's label on its own page: the word and the page's found/total.
+    private String djinnLabel() {
+        int found = 0;
+        for (int e = 0; e < now.elementCount(); e++) found += now.found(e);
+        return skin.djinn + " " + found + "/" + now.slots();
+    }
+
+    // Show all after the page switch, or (aside) at the tab line's right; the tabs refit.
+    private void place(boolean away) {
+        aside = away;
+        detach(show);
+        if (!aside && show != null) caption.addView(show, 2, new LayoutParams(-2, touch));
+        djinnTabs();
+    }
+
+    private static void detach(View view) {
+        if (view != null && view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view);
+    }
+
     private int body() { return Math.max(Math.min(scale, 3), scale - step); }
-
-    // The Djinn pictures take one step past the text's floor (to 2), names staying at 3; then the cells drop
-    // their names (bare: the strip still names the chosen one) before the page scrolls.
-    private int art() { return Math.max(Math.min(scale, 2), scale - step); }
-
-    private boolean bare() { return page == Page.Djinn && scale - step < Math.min(scale, 2); }
 
     private void build() {
         removeAllViews();
@@ -328,7 +405,8 @@ final class CompanionJournalPanel extends LinearLayout {
         // The strip below the Djinn, never above them (C0020): the held or chosen Djinni's name and where it is
         // found. Its height is the element page's longest entry, so a press never moves anything.
         strip = column();
-        strip.setPadding(6 * scale, 2 * scale, 6 * scale, 2 * scale); // Town's heading inset: no text at the edge
+        // Town's heading inset: no text at the edge (vertical was 2 * scale: the body's scale-5 rows need it)
+        strip.setPadding(6 * scale, scale, 6 * scale, scale);
         addView(strip, -1, -2);
         name = text(false, small);
         strip.addView(name, -1, 9 * small);
@@ -347,13 +425,16 @@ final class CompanionJournalPanel extends LinearLayout {
     // The head line and body of the page shown.
     private void render() {
         boolean djinn = page == Page.Djinn;
-        say(djinnButton, skin.djinn, djinn);
+        say(djinnButton, djinn ? djinnLabel() : skin.djinn, djinn);
         say(treasureButton, skin.treasure, !djinn);
         mark(djinnButton, djinn);
         mark(treasureButton, !djinn);
         head.removeAllViews();
         tabRow.removeAllViews();
-        tabRow.setVisibility(GONE);
+        detach(show);
+        show = null;
+        head.setVisibility(djinn ? GONE : VISIBLE);
+        tabRow.setVisibility(djinn ? VISIBLE : GONE);
         if (djinn) djinnHead();
         else treasureHead();
         strip.setVisibility(djinn ? VISIBLE : GONE);
@@ -390,40 +471,50 @@ final class CompanionJournalPanel extends LinearLayout {
         return button;
     }
 
-    // Four element tabs: the font's orb, the element's name and found/total, the chosen one gold; then the page's
-    // total and Show all. The tabs share the head line when all of it fits the pane: side by side, else name over
-    // count, else with the total over two lines too, else each tab at its own width plus a share of the rest;
-    // else they take their own line below it, name over count when side by side is still too wide.
+    // Show all joins the caption after the switch (fitCaption may move it aside); the element tabs take their
+    // own line.
     private void djinnHead() {
-        int found = 0;
-        for (int e = 0; e < now.elementCount(); e++) found += now.found(e);
-        String count = found + "/" + now.slots();
-        TextView total = null, show = now.snapshot != 0 ? toggle(skin.showAll, now.showAll(), State.SHOW_ALL) : null;
-        int room = paneWidth - head.getPaddingLeft() - head.getPaddingRight() - (show == null ? 0 : natural(show));
-        View[] row = null;
-        boolean shared = false, own = false; // own: each tab at its measured width, not the widest one's
-        for (int fit = 0; fit < 4 && !shared; fit++) {
-            row = elementTabs(fit > 0);
-            total = total(skin.djinn + (fit >= 2 ? "\n" : " ") + count); // new: a measured view has no LayoutParams
-            own = fit == 3;
-            shared = tabsWidth(row, own) + natural(total) <= room;
-        }
-        if (!shared) {
-            total = total(skin.djinn + " " + count);
-            row = elementTabs(false);
-            if (tabsWidth(row, false) > paneWidth - tabRow.getPaddingLeft() - tabRow.getPaddingRight()) row = elementTabs(true);
-        }
-        for (View tab : row) {
-            LayoutParams weight = new LayoutParams(shared && own ? -2 : 0, -1, 1);
-            weight.rightMargin = scale;
-            (shared ? head : tabRow).addView(tab, weight);
-        }
-        tabRow.setVisibility(shared ? GONE : VISIBLE);
-        head.addView(total, shared ? new LayoutParams(-2, -2) : new LayoutParams(0, -2, 1));
-        if (show != null) head.addView(show, new LayoutParams(-2, -1));
+        show = now.snapshot != 0 ? toggle(skin.showAll, now.showAll(), State.SHOW_ALL) : null;
+        place(aside);
     }
 
-    private View[] elementTabs(boolean stacked) {
+    // Four element tabs on one touch-high line: the font's orb, the element's name and found count (the switch
+    // carries the page's found/total), the chosen one gold. Their side padding steps down (6, 4, 3 per text
+    // pixel) until the line fits, each tab the widest one's width, else its own plus a share of the rest; a
+    // narrower pane stacks name over count (side 1 last, so no name is cut). Show all aside takes the tabs'
+    // padding.
+    private void djinnTabs() {
+        tabRow.removeAllViews();
+        if (page != Page.Djinn) return;
+        boolean away = aside && show != null;
+        View[] row = null;
+        boolean own = false;
+        String fit = "";
+        search:
+        for (boolean stacked : new boolean[] {false, true})
+            for (int side : stacked ? new int[] {6, 4, 3, 1} : new int[] {6, 4, 3})
+                for (boolean each : new boolean[] {false, true}) {
+                    row = elementTabs(stacked, side * small);
+                    own = each;
+                    if (away) pad(show, side * small);
+                    int room = paneWidth - tabRow.getPaddingLeft() - tabRow.getPaddingRight() -
+                            (away ? natural(show) : 0);
+                    int need = tabsWidth(row, each);
+                    fit = (stacked ? "stacked" : "one line") + ", side " + side + (each ? ", own widths" : "") +
+                            ", width " + need + " of " + room;
+                    tabSide = side * small;
+                    if (need <= room) break search;
+                }
+        Log.d(TAG, "tabs: " + fit + (away ? ", Show all aside" : ""));
+        for (View tab : row) {
+            LayoutParams weight = new LayoutParams(own ? -2 : 0, -1, 1);
+            weight.rightMargin = scale;
+            tabRow.addView(tab, weight);
+        }
+        if (away) tabRow.addView(show, new LayoutParams(-2, -1));
+    }
+
+    private View[] elementTabs(boolean stacked, int side) {
         int chosen = now.perElement > 0 ? slot / now.perElement : 0;
         View[] made = new View[now.elementCount()];
         for (int e = 0; e < made.length; e++) {
@@ -431,7 +522,7 @@ final class CompanionJournalPanel extends LinearLayout {
             LinearLayout button = line();
             button.setGravity(Gravity.CENTER);
             button.setBackground(skin.new Cell(8 * small, true));
-            button.setPadding(6 * small, small, 6 * small, small); // was 3: clear of the frame, as the kit's controls
+            button.setPadding(side, small, side, small); // 6 per text pixel, then 4, 3: clear of the frame
             ((CompanionSkin.Cell) button.getBackground()).mark(e == chosen, false, false);
             button.setSelected(e == chosen);
             ImageView orb = picture();
@@ -439,7 +530,7 @@ final class CompanionJournalPanel extends LinearLayout {
             LayoutParams size = centred(8, small);
             size.rightMargin = 2 * small;
             button.addView(orb, size);
-            String count = now.found(e) + "/" + now.perElement;
+            String count = String.valueOf(now.found(e));
             if (stacked) {
                 LinearLayout words = column();
                 TextView label = text(false, small);
@@ -454,20 +545,13 @@ final class CompanionJournalPanel extends LinearLayout {
                 say(label, now.element(e) + " " + count, e == chosen);
                 button.addView(label, -2, -2);
             }
-            button.setContentDescription(now.element(e) + " " + count);
+            button.setContentDescription(now.element(e) + " " + count + "/" + now.perElement);
             CompanionTouch.hostPress(button, this::free, null, seen -> {
                 if (now.perElement > 0 && slot / now.perElement != element) selectSlot.accept(element * now.perElement);
             }, null);
             made[e] = button;
         }
         return made;
-    }
-
-    private TextView total(String value) {
-        TextView total = text(false, small);
-        total.setPadding(4 * scale, 0, 4 * scale, 0); // with the head's, Town's heading inset
-        say(total, value, false);
-        return total;
     }
 
     // The tabs' width on a line: shared equally, the widest one times their count; or each its own.
@@ -496,7 +580,7 @@ final class CompanionJournalPanel extends LinearLayout {
         area.setAccessibilityHeading(true);
         say(area, now.area, true);
         names.addView(area, -1, -2);
-        TextView progress = progressText = text(false, small);
+        TextView progress = progressText = text(false, body());
         say(progress, now.progress, false);
         names.addView(progress, -1, -2);
         head.addView(names, new LayoutParams(0, -2, 1));
@@ -508,64 +592,47 @@ final class CompanionJournalPanel extends LinearLayout {
         return skin.glyph(1 + element, art == null ? null : art.orbColours);
     }
 
-    // The chosen element's Djinn as cells, as many across as fit: found ones bright with their name in yellow,
-    // unfound ones dimmed under Show all, else the font's "?". Every cell is at least the bar's touch size and
-    // tall enough for a name under the picture; the names step their text down (not below 3) to fit its width
-    // before the cells widen, so Show all does not move the grid.
+    // The chosen element's Djinn as Party's rows: the picture (cut to the Djinni), then the name, found ones in
+    // yellow, unfound ones dimmed under Show all, else the font's "?". As many across as the title's widest name
+    // allows (every label counts, named or not, so Show all and the element move no column; C0049), up to four,
+    // equal widths, left-filled.
     private void djinnBody() {
         if (now.perElement == 0) return;
-        boolean bare = bare();
-        int at = body(), pic = bare ? at : art();
-        int side = Math.max(CompanionSkin.dp(getContext(), 48), CompanionBattlePanel.BAR * at);
-        int first = slot - slot % now.perElement, longest = 0;
-        // One name size and cell width per title: every label counts, named or not, so Show all moves nothing.
-        if (!bare) for (int i = 0; i < now.slots(); i++) longest = Math.max(longest, width(now.label(i)));
-        int frame = 3 * at, words = at; // the name clears the cell's frame
-        while (words > Math.min(at, 3) && longest * words > side - 2 * frame) words--;
-        // The height holds a name at the step's own size, so a smaller name (Show all) never moves the rows.
-        int wide = Math.max(side, longest * words + 2 * frame);
-        int tall = bare ? side : Math.max(side, PICTURE * pic + 18 * at);
-        int across = Math.max(1, (paneWidth - 8 * scale) / wide);
+        int at = body(), first = slot - slot % now.perElement, longest = 0, box = icon(-1, at)[0];
+        for (int i = 0; i < now.slots(); i++) longest = Math.max(longest, width(now.label(i)));
+        if (bright != null) for (int i = 0; i < bright.size(); i++) box = Math.max(box, icon(bright.keyAt(i), at)[0]);
+        // The row's padding, the icon, the name's padding (width() counts a gap after the last word).
+        int wide = 12 * at + box + 4 * at + longest * at;
+        int across = Math.max(1, Math.min(4, (paneWidth - list.getPaddingLeft() - list.getPaddingRight()) / wide));
         cells = new View[now.perElement];
-        LinearLayout row = null;
         for (int i = 0; i < now.perElement; i++) {
-            if (i % across == 0) {
-                row = line();
-                row.setGravity(Gravity.CENTER_HORIZONTAL);
-                list.addView(row, -1, -2);
-            }
-            int s = first + i, word = now.word(s);
-            LinearLayout cell = column();
-            cell.setGravity(Gravity.CENTER);
-            cell.setBackground(skin.new Cell(8 * at, true));
+            int s = first + i, word = now.word(s), element = word & State.ELEMENT;
             boolean found = (word & State.FOUND) != 0, named = (word & State.NAMED) != 0;
-            Bitmap face = !named ? null : (found ? bright : dim) == null ? null : (found ? bright : dim).get(word & State.ELEMENT);
-            if (!named) {
-                TextView mark = text(false, at);
-                mark.setGravity(Gravity.CENTER);
-                say(mark, "?", false);
-                cell.addView(mark, -2, -2);
-                cell.setAlpha(.5f);
-            } else if (face != null) {
-                ImageView picture = picture();
-                draw(picture, face);
-                cell.addView(picture, centred(PICTURE, pic));
-            } else {
-                ImageView picture = picture(); // no art yet: the element's orb
-                draw(picture, orb(word & State.ELEMENT));
-                cell.addView(picture, centred(8, 2 * pic));
-                if (!found) cell.setAlpha(.5f);
-            }
-            if (named && !bare) {
-                TextView label = text(false, words);
-                label.setGravity(Gravity.CENTER_HORIZONTAL);
-                label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); // the cell names it
+            LinearLayout cell = line();
+            cell.setGravity(Gravity.CENTER_VERTICAL);
+            cell.setMinimumHeight(CompanionSkin.dp(getContext(), 48));
+            cell.setPadding(6 * at, 3 * at, 6 * at, 3 * at);
+            cell.setBackground(skin.new Cell(8 * at, true));
+            ImageView picture = picture();
+            Bitmap face = (found ? bright : dim) == null ? null : (found ? bright : dim).get(element);
+            if (named) draw(picture, face != null ? face : orb(element)); // no art yet: the element's orb
+            if (named && face == null && !found) picture.setAlpha(.5f);
+            // An unnamed slot's box is the page's widest, so its "?" does not tell a shuffled reward's element.
+            int[] size = named ? icon(face != null ? element : -1, at) : new int[] {box, icon(-1, at)[1]};
+            LayoutParams iconSize = new LayoutParams(size[0], size[1]);
+            iconSize.gravity = Gravity.CENTER_VERTICAL;
+            cell.addView(picture, iconSize);
+            TextView label = text(false, at);
+            label.setPadding(4 * at, 0, 4 * at, 0);
+            label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); // the cell names it
+            if (named) {
                 skin.text(label, now.label(s), found ? CompanionSkin.YELLOW : CompanionSkin.WHITE);
-                if (!found && face != null) label.setAlpha(.5f); // as its dimmed picture
-                LayoutParams under = new LayoutParams(-1, -2);
-                under.topMargin = at;
-                cell.addView(label, under);
+                if (!found) label.setAlpha(.5f); // as its dimmed picture
+            } else {
+                say(label, "?", false);
+                cell.setAlpha(.5f);
             }
+            cell.addView(label, new LayoutParams(0, -2, 1));
             cell.setContentDescription((i + 1) + ". " + CompanionSkin.shown(now.name(s)) + ", " + now.location(s));
             scroll.onTap(cell, () -> {
                 pressed = s;
@@ -584,21 +651,32 @@ final class CompanionJournalPanel extends LinearLayout {
                 refresh();
             });
             cells[i] = cell;
-            row.addView(cell, new LayoutParams(wide, tall));
         }
-        fitStrip();
+        CompanionKit.fill(list, cells, across, false, 0);
+        fitStrip(at);
     }
 
-    // The strip's height for this element page: its longest name and place at the strip's width (C0039).
-    private void fitStrip() {
+    // An element picture's icon size at `at`: the largest whole multiple that fits the kit's small icon, as
+    // Party's rows; without the picture (-1 or no art yet) the orb's.
+    private int[] icon(int element, int at) {
+        Bitmap face = element < 0 || bright == null ? null : bright.get(element);
+        int w = face == null ? 8 : face.getWidth(), h = face == null ? 8 : face.getHeight();
+        int times = Math.max(1, CompanionBattlePanel.Art.SMALL_ICON * at / Math.max(w, h));
+        return new int[] {w * times, h * times};
+    }
+
+    // The strip's height for this element page: its longest name and place at the strip's width and the body's
+    // text scale (C0039).
+    private void fitStrip(int at) {
         int e = slot / now.perElement;
-        if (nameLines.length != now.elementCount()) {
+        if (nameLines.length != now.elementCount() || stripAt != at) {
+            stripAt = at;
             nameLines = new int[now.elementCount()];
             placeLines = new int[now.elementCount()];
         }
         if (nameLines[e] == 0) {
             int width = Math.max(1, paneWidth - strip.getPaddingLeft() - strip.getPaddingRight());
-            TextView probe = text(false, small);
+            TextView probe = text(false, at);
             for (int i = 0; i < now.perElement; i++) {
                 int s = e * now.perElement + i;
                 skin.row(probe, now.name(s), false);
@@ -607,8 +685,13 @@ final class CompanionJournalPanel extends LinearLayout {
                 placeLines[e] = Math.max(placeLines[e], lines(probe, width));
             }
         }
-        name.getLayoutParams().height = Math.max(1, nameLines[e]) * 9 * small;
-        where.getLayoutParams().height = Math.max(1, placeLines[e]) * 9 * small;
+        for (TextView line : new TextView[] {name, where}) {
+            if (line.getTextSize() == 8 * at) continue;
+            line.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8 * at);
+            line.setText(""); // the glyphs are drawn at the size they were set at: refresh() sets them again
+        }
+        name.getLayoutParams().height = Math.max(1, nameLines[e]) * 9 * at;
+        where.getLayoutParams().height = Math.max(1, placeLines[e]) * 9 * at;
         name.requestLayout();
     }
 
@@ -625,6 +708,10 @@ final class CompanionJournalPanel extends LinearLayout {
     // between chests and passive entries starts a new line.
     private void treasureBody() {
         int at = body(), side = Math.max(CompanionSkin.dp(getContext(), 48), CompanionBattlePanel.BAR * at);
+        if (progressText != null && progressText.getTextSize() != 8 * at) { // the ladder's step: drawn again
+            progressText.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8 * at);
+            say(progressText, now.progress, false);
+        }
         int n = now.rowCount();
         rowViews = new View[n];
         boolean pairs = n > 1;
@@ -757,7 +844,14 @@ final class CompanionJournalPanel extends LinearLayout {
 
     private LinearLayout column() { return CompanionKit.column(getContext()); }
 
-    private TextView text(boolean control, int size) { return CompanionKit.text(skin, getContext(), size, control, touch); }
+    private TextView text(boolean control, int size) {
+        TextView view = CompanionKit.text(skin, getContext(), size, control, touch);
+        if (control) { // the Button style's 88dp floor (C0050): the Journal's rows fit by their padding
+            view.setMinWidth(0);
+            view.setMinimumWidth(0);
+        }
+        return view;
+    }
 
     private void say(TextView view, String value, boolean gold) { CompanionKit.say(skin, view, value, gold); }
 
