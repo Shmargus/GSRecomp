@@ -374,9 +374,9 @@ struct MapGuide {
         const char *title, *finding, *empty;
     };
     static constexpr Picker pickers[] = {
-        {Open, RouteKind::Junction, "Junctions", "Finding junctions…", "No reachable junctions"},
-        {Chests, RouteKind::Chest, "Chests", "Finding chests…", "No reachable unopened chests"},
-        {Unexplored, RouteKind::Doorway, "Unexplored", "Finding doorways…", "No reachable unexplored doorways"}
+        {Open, RouteKind::Junction, "Junctions", "Finding junctions...", "No reachable junctions"},
+        {Chests, RouteKind::Chest, "Chests", "Finding chests...", "No reachable unopened chests"},
+        {Unexplored, RouteKind::Doorway, "Unexplored", "Finding doorways...", "No reachable unexplored doorways"}
     };
     DungeonRoutes routes;
     ChamberCache chamber_cache; // chambers and pictures the picker search drew

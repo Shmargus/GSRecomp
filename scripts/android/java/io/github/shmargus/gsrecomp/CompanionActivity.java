@@ -45,13 +45,16 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
     private CompanionMenu menuPane;
     private Presentation companion;
     private boolean displayChanged; // Since the presentation was built.
-    private int companionDensity;
+    // The attachment owns the menu's size: both are read once per attachment.
+    private float companionDensity, companionFontScale;
+    private int menuShowing; // The native menu's last state (CompanionMenu.showMenu).
     private final Runnable retry = this::reconcileDisplays;
     private boolean companionRequested;
     protected abstract View createCompanionContent(Context context);
     protected boolean canUsePane(Rect bounds) { return !bounds.isEmpty(); }
     protected void companionAttached() {}
     protected void companionDetached() {}
+    protected final boolean hasCompanion() { return menuPane != null; }
     public CompanionMenu.Target getCompanionMenuTarget() { return CompanionMenu.target(); }
 
     private ViewGroup.LayoutParams fullscreenParams;
@@ -162,7 +165,8 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
     @Override
     protected boolean onUnhandledMessage(int command, Object param) {
         if (command == COMMAND_USER + 1) {
-            if (menuPane != null) menuPane.showMenu((Integer)param);
+            menuShowing = (Integer)param;
+            if (menuPane != null) menuPane.showMenu(menuShowing);
             return true;
         }
         if (command != COMMAND_USER) return super.onUnhandledMessage(command, param);
@@ -262,7 +266,7 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
         Display target = on.containsValue(chosen) ? chosen : null;
         // A panel can still be changing density as it wakes, and its views are not always told.
         if (target != null && companionIsOn(target) && companion.isShowing()
-                && metrics(target).densityDpi == companionDensity) {
+                && metrics(target).density == companionDensity && fontScale() == companionFontScale) {
             lastDisplay = target.getDisplayId();
             return;
         }
@@ -277,6 +281,8 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
             Log.w(TAG, "Cannot show companion on display=" + target.getDisplayId(), e);
         }
     }
+
+    private float fontScale() { return getResources().getConfiguration().fontScale; }
 
     private static DisplayMetrics metrics(Display display) {
         DisplayMetrics metrics = new DisplayMetrics();
@@ -330,10 +336,16 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
             }
         }
         if (game.isEmpty() || !canUsePane(other)) return false;
+        float density = getResources().getDisplayMetrics().density;
+        if (fullscreenParams != null && (density != companionDensity || fontScale() != companionFontScale))
+            detachCompanion(); // Rebuild at the new size.
         if (fullscreenParams == null) {
             detachCompanion();
             fullscreenParams = mSurface.getLayoutParams();
-            menuPane = new CompanionMenu(createCompanionContent(this));
+            companionDensity = density;
+            companionFontScale = fontScale();
+            menuPane = new CompanionMenu(createCompanionContent(this), companionDensity, companionFontScale,
+                    menuShowing != 0);
             mLayout.addView(menuPane);
             companionAttached();
             Log.i(TAG, "Companion attached in other pane");
@@ -356,7 +368,8 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
     }
 
     private void showCompanion(Display display) {
-        companionDensity = metrics(display).densityDpi;
+        companionDensity = metrics(display).density;
+        companionFontScale = fontScale();
         Presentation window = new Presentation(this, display);
         if (!canShow(window, display)) {
             // It shares the last one's resources until those are collected.
@@ -367,7 +380,8 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
         }
         window.getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
         displayChanged = false;
-        menuPane = new CompanionMenu(createCompanionContent(window.getContext()));
+        menuPane = new CompanionMenu(createCompanionContent(window.getContext()), companionDensity,
+                companionFontScale, menuShowing != 0);
         companion = window;
         window.setContentView(menuPane);
         window.setOnDismissListener(dialog -> {

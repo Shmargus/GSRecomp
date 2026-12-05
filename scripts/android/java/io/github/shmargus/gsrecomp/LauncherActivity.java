@@ -40,7 +40,9 @@ public class LauncherActivity extends CompanionActivity {
     @Override
     protected boolean onUnhandledMessage(int command, Object param) {
         if (command == COMMAND_USER + 2) {
-            requestCompanion((Integer)param != 0);
+            boolean requested = (Integer)param != 0;
+            requestCompanion(requested);
+            if (requested && !hasCompanion()) CompanionMenu.refuse(); // The form opens on this screen now.
             return true;
         }
         return super.onUnhandledMessage(command, param);

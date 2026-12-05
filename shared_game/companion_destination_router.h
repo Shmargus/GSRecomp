@@ -693,7 +693,7 @@ struct DestinationRouter {
             });
             if (step.helm.x >= 0) bearing(party, step.helm, pins);
             else if (aim != step.path.end()) bearing(party, *aim, pins);
-        } else pins.caption = gbarecomp::ui_text(road.side && !road.finished ? "Finding route…" : "Explore this floor");
+        } else pins.caption = gbarecomp::ui_text(road.side && !road.finished ? "Finding route..." : "Explore this floor");
         pins.add(MapGuide::Stop, gbarecomp::ui_text("End route"));
         button(pins);
     }
@@ -810,7 +810,7 @@ struct DestinationRouter {
             MapGuide::doorway_step(service() || p ? next_door : -1, doors, label(target), pins, chamber, image,
                                    game.door_grid, at, at.y - actor_position(bus, actor, true).y, puzzle);
             if (next_door < 0 && (service() || p)) {
-                if (!queue.empty() || (road.side && !road.finished)) pins.caption = gbarecomp::ui_text("Finding doorways…");
+                if (!queue.empty() || (road.side && !road.finished)) pins.caption = gbarecomp::ui_text("Finding doorways...");
                 else if (explore_floor || reachable.size() < doors.size())
                     pins.caption = gbarecomp::ui_text("Explore this floor");
             }
@@ -1045,7 +1045,7 @@ struct DestinationRouter {
         }
         if (held) return;
         if (pins.walk.empty()) {
-            cue_line(!terrain ? "Map unavailable" : searching ? "Finding route…" : sailing ? "No reachable landing" : "No route yet");
+            cue_line(!terrain ? "Map unavailable" : searching ? "Finding route..." : sailing ? "No reachable landing" : "No route yet");
             return;
         }
         if (toward.x < 0) toward = end;

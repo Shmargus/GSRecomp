@@ -918,26 +918,33 @@ bool adventure_checkbox(const char* label, bool* value, bool fit) {
 
 bool adventure_combo(const char* label, int* value, const char* const choices[], int count,
                      bool fit, float target) {
-    if (!fit) return ImGui::Combo(label, value, choices, count);
+    // One ID in both layouts, so an open list survives the companion's arrival.
+    const std::string id = std::string("###") + label;
+    if (!fit) return ImGui::Combo((label + id).c_str(), value, choices, count);
     ImGui::TextUnformatted(label);
     ImGui::SetNextItemWidth(-FLT_MIN);
-    const std::string id = std::string("##") + label;
-    // If a resize puts this open choice outside the child's clip rectangle,
-    // bring its anchor back into view so the same popup can keep drawing.
-    const ImGuiID popup = ImHashStr("##ComboPopup", 0, ImGui::GetID(id.c_str()));
-    bool open = ImGui::BeginCombo(id.c_str(), choices[*value]);
-    if (!open) {
-        if (ImGui::IsPopupOpen(popup, 0)) ImGui::SetScrollHereY();
-        return false;
-    }
+    // If a resize puts this open choice outside the child's clip rectangle, keep
+    // submitting it (else ImGui drops the list) and bring its anchor back into view.
+    ImGuiWindow* child = ImGui::GetCurrentWindow();
+    const float top = ImGui::GetCursorScreenPos().y;
+    const bool listed = ImGui::IsPopupOpen(ImHashStr("##ComboPopup", 0, ImGui::GetID(id.c_str())), 0);
+    ImGuiContext& ui = *ImGui::GetCurrentContext();
+    ui.ItemUnclipByLog = listed;
+    const bool open = ImGui::BeginCombo(id.c_str(), choices[*value]);
+    ui.ItemUnclipByLog = false;
+    if (listed && (top < child->ClipRect.Min.y || top + ImGui::GetFrameHeight() > child->ClipRect.Max.y))
+        ImGui::SetScrollFromPosY(child, top - child->Pos.y, 0.5f);
+    if (!open) return false;
     bool changed = false;
     for (int i = 0; i < count; ++i) {
+        ImGui::PushID(i); // Row IDs as ImGui::Combo's, so a highlighted row survives the switch.
         const bool selected = *value == i;
         if (ImGui::Selectable(choices[i], selected, 0, {0, target})) {
             *value = i;
             changed = true;
         }
         if (selected) ImGui::SetItemDefaultFocus();
+        ImGui::PopID();
     }
     ImGui::EndCombo();
     return changed;
@@ -1724,13 +1731,15 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         ImGui_ImplSDLRenderer2_NewFrame();
         ImGui_ImplSDL2_NewFrame();
         const ImVec2 host_size = io.DisplaySize;
-        bool companion = false;
+        bool companion = false, placing = false;
 #ifdef __ANDROID__
         if (companion_requested != settings_open) {
             companion_requested = settings_open;
             SDL_AndroidSendMessage(0x8002, companion_requested); // LauncherActivity requests placement.
         }
         companion = android_menu::begin(settings_open, renderer);
+        // Open the form where it will stay: never a frame on top, nor a layout switch under an open list.
+        placing = request_settings && !companion && android_menu::placing();
         if (!settings_open) fit_adventure = false;
         const float density = companion ? android_menu::density() : 0;
         const float font_scale = companion ? android_menu::font_scale() : 1;
@@ -2072,8 +2081,8 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         cog->AddLine({glint.x, glint.y - 1.5f * scale}, {glint.x, glint.y + 1.5f * scale}, IM_COL32(255, 247, 206, 240), 0.75f * scale);
         ImGui::End(); ImGui::PopStyleVar();
         if (companion) draw->PopClipRect();
-        const bool opening_settings = request_settings;
-        if (request_settings) {
+        const bool opening_settings = request_settings && !placing;
+        if (opening_settings) {
             if (preview.empty()) for (int game = 0; game < 2; ++game) {
                 const auto directory = gsr_session::engine(gsr_session::game_root(root, game), game).parent_path();
                 view_settings[game] = gsr_collection::load_view_settings(directory);
@@ -2371,7 +2380,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             if (!phone_settings) { ImGui::SameLine(); ImGui::TextDisabled("Esc / B to return"); }
             ImGui::EndPopup();
         }
-        settings_open = ImGui::IsPopupOpen("Settings");
+        settings_open = request_settings || ImGui::IsPopupOpen("Settings");
         if (request_build_dialog) {
             ImGui::OpenPopup("Game build"); request_build_dialog = false;
         }

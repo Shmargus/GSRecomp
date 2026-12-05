@@ -1,7 +1,6 @@
 package io.github.shmargus.gsrecomp;
 
-import android.content.Context;
-import android.content.res.Configuration;
+import android.graphics.Color;
 import android.graphics.SurfaceTexture;
 import android.view.MotionEvent;
 import android.view.Surface;
@@ -16,13 +15,13 @@ final class CompanionMenu extends FrameLayout implements TextureView.SurfaceText
         final Surface surface;
         final int generation, width, height;
         final float density, fontScale;
-        Target(Surface surface, int generation, int w, int h, Context context) {
+        Target(Surface surface, int generation, int w, int h, float density, float fontScale) {
             this.surface = surface;
             this.generation = generation;
             width = w;
             height = h;
-            density = context.getResources().getDisplayMetrics().density;
-            fontScale = context.getResources().getConfiguration().fontScale;
+            this.density = density;
+            this.fontScale = fontScale;
         }
     }
 
@@ -32,29 +31,40 @@ final class CompanionMenu extends FrameLayout implements TextureView.SurfaceText
     private static volatile Target current;
     private static int sequence;
     private final View content;
+    private final float density, fontScale; // The attachment's (CompanionActivity).
     private Target target;
     private Surface surface;
     private int pointer = -1;
 
-    CompanionMenu(View content) {
+    // A pane built while the menu is open shows it or nothing, never the content first.
+    CompanionMenu(View content, float density, float fontScale, boolean menuOpen) {
         super(content.getContext());
         this.content = content;
+        this.density = density;
+        this.fontScale = fontScale;
+        if (menuOpen) content.setVisibility(INVISIBLE);
         TextureView menu = new TextureView(getContext());
         menu.setSurfaceTextureListener(this);
         menu.setOnTouchListener((v, event) -> touch(event));
         addView(menu);
         addView(content);
+        setBackgroundColor(Color.BLACK); // Blank, not the window theme, until the first frame.
     }
 
     static Target target() { return current; }
 
+    // Any id but 0 means the menu is open (-1: no frame here yet, android_menu::show),
+    // including a late one meant for the pane this one replaced.
     void showMenu(int generation) {
-        content.setVisibility(target != null && target.generation == generation ? INVISIBLE : VISIBLE);
+        content.setVisibility(generation != 0 ? INVISIBLE : VISIBLE);
     }
+
+    // The collection waits briefly for a pane it asked for; none is coming.
+    static void refuse() { notifyMenuEvent(-1, -1, 0, 0); }
 
     private void publish(int width, int height) {
         pointer = -1;
-        target = new Target(surface, ++sequence, width, height, getContext());
+        target = new Target(surface, ++sequence, width, height, density, fontScale);
         current = target;
         notifyMenuEvent(-1, target.generation, 0, 0);
     }
@@ -66,11 +76,6 @@ final class CompanionMenu extends FrameLayout implements TextureView.SurfaceText
 
     @Override public void onSurfaceTextureSizeChanged(SurfaceTexture texture, int width, int height) {
         publish(width, height);
-    }
-
-    @Override protected void onConfigurationChanged(Configuration config) {
-        super.onConfigurationChanged(config);
-        if (surface != null) publish(getWidth(), getHeight());
     }
 
     @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture texture) {

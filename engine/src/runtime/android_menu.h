@@ -13,4 +13,6 @@ void close();
 float density();
 float font_scale();
 bool active();
+// While a companion asked for by begin may still arrive (briefly; Java answers at once when none will).
+bool placing();
 } // namespace android_menu

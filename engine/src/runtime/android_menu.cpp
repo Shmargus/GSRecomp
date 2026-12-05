@@ -13,7 +13,9 @@ ANativeWindow* window;
 int generation, width, height;
 float dpi, font;
 bool changed = true;
-int showing;
+int showing; // Java's CompanionMenu.showMenu: 0 closed, -1 open with no frame below yet.
+Uint64 asked; // When begin was first requested, while it is.
+bool refused; // Java attached no pane for this request.
 EGLDisplay display = EGL_NO_DISPLAY;
 EGLSurface surface = EGL_NO_SURFACE;
 EGLSurface host_draw, host_read;
@@ -26,7 +28,7 @@ void leave_screen();
 
 void show(int id) {
     if (showing == id) return;
-    if (!id) leave_screen(); // A finger on the pane cannot lift from the host menu.
+    if (id <= 0 && showing > 0) leave_screen(); // A finger on the pane cannot lift from the host menu.
     SDL_AndroidSendMessage(0x8001, id); // GameActivity.COMMAND_USER + 1
     showing = id;
 }
@@ -134,10 +136,12 @@ bool handle_event(const SDL_Event& e) {
     if (e.type != SDL_USEREVENT || e.user.code < kSurfaceEvent ||
         e.user.code > kSurfaceEvent + 1 + AMOTION_EVENT_ACTION_CANCEL) return false;
     const int action = e.user.code - kSurfaceEvent - 1;
-    if (action < 0) {
-        if (showing) leave_screen();
+    if (action < 0 && e.user.windowID == UINT32_MAX) {
+        refused = true; // CompanionMenu.refuse
+    } else if (action < 0) {
+        if (showing > 0) leave_screen();
         changed = true;
-    } else if (showing && !changed && e.user.windowID == static_cast<Uint32>(showing)) {
+    } else if (showing > 0 && !changed && e.user.windowID == static_cast<Uint32>(showing)) {
         auto& io = ImGui::GetIO();
         io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
         if (action == AMOTION_EVENT_ACTION_CANCEL) cancel_pointer();
@@ -158,7 +162,12 @@ bool handle_event(const SDL_Event& e) {
 bool begin(bool requested, SDL_Renderer* software_renderer) {
     if (!requested) {
         close();
+        asked = 0;
         return false;
+    }
+    if (!asked) {
+        asked = SDL_GetTicks64();
+        refused = false;
     }
     // The pane can go on showing the menu while the host is refused.
     if (!restore_host() && (changed || !window)) {
@@ -171,7 +180,7 @@ bool begin(bool requested, SDL_Renderer* software_renderer) {
         changed = false;
     }
     if (!window) {
-        show(0);
+        show(-1); // The pane keeps its content hidden until the menu's frame arrives.
         return false;
     }
     renderer = software_renderer;
@@ -226,5 +235,6 @@ void close() {
 
 float density() { return window ? dpi : 0; }
 float font_scale() { return window ? font : 1; }
-bool active() { return showing != 0; }
+bool active() { return showing > 0; }
+bool placing() { return asked && !window && !refused && SDL_GetTicks64() - asked < 300; }
 } // namespace android_menu

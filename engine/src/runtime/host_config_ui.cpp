@@ -400,8 +400,10 @@ void draw_menu_tile(ImDrawList* draw, int tile, ImVec2 pos, ImVec2 size,
     if (!g_menu_art_ready) return;
     const ImVec2 uv0((tile & 15) / 16.0f, (tile >> 4) / 16.0f);
     const ImVec2 uv1(uv0.x + 1.0f / 16.0f, uv0.y + 1.0f / 16.0f);
-    draw->AddImage(menu_texture_id(), pos, ImVec2(pos.x + size.x, pos.y + size.y),
-                   uv0, uv1, tint);
+    // Below, whole pixels: a stretched 8 px piece on a half pixel samples its neighbour.
+    const auto px = [](float v) { return touch_ui::destination_density ? std::round(v) : v; };
+    draw->AddImage(menu_texture_id(), ImVec2(px(pos.x), px(pos.y)),
+                   ImVec2(px(pos.x + size.x), px(pos.y + size.y)), uv0, uv1, tint);
 }
 
 void draw_menu_frame(ImVec2 pos, ImVec2 size) {
@@ -1712,11 +1714,17 @@ void draw_bind_conflict(ConfigUiState* st) {
         }
         ImGui::BulletText("%s", where.c_str());
     }
+    // The popup grows to its widest row, so measure the whole button row up front.
+    const ImGuiStyle& style = ImGui::GetStyle();
+    float row = 2 * style.ItemSpacing.x;
+    for (const char* label : {"Remove it there", "Keep both", "Cancel"})
+        row += std::max(touch_ui::companion_target(), ImGui::CalcTextSize(ui_text(label), nullptr, true).x + 2 * style.FramePadding.x);
+    const bool one_row = !touch_ui::destination_density || row <= viewport->WorkSize.x - 2 * style.WindowPadding.x;
     const bool remove = native_button("Remove it there");
     ImGui::SetItemDefaultFocus();
-    touch_ui::same_line_if_fits(ImGui::CalcTextSize(ui_text("Keep both")).x + 2 * ImGui::GetStyle().FramePadding.x);
+    if (one_row) ImGui::SameLine();
     const bool keep = native_button("Keep both");
-    touch_ui::same_line_if_fits(ImGui::CalcTextSize(ui_text("Cancel")).x + 2 * ImGui::GetStyle().FramePadding.x);
+    if (one_row) ImGui::SameLine();
     const bool cancel = native_button("Cancel") ||
         (!ImGui::IsWindowAppearing() &&
          (ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
