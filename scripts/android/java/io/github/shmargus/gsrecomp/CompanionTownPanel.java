@@ -3,6 +3,7 @@ package io.github.shmargus.gsrecomp;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Rect;
+import android.text.Layout;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -115,6 +116,9 @@ final class CompanionTownPanel extends LinearLayout {
     // page would scroll (not below 3). The step resets with a new snapshot or pane.
     private int cardStep, cardScale, ladderRoom; // ladderRoom: the scroll's height when the last step was taken
     private boolean carded; // the page shows hero cards
+    // Recipient of a consumable: the aimed hero's bag under the cards (null on other pages), and whose it shows.
+    private LinearLayout bag;
+    private int bagOf;
     // The lines a page that fits stretches, its touch targets: rows of cells, item rows or pairs, Quantity's
     // spinner, lines of cards to choose from.
     private final ArrayList<View> fills = new ArrayList<>();
@@ -276,6 +280,7 @@ final class CompanionTownPanel extends LinearLayout {
         heads = new View[now.cardCount()];
         cardViews = new View[now.rowCount()];
         count = total = null;
+        bag = null;
         set(title, now.title.isEmpty() ? skin.town : now.title, false);
         switch (now.page) {
             case State.SERVICES:
@@ -356,6 +361,13 @@ final class CompanionTownPanel extends LinearLayout {
         if (count != null) {
             set(count, String.valueOf(now.header(State.COUNT)), true);
             set(total, now.header(State.TOTAL) + " " + skin.coins, false);
+        }
+        int aimed = now.page == State.RECIPIENT && now.cursor >= 0 && now.cursor < now.rowCount() &&
+                now.row(now.cursor, State.SLOT) < 0 ? now.row(now.cursor, State.KEY) : -1;
+        if (bag != null && aimed != bagOf) {
+            bagOf = aimed;
+            bag.removeAllViews();
+            if (aimed >= 0) bag.addView(bagIcons(aimed), -2, -2);
         }
         // The held row's, else the marked row's, reason then description.
         int shown = held >= 0 && held < now.rowCount() ? held : marked;
@@ -634,13 +646,14 @@ final class CompanionTownPanel extends LinearLayout {
     }
 
     // Recipient: the offered item and its price, then every hero's card with the game's verdict and the
-    // stat change; the first tap aims a card, the second takes it.
+    // stat change, and for a consumable the aimed hero's bag; the first tap aims a card, the second takes it.
     private void buildRecipient() {
         int unit = now.header(State.UNIT);
         itemHeading(unit >= 0 ? unit + " " + skin.coins : "", false);
         // The fit, as Party's previews (R183): every card in one row with whole lines, the card text a size
         // smaller per step (not below 3); else as many across as fit whole lines at the cards' size.
-        int n = now.rowCount(), line = 0, name = 0;
+        int n = 0, line = 0, name = 0;
+        while (n < now.rowCount() && now.row(n, State.SLOT) < 0) n++; // the recipients; bag rows follow
         String[] texts = new String[n];
         for (int i = 0; i < n; i++) {
             int c = now.cardOf(now.row(i, State.KEY));
@@ -662,6 +675,18 @@ final class CompanionTownPanel extends LinearLayout {
             rowViews[i] = cardViews[i] = card;
         }
         grid(made, across);
+        if (n == now.rowCount()) return;
+        // As tall as the largest bag, so nothing moves as the aim does; refresh() fills it.
+        int lines = 0, fit = bagFit();
+        for (int i = 0; i < n; i++) {
+            int held = 0;
+            for (int r = n; r < now.rowCount(); r++) if (now.row(r, State.KEY) == now.row(i, State.KEY)) held++;
+            lines = Math.max(lines, (held + fit - 1) / fit);
+        }
+        bag = column();
+        bag.setPadding(2 * scale, 0, 2 * scale, 0);
+        bagOf = Integer.MIN_VALUE;
+        list.addView(bag, -1, lines * (CompanionBattlePanel.Art.SMALL_ICON * cardScale + scale));
     }
 
     // How many cards fit across with their name and lines whole (game-pixel widths) at card text `size`:
@@ -794,8 +819,9 @@ final class CompanionTownPanel extends LinearLayout {
         say(minus, "-", false);
         say(plus, "+", false);
         say(ok, skin.ok, false);
-        minus.setMinWidth(touch);
-        plus.setMinWidth(touch);
+        minus.setPadding(0, 0, 0, 0); // square: the sign alone in its cell
+        plus.setPadding(0, 0, 0, 0);
+        ok.setPadding(0, 0, 0, 0);
         count = text(false, scale);
         count.setGravity(Gravity.CENTER);
         count.setMinWidth((width("99") + 8) * scale);
@@ -807,32 +833,44 @@ final class CompanionTownPanel extends LinearLayout {
         }, null);
         CompanionTouch.hostPress(ok, () -> now.snapshot, null,
                 seen -> request(seen, CompanionView.BATTLE_ACCEPT, now.header(State.COUNT)), null);
-        // The buttons grow with the line when the page stretches (at least a touch high).
-        spinner.addView(minus, new LayoutParams(-2, -1));
-        spinner.addView(count, new LayoutParams(-2, -2));
-        spinner.addView(plus, new LayoutParams(-2, -1));
         total = text(false, scale);
         total.setPadding(6 * scale, 0, 6 * scale, 0);
         // As wide as the largest total, so the buttons stay put as the count changes.
         int most = Math.max(0, now.header(State.MOST)) * Math.max(0, now.header(State.UNIT));
-        total.setMinWidth((width(most + " " + skin.coins) + 8) * scale);
+        say(total, most + " " + skin.coins, false); // measured as drawn (game glyphs, C0039); refresh() sets the count's
+        total.setMinWidth((int) Math.ceil(Layout.getDesiredWidth(total.getText(), total.getPaint())) + 14 * scale);
         total.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        // A stepper of square buttons at the battle bar's button size, smaller only when the line would not
+        // fit the pane (never below a touch), centred on the line, which takes the page's extra room around
+        // them. OK stays square unless its word is wider.
+        int side = Math.max(touch, Math.min(Math.max(touch, CompanionBattlePanel.BAR * scale),
+                (paneWidth - count.getMinWidth() - total.getMinWidth() - 8 * scale) / 3));
+        int okWidth = Math.max(side, (int) Math.ceil(Layout.getDesiredWidth(ok.getText(), ok.getPaint())) + 6 * scale);
+        spinner.addView(minus, new LayoutParams(side, side));
+        spinner.addView(count, new LayoutParams(-2, -2));
+        spinner.addView(plus, new LayoutParams(side, side));
         spinner.addView(total, new LayoutParams(-2, -2));
-        spinner.addView(ok, new LayoutParams(-2, -1));
+        spinner.addView(ok, new LayoutParams(okWidth, side)); // an exact width: a control's own minimum is wider
         if (c < 0) return;
         int held = now.card(c, State.CARRIED);
-        chosenCard(c, held < 0 ? "" : carried(held), bagIcons());
+        chosenCard(c, held < 0 ? "" : carried(held), bagIcons(now.header(State.HERO)));
     }
 
-    // Quantity's bag rows as stock's window draws them: each item's icon, its count or E (worn) on it,
-    // as many to a line as fit beside the portrait.
-    private View bagIcons() {
+    // Bag icons to a line, as many as fit beside a card's portrait.
+    private int bagFit() {
+        return Math.max(1, (paneWidth - 20 * scale - CompanionBattlePanel.Art.PORTRAIT * cardScale) /
+                (CompanionBattlePanel.Art.SMALL_ICON * cardScale + scale));
+    }
+
+    // A hero's bag rows (Quantity's, a consumable Recipient's) as stock's window draws them: each item's icon,
+    // its count or E (worn) on it, as many to a line as fit beside the portrait.
+    private View bagIcons(int hero) {
         LinearLayout lines = column();
-        int side = CompanionBattlePanel.Art.SMALL_ICON * cardScale, gap = scale;
-        int fit = Math.max(1, (paneWidth - 20 * scale - CompanionBattlePanel.Art.PORTRAIT * cardScale) / (side + gap));
+        int side = CompanionBattlePanel.Art.SMALL_ICON * cardScale, gap = scale, fit = bagFit(), shown = 0;
         LinearLayout line = null;
         for (int i = 0; i < now.rowCount(); i++) {
-            if (i % fit == 0) {
+            if (now.row(i, State.SLOT) < 0 || now.row(i, State.KEY) != hero) continue;
+            if (shown++ % fit == 0) {
                 line = line();
                 lines.addView(line, -2, -2);
             }
@@ -984,7 +1022,8 @@ final class CompanionTownPanel extends LinearLayout {
     // page answers it, as in battle.
     private void buildMessage() {
         IntSupplier shown = () -> now.page == State.MESSAGE ? now.snapshot : 0;
-        CompanionTouch.hostPress(list, shown, null, seen -> request(seen, CompanionView.BATTLE_CONTINUE, 0), null);
+        boolean busy = now.header(State.ASKED) == State.REPAIR; // the repair being made: nothing to tap until it ends
+        if (!busy) CompanionTouch.hostPress(list, shown, null, seen -> request(seen, CompanionView.BATTLE_CONTINUE, 0), null);
         int total = now.header(State.TOTAL);
         itemHeading(total > 0 ? total + " " + skin.coins : "", now.cardOf(now.header(State.HERO)) >= 0);
         cardWord = 0;
@@ -997,9 +1036,12 @@ final class CompanionTownPanel extends LinearLayout {
                 cardNames() + 4 * scale));
         list.addView(spacer(), -1, 2 * scale);
         // The cell takes its own touch (a Button), so it answers as the rest of the page does, once per tap.
-        TextView area = text(true, scale);
-        say(area, skin.tapToContinue, false);
-        CompanionTouch.hostPress(area, shown, null, seen -> request(seen, CompanionView.BATTLE_CONTINUE, 0), null);
+        // A busy message keeps the room empty, so the cards stay where the replies around it show them.
+        TextView area = text(!busy, scale);
+        if (!busy) {
+            say(area, skin.tapToContinue, false);
+            CompanionTouch.hostPress(area, shown, null, seen -> request(seen, CompanionView.BATTLE_CONTINUE, 0), null);
+        }
         list.addView(area, -1, -2);
         fills.add(area);
     }

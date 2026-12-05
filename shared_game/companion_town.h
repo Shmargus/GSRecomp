@@ -33,6 +33,7 @@ struct Wait {
     bool back = true; // B leaves it
     bool gift = false;   // Recipient: the merchant's free Game Ticket picker ("So who gets this?")
     bool redraw = false; // a redraw wait inside the loop, after its registers were read: a cursor moves at a later hook
+    bool busy = false;   // Message: the merchant at work (the repair's hammer), nothing to press until it ends
 };
 
 inline std::uint32_t call_target(std::uint32_t pc) {

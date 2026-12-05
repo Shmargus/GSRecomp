@@ -153,7 +153,9 @@ final class CompanionBattlePanel extends LinearLayout {
     }
 
     // The smallest pane the layouts are drawn for, in the game's pixels.
-    private static final int GRID_WIDTH = 248, GRID_HEIGHT = 200, GAP = 10, BAR = 36;
+    private static final int GRID_WIDTH = 248, GRID_HEIGHT = 200, GAP = 10;
+    // The top bar's height, and the side of its square buttons (the Town stepper's too).
+    static final int BAR = 36;
     private final CompanionSkin skin;
     private final Runnable showTabs;
     private Art art;

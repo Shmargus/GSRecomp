@@ -235,6 +235,16 @@ inline void build(gba::GbaBus& bus, bool age, std::uint32_t shop, const companio
             const int reason = room == 0 ? StackFull : room < 0 ? BagFull : price > coins ? TooFewCoins : Usable;
             row(panel, int(stock::roster(age, shop, i)), int(offered.id()), -1, icon_of(bus, offered.id()), price, 0, reason);
         }
+        // A consumable's buyers' bags, as Quantity's rows after the recipients: all of them, so an aim keeps the
+        // snapshot (Java shows the aimed hero's).
+        if (offered.valid && !give::category(offered))
+            for (unsigned i = 0; i < heroes; ++i)
+                for (int slot = 0; slot < int(random_weapons::kItemSlots); ++slot) {
+                    const auto& item = bags[i].slots[slot];
+                    if (item.id())
+                        row(panel, int(stock::roster(age, shop, i)), item.word, slot, icon_of(bus, item.id()), -1,
+                            item.count(), Usable);
+                }
         break;
     }
     case Page::Patients:
@@ -261,6 +271,7 @@ inline void build(gba::GbaBus& bus, bool age, std::uint32_t shop, const companio
         }
         break;
     case Page::Message:
+        if (wait.busy) header[Asked] = stock::Repair; // the repair being made: nothing to tap
         if (town || !context.word) break;
         // The choice it follows: its item, hero and price.
         header[Item] = context.word;
@@ -377,8 +388,11 @@ inline void label(gba::GbaBus& bus, const companion_shop::Wait& wait, CompanionT
             break;
         case Page::Recipient:
         case Page::Patients:
-            panel.labels.push_back(hero_name(bus, row[Key]));
-            break;
+            if (row[Slot] < 0) {
+                panel.labels.push_back(hero_name(bus, row[Key]));
+                break;
+            }
+            [[fallthrough]]; // a Recipient's bag row names its item
         default:
             panel.labels.push_back(companion_party::item_name(row[Word] & random_weapons::kItemMask));
         }
@@ -451,6 +465,7 @@ inline void answer(bool age, std::uint32_t shop, const companion_shop::Wait& wai
             break;
         case Page::Recipient:
         case Page::Heroes:
+            if (wait.page == Page::Recipient && row[Slot] >= 0) return take(); // a bag row is only shown
             to = int(companion_shop::roster_index(age, shop, row[Key]));
             if (to >= int(companion_shop::roster_count(age, shop))) return take();
             if (wait.page == Page::Heroes) {
@@ -636,8 +651,9 @@ inline void frame(bool age, std::uint32_t anchor) {
     }
     panel.snapshot = snapshot;
     if (wait.page != Page::None) {
-        opening::wait(wait.page == Page::Message ? opening::Kind::Message : opening::Kind::Town, 0, wait.lr, wait.back,
-                      true, CompanionRequest::Town);
+        // A busy message is a Town wait: its Continue is taken without pressing A.
+        opening::wait(wait.page == Page::Message && !wait.busy ? opening::Kind::Message : opening::Kind::Town, 0, wait.lr,
+                      wait.back, true, CompanionRequest::Town);
         auto& open = opening::current;
         open.answers = snapshot;
         if (open.cursor != wait.cursor || fresh) {

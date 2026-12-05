@@ -81,14 +81,15 @@ bool android_set_battle_art(const CompanionBattleArt& portraits, const Companion
 // and total.
 // rows, kTownRow words each, labels one each: key (Services, Confirm: icon index; Shelf: stock slot;
 // Recipient, Heroes, Bag, Patients, Quantity: hero ID), item word (Shelf: item ID; Recipient: the offered item
-// ID; Heroes, Bag, Quantity: the bag word with 0x200 worn and 0x400 broken), bag slot (Heroes, Bag, Quantity;
+// ID, its bag rows and Heroes, Bag, Quantity: the bag word, 0x200 worn, 0x400 broken), bag slot (bag rows;
 // else -1), icon key (the item record's icon; Services, Confirm: the picker's icon, an index of the
 // cartridge's command-icon container; -1 none), price (Shelf, Recipient: unit price; Sell: unit sale price;
 // Repair: repair cost; Patients: the service's fee, -1 not needed; else -1), item count (Heroes, Bag,
 // Quantity; else 0), reason. Labels: the cartridge's caption, item or hero name; Confirm "Yes", "No". Heroes
 // lists every bag item of each listed hero; Bag only the open bag's items; Quantity the buyer's or seller's
-// bag (shown, never taken). A hero with an empty bag has no row (stock
-// buzzes). Patients: one row per roster hero. Fees and eligibility come from the Sanctum's own routines.
+// bag (shown, never taken); a consumable's Recipient, after its recipient rows, every listed hero's bag
+// (bag slot >= 0; shown, never taken). A hero with an empty bag has no row (stock buzzes). Patients: one
+// row per roster hero. Fees and eligibility come from the Sanctum's own routines.
 // reason (Accept and a pressing Tap only aim at an unusable row): 0 usable, 1 "Bag full", 2 not enough
 // coins, 3 "we don't buy those" (no sale price), 4 not damaged (nothing to repair), 5 not repairable
 // (wrong kind), 6 "Locked" (worn and cursed: it won't come off), 7 "Can't carry more" (Recipient: the hero's
@@ -118,7 +119,8 @@ bool android_set_battle_art(const CompanionBattleArt& portraits, const Companion
 // count) moves the stock cursor; Accept = Aim then A; Tap = Aim, or A when that row is aimed already
 // (Heroes: aims the hero and, on A, opens the bag at that item and presses A there too; Patients: hero
 // cards, a first Tap aims and a second presses A); Back = B on
-// every page but Message and None; Continue = A on Message. Requests on another snapshot are dropped.
+// every page but Message and None; Continue = A on Message (none on the repair's busy
+// Message, asked 4: the hammer runs on its own). Requests on another snapshot are dropped.
 enum { kTownHeader = 11, kTownRow = 7, kTownCard = 10 };
 struct CompanionTownPanel {
     int snapshot = 0, page = 0, cursor = -1;

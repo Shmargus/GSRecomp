@@ -93,6 +93,20 @@ inline Wait read(bool age, std::uint32_t anchor, std::uint32_t shop) {
         wait.back = false;
         return wait;
     }
+    // The repair's hammer (Seal b2434, Age 0810A3EC): five fixed frame waits in a row (10, three of 110, 20
+    // frames) between its sounds. Named by the first, so the five are one wait (C0042).
+    for (int k = 0; k < 5; ++k) {
+        const auto head = lr - 6 - 0xc * k;
+        const auto op = [&](unsigned at) { return bus_read_u16(head + at); };
+        if (op(0) == 0x200a && op(6) == 0x2064 && op(0xc) == 0x206e && op(0x18) == 0x206e && op(0x24) == 0x206e &&
+            op(0x2a) == 0x2070 && op(0x30) == 0x2014) {
+            wait.page = Page::Message;
+            wait.back = false;
+            wait.busy = true;
+            wait.lr = head;
+            return wait;
+        }
+    }
     if (at(-3) == 0x2001 && (at(0) & 0xff00) == 0x4a00 && at(1) == (age ? 0x6853 : 0x6813) && at(2) == 0x2201 &&
         at(3) == 0x4013) {
         // The quantity spinner (Seal b1614, Age 081096F8): index r7, count r9, unit price at sp + 0xc.
