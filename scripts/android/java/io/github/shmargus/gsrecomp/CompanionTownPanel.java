@@ -385,15 +385,20 @@ final class CompanionTownPanel extends LinearLayout {
         set(hint, line, false);
         back.setVisibility(now.back() ? VISIBLE : INVISIBLE);
         // Follow a cursor the pad moved, as Battle's list does; a row a finger chose is already in view.
-        View target = now.page == State.HEROES ? (now.cursor >= 0 && now.cursor < heads.length ? heads[now.cursor] : null) :
+        // A hero's heading comes with the line under it, so an empty bag's dimmed line shows too.
+        boolean heading = now.page == State.HEROES;
+        View target = heading ? (now.cursor >= 0 && now.cursor < heads.length ? heads[now.cursor] : null) :
                 marked >= 0 && marked < rowViews.length ? rowViews[marked] : null;
         if (target == revealed) return;
         if (target != null && (held >= 0 || !target.isShown())) return; // retried at the next refresh or return
         revealed = target;
         if (target == null) return;
         target.post(() -> {
-            if (target.isShown() && revealed == target)
-                target.requestRectangleOnScreen(new Rect(0, 0, target.getWidth(), target.getHeight()), true);
+            if (!target.isShown() || revealed != target) return;
+            int next = heading ? list.indexOfChild(target) + 1 : 0;
+            View under = next > 0 && next < list.getChildCount() ? list.getChildAt(next) : null;
+            int bottom = under != null ? under.getBottom() - target.getTop() : target.getHeight();
+            target.requestRectangleOnScreen(new Rect(0, 0, target.getWidth(), bottom), true);
         });
     }
 
@@ -570,11 +575,13 @@ final class CompanionTownPanel extends LinearLayout {
         return row;
     }
 
-    // Heroes: each listed hero's name, then its bag; Bag: the open bag under its hero's name. Repair's
-    // Heroes lists only broken pieces (each a repair or a refusal worth reading), and a hero with none
-    // one dimmed line; its Bag keeps the stock's full grid, so the stock cursor's slot is always shown.
+    // Heroes: each hero's name, then its bag, an empty one as one dimmed line so the stock cursor's hero
+    // is always marked; Bag: the open bag under its hero's name. Repair's Heroes lists only broken pieces
+    // (each a repair or a refusal worth reading); its Bag keeps the stock's full grid, so the stock
+    // cursor's slot is always shown.
     private void buildBags() {
-        boolean broken = now.page == State.HEROES && now.header(State.SERVICE) == State.REPAIR_SERVICE;
+        boolean heroes = now.page == State.HEROES;
+        boolean broken = heroes && now.header(State.SERVICE) == State.REPAIR_SERVICE;
         ArrayList<int[]> groups = new ArrayList<>();
         ArrayList<Integer> all = new ArrayList<>();
         for (int c = 0; c < now.cardCount(); c++) {
@@ -592,18 +599,18 @@ final class CompanionTownPanel extends LinearLayout {
         boolean paired = pairs(listed);
         for (int c = 0; c < now.cardCount(); c++) {
             int[] shown = groups.get(c);
-            if (shown.length == 0 && !broken) continue; // an empty bag has no row
+            if (shown.length == 0 && !heroes) continue; // only Heroes names a hero with nothing listed
             TextView head = text(false, scale);
             head.setPadding(2 * scale, 3 * scale, 2 * scale, scale);
             head.setAccessibilityHeading(true);
             say(head, now.heroName(c), false);
             list.addView(head, -1, -2);
-            if (now.page == State.HEROES) heads[c] = head;
+            if (heroes) heads[c] = head;
             if (shown.length == 0) {
                 TextView none = text(false, scale);
                 none.setPadding(6 * scale, 2 * scale, 6 * scale, 2 * scale);
                 none.setAlpha(.5f);
-                say(none, skin.nothingToRepair, false);
+                say(none, broken ? skin.nothingToRepair : skin.none, false);
                 list.addView(none, -1, -2);
             }
             buildRows(shown, paired);
