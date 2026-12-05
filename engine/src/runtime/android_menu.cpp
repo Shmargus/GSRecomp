@@ -1,8 +1,10 @@
 #include "android_menu.h"
+#include "android_display.h"
 #include <SDL_system.h>
 #include <EGL/egl.h>
 #include <android/native_window_jni.h>
 #include <android/input.h>
+#include <cfloat>
 #include <cstdio>
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -133,6 +135,7 @@ void leave_screen() {
 } // namespace
 
 bool handle_event(const SDL_Event& e) {
+    if (android_read_screens_event(e)) return true;
     if (e.type != SDL_USEREVENT || e.user.code < kSurfaceEvent ||
         e.user.code > kSurfaceEvent + 1 + AMOTION_EVENT_ACTION_CANCEL) return false;
     const int action = e.user.code - kSurfaceEvent - 1;
@@ -237,4 +240,28 @@ float density() { return window ? dpi : 0; }
 float font_scale() { return window ? font : 1; }
 bool active() { return showing > 0; }
 bool placing() { return asked && !window && !refused && SDL_GetTicks64() - asked < 300; }
+void screen_choice(const char* label, const char* (*text)(const char*),
+                   bool (*open)(const char*, const char*), bool (*row)(const char*, bool)) {
+    const CompanionScreens& screens = android_companion_screens();
+    if (!screens.offered) return;
+    if (!text) text = [](const char* english) { return english; };
+    if (!open) open = [](const char* id, const char* value) { return ImGui::BeginCombo(id, value); };
+    if (!row) row = [](const char* id, bool chosen) { // as tall as the combo, which the form sizes for a finger
+        ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0, 0.5f));
+        const bool pressed = ImGui::Selectable(id, chosen, 0, ImVec2(0, ImGui::GetFrameHeight()));
+        ImGui::PopStyleVar();
+        return pressed;
+    };
+    // ImGui's default popup height counts font-height rows; ours are frame-height rows, so give it room for all.
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float rows = static_cast<float>(screens.rows.size());
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(FLT_MAX,
+        rows * (ImGui::GetFrameHeight() + style.ItemSpacing.y) + 2 * style.WindowPadding.y));
+    if (!open(label, screens.label(screens.checked, text).c_str())) return;
+    for (int i = 0; i < static_cast<int>(screens.rows.size()); ++i) {
+        if (row(screens.label(i, text).c_str(), i == screens.checked)) android_choose_companion_screen(i);
+        if (i == screens.checked) ImGui::SetItemDefaultFocus();
+    }
+    ImGui::EndCombo();
+}
 } // namespace android_menu

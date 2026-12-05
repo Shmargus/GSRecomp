@@ -310,7 +310,9 @@ void publish_companion_skin() {
              ui_text("Can equip"), ui_text("Still want it?"), ui_text("Equip it now?"), ui_text("Sell for %s?"),
              ui_text("Repair for %s?"), ui_text("Carried: %s"), ui_text("OK"),
              ui_text("Nothing to repair"), ui_text("Can't carry more"), ui_text("Needs no healing"),
-             ui_text("Stay the night for %s?"), ui_text("%s for %s?")})) g_companion_skin_view = view;
+             ui_text("Stay the night for %s?"), ui_text("%s for %s?"),
+             ui_text("Automatic"), ui_text("Single screen"), ui_text("Other screen"), ui_text("External display"),
+             ui_text("not available")})) g_companion_skin_view = view;
 }
 #endif
 
@@ -1305,11 +1307,7 @@ void draw_video_page(ConfigUiState* st) {
                 : "Size of the game window. Applied when you let go of the slider.");
             if (setting_checkbox("Fullscreen", &st->fullscreen)) st->video_changed = true;
 #else
-            // GameActivity enables the chooser when it owns the companion.
-            if (SDL_getenv("GSR_COMPANION_PICKER") && native_button("Companion screen")) {
-                constexpr Uint32 kChooseCompanion = 0x8000; // SDLActivity.COMMAND_USER
-                SDL_AndroidSendMessage(kChooseCompanion, 0);
-            }
+            android_menu::screen_choice("Companion screen", ui_text, setting_combo, native_selectable);
 #endif
             if (setting_checkbox("Show FPS", &st->show_fps)) st->video_changed = true;
             caption("Shows frames drawn per second and game speed in the corner of "
@@ -2111,10 +2109,6 @@ bool config_ui_handle_event(const SDL_Event* e, bool quit_modal) {
     if (!g_ready || !e) return false;
 
 #ifdef __ANDROID__
-    if (e->type == SDL_USEREVENT && e->user.code == android_menu::kOpenSettingsEvent) {
-        if (!quit_modal) config_ui_set_visible(true);
-        return true;
-    }
     if (android_menu::handle_event(*e)) return true;
     if (android_menu::active() && (e->type == SDL_MOUSEMOTION ||
         e->type == SDL_MOUSEBUTTONDOWN || e->type == SDL_MOUSEBUTTONUP || e->type == SDL_MOUSEWHEEL))

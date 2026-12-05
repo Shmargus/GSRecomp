@@ -130,6 +130,11 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
      "Pokazuje klatki na sekundę i prędkość gry w rogu "
      "ekranu. 100% to pełna prędkość."},
     {"Sharp pixels", "Ostre piksele"},
+    {"Automatic", "Automatycznie"},
+    {"Single screen", "Jeden ekran"},
+    {"Other screen", "Drugi ekran"},
+    {"External display", "Ekran zewnętrzny"},
+    {"not available", "niedostępny"},
     {"Pixel-perfect fit uses whole-pixel scaling.", "Dopasowanie pikseli używa skali całkowitej."},
     {"Keeps pixel sizes uniform. Off scales to fit the selected aspect ratio.",
      "Zachowuje jednakowy rozmiar pikseli. Wył dopasowuje do wybranych proporcji."},

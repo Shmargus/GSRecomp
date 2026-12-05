@@ -1,12 +1,16 @@
 package io.github.shmargus.gsrecomp;
 
+import android.app.ActivityOptions;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.graphics.Rect;
+import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.util.Log;
+import android.view.Display;
 import android.view.View;
 
 import java.io.File;
@@ -48,9 +52,56 @@ public class LauncherActivity extends CompanionActivity {
         return super.onUnhandledMessage(command, param);
     }
 
+    // A game started from the collection on another screen opens on the main one, so the companion has the
+    // screen the collection was on. Not while the main screen sleeps, nor for a player who chose Single screen.
+    // Play starts the session (game setup and build), which starts the game on its own display.
+    @Override
+    public void startActivityForResult(Intent intent, int requestCode, Bundle options) {
+        Display here = getWindow().getDecorView().getDisplay();
+        Display main = getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
+        String target = intent.getComponent() == null ? "" : intent.getComponent().getClassName();
+        if (options == null && (target.equals(SessionActivity.class.getName()) || target.equals(GameActivity.class.getName()))
+                && here != null && here.getDisplayId() != Display.DEFAULT_DISPLAY
+                && main != null && main.getState() == Display.STATE_ON && !singleScreenChosen()) {
+            options = ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY).toBundle();
+            Log.i(TAG, "launcher starts the game on display " + Display.DEFAULT_DISPLAY + " from " + here.getDisplayId());
+            returnDisplay = here.getDisplayId();
+            returnRequest = requestCode;
+        }
+        super.startActivityForResult(intent, requestCode, options);
+    }
+
+    // The launch display moved this whole task with the game; when the game ends the collection goes back
+    // to the screen it was opened on, if that screen is still there.
+    private int returnDisplay = Display.INVALID_DISPLAY, returnRequest;
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (returnDisplay == Display.INVALID_DISPLAY || request != returnRequest) return;
+        Display back = getSystemService(DisplayManager.class).getDisplay(returnDisplay);
+        returnDisplay = Display.INVALID_DISPLAY;
+        if (back == null || !back.isValid()) return;
+        Log.i(TAG, "launcher returns to display " + back.getDisplayId());
+        startActivity(new Intent(this, LauncherActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+                ActivityOptions.makeBasic().setLaunchDisplayId(back.getDisplayId()).toBundle());
+    }
+
+    // Android can recreate the launcher while the game plays; the way back survives it.
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putInt("returnDisplay", returnDisplay);
+        out.putInt("returnRequest", returnRequest);
+    }
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (state != null) {
+            returnDisplay = state.getInt("returnDisplay", Display.INVALID_DISPLAY);
+            returnRequest = state.getInt("returnRequest");
+        }
         File apk = UpdateApkProvider.file(this);
         try {
             if (apk.isFile() && apk.lastModified() <=

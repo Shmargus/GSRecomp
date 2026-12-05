@@ -102,6 +102,11 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Shows frames drawn per second and game speed in the corner of "
      "the screen. 100% is full speed.", "Affiche le nombre d'images par seconde et la vitesse du jeu dans un coin de l'écran. 100% correspond à la vitesse normale."},
     {"Sharp pixels", "Pixels nets"},
+    {"Automatic", "Automatique"},
+    {"Single screen", "Écran unique"},
+    {"Other screen", "Autre écran"},
+    {"External display", "Écran externe"},
+    {"not available", "non disponible"},
     {"Pixel-perfect fit uses whole-pixel scaling.", "La vue à pixels entiers utilise un facteur entier."},
     {"Keeps pixel sizes uniform. Off scales to fit the selected aspect ratio.", "Conserve une taille uniforme des pixels. Sinon, adapte l'image au format choisi."},
     {"Synchronizes frames with the display to prevent tearing.", "Synchronise les images avec l'écran pour éviter les déchirures."},

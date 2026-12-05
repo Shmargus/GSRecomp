@@ -3,12 +3,9 @@ package io.github.shmargus.gsrecomp;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
-import android.graphics.Rect;
 import android.util.SparseArray;
 import android.view.MotionEvent;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
-import android.widget.TextView;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
@@ -20,31 +17,29 @@ final class CompanionView extends LinearLayout {
     private final Consumer<Tab> selectTab;
     private final IntConsumer selectDjinni;
     private final Consumer<CompanionJournalPanel.Page> selectJournal;
-    private final Consumer<CompanionSettingsView.Page> selectPage;
-    private final Runnable chooseScreen;
+    private final Consumer<CompanionSettingsPanel.Page> selectPage;
+    private final IntConsumer chooseScreen;
     private final Consumer<CompanionView> restore;
     private CompanionSkin skin;
     private int densityDpi;
-    private final TextView[] tabs = new TextView[Tab.values().length];
     private final CompanionMapPanel.Viewport viewport;
     private CompanionPartyPanel partyPanel;
     private final CompanionPartyPanel.Choice partyChoice;
     private int partyHero = -1, partyPage;
     private Tab shown = Tab.Map;
-    private CompanionSettingsView settings;
+    private CompanionSettingsPanel settings;
     private CompanionMapPanel mapPanel;
     private final Runnable showTabs;
-    private HorizontalScrollView strip;
     private CompanionBattlePanel battle;
     private boolean inBattle;
     private CompanionJournalPanel journal;
-    // The shop's panel, offered on the tab strip and Party's caption only while a visit is open.
+    // The shop's panel, offered on the other panels' captions only while a visit is open.
     private CompanionTownPanel townPanel;
     private boolean townOpen;
 
     CompanionView(Context context, CompanionMapPanel.Viewport viewport, Consumer<Tab> tab, IntConsumer slot,
-                  Consumer<CompanionJournalPanel.Page> journalPage, Consumer<CompanionSettingsView.Page> page,
-                  Runnable chooseScreen, Runnable showTabs, Consumer<CompanionView> restore,
+                  Consumer<CompanionJournalPanel.Page> journalPage, Consumer<CompanionSettingsPanel.Page> page,
+                  IntConsumer chooseScreen, Runnable showTabs, Consumer<CompanionView> restore,
                   CompanionPartyPanel.Choice partyChoice) {
         super(context);
         this.viewport = viewport;
@@ -77,18 +72,6 @@ final class CompanionView extends LinearLayout {
         removeAllViews();
         Context c = getContext();
         setBackground(skin.frame(c, false));
-        strip = new HorizontalScrollView(c);
-        strip.setHorizontalScrollBarEnabled(false);
-        LinearLayout row = new LinearLayout(c);
-        strip.addView(row);
-        addView(strip, -1, -2);
-        for (Tab tab : Tab.values()) {
-            TextView button = skin.label(c, 18, true);
-            tabs[tab.ordinal()] = button;
-            button.setMinWidth(CompanionSkin.dp(c, 80));
-            row.addView(button);
-            button.setOnClickListener(v -> selectTab.accept(tab));
-        }
         mapPanel = new CompanionMapPanel(c, skin, viewport, selectTab);
         addView(mapPanel, -1, -1);
         battle = new CompanionBattlePanel(c, skin, showTabs);
@@ -104,7 +87,7 @@ final class CompanionView extends LinearLayout {
         addView(townPanel, -1, -1);
         journal = new CompanionJournalPanel(c, skin, selectTab, selectJournal, selectDjinni);
         addView(journal, -1, -1);
-        settings = new CompanionSettingsView(c, skin, selectPage, chooseScreen);
+        settings = new CompanionSettingsPanel(c, skin, selectTab, selectPage, chooseScreen);
         addView(settings, -1, -1);
     }
 
@@ -112,23 +95,9 @@ final class CompanionView extends LinearLayout {
         if (skin == null) return;
         shown = selected;
         showTown(selected == Tab.Town);
-        String[] labels = {inBattle ? skin.monsters : skin.map, skin.party, skin.journal, skin.settings, skin.town};
-        for (Tab tab : Tab.values()) {
-            TextView button = tabs[tab.ordinal()];
-            button.setSelected(tab == selected);
-            skin.text(button, labels[tab.ordinal()], tab == selected);
-        }
-        tabs[Tab.Town.ordinal()].setVisibility(townOpen ? VISIBLE : GONE);
-        TextView active = tabs[selected.ordinal()];
-        active.post(() -> active.requestRectangleOnScreen(
-                new Rect(0, 0, active.getWidth(), active.getHeight()), true));
         if (selected != Tab.Map || inBattle) mapPanel.clearSelection();
         mapPanel.setVisibility(selected == Tab.Map && !inBattle ? VISIBLE : GONE);
-        // The battle, Map, Party, Town and Journal panels take the whole pane, with their own way to the other tabs.
-        boolean panel = selected != Tab.Settings;
-        int inset = panel ? 0 : CompanionSkin.dp(getContext(), 12);
-        setPadding(inset, inset, inset, inset);
-        strip.setVisibility(panel ? GONE : VISIBLE);
+        // Every panel takes the whole pane, with its own way to the other tabs.
         battle.setVisibility(selected == Tab.Map && inBattle ? VISIBLE : GONE);
         partyPanel.setVisibility(selected == Tab.Party ? VISIBLE : GONE);
         townPanel.setVisibility(selected == Tab.Town ? VISIBLE : GONE);
@@ -138,7 +107,8 @@ final class CompanionView extends LinearLayout {
     }
 
     // Surfaces and battle actions from CompanionRequest in android_display.h.
-    static final int SURFACE_BATTLE = 0, SURFACE_MAP = 1, SURFACE_PARTY = 2, SURFACE_TOWN = 3, SURFACE_JOURNAL = 4;
+    static final int SURFACE_BATTLE = 0, SURFACE_MAP = 1, SURFACE_PARTY = 2, SURFACE_TOWN = 3, SURFACE_JOURNAL = 4,
+            SURFACE_SETTINGS = 5;
     static final int BATTLE_AIM = 1, BATTLE_ACCEPT = 2, BATTLE_TAP = 3, BATTLE_BACK = 4, BATTLE_CONTINUE = 5;
     static native void request(int surface, int opening, int action, int value);
     // The top screen leaves the visit's choice to the Town tab only while it is shown (battle_clear_top.h).
@@ -184,6 +154,7 @@ final class CompanionView extends LinearLayout {
         battle.show(state);
         partyPanel.battle(inBattle);
         journal.battle(inBattle);
+        settings.battle(inBattle);
         if (was != inBattle || shown != (inBattle && selected == Tab.Map)) tab(selected);
     }
 
@@ -194,13 +165,14 @@ final class CompanionView extends LinearLayout {
         if (journal != null && art != null) journal.art(art);
     }
 
-    // The shop's snapshot; an open visit offers Town on the tab strip and Party's and Map's captions.
+    // The shop's snapshot; an open visit offers Town on the other panels' captions.
     void townPanel(CompanionTownPanel.State state) {
         if (townPanel == null) return;
         townPanel.show(state);
         partyPanel.town(state.open());
         mapPanel.town(state.open());
         journal.town(state.open());
+        settings.town(state.open());
         if (townOpen != state.open()) {
             townOpen = state.open();
             tab(shown);
@@ -211,11 +183,15 @@ final class CompanionView extends LinearLayout {
         if (partyPanel != null) partyPanel.preview(snapshot, value, refused, lines);
     }
 
-    void display(CompanionSettingsView.DisplayState state) {
+    void display(CompanionSettingsPanel.DisplayState state) {
         if (settings != null) settings.showDisplay(state);
     }
 
-    void settingsPage(CompanionSettingsView.Page page) {
+    void screens(CompanionActivity.Screens rows) {
+        if (settings != null) settings.screens(rows);
+    }
+
+    void settingsPage(CompanionSettingsPanel.Page page) {
         if (settings != null) settings.page(page);
     }
 

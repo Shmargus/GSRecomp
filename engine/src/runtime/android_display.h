@@ -21,6 +21,23 @@ void android_show_town();
 union SDL_Event;
 bool android_read_view_event(const SDL_Event& event);
 
+// The companion screen chooser's rows as CompanionActivity (Screens) last published them. Pulled from Java when
+// its generation event arrives (android_read_screens_event, from android_menu::handle_event) and when the menu
+// showing them has not drawn them for a moment (it has just opened). Empty and not offered until Java publishes.
+struct CompanionScreens {
+    enum Kind { Automatic, Single, Other, External };
+    struct Row { int kind = Automatic, number = 0; bool away = false; };
+    int generation = 0, checked = -1;
+    bool offered = false; // the Companion screen control shows only then
+    std::vector<Row> rows;
+    // A row's label, its words passed through `text` (the menu's translation, or as given).
+    std::string label(int row, const char* (*text)(const char*)) const;
+};
+const CompanionScreens& android_companion_screens();
+bool android_read_screens_event(const SDL_Event& event);
+// Sends a row back to Java, which applies it only to the rows it last published.
+void android_choose_companion_screen(int row);
+
 // The Treasure page is shown (CompanionJournalPanel); false once the companion detaches.
 bool android_browsing_treasure();
 // The battle panel (companion_battle_panel.h has the meaning of each value).
@@ -233,8 +250,9 @@ bool android_set_companion_skin(const std::uint8_t* tiles, const std::uint8_t* w
 // + 1) << 5 for an exchange; a Djinni trade's returned Djinni ID + 1.
 // Town: the shop's Town panel snapshot (CompanionTownPanel), an action below and its value.
 // Journal: the Journal snapshot (CompanionJournal), Tap and a toggle.
+// Settings: opening 1 (the host's settings have no snapshot), a CompanionSetting and the wanted value.
 struct CompanionRequest {
-    enum Surface { Battle, Map, Party, Town, Journal, Surfaces };
+    enum Surface { Battle, Map, Party, Town, Journal, Settings, Surfaces };
     enum {
         Aim = 1,  // move the cursor to value, a row or a unit ID
         Accept,   // move the cursor to the row and press A
@@ -265,11 +283,17 @@ std::uint16_t android_player_keys();
 // Drops every surface's request and the held key.
 void android_drop_companion_input();
 
-bool android_take_audio_event(const SDL_Event& event, int& volume, bool& mute);
-bool android_set_companion_audio(int volume, bool mute, int max_volume);
-
+// A Settings request's action (CompanionSettingsPanel). The value: Volume's level, 1 to turn a switch on and 0
+// off, Mode's or Aspect's index; Menu opens the stock Settings menu.
+enum class CompanionSetting { None, Volume, Mute, Fps, Sharp, Vsync, Mode, Aspect, PuzzleHints, Menu, Dropped };
 namespace gbarecomp { struct ConfigUiState; }
-bool android_take_display_event(const SDL_Event& event, gbarecomp::ConfigUiState& settings);
+// Sets the value a pending Settings request asks for (never a toggle) and returns its control, None for no
+// request. Dropped: a request was dropped unapplied (expired, replaced, or dropped with the companion's input).
+// The caller opens the menu for Menu, and sends the companion the true values again after any.
+CompanionSetting android_take_settings(gbarecomp::ConfigUiState& settings);
+// Takes a pending Settings Menu request, true when there was one to open the menu for.
+bool android_take_menu_request();
+bool android_set_companion_audio(int volume, bool mute, int max_volume);
 // `timestamp` is the Back keydown's SDL time, from which a Back request expires.
 bool android_companion_back(std::uint32_t timestamp);
 

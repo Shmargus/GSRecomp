@@ -1,10 +1,10 @@
 package io.github.shmargus.gsrecomp;
 
-import android.app.AlertDialog;
 import android.app.Presentation;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Rect;
+import android.hardware.display.DeviceProductInfo;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -16,7 +16,6 @@ import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.WindowManager;
 import android.widget.RelativeLayout;
-import android.widget.Toast;
 
 import androidx.core.graphics.Insets;
 import androidx.core.util.Consumer;
@@ -29,7 +28,7 @@ import androidx.window.layout.WindowInfoTracker;
 import androidx.window.layout.WindowLayoutInfo;
 
 import java.util.ArrayList;
-import java.util.Set;
+import java.util.Arrays;
 import java.util.TreeMap;
 
 // Places a companion beside the SDL surface or on a selected presentation display.
@@ -39,8 +38,9 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
     private boolean resumed;
     private CompanionChoice choice = CompanionChoice.AUTOMATIC;
     private int lastDisplay = Display.INVALID_DISPLAY; // Where this activity last placed a presentation.
-    private AlertDialog picker;
-    private Set<Integer> pickerTargets;
+    // The screen chooser's rows as last published, and the choices they stand for.
+    private volatile Screens screens;
+    private CompanionChoice[] screenChoices = {};
     // The attached companion, and its window when that is a presentation.
     private CompanionMenu menuPane;
     private Presentation companion;
@@ -139,10 +139,7 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
     }
     @Override public void onDisplayRemoved(int id) { attachmentChanged(); }
 
-    private void attachmentChanged() {
-        dismissPicker(); // Its rows referred to the previous set of attachments.
-        reconcileDisplays();
-    }
+    private void attachmentChanged() { reconcileDisplays(); }
 
     // In the order they were attached, as Android numbers displays.
     private TreeMap<Integer, Display> attachedDisplays(Display host) {
@@ -170,7 +167,7 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
             return true;
         }
         if (command != COMMAND_USER) return super.onUnhandledMessage(command, param);
-        chooseCompanionScreen();
+        chooseCompanionScreen((Integer)param);
         return true;
     }
 
@@ -179,76 +176,142 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
         reconcileDisplays();
     }
 
-    protected final void chooseCompanionScreen() {
-        Display host = getWindow().getDecorView().getDisplay();
-        if (resumed && host != null && picker == null) showPicker(host);
+    // The screen chooser's rows, one owner for every place that draws them: the Settings panel's Screen page, the
+    // stock menu and the collection's form (android_menu::screen_choice, which pulls them with getCompanionScreens).
+    // A row's label is its kind's, numbered when two screens share a role, with "(not available)" while away.
+    static final class Screens {
+        static final int AUTOMATIC = 0, SINGLE = 1, OTHER = 2, EXTERNAL = 3;
+        final int generation, checked;
+        final boolean offered; // another screen, a hinge pane or Play's move to choose, or a choice to undo
+        final int[] kinds, numbers; // numbers: 0 for a role's first screen, then 2, 3...
+        final boolean[] away;
+
+        Screens(int generation, int checked, boolean offered, int[] kinds, int[] numbers, boolean[] away) {
+            this.generation = generation;
+            this.checked = checked;
+            this.offered = offered;
+            this.kinds = kinds;
+            this.numbers = numbers;
+            this.away = away;
+        }
+
+        boolean sameRows(Screens other) {
+            return other != null && checked == other.checked && offered == other.offered
+                    && Arrays.equals(kinds, other.kinds) && Arrays.equals(numbers, other.numbers)
+                    && Arrays.equals(away, other.away);
+        }
+
+        // The code a chosen row comes back with (chooseCompanionScreen).
+        int code(int row) { return generation << 8 | row; }
     }
+
+    // Java's rows changed: native pulls them again (android_display.cpp).
+    private static native void notifyScreens(int generation);
+
+    // Called by native on its own thread: generation, offered, checked, then kind, number and away per row.
+    public int[] getCompanionScreens() {
+        Screens rows = screens;
+        if (rows == null) return new int[] {0, 0, -1};
+        int[] packed = new int[3 + 3 * rows.kinds.length];
+        packed[0] = rows.generation;
+        packed[1] = rows.offered ? 1 : 0;
+        packed[2] = rows.checked;
+        for (int i = 0; i < rows.kinds.length; i++) {
+            packed[3 + 3 * i] = rows.kinds[i];
+            packed[4 + 3 * i] = rows.numbers[i];
+            packed[5 + 3 * i] = rows.away[i] ? 1 : 0;
+        }
+        return packed;
+    }
+
+    protected final Screens companionScreens() { return screens; }
+    protected void companionScreensChanged(Screens rows) {}
+
+    // A display Android reports as connected through a sink (a cable, directly or through a dock) is an external
+    // display; any other is the device's other screen. A built-in second panel can report its connection as
+    // unknown, and before Android 12 none is reported.
+    private static int role(Display display) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return Screens.OTHER;
+        DeviceProductInfo product = display.getDeviceProductInfo();
+        int sink = product == null ? DeviceProductInfo.CONNECTION_TO_SINK_UNKNOWN : product.getConnectionToSinkType();
+        return sink == DeviceProductInfo.CONNECTION_TO_SINK_DIRECT || sink == DeviceProductInfo.CONNECTION_TO_SINK_TRANSITIVE
+                ? Screens.EXTERNAL : Screens.OTHER;
+    }
+
+    private void publishScreens(Display host) {
+        TreeMap<Integer, Display> attached = attachedDisplays(host), on = onDisplays(attached);
+        Display chosen = choice.find(attached.values());
+        ArrayList<CompanionChoice> choices = new ArrayList<>();
+        choices.add(CompanionChoice.AUTOMATIC);
+        choices.add(CompanionChoice.SINGLE);
+        int checked = choice.mode.ordinal();
+        for (Display display : on.values()) {
+            if (display == chosen) checked = choices.size();
+            choices.add(CompanionChoice.screen(display, role(display)));
+        }
+        boolean away = choice.mode == CompanionChoice.Mode.Screen && !on.containsValue(chosen);
+        if (away) {
+            checked = choices.size();
+            choices.add(choice);
+        }
+        int count = choices.size();
+        int[] kinds = new int[count], numbers = new int[count], shared = new int[4];
+        boolean[] gone = new boolean[count];
+        kinds[1] = Screens.SINGLE;
+        for (int i = 2; i < count; i++) {
+            kinds[i] = choices.get(i).role;
+            if (++shared[kinds[i]] > 1) numbers[i] = shared[kinds[i]];
+        }
+        if (away) gone[count - 1] = true;
+        // The collection on another screen moves Play to the lit main one (LauncherActivity): Single keeps it here.
+        Display main = displays.getDisplay(Display.DEFAULT_DISPLAY);
+        boolean playMoves = host.getDisplayId() != Display.DEFAULT_DISPLAY && main != null
+                && main.getState() == Display.STATE_ON;
+        boolean offered = !attached.isEmpty() || hinge != null || playMoves
+                || choice.mode != CompanionChoice.Mode.Automatic;
+        Screens last = screens;
+        Screens next = new Screens(last == null ? 1 : last.generation, checked, offered, kinds, numbers, gone);
+        screenChoices = choices.toArray(new CompanionChoice[0]);
+        if (next.sameRows(last)) return;
+        if (last != null) next = new Screens(last.generation + 1, checked, offered, kinds, numbers, gone);
+        screens = next;
+        notifyScreens(next.generation);
+        companionScreensChanged(next);
+    }
+
+    // A row chosen in any of the chooser's places, as Screens.code. A row of rows since replaced is not applied:
+    // the place asking shows the new rows.
+    protected final void chooseCompanionScreen(int code) {
+        Screens rows = screens;
+        int row = code & 0xff;
+        if (rows == null || code >>> 8 != rows.generation || row >= screenChoices.length) {
+            Log.i(TAG, part() + " screen choice " + code + " is for other rows");
+            if (rows != null) notifyScreens(rows.generation);
+            return;
+        }
+        setChoice(screenChoices[row]);
+        choice.save(this); // A failure is logged; the choice holds until the activity is left.
+        reconcileDisplays(); // Validate against the live host and eligible outputs.
+    }
+
+    protected final boolean singleScreenChosen() { return choice.mode == CompanionChoice.Mode.Single; }
 
     private void setChoice(CompanionChoice next) {
         if (next != choice) lastDisplay = Display.INVALID_DISPLAY; // Automatic starts afresh.
         choice = next;
     }
 
-    private void showPicker(Display host) {
-        TreeMap<Integer, Display> attached = attachedDisplays(host), on = onDisplays(attached);
-        Display chosen = choice.find(attached.values());
-        ArrayList<CompanionChoice> choices = new ArrayList<>();
-        ArrayList<String> labels = new ArrayList<>();
-        choices.add(CompanionChoice.AUTOMATIC);
-        labels.add("Automatic");
-        choices.add(CompanionChoice.SINGLE);
-        labels.add("Single screen");
-        int checked = choice.mode.ordinal();
-        for (Display display : on.values()) {
-            if (display == chosen) checked = choices.size();
-            choices.add(CompanionChoice.screen(display));
-            labels.add(display.getName() + " (" + display.getDisplayId() + ")");
-        }
-        if (choice.mode == CompanionChoice.Mode.Screen && !on.containsValue(chosen)) {
-            checked = choices.size();
-            choices.add(choice);
-            labels.add(choice.name + " (not available)");
-        }
-        pickerTargets = on.keySet();
-        picker = new AlertDialog.Builder(this)
-                .setTitle("Companion screen")
-                .setSingleChoiceItems(labels.toArray(new String[0]), checked, (dialog, row) -> {
-                    if (dialog != picker) return;
-                    setChoice(choices.get(row));
-                    if (!choice.save(this))
-                        Toast.makeText(this, "Could not save the companion screen", Toast.LENGTH_LONG).show();
-                    dismissPicker();
-                    reconcileDisplays(); // Validate against the live host and eligible outputs.
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .create();
-        picker.setOnDismissListener(dialog -> {
-            if (picker == dialog) {
-                picker = null;
-                pickerTargets = null;
-            }
-        });
-        picker.show();
-    }
-
-    private void dismissPicker() {
-        if (picker == null) return;
-        picker.dismiss();
-        picker = null;
-        pickerTargets = null;
-    }
-
     private void reconcileDisplays() {
         if (!resumed) return;
+        Display host = getWindow().getDecorView().getDisplay();
+        if (host != null) publishScreens(host); // The collection offers the chooser with no companion asked.
         if (!companionRequested) {
             detachCompanion();
             return;
         }
-        Display host = getWindow().getDecorView().getDisplay();
         if (host == null) return; // Initial resume can precede decor attachment.
 
         TreeMap<Integer, Display> attached = attachedDisplays(host), on = onDisplays(attached);
-        if (picker != null && !on.keySet().equals(pickerTargets)) dismissPicker();
         Display chosen = choice.find(attached.values());
         // A chosen screen that is off leaves a companion working elsewhere alone.
         if (chosen != null && !on.containsValue(chosen) && menuPane != null && !companionIsOn(chosen)) chosen = null;
@@ -415,7 +478,6 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
     private void stopCompanion() {
         if (!resumed) return;
         resumed = false;
-        dismissPicker();
         if (mLayout != null) mLayout.getViewTreeObserver().removeOnGlobalLayoutListener(contentListener);
         detachCompanion();
     }

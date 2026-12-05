@@ -2348,7 +2348,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             }
 #endif
 #ifdef __ANDROID__
-            if (ImGui::Button("Companion screen")) SDL_AndroidSendMessage(0x8000, 0);
+            android_menu::screen_choice("Companion screen");
 #endif
             if (!fit_adventure) ImGui::EndChild();
             ImGui::Separator();

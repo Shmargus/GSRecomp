@@ -34,6 +34,8 @@ final class CompanionSkin {
     // and Repair's line for a hero with nothing broken; the Sanctum's reason, the inn's and a donation's questions.
     final String town, bagFull, tooFewCoins, refused, undamaged, unrepairable, cannotEquip, canEquip, stillWant,
             equipNow, sellFor, repairFor, carried, ok, nothingToRepair, carryMore, needsNoHealing, stayFor, donateFor;
+    // The companion screen chooser's rows (CompanionActivity.Screens): its two modes, the two roles and an away screen.
+    final String automatic, singleScreen, otherScreen, externalDisplay, notAvailable;
     final String[] elements;
     // Text inks: white, the cursor's gold and the game's red 0x001F and yellow 0x03FF.
     static final int WHITE = 0, GOLDEN = 1, RED = 2, YELLOW = 3;
@@ -153,6 +155,11 @@ final class CompanionSkin {
         needsNoHealing = labels[98];
         stayFor = labels[99];
         donateFor = labels[100];
+        automatic = labels[101];
+        singleScreen = labels[102];
+        otherScreen = labels[103];
+        externalDisplay = labels[104];
+        notAvailable = labels[105];
         palette = colors(raw);
         advances = widths;
         this.tiles = tiles;

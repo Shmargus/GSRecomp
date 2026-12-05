@@ -281,8 +281,9 @@ namespace {
 // same SDL queue, even though Java calls into libmain and the game pumps
 // events in its own library. Other SDL_USEREVENT producers use code zero.
 // The codes are positions: PartyAction and TownChoice are no longer sent (the Town panel has its Town requests),
-// nor SetDjinnShowAll (the Journal panel has its Journal requests).
-enum CompanionCommand { SetVolume = 1, ToggleMute, ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect, PartyAction, BattleRequest, MapRequest, SetDjinnShowAll, BrowseTreasure, TownChoice, SetPuzzleHints, ViewChanged, PartyRequest, TownRequest, ShowTown, JournalRequest };
+// nor SetDjinnShowAll (the Journal panel has its Journal requests). The Settings panel's controls share
+// SettingsRequest.
+enum CompanionCommand { PartyAction = 1, BattleRequest, MapRequest, SetDjinnShowAll, BrowseTreasure, TownChoice, ViewChanged, PartyRequest, TownRequest, ShowTown, JournalRequest, SettingsRequest, ScreensChanged };
 
 void push_command(int command, jint value = 0) {
     SDL_Event event{};
@@ -323,7 +324,7 @@ bool android_read_map_event(const SDL_Event& event) {
 
 // Each surface keeps the code it had before the requests shared one record.
 constexpr int request_codes[CompanionRequest::Surfaces] = {BattleRequest, MapRequest, PartyRequest, TownRequest,
-                                                          JournalRequest};
+                                                          JournalRequest, SettingsRequest};
 
 extern "C" JNIEXPORT void JNICALL
 Java_io_github_shmargus_gsrecomp_CompanionView_request(JNIEnv*, jclass, jint surface, jint opening, jint action, jint value) {
@@ -339,6 +340,7 @@ Java_io_github_shmargus_gsrecomp_CompanionView_request(JNIEnv*, jclass, jint sur
 
 static CompanionRequest pending_requests[CompanionRequest::Surfaces];
 static Uint32 request_timestamps[CompanionRequest::Surfaces];
+static bool settings_dropped; // the Settings panel may show an unapplied value until sent the true ones
 static int battle_back;
 static Uint32 battle_back_since; // when the opening battle_back names became Back's
 static bool battle_back_closed;  // the last opening Back could take has closed:
@@ -348,6 +350,7 @@ bool android_read_request_event(const SDL_Event& event) {
     const auto code = std::find(std::begin(request_codes), std::end(request_codes), event.user.code);
     if (code == std::end(request_codes)) return false;
     const auto surface = code - std::begin(request_codes);
+    if (surface == CompanionRequest::Settings && pending_requests[surface].opening) settings_dropped = true;
     pending_requests[surface] = {static_cast<int>(event.user.windowID),
                                  static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data1)),
                                  static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data2))};
@@ -357,7 +360,10 @@ bool android_read_request_event(const SDL_Event& event) {
 
 CompanionRequest android_peek_request(CompanionRequest::Surface surface) {
     auto& pending = pending_requests[surface];
-    if (pending.opening && SDL_GetTicks() - request_timestamps[surface] >= 250) pending = {};
+    if (pending.opening && SDL_GetTicks() - request_timestamps[surface] >= 250) {
+        if (surface == CompanionRequest::Settings) settings_dropped = true;
+        pending = {};
+    }
     return pending;
 }
 
@@ -412,28 +418,9 @@ std::uint16_t android_battle_keys(std::uint16_t keys) {
 std::uint16_t android_player_keys() { return player_keys; }
 
 void android_drop_companion_input() {
+    if (pending_requests[CompanionRequest::Settings].opening) settings_dropped = true;
     for (auto& pending : pending_requests) pending = {};
     held_battle_key = 0;
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionSettingsView_setFieldPuzzleHints(JNIEnv*, jclass, jboolean enabled) {
-    push_command(SetPuzzleHints, enabled ? 1 : 0);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionSettingsView_openSettingsMenu(JNIEnv*, jclass) {
-    push_command(android_menu::kOpenSettingsEvent);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionSettingsView_requestVolume(JNIEnv*, jclass, jint volume) {
-    push_command(SetVolume, volume);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionSettingsView_toggleMute(JNIEnv*, jclass) {
-    push_command(ToggleMute);
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -454,6 +441,60 @@ static std::atomic<unsigned>& companion_view() {
 }
 unsigned android_companion_view() { return companion_view().load(std::memory_order_relaxed); }
 
+namespace {
+CompanionScreens screens;
+bool screens_stale = true;
+Uint32 screens_drawn;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_shmargus_gsrecomp_CompanionActivity_notifyScreens(JNIEnv*, jclass, jint generation) {
+    push_command(ScreensChanged, generation);
+}
+
+bool android_read_screens_event(const SDL_Event& event) {
+    if (event.type != SDL_USEREVENT || event.user.code != ScreensChanged) return false;
+    screens_stale = true;
+    return true;
+}
+
+const CompanionScreens& android_companion_screens() {
+    const Uint32 now = SDL_GetTicks();
+    if (screens_stale || now - screens_drawn > 250) {
+        CompanionScreens next;
+        companion_call("getCompanionScreens", "()[I", [&](JNIEnv* env, jobject activity, jmethodID method) {
+            auto packed = static_cast<jintArray>(env->CallObjectMethod(activity, method));
+            if (!packed || env->ExceptionCheck()) return;
+            std::vector<jint> v(static_cast<std::size_t>(env->GetArrayLength(packed)));
+            env->GetIntArrayRegion(packed, 0, static_cast<jsize>(v.size()), v.data());
+            if (v.size() < 3 || env->ExceptionCheck()) return;
+            next.generation = v[0];
+            next.offered = v[1] != 0;
+            next.checked = v[2];
+            for (std::size_t i = 3; i + 2 < v.size(); i += 3) next.rows.push_back({v[i], v[i + 1], v[i + 2] != 0});
+        });
+        screens = std::move(next);
+        screens_stale = false;
+    }
+    screens_drawn = now;
+    return screens;
+}
+
+std::string CompanionScreens::label(int row, const char* (*text)(const char*)) const {
+    static const char* const kinds[] = {"Automatic", "Single screen", "Other screen", "External display"};
+    if (row < 0 || row >= static_cast<int>(rows.size())) return {};
+    const Row& r = rows[static_cast<std::size_t>(row)];
+    std::string out = text(kinds[std::clamp(r.kind, 0, 3)]);
+    if (r.number > 0) out += " " + std::to_string(r.number);
+    if (r.away) out += std::string(" (") + text("not available") + ")";
+    return out;
+}
+
+void android_choose_companion_screen(int row) {
+    constexpr Uint32 kChooseCompanion = 0x8000; // CompanionActivity: SDLActivity.COMMAND_USER
+    SDL_AndroidSendMessage(kChooseCompanion, screens.generation << 8 | row);
+}
+
 bool android_read_view_event(const SDL_Event& event) {
     if (event.type != SDL_USEREVENT || event.user.code != ViewChanged) return false;
     static unsigned last = 1; // 1 is an attachment found by the first reader
@@ -471,17 +512,38 @@ bool android_read_view_event(const SDL_Event& event) {
     return true;
 }
 
-bool android_take_audio_event(const SDL_Event& event, int& volume, bool& mute) {
-    if (event.type != SDL_USEREVENT) return false;
-    switch (event.user.code) {
-        case SetVolume:
-            volume = static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data1));
-            return true;
-        case ToggleMute:
-            mute = !mute;
-            return true;
-        default: return false;
+bool android_take_menu_request() {
+    const auto request = android_peek_request(CompanionRequest::Settings);
+    if (!request.opening || request.action != static_cast<int>(CompanionSetting::Menu)) return false;
+    pending_requests[CompanionRequest::Settings] = {};
+    return true;
+}
+
+CompanionSetting android_take_settings(gbarecomp::ConfigUiState& st) {
+    const auto request = android_take_request(CompanionRequest::Settings); // marks an expired one dropped
+    const bool dropped = settings_dropped;
+    settings_dropped = false;
+    if (!request.opening) return dropped ? CompanionSetting::Dropped : CompanionSetting::None;
+    const bool on = request.value != 0;
+    const auto control = static_cast<CompanionSetting>(request.action);
+    switch (control) {
+        case CompanionSetting::Volume: st.volume = request.value; st.audio_changed = true; break;
+        case CompanionSetting::Mute: st.mute = on; st.audio_changed = true; break;
+        case CompanionSetting::Fps: st.show_fps = on; st.video_changed = true; break;
+        case CompanionSetting::Sharp:
+            if (st.sharp_pixels_locked()) break;
+            st.integer_scale = on;
+            st.video_changed = true;
+            break;
+        case CompanionSetting::Vsync: st.vsync = on; st.video_changed = true; break;
+        case CompanionSetting::Mode: st.select_display_mode(request.value); break;
+        case CompanionSetting::Aspect: st.select_display_aspect(request.value); break;
+        case CompanionSetting::PuzzleHints: gbarecomp::game_option_set(gbarecomp::kOptionFieldPuzzleHints, on); break;
+        case CompanionSetting::None:
+        case CompanionSetting::Menu:
+        case CompanionSetting::Dropped: break;
     }
+    return control;
 }
 
 bool android_set_companion_audio(int volume, bool mute, int max_volume) {
@@ -489,35 +551,6 @@ bool android_set_companion_audio(int volume, bool mute, int max_volume) {
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             env->CallVoidMethod(activity, method, volume, static_cast<jboolean>(mute), max_volume);
         });
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionSettingsView_requestDisplay(JNIEnv*, jclass, jint control, jint value) {
-    // Same order as CompanionSettingsView.Control.
-    constexpr CompanionCommand controls[] = {ToggleFps, ToggleSharp, ToggleVsync, SetMode, SetAspect};
-    if (control >= 0 && control < static_cast<int>(std::size(controls)))
-        push_command(controls[control], value);
-}
-
-bool android_take_display_event(const SDL_Event& event, gbarecomp::ConfigUiState& st) {
-    if (event.type != SDL_USEREVENT) return false;
-    const int value = static_cast<int>(reinterpret_cast<std::intptr_t>(event.user.data1));
-    switch (event.user.code) {
-        case SetPuzzleHints:
-            gbarecomp::game_option_set(gbarecomp::kOptionFieldPuzzleHints, value != 0);
-            return true;
-        case ToggleFps: st.show_fps = !st.show_fps; break;
-        case ToggleSharp:
-            if (st.sharp_pixels_locked()) return true;
-            st.integer_scale = !st.integer_scale;
-            break;
-        case ToggleVsync: st.vsync = !st.vsync; break;
-        case SetMode: st.select_display_mode(value); return true;
-        case SetAspect: st.select_display_aspect(value); return true;
-        default: return false;
-    }
-    st.video_changed = true;
-    return true;
 }
 
 bool android_set_companion_display(const CompanionDisplayState& st,

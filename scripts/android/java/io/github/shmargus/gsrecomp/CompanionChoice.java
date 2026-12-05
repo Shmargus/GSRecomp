@@ -17,23 +17,26 @@ import java.nio.file.StandardCopyOption;
 final class CompanionChoice {
     enum Mode { Automatic, Single, Screen }
 
-    static final CompanionChoice AUTOMATIC = new CompanionChoice(Mode.Automatic, "", Display.INVALID_DISPLAY);
-    static final CompanionChoice SINGLE = new CompanionChoice(Mode.Single, "", Display.INVALID_DISPLAY);
+    static final CompanionChoice AUTOMATIC = new CompanionChoice(Mode.Automatic, "", Display.INVALID_DISPLAY, 0);
+    static final CompanionChoice SINGLE = new CompanionChoice(Mode.Single, "", Display.INVALID_DISPLAY, 0);
 
     final Mode mode;
     // The name finds the screen again after it is reconnected. An ID lasts as long
     // as one attachment, and only tells apart attached screens that share a name.
     final String name;
     final int id;
+    // The screen's role (CompanionActivity.Screens.OTHER or EXTERNAL), kept to label it while it is away.
+    final int role;
 
-    private CompanionChoice(Mode mode, String name, int id) {
+    private CompanionChoice(Mode mode, String name, int id, int role) {
         this.mode = mode;
         this.name = name;
         this.id = id;
+        this.role = role;
     }
 
-    static CompanionChoice screen(Display display) {
-        return new CompanionChoice(Mode.Screen, display.getName(), display.getDisplayId());
+    static CompanionChoice screen(Display display, int role) {
+        return new CompanionChoice(Mode.Screen, display.getName(), display.getDisplayId(), role);
     }
 
     // The chosen screen if it is attached, whether or not it is on.
@@ -55,11 +58,15 @@ final class CompanionChoice {
         try {
             String text = new String(Files.readAllBytes(file(context)), StandardCharsets.UTF_8);
             if (text.equals(current.text())) return current;
-            String[] saved = text.split("\n", 3);
+            String[] saved = text.split("\n", 4);
             switch (Mode.valueOf(saved[0])) {
                 case Automatic: return AUTOMATIC;
                 case Single: return SINGLE;
-                default: return new CompanionChoice(Mode.Screen, saved[2], Integer.parseInt(saved[1]));
+                default: return saved.length < 4 // saved before roles were kept: labelled Other while away
+                        ? new CompanionChoice(Mode.Screen, saved[2], Integer.parseInt(saved[1]),
+                                CompanionActivity.Screens.OTHER)
+                        : new CompanionChoice(Mode.Screen, saved[3], Integer.parseInt(saved[1]),
+                                Integer.parseInt(saved[2]));
             }
         } catch (NoSuchFileException e) {
             return current; // Nothing has been chosen yet.
@@ -81,7 +88,7 @@ final class CompanionChoice {
         }
     }
 
-    private String text() { return mode + "\n" + id + "\n" + name; }
+    private String text() { return mode + "\n" + id + "\n" + role + "\n" + name; }
 
     @Override public String toString() {
         return mode == Mode.Screen ? name + " (" + id + ")" : mode.toString();

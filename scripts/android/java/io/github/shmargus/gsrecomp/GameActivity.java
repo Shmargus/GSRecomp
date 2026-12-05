@@ -34,8 +34,8 @@ public class GameActivity extends CompanionActivity {
     private CompanionPartyPanel.State partyPanel = CompanionPartyPanel.State.EMPTY;
     private int lastPicker;
     private CompanionView.Tab fieldTab = CompanionView.Tab.Map, lastPage = CompanionView.Tab.Journal;
-    private volatile CompanionSettingsView.Page settingsPage = CompanionSettingsView.Page.Root;
-    private CompanionSettingsView.DisplayState displayState;
+    private volatile CompanionSettingsPanel.Page settingsPage = CompanionSettingsPanel.Page.Root;
+    private CompanionSettingsPanel.DisplayState displayState;
     private volatile CompanionView.Tab selectedTab = CompanionView.Tab.Map;
     private int volume = -1, maxVolume;
     private boolean mute;
@@ -155,7 +155,6 @@ public class GameActivity extends CompanionActivity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         if (mBrokenLibraries) return;
-        nativeSetenv("GSR_COMPANION_PICKER", "1");
         requestCompanion(true);
     }
 
@@ -297,20 +296,20 @@ public class GameActivity extends CompanionActivity {
                                     int mode, int aspect, boolean aspectEnabled, boolean puzzleHints,
                                     String[] modes, String[] aspects) {
         runOnUiThread(() -> {
-            displayState = new CompanionSettingsView.DisplayState(fps, sharp, sharpLocked, vsync,
+            displayState = new CompanionSettingsPanel.DisplayState(fps, sharp, sharpLocked, vsync,
                     mode, aspect, aspectEnabled, puzzleHints, modes, aspects);
             if (companionView != null) companionView.display(displayState);
         });
     }
 
-    private void selectSettingsPage(CompanionSettingsView.Page page) {
+    private void selectSettingsPage(CompanionSettingsPanel.Page page) {
         settingsPage = page;
         if (companionView != null) companionView.settingsPage(page);
     }
 
     private boolean companionHasBack() {
         return companionView != null && selectedTab == CompanionView.Tab.Settings
-                && settingsPage != CompanionSettingsView.Page.Root;
+                && settingsPage != CompanionSettingsPanel.Page.Root;
     }
 
     public boolean backFromCompanionSettings() {
@@ -331,12 +330,18 @@ public class GameActivity extends CompanionActivity {
         view.tab(selectedTab);
         view.audio(volume, mute, maxVolume);
         view.display(displayState);
+        view.screens(companionScreens());
         view.settingsPage(settingsPage);
         view.journalArt(journalArt);
         view.journal(journal);
         view.djinni(selectedDjinni);
         view.journalPage(journalPage);
         view.map(map);
+    }
+
+    @Override
+    protected void companionScreensChanged(Screens rows) {
+        if (companionView != null) companionView.screens(rows);
     }
 
     private void selectTab(CompanionView.Tab tab) {

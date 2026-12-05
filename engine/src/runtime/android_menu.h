@@ -5,7 +5,6 @@
 
 namespace android_menu {
 inline constexpr int kSurfaceEvent = 0x47534d00;
-inline constexpr int kOpenSettingsEvent = kSurfaceEvent - 1;
 bool handle_event(const SDL_Event& event);
 bool begin(bool requested, SDL_Renderer* software_renderer);
 void finish();
@@ -15,4 +14,10 @@ float font_scale();
 bool active();
 // While a companion asked for by begin may still arrive (briefly; Java answers at once when none will).
 bool placing();
+// The Companion screen control and its rows (android_companion_screens) in an ImGui menu, shown only while
+// Java offers it. A menu with its own widgets and translations passes them; null draws plain ImGui in English.
+// `open` begins the rows (a combo) with the current row's label and is ended by the call.
+void screen_choice(const char* label, const char* (*text)(const char*) = nullptr,
+                   bool (*open)(const char* label, const char* value) = nullptr,
+                   bool (*row)(const char* label, bool chosen) = nullptr);
 } // namespace android_menu

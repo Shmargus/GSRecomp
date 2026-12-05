@@ -3653,25 +3653,14 @@ HostWindow::Events HostWindow::pump() {
             touch_controls_menu_gesture(e.tfinger, w, h, quit_modal || config_ui_visible());
         }
         if (android_read_request_event(e) || android_read_map_event(e)) {
+            // Open as dequeued, so the events after it find the menu open.
+            if (!quit_modal && android_take_menu_request()) config_ui_set_visible(true);
             finish_event();
             continue;
         }
         if (android_read_view_event(e)) {
             b->companion_display.reset();
             b->companion_volume = -1;
-            finish_event();
-            continue;
-        }
-        if (android_take_display_event(e, b->cfg)) {
-            b->companion_display.reset(); // Also acknowledge a rejected or superseded edit.
-            finish_event();
-            continue;
-        }
-        if (android_take_audio_event(e, b->cfg.volume, b->cfg.mute)) {
-            // A simultaneous host edit can leave the final value unchanged.
-            // Acknowledge the gesture with that value on the next publish.
-            b->companion_volume = -1;
-            b->cfg.audio_changed = true;
             finish_event();
             continue;
         }
@@ -3999,6 +3988,11 @@ HostWindow::Events HostWindow::pump() {
 #ifdef __ANDROID__
     android_set_host_input(quit_owns_input || menu_was_visible || config_ui_visible() || extra_wants_keyboard);
     if (ev.load_slot) android_drop_companion_input(); // made in the game being replaced
+    if (const auto taken = android_take_settings(b->cfg); taken != CompanionSetting::None) {
+        if (taken == CompanionSetting::Menu) config_ui_set_visible(true); // a request outlives no quit prompt
+        b->companion_display.reset(); // sent again even when refused or unchanged
+        b->companion_volume = -1;
+    }
     ev.keyinput = keys = android_battle_keys(keys);
     if (b->trace_controller && b->traced_keyinput != keys) {
         b->traced_keyinput = keys;
