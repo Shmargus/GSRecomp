@@ -123,6 +123,7 @@ const HistoryFrame& FrameHistory::oldest_first(std::size_t i) const {
 
 namespace {
 std::atomic<bool> g_capture_requested{false};
+std::atomic<bool> g_fault_capture_requested{false};
 
 // Sized for the 120 saved pictures at the widest Turbo stride the engine
 // allows.
@@ -177,6 +178,7 @@ void frame_trace_note_held_scene(unsigned long long shown,
 }
 
 void frame_history_request_capture() { g_capture_requested = true; }
+void frame_history_request_fault_capture() { g_fault_capture_requested = true; }
 
 std::vector<ReportSavestateRequest> take_report_savestate_requests() {
     return std::exchange(g_report_savestate_requests, {});
@@ -199,11 +201,17 @@ FrameHistory::ReportNotice FrameHistory::update_report(
     f12_was_down_ = down;
     requested |= pressed && SDL_GetKeyboardFocus() && !config_ui_text_input_active();
 #endif
+    const bool capture = g_fault_capture_requested.exchange(false) || requested;
     auto saved = ReportNotice::None;
-    if (automatic_note || requested) {
-        if (!write(automatic_note ? *automatic_note : std::string{}, note_file,
-                   requested).empty())
-            saved = requested ? ReportNotice::Manual : ReportNotice::Automatic;
+    if (automatic_note || capture) {
+        const auto dir = write(automatic_note ? *automatic_note : std::string{}, note_file,
+                               capture);
+        if (!dir.empty()) {
+#if defined(__ANDROID__) && defined(GBARECOMP_HAVE_SDL2)
+            if (capture) mali_request_capture(dir, requested);
+#endif
+            saved = capture ? ReportNotice::Manual : ReportNotice::Automatic;
+        }
     }
     if (saved != ReportNotice::None) {
         report_notice_ = saved;
@@ -380,9 +388,6 @@ std::string FrameHistory::write(const std::string& note,
                      write_failures, write_failures ? 0 : 1);
         if (!close_file(f)) ++write_failures;
     } else ++write_failures;
-#if defined(__ANDROID__) && defined(GBARECOMP_HAVE_SDL2)
-    if (request_savestate) mali_request_capture(dir);
-#endif
     if (request_savestate)
         g_report_savestate_requests.push_back({dir, g_runtime_state_epoch});
     if (write_failures) {

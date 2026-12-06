@@ -305,6 +305,7 @@ const rp::Game& rp_game() {
         {TLA_ROM(0x080B9E7Cu), 0x17B, 0x4Cu, 0x2Eu},
         {TLA_ROM(0x080B7C14u), 12u, 0x2DFu},
         TLA_ROM(0x080AF43Cu), rp_pp_sites(),
+        TLA_ROM(0x080B0740u), TLA_ROM(0x0812477Cu),
         kRpIcons,
         TLA_TEXT(0x885u),  // descriptions: Quake 3 is base + 3 (Spain, Italy, France, Germany 0xA52)
         kRpLines,
@@ -990,8 +991,7 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
     gsr::random_djinn::on_entry(rd_game(), pc, g_cpu.R);
     story_djinn_on_entry(pc, g_cpu.R);
     gsr::name_scroll::on_entry(scroll_game(), pc, g_cpu.R);
-    // Enemy skills: the hero's PP readers see the hero cost.
-    rp::pp_on_getter(rp_game(), pc, g_cpu.R[0], g_cpu.R[5], g_cpu.R[10], g_cpu.R[14]);
+    rp::on_ability_entry(rp_game(), pc, g_cpu.R);
     const std::uint32_t lr = g_cpu.R[14] & ~1u;
     {
         // Random Treasure: gifts and big coin amounts.

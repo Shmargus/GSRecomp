@@ -999,6 +999,19 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     gbarecomp::touch_ui::apply_style(window, g_touch_scale, 20.0f * g_touch_scale);
     ImGui_ImplSDL2_InitForSDLRenderer(window, renderer);
     ImGui_ImplSDLRenderer2_Init(renderer);
+#ifdef __ANDROID__
+    const bool tv_navigation = SDL_IsAndroidTV();
+    if (tv_navigation) {
+        // The home screen draws its own focus. ImGui needs a visible cursor
+        // to accept OK/A on a popup's default item, even before a D-pad move.
+        io.ConfigNavCursorVisibleAlways = true;
+        ImGui::GetStyle().Colors[ImGuiCol_NavCursor] = ImGui::ColorConvertU32ToFloat4(IM_COL32(255, 224, 128, 255));
+        // Android can report both the remote and a controller as gamepads.
+        ImGui_ImplSDL2_SetGamepadMode(ImGui_ImplSDL2_GamepadMode_AutoAll);
+    }
+#else
+    constexpr bool tv_navigation = false;
+#endif
     Texture logo, cartridges[2], background, flags[2][gsr_launcher::kMaxRevisions];
     bool flags_made = make_background(renderer, background);
     for (int g = 0; g < 2; ++g)
@@ -1383,6 +1396,8 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             SDL_FlushEvents(SDL_KEYDOWN, SDL_KEYUP);
             SDL_FlushEvents(SDL_CONTROLLERAXISMOTION, SDL_CONTROLLERBUTTONUP);
         }
+        // A popup closed by Back is still on screen until the next render.
+        bool returning_from_popup = false;
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
 #ifdef __ANDROID__
@@ -1411,7 +1426,15 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                     SDL_GameControllerClose(controller); return true;
                 }), controllers.end());
             }
-            if (hidden || downloading_update) continue;
+            if (hidden || downloading_update || returning_from_popup) continue;
+            const bool back_pressed =
+                (event.type == SDL_KEYDOWN && !event.key.repeat && event.key.keysym.sym == SDLK_ESCAPE) ||
+                (event.type == SDL_CONTROLLERBUTTONDOWN && event.cbutton.button == SDL_CONTROLLER_BUTTON_B);
+            const auto back_from_popup = [&](bool& open, bool& requested) {
+                if (!back_pressed) return;
+                open = requested = false;
+                returning_from_popup = true;
+            };
             if (event.type == SDL_KEYDOWN && !event.key.repeat &&
                 event.key.keysym.sym == SDLK_F11) {
                 remember_launcher_fullscreen(!launcher_fullscreen());
@@ -1432,37 +1455,31 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                     { builder.cancel(); play_after_build = false; then_build = -1; }
                 continue;
             }
-            if (music_prompt_open) continue;
+            if (music_prompt_open) {
+                back_from_popup(music_prompt_open, request_music_prompt);
+                continue;
+            }
 #ifdef __ANDROID__
             if (files_prompt_open) {
-                if ((event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) ||
-                    (event.type == SDL_CONTROLLERBUTTONDOWN && event.cbutton.button == SDL_CONTROLLER_BUTTON_B)) {
-                    files_prompt_open = false;
-                }
+                back_from_popup(files_prompt_open, request_files_prompt);
                 continue;
             }
 #endif
             if (confirm_build >= 0) {
-                if ((event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) ||
-                    (event.type == SDL_CONTROLLERBUTTONDOWN && event.cbutton.button == SDL_CONTROLLER_BUTTON_B)) {
+                if (back_pressed) {
                     confirm_build = -1; request_build_dialog = false;
                     play_after_build = false; then_build = play_game = -1;
+                    returning_from_popup = true;
                 }
                 continue;
             }
             if (notes_open) {
-                if ((event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) ||
-                    (event.type == SDL_CONTROLLERBUTTONDOWN && event.cbutton.button == SDL_CONTROLLER_BUTTON_B)) {
-                    notes_open = false;
-                }
+                back_from_popup(notes_open, request_notes);
                 continue;
             }
             // The romhack list takes the clicks (a click outside closes it).
             if (romhack_open) {
-                if ((event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) ||
-                    (event.type == SDL_CONTROLLERBUTTONDOWN && event.cbutton.button == SDL_CONTROLLER_BUTTON_B)) {
-                    romhack_open = false;
-                }
+                back_from_popup(romhack_open, request_romhack);
                 continue;
             }
             if (insertion_choice < 0 && pending_choice < 0 && !settings_open &&
@@ -1477,12 +1494,9 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 import_pick = true; play_choice = -1; continue;
             }
             if (settings_open) {
-                if ((event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) ||
-                    (event.type == SDL_CONTROLLERBUTTONDOWN && event.cbutton.button == SDL_CONTROLLER_BUTTON_B)) {
-                    // The ImGui navigation backend closes the innermost combo.
-                    if (!gbarecomp::touch_ui::kEnabled || ImGui::GetCurrentContext()->OpenPopupStack.Size <= 1)
-                        settings_open = false;
-                }
+                // The ImGui navigation backend closes the innermost combo.
+                if (!gbarecomp::touch_ui::kEnabled || ImGui::GetCurrentContext()->OpenPopupStack.Size <= 1)
+                    back_from_popup(settings_open, request_settings);
                 continue;
             }
             if (insertion_choice < 0 && pending_choice < 0 &&
@@ -1749,6 +1763,8 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             last_density = density;
             last_font_scale = font_scale;
             ImGui::GetStyle() = companion ? ImGuiStyle() : host_style;
+            // Sizes restart for the companion; colours (the TV focus cursor) stay the host's.
+            if (companion) std::memcpy(ImGui::GetStyle().Colors, host_style.Colors, sizeof host_style.Colors);
             const float text = companion ? gbarecomp::touch_ui::kTextDp * density * font_scale : body->FontSize;
             io.FontGlobalScale = text / body->FontSize;
             if (companion) gbarecomp::touch_ui::apply_style(window, density, text);
@@ -2122,8 +2138,14 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         ImGui::PushStyleColor(ImGuiCol_FrameBgActive, {0.35f, 0.28f, 0.12f, 1});
         ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, {0.01f, 0.02f, 0.03f, 0.65f});
         ImGui::PushFont(body);
-        if (ImGui::BeginPopupModal("Settings", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings)) {
-            if (!settings_open) ImGui::CloseCurrentPopup();
+        const auto keep_popup_open = [](bool open) {
+            if (open) return true;
+            ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+            return false;
+        };
+        if (ImGui::BeginPopupModal("Settings", nullptr, ImGuiWindowFlags_NoTitleBar |
+                ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings) && keep_popup_open(settings_open)) {
             if (!phone_settings) {  // a phone's launcher always fills the screen
                 bool fullscreen = launcher_fullscreen();
                 if (ImGui::Checkbox("Fullscreen launcher", &fullscreen))
@@ -2154,7 +2176,8 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             ImGui::Separator();
             if (!fit_adventure) {
                 if (phone_settings && opening_settings) ImGui::SetNextWindowScroll({0, 0});
-                ImGui::BeginChild("Settings options", {0, -reserved});
+                ImGui::BeginChild("Settings options", {0, -reserved},
+                                  tv_navigation ? ImGuiChildFlags_NavFlattened : ImGuiChildFlags_None);
             }
             const int columns = fit_adventure && ImGui::GetContentRegionAvail().x <
                 2 * (ImGui::CalcTextSize("Choose Battle Mode opponents").x + target) ? 1 : 2;
@@ -2369,7 +2392,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 if (!fit_adventure) ImGui::SameLine();
                 if (ImGui::Button("Open files folder")) {
                     if (gsr_android::has_file_access()) gsr_android::open_shared_folder();
-                    else request_files_prompt = true;
+                    else files_prompt_open = request_files_prompt = true;
                     settings_open = false; ImGui::CloseCurrentPopup();
                 }
             }
@@ -2442,15 +2465,37 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         }
         if (request_notes) { ImGui::OpenPopup("What's New"); request_notes = false; }
         ImGui::SetNextWindowPos({center, height / 2}, ImGuiCond_Always, {0.5f, 0.5f});
-        ImGui::SetNextWindowSize({std::min(width - 32, 470 * scale), std::min(height - 32, 400 * scale)}, ImGuiCond_Always);
-        if (ImGui::BeginPopupModal("What's New", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings)) {
-            if (!notes_open) ImGui::CloseCurrentPopup();
+        const float notes_touch_target = gbarecomp::touch_ui::min_target(window);
+        if (phone_settings) {
+            const float margin = notes_touch_target * 0.25f;
+            ImGui::SetNextWindowSize({width - 2 * margin, height - 2 * margin}, ImGuiCond_Always);
+        } else {
+            ImGui::SetNextWindowSize({std::min(width - 32, 470 * scale), std::min(height - 32, 400 * scale)}, ImGuiCond_Always);
+        }
+        if (ImGui::BeginPopupModal("What's New", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse) &&
+                keep_popup_open(notes_open)) {
             const auto status = notes.status();
             std::string tag, text;
             if (status == gsr_collection::ReleaseNotes::Status::Ready) notes.read(tag, text);
             ImGui::TextColored({0.95f, 0.76f, 0.31f, 1}, "%s", tag.empty() ? "What's New" : ("What's new in " + tag).c_str());
             ImGui::Separator();
-            ImGui::BeginChild("Release notes", {0, -48 * scale});
+            constexpr const char* release_label = "Open release page";
+            constexpr const char* done_label = "Done";
+            constexpr const char* return_hint = "Esc / B to return";
+            const auto& style = ImGui::GetStyle();
+            const float actions_width = ImGui::GetContentRegionAvail().x;
+            const float release_width = ImGui::CalcTextSize(release_label).x + 2 * style.FramePadding.x;
+            const float done_width = std::min(actions_width,
+                std::max({90 * scale, notes_touch_target, ImGui::CalcTextSize(done_label).x + 2 * style.FramePadding.x}));
+            const float row_width = release_width + style.ItemSpacing.x + done_width;
+            const bool stack_actions = row_width > actions_width;
+            const bool show_return_hint = !phone_settings &&
+                row_width + style.ItemSpacing.x + ImGui::CalcTextSize(return_hint).x <= actions_width;
+            // Reserve the action rows and separator using the current touch-scaled style.
+            const float reserved = ImGui::GetFrameHeightWithSpacing() * (stack_actions ? 2 : 1)
+                + style.ItemSpacing.y * 3;
+            ImGui::BeginChild("Release notes", {0, -reserved});
             ImGui::PushTextWrapPos(0);
             if (status == gsr_collection::ReleaseNotes::Status::Ready)
                 ImGui::TextUnformatted(text.empty() ? "This release has no notes." : text.c_str());
@@ -2462,11 +2507,11 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             ImGui::PopTextWrapPos();
             ImGui::EndChild();
             ImGui::Separator();
-            if (ImGui::Button("Open release page") && SDL_OpenURL(gsr_online::kReleasesPage) != 0)
+            if (ImGui::Button(release_label) && SDL_OpenURL(gsr_online::kReleasesPage) != 0)
                 error = std::string("Could not open the release page: ") + SDL_GetError();
-            ImGui::SameLine();
-            if (ImGui::Button("Done", {90 * scale, 0})) { notes_open = false; ImGui::CloseCurrentPopup(); }
-            ImGui::SameLine(); ImGui::TextDisabled("Esc / B to return");
+            if (!stack_actions) ImGui::SameLine();
+            if (ImGui::Button(done_label, {done_width, 0})) { notes_open = false; ImGui::CloseCurrentPopup(); }
+            if (show_return_hint) { ImGui::SameLine(); ImGui::TextDisabled("%s", return_hint); }
             ImGui::EndPopup();
         }
         notes_open = ImGui::IsPopupOpen("What's New");
@@ -2481,7 +2526,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {12 * scale, 10 * scale});
         ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 6 * scale);
         ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.4f * scale);
-        if (ImGui::BeginPopup("Romhacks", ImGuiWindowFlags_NoSavedSettings)) {
+        if (ImGui::BeginPopup("Romhacks", ImGuiWindowFlags_NoSavedSettings) && keep_popup_open(romhack_open)) {
             const int game = romhack_menu;
             const auto& identity = gsr_launcher::kGames[game >= 0 ? game : 0];
             ImGui::TextColored({0.95f, 0.76f, 0.31f, 1}, "%s romhacks", gsr_launcher::kGames[game].stem);
@@ -2511,7 +2556,8 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         }
         ImGui::SetNextWindowPos({center, height / 2}, ImGuiCond_Always, {0.5f, 0.5f});
         ImGui::SetNextWindowSize({std::min(width - 32, 470 * scale), 0}, ImGuiCond_Always);
-        if (ImGui::BeginPopupModal("Music mod", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings)) {
+        if (ImGui::BeginPopupModal("Music mod", nullptr, ImGuiWindowFlags_NoTitleBar |
+                ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings) && keep_popup_open(music_prompt_open)) {
             ImGui::TextColored({0.95f, 0.76f, 0.31f, 1}, "Music mod found");
             ImGui::Separator();
             const std::string games = music_ask[0] && music_ask[1] ? "The Broken Seal and The Lost Age"
@@ -2542,8 +2588,8 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         }
         ImGui::SetNextWindowPos({center, height / 2}, ImGuiCond_Always, {0.5f, 0.5f});
         ImGui::SetNextWindowSize({std::min(width - 32, 520 * scale), 0}, ImGuiCond_Always);
-        if (ImGui::BeginPopupModal("Your files", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings)) {
-            if (!files_prompt_open) ImGui::CloseCurrentPopup();
+        if (ImGui::BeginPopupModal("Your files", nullptr, ImGuiWindowFlags_NoTitleBar |
+                ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings) && keep_popup_open(files_prompt_open)) {
             ImGui::TextColored({0.95f, 0.76f, 0.31f, 1}, "Your files");
             ImGui::Separator();
             ImGui::TextWrapped("Golden Sun Recompiled can keep your ROMs, saves and music in a folder called "

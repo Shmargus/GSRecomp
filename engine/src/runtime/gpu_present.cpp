@@ -510,7 +510,7 @@ bool render(SDL_Renderer* renderer, const GpuPresentFrame& frame,
 }  // namespace
 
 void mali_check_errors(const char* operation) {
-    if (!mali_enabled()) return;
+    if (capture_dir.empty() && !mali_enabled()) return;
     for (GLenum e; (e = glGetError()) != GL_NO_ERROR;) {
         const char* step = gpu_timing_current_step();
         auto& count = gl_errors[{step, operation, e}];
@@ -522,9 +522,13 @@ void mali_check_errors(const char* operation) {
     }
 }
 
-void mali_request_capture(const std::string& directory) {
-    if (!mali_enabled()) return;
+void mali_request_capture(const std::string& directory, bool manual) {
+    // Let retail Mali reports capture the actual picture on request. Fault
+    // captures can run while the driver is already failing allocations.
+    if (!mali_enabled() && !(manual && env_flag("GSR_REPORT_HISTORY") &&
+                             SDL_GL_GetCurrentContext() && gpu_is_mali())) return;
     capture_dir = directory;
+    if (!mali_enabled()) gl_errors.clear();
     trigger_frame = runtime_current_frame();
     field_saved = finished_saved = false;
 }

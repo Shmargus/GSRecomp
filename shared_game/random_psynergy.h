@@ -147,6 +147,7 @@ struct Game {
     AbilityTable abilities;
     std::uint32_t getter_pc;     // the ability row getter (r0 = id; returns the row)
     std::span<const PpSite> pp_sites;
+    std::uint32_t cast_result_pc, cast_result_return;  // r2 holds the result after the animation kind is set
     std::span<const IconLike> icons;  // this game's own skills (kIconLike holds the shared ones)
     std::uint32_t description_text;   // ability description = this + id (0: none)
     std::span<const Line> lines;      // this game's own skills' lines (kLines holds the shared ones)
@@ -783,6 +784,27 @@ inline void pp_on_getter(const Game& g, std::uint32_t pc, std::uint32_t r0, std:
                known, hero, skill->cost, rom[base + 9u]);
     if (!known) return;
     pp_state.put(rom, base + 9u, hero ? skill->cost : skill->rom_cost, skill->rom_cost);
+}
+
+inline void on_ability_entry(const Game& g, std::uint32_t pc, const std::uint32_t* regs) {
+    if (pc != g.cast_result_pc || (regs[14] & ~1u) != g.cast_result_return) {
+        pp_on_getter(g, pc, regs[0], regs[5], regs[10], regs[14]);
+        return;
+    }
+
+    // The effect's animation kind can run an attack even after the cast
+    // rejected it. The Psynergy presenter reads the failure and skips the effect.
+    constexpr std::uint32_t kAbility = 0x4Cu, kKind = 0x54u, kFailure = 0x5Cu;
+    constexpr std::uint32_t kPsynergy = 3u, kNotEnoughPp = 2u;
+    auto* b = gbarecomp::active_bus();
+    const std::uint32_t result = regs[2];
+    if (!b || b->read8(result) >= g.heroes || b->read32(result + kFailure) != kNotEnoughPp ||
+        b->read32(result + kKind) == kPsynergy)
+        return;
+    const Config c = current(g);
+    if (!c.psynergy || !c.enemy_skills) return;
+    if (find_skill(g, b->read32(result + kAbility) & kIdMask))
+        b->write32(result + kKind, kPsynergy);
 }
 
 // --- descriptions -------------------------------------------------------------

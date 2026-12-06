@@ -246,6 +246,17 @@ tests for desktop packages. Use a full release for engine/compiler updates;
 Keep builds sequential. Packaging creates local archives; it does not commit,
 push, tag or publish a GitHub release.
 
+**Publishing** (only when Jimmy asks): there is no `gh` CLI on this PC. Use the
+GitHub REST API from a script that reads the token with `git credential fill`
+and never prints it. Check first that each package was built after the last
+source change and that its launcher reports the new version. Create the
+release as a draft (tag = version, target `main`, `prerelease: true`, notes
+from `docs/CHANGELOG_<version>.md`), upload
+`GoldenSunRecompiled-<version>-windows.zip`, `-linux.zip` and `-android.apk`
+(the dated files in `Releases/`), then set `draft: false`, so the update check
+never sees a release without its downloads. Commit and push the release source
+first.
+
 Player launchers offer **Install update**, **Open GitHub**, and **Not now**
 when a newer release is available. Keep the normal platform and edition
 markers in the asset filenames. GitHub supplies the SHA-256 digest for each

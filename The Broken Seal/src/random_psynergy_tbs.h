@@ -85,6 +85,7 @@ inline const Game& game() {
         {GS_ROM(0x08080EC8u), 0xFA, 0x54u, 0x38u},
         {GS_ROM(0x0807EE58u), 16u, 0x208u},
         GS_ROM(0x08078B9Cu), pp_sites(),
+        GS_ROM(0x08079EF8u), GS_ROM(0x080BF174u),
         {},  // every enemy-only skill here is shared (random_psynergy::kIconLike)
         gs::text(0x53Au),  // descriptions: Quake 3 is base + 3 (Spain, Italy, France, Germany 0x631)
         {},  // every enemy-only skill's line is shared (random_psynergy::kLines)
@@ -98,9 +99,8 @@ inline bool on_entry(std::uint32_t pc, std::uint32_t id) {
     return random_psynergy::on_entry(game(), pc, id);
 }
 inline void apply_new_game() { random_psynergy::apply_new_game(game()); }
-inline void pp_on_getter(std::uint32_t pc, std::uint32_t r0, std::uint32_t r5, std::uint32_t r10,
-                         std::uint32_t lr) {
-    random_psynergy::pp_on_getter(game(), pc, r0, r5, r10, lr);
+inline void on_ability_entry(std::uint32_t pc, const std::uint32_t* regs) {
+    random_psynergy::on_ability_entry(game(), pc, regs);
 }
 // The decoder's next character of an enemy skill's description, in the
 // loaded language (not a romhack, whose abilities are its own).

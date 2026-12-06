@@ -3,4 +3,4 @@
 # GitHub; players see it the next time they start the launcher (GitHub can take
 # a few minutes to serve the new text). Lines starting with # are ignored.
 # Leave no other lines to show no message. Two lines fit; longer ends in "...".
-It fills my heart to provide such joy to my fellow Golden Sun fans! <3
+0.9.4: Romhack save missing after rebuilding? Android: rename your .sav to match the ROM. PC launcher-only ZIPs: github.com/Shmargus/GSRecomp/releases/tag/0.9.4
