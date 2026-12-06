@@ -1030,9 +1030,7 @@ final class CompanionMapPanel extends LinearLayout {
 
                 @Override public boolean onScroll(MotionEvent down, MotionEvent move, float dx, float dy) {
                     if (!pans()) return false; // a room drags as the world chart does
-                    viewport.centerX += dx / scale;
-                    viewport.centerY += dy / scale;
-                    place();
+                    panBy(dx, dy);
                     return true;
                 }
             });
@@ -1094,9 +1092,10 @@ final class CompanionMapPanel extends LinearLayout {
             // Keep the chart pixel under the focus there after the step.
             float x = (focusX - bounds.left) / scale, y = (focusY - bounds.top) / scale;
             float after = fit * next;
-            viewport.centerX = x - (focusX - getWidth() / 2f) / after;
-            viewport.centerY = y - (focusY - getHeight() / 2f) / after;
             viewport.zoom = next;
+            scale = after; // clamp against the new step
+            viewport.centerX = clampCenter(x - (focusX - getWidth() / 2f) / after, image.getWidth(), getWidth());
+            viewport.centerY = clampCenter(y - (focusY - getHeight() / 2f) / after, image.getHeight(), getHeight());
             place();
             updateButtons();
         }
@@ -1130,8 +1129,14 @@ final class CompanionMapPanel extends LinearLayout {
             float dx = x < marginX ? x - marginX : x > getWidth() - marginX ? x - (getWidth() - marginX) : 0;
             float dy = y < marginY ? y - marginY : y > getHeight() - marginY ? y - (getHeight() - marginY) : 0;
             if (dx == 0 && dy == 0) return;
-            viewport.centerX += dx / scale;
-            viewport.centerY += dy / scale;
+            panBy(dx, dy);
+        }
+
+        // Pans by view pixels from where the art shows and stores a centre it can reach, so an edge leaves no dead zone.
+        private void panBy(float dx, float dy) {
+            int w = getWidth(), h = getHeight();
+            viewport.centerX = clampCenter(clampCenter(viewport.centerX, image.getWidth(), w) + dx / scale, image.getWidth(), w);
+            viewport.centerY = clampCenter(clampCenter(viewport.centerY, image.getHeight(), h) + dy / scale, image.getHeight(), h);
             place();
         }
 
@@ -1156,11 +1161,13 @@ final class CompanionMapPanel extends LinearLayout {
                     viewport.centerY = image.getHeight() / 2f;
                     centerOnParty();
                 }
-                viewport.centerX = clampCenter(viewport.centerX, image.getWidth(), w);
-                viewport.centerY = clampCenter(viewport.centerY, image.getHeight(), h);
+                // Clamped for this layout only: the stored centre outlives the view, and a passing layout
+                // (a reattach measures before its insets land) must not move the player's view.
+                float centerX = clampCenter(viewport.centerX, image.getWidth(), w);
+                float centerY = clampCenter(viewport.centerY, image.getHeight(), h);
                 // Whole pixels, so the still art never shimmers.
-                float left = Math.round(w / 2f - viewport.centerX * scale);
-                float top = Math.round(h / 2f - viewport.centerY * scale);
+                float left = Math.round(w / 2f - centerX * scale);
+                float top = Math.round(h / 2f - centerY * scale);
                 bounds.set(left, top, left + image.getWidth() * scale, top + image.getHeight() * scale);
             }
             visibleMap.set(bounds);
