@@ -93,6 +93,7 @@ void frame_trace_note_held_scene(unsigned long long shown,
 // Asks for one capture, as an F12 press would, at the next update_report
 // (the phone menu's Save capture: a phone has no F12).
 void frame_history_request_capture();
+void frame_history_request_fault_capture();
 
 struct ReportSavestateRequest {
     std::string folder;

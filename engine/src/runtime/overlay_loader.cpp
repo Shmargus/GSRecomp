@@ -348,12 +348,8 @@ std::atomic<int>            s_ready_pending{0};
 // SAME ready queue the compile worker uses, so overlay_drain_ready
 // (game-thread-only) stays the single writer to g_healed.
 std::thread                 s_warm_thread;
-// Set once warm_load_background() has finished BOTH the ROM/BIOS and RAM
-// scans. Read from overlay_request_compile (game thread) to decide whether
-// the targeted single-key disk lookup below is still worth attempting;
-// written once, from the warm thread, at the very end of
-// warm_load_background(). Reset to false at the top of overlay_loader_init,
-// before either background thread is spawned.
+// True once both warm scans have finished, or when startup skips them.
+// overlay_request_compile uses this to gate the targeted single-key lookup.
 std::atomic<bool>           s_warm_load_done{false};
 
 // ── Frame-tagged self-heal/SMC instrumentation (diagnostic) ─────────────
@@ -1207,8 +1203,8 @@ void overlay_loader_init(const std::string& cache_root,
 
     // Self-improving native healing is ON by default so released games heal
     // interpreter misses to native AND persist them across launches (the cached
-    // DLLs warm-load next session). Opt out for pure-interpreter runs (oracle
-    // diff / cycle-accurate trace) with GBARECOMP_SELFHEAL_RECOMPILE=0.
+    // overlays are available next session). Opt out for pure-interpreter runs
+    // (oracle diff / cycle-accurate trace) with GBARECOMP_SELFHEAL_RECOMPILE=0.
     const bool sh_off = !gbarecomp::env_flag("GBARECOMP_SELFHEAL_RECOMPILE", true);
     if (sh_off) {
         s_active = false;
@@ -1244,21 +1240,25 @@ void overlay_loader_init(const std::string& cache_root,
     s_active = true;
     s_ever_active = true;  // sticky: survives shutdown for the exit report
 
-    // Warm-loading the on-disk cache runs on its own background thread, not
-    // here. A LoadLibrary plus CRC check per cached file cost about 1.7 s of
-    // startup against a 372-file/13MB cache.
-    // The thread runs concurrently with BIOS boot and the first frames.
-    // overlay_try_dispatch simply misses (the normal miss path) for any key
-    // that is not warm-loaded yet, and the frame loop never waits on it.
+    // A bulk cache scan caused an Android linker CFI shadow remap failure.
+    // The worker opens matching cached overlays on demand.
+#ifdef __ANDROID__
+    constexpr bool warm_load_at_startup = false;
+#else
+    constexpr bool warm_load_at_startup = true;
+#endif
     s_stop.store(false);
     s_shutdown_discarded_work.store(0, std::memory_order_release);
-    s_warm_load_done.store(false, std::memory_order_release);
+    s_warm_load_done.store(!warm_load_at_startup, std::memory_order_release);
     s_worker = std::thread(worker_main);
-    s_warm_thread = std::thread(warm_load_background);
+    if (warm_load_at_startup) {
+        s_warm_thread = std::thread(warm_load_background);
+    }
 
-    std::printf("self_heal_recompile=ENABLED backend=%s cache=\"%s\" "
-                "warm_load=background (completion logged to stderr)\n",
-                heal_backend_name(s_backend), s_active_cache_dir.c_str());
+    std::printf("self_heal_recompile=ENABLED backend=%s cache=\"%s\" warm_load=%s\n",
+                heal_backend_name(s_backend), s_active_cache_dir.c_str(),
+                warm_load_at_startup ? "background (completion logged to stderr)"
+                                     : "on-demand");
 }
 
 void overlay_loader_shutdown() {

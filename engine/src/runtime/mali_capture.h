@@ -5,8 +5,8 @@
 struct SDL_Window;
 
 namespace gbarecomp {
-// Game GL thread only. A manual report arms readback for its presentation.
-void mali_request_capture(const std::string& directory);
+// Game GL thread only. Arms readback for the report's presentation.
+void mali_request_capture(const std::string& directory, bool manual);
 void mali_check_errors(const char* operation);
 void mali_capture_field(unsigned texture, int width, int height);
 void mali_capture_finished(unsigned texture, int width, int height);

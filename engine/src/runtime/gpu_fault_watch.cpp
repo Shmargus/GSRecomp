@@ -124,7 +124,7 @@ void gpu_fault_watch_frame() {
     // The capture saves the frames before this one: the first fault's.
     if (!g_capture_done && g_capture_wanted.load()) {
         g_capture_done = true;
-        frame_history_request_capture();
+        frame_history_request_fault_capture();
         std::fprintf(stderr,
                      "[gpu-fault] saving the last two seconds as a capture (first fault)\n");
     }

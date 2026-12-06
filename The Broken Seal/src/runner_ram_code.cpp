@@ -2049,8 +2049,7 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
         gbarecomp::guest_return_now(entry_pc, 0u);
         return;
     }
-    // Enemy skills: the hero's PP readers see the hero cost.
-    gsr::random_psynergy::tbs::pp_on_getter(entry_pc, g_cpu.R[0], g_cpu.R[5], g_cpu.R[10], g_cpu.R[14]);
+    gsr::random_psynergy::tbs::on_ability_entry(entry_pc, g_cpu.R);
     challenge_on_entry(entry_pc);
     {
         // Random Treasure: field pickups, big coin amounts, gifts.

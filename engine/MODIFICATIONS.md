@@ -98,7 +98,9 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
   Overlay caches use the `engine-v2` layout. `overlay_compile_one`'s exact-file
   load-only path is used once per backend instead of enumerating the cache
   folder on the game thread, and `overlay_drain_ready` logs per-routine details
-  only for requested work, not cached loads.
+  only for requested work, not cached loads. Android skips the bulk startup
+  load after a large cache triggered an Android linker abort. Its worker
+  opens matching cached overlays on demand.
 - **Runtime compiler launch.** `overlay_compile.cpp` builds the compiler
   command as an argument list (`overlay_include_args`). Windows quotes each
   argument for `CreateProcessA`; Linux starts the compiler with `posix_spawnp`
@@ -524,6 +526,9 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
   completeness to `capture_info.txt`, and `index.csv` appends `image_written`.
   Failed saves keep partial evidence, log their folder and return failure;
   memory and CSV tail writers check stream and close errors.
+- **Mali report readback.** On Android, a manual capture with Detailed bug
+  reports enabled saves the visible picture and available field texture on
+  Mali GPUs. Automatic GPU fault captures only read pixels in Mali test mode.
 - **Host profiler** (`runtime_bus_bridge.cpp`). While the target is suspended
   only registers and phase/frame atomics are read; the earlier in-process
   Windows x64 caller unwind (it could block behind the loader lock) was removed.
