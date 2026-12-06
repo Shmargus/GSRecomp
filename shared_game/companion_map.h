@@ -61,6 +61,8 @@ struct Game {
     int town_landing = -1;
     gbarecomp::WorldMapSource& (*world_source)();
     RoadAtlas roads;
+    // The field's actor list (`standing_tiles`): the RAM word that holds it (0: not read) and a record's size.
+    unsigned actor_list, actor_record;
     unsigned world_icons = 0;
     std::span<const PuzzleCrossing> puzzles{};
     unsigned ship_flag = 0;
@@ -138,6 +140,39 @@ inline Point actor_position(gba::GbaBus& bus, unsigned actor, bool local) {
 inline unsigned party_actor(gba::GbaBus& bus, const Game& game, unsigned field, bool sailing) {
     const unsigned slot = sailing ? 8 : bus.read32(game.actor_slot);
     return slot < 192 ? bus.read32(field + 0x14 + 4 * slot) : 0;
+}
+
+// The 16px tiles of the drawn floor the party's `leader` cannot walk into for a standing actor. The stock
+// field step (Seal 0800EBEC, Age 08027064) runs through the 64 records of `game.actor_list`: one in use
+// (+0 not zero) with the solid bit (+0x59 bit 0), other than the leader, stops the leader when the point
+// 4px ahead of it comes within (leader +0x20 - 2) + (actor +0x20 - 2) of the actor's x, height, z (Seal
+// 0800EBA0, Age 08026F80). A tile counts when one of its four 8px walk cells, on its own ground, is that
+// close to an actor; the party's own tile never does.
+inline std::bitset<128 * 128> standing_tiles(gba::GbaBus& bus, const Game& game, const Chamber& chamber,
+                                             unsigned leader) {
+    std::bitset<128 * 128> tiles;
+    const auto [grid, heights, terrain] = floor_planes(chamber, game.door_grid);
+    if (!grid || !game.actor_list || !ram_record(leader, 0x5c)) return tiles;
+    const unsigned list = bus.read32(game.actor_list);
+    const int own = bus.read16(leader + 0x20) - 2;
+    auto integer = [&](unsigned at) { return static_cast<std::int32_t>(bus.read32(at)) >> 16; };
+    for (unsigned i = 0; i < 64; ++i) {
+        const unsigned actor = list + i * game.actor_record;
+        if (actor == leader || !ram_record(actor, 0x5c) || !bus.read32(actor) || !(bus.read8(actor + 0x59) & 1))
+            continue;
+        const int reach = own + bus.read16(actor + 0x20) - 2;
+        const int x = integer(actor + 8), y = integer(actor + 12), z = integer(actor + 16);
+        if (reach <= 0 || reach > 64) continue; // field radii are a few px; a larger one is no actor we know
+        for (int cz = std::max(0, (z - reach) / 8); cz <= std::min(255, (z + reach) / 8); ++cz)
+            for (int cx = std::max(0, (x - reach) / 8); cx <= std::min(255, (x + reach) / 8); ++cx) {
+                const int dx = cx * 8 + 4 - x, dz = cz * 8 + 4 - z;
+                const int dy = y - ground_level(grid, heights, terrain, game.door_grid, cx * 8 + 4, cz * 8 + 4);
+                if (dx * dx + dy * dy + dz * dz < reach * reach) tiles.set(cz / 2 * 128 + cx / 2);
+            }
+    }
+    const Point party = actor_position(bus, leader, false);
+    if (party.x >= 0 && party.y >= 0 && party.x < 2048 && party.y < 2048) tiles.reset(party.y / 16 * 128 + party.x / 16);
+    return tiles;
 }
 
 // Room and ground-grid component stay the same when the party returns to
@@ -606,6 +641,13 @@ struct MapGuide {
         auto walk = floor_walk(chamber, layout, party, height, goal, doors);
         for (Point p : walk.walk) append_walk_point(pins.walk, chamber.chart_point(p, image));
         if (!walk.walk.empty()) append_walk_point(pins.walk, pin);
+        if (walk.press.x && walk.press.y) {
+            // A slope the straight press does not climb or descend: one cue line naming the diagonal.
+            constexpr const char* hold[] = {"Hold up-left on the slope", "Hold up-right on the slope",
+                                            "Hold down-left on the slope", "Hold down-right on the slope"};
+            if (!pins.caption.empty()) pins.caption += "\n";
+            pins.caption += gbarecomp::ui_text(hold[(walk.press.y > 0) * 2 + (walk.press.x > 0)]);
+        }
         return walk;
     }
 
@@ -1086,6 +1128,10 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
                 ice = sliding_tiles(chamber, planes.grid, Chamber::word(chamber.record(field + 0x10)));
             else ice.reset();
             chamber.sliding = &ice;
+            // Walks keep off the tiles of actors standing in the party's way (each sample: they move).
+            static std::bitset<128 * 128> standing;
+            standing = standing_tiles(bus, game, chamber, actor);
+            chamber.standing = &standing;
             // Mid-slide the party cannot turn: the walk runs on along its way since the last sample.
             static Point last_at;
             static unsigned last_key = ~0u;

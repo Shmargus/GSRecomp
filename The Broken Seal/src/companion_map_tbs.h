@@ -97,7 +97,9 @@ inline const Game& profile() {
         gs::rom_version() == gs::RomVersion::Usa ? 0x99Bu : 0xBDFu, 0x0682,
         project, load, chest_actors, gs::rom(0x08320000u), DoorGrid::PackedHeight, services, entrances,
         {5848, 1596}, 20 << 16 | 1, []() -> gbarecomp::WorldMapSource& { static WorldMapSource source; source.keep_events(); return source; },
-        {0xd4, changes}, 0, puzzles};
+        {0xd4, changes},
+        // Actor list read by the field step (0800EF64); no German slot is verified for it.
+        gs::rom_version() == gs::RomVersion::Germany ? 0u : gs::ram(0x03001E64u), 0x70, 0, puzzles};
     return game;
 }
 inline void update(gba::GbaBus& bus) {

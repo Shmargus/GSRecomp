@@ -31,6 +31,8 @@ struct Chamber {
     const std::bitset<128 * 128>* sliding = nullptr;
     // The party's way since the last Map sample, a unit step (zero: still), set with `sliding`.
     Point heading{0, 0};
+    // The live room's tiles the party cannot walk into for a standing actor (`standing_tiles`), set with `sliding`.
+    const std::bitset<128 * 128>* standing = nullptr;
     struct Rect {
         int left, top, right, bottom;
         bool contains(int x, int y) const {

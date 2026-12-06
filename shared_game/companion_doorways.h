@@ -110,12 +110,15 @@ inline int ground_level(const std::uint8_t* grid, const std::uint8_t* heights, c
 // tiles (`sliding_tiles`): a step onto one, or any press on one, slides the party (`slide`), so the
 // walk reaches only the cells where a slide stops. `heading`, a unit step, is the way the party is
 // already sliding: from a start on ice it slides on to that slide's stop before it can turn.
+// `standing`, when given, names tiles a step must not enter but a slide runs through (the pack's slide is
+// no field step: actors do not stop it).
 inline std::bitset<256 * 256> walk_floor(const std::uint8_t* grid, const std::uint8_t* heights,
                                          const std::uint8_t* terrain, DoorGrid layout, Point party,
                                          Chamber::Rect bounds, std::vector<int>* parents = nullptr,
                                          const std::bitset<128 * 128>* blocked = nullptr,
                                          const std::bitset<128 * 128>* sliding = nullptr,
-                                         Point heading = {0, 0}) {
+                                         Point heading = {0, 0},
+                                         const std::bitset<128 * 128>* standing = nullptr) {
     constexpr int side = 256, count = side * side;
     std::bitset<count> reached;
     if (party.x < 0 || party.y < 0 || party.x >= 2048 || party.y >= 2048) return reached;
@@ -161,7 +164,7 @@ inline std::bitset<256 * 256> walk_floor(const std::uint8_t* grid, const std::ui
             if (on_ice) next = slide(x, z, d, level);
             else {
                 if ((reached[next] && !ice(nx, nz)) || grid[4 * tile(nx, nz) + 2] == 255 ||
-                    (blocked && (*blocked)[tile(nx, nz)])) continue;
+                    (blocked && (*blocked)[tile(nx, nz)]) || (standing && (*standing)[tile(nx, nz)])) continue;
                 const int h = height(nx, nz);
                 if (outside(nx, nz, h)) continue;
                 const int middle = height(x + d.x / 2, z + d.y / 2);
@@ -312,11 +315,44 @@ inline void retain_walkable(std::vector<Doorway>& doors, const std::uint8_t* gri
 struct FloorGoal { Point at{-1, -1}; int height = 0; bool projected = false; int door_cell = -1; };
 // `walk` is empty when the floor has no walk to the goal; `off_floor` says why: the party's live
 // height is not the sampled floor (a bridge or ledge over it), or the floor is not loaded.
-struct FloorWalk { std::vector<Point> walk; bool off_floor = false; };
+// `press`, when not zero, is the diagonal (raw x/z signs) to hold where the walk crosses a slope that
+// refuses the straight press its line suggests (`press_moves`).
+struct FloorWalk { std::vector<Point> walk; bool off_floor = false; Point press{0, 0}; };
+
+// Whether the stock field step moves a party standing at raw x/z `at` that holds heading `eighth`
+// (eighths of a turn clockwise from east: 0 right, 2 down). It takes a heading only when the ground 8px
+// ahead along it and at 22.5 and 45 degrees to either side is no wall (event 255) and lies at most 8
+// above and 12 below the party's ground (Seal 0800ED18-0800EDE2 with 080120DC, Age 08027064 with
+// 0802D87C); a refused heading tries 22.5, 45 and 67.5 degrees either side of it in turn.
+// `sub` is the party's fraction of a px (256ths) beyond `at`.
+// Eight px along each sixteenth of a turn (y down), in 256ths of a px: a probe a pixel short lands
+// on the near side of a ledge (Imil's ramp foot).
+inline constexpr Point press_probe[16] = {{2048, 0}, {1892, 784}, {1448, 1448}, {784, 1892}, {0, 2048},
+                                          {-784, 1892}, {-1448, 1448}, {-1892, 784}, {-2048, 0}, {-1892, -784},
+                                          {-1448, -1448}, {-784, -1892}, {0, -2048}, {784, -1892}, {1448, -1448},
+                                          {1892, -784}};
+inline bool press_moves(const std::uint8_t* grid, const std::uint8_t* heights, const std::uint8_t* terrain,
+                        DoorGrid layout, Point at, int eighth, Point sub = {128, 128}) {
+    const int level = ground_level(grid, heights, terrain, layout, at.x, at.y);
+    auto open = [&](int sixteenth) {
+        for (int side : {0, 1, -1, 2, -2}) {
+            const Point d = press_probe[(sixteenth + side) & 15];
+            const int x = (at.x * 256 + sub.x + d.x) >> 8, z = (at.y * 256 + sub.y + d.y) >> 8;
+            if (x < 0 || z < 0 || x >= 2048 || z >= 2048 || grid[4 * (z / 16 * 128 + x / 16) + 2] == 255) return false;
+            const int h = ground_level(grid, heights, terrain, layout, x, z) - level;
+            if (h > 8 || h < -12) return false;
+        }
+        return true;
+    };
+    for (int turn : {0, 1, -1, 2, -2, 3, -3})
+        if (open(eighth * 2 + turn)) return true;
+    return false;
+}
 
 // The party's walk on its own ground (raw x/z, live `height`) to the reachable spot at `goal`, as
 // projected points (x, z - height) from the party to that spot.
 // The walk keeps off `doors`' thresholds, except one the party stands on: stepping on one leaves the room.
+// It keeps off the tiles of standing actors (`Chamber::standing`) unless they cut the way to the goal.
 // On `sliding` tiles (ice) it turns only where a slide stops; a slide under way (`Chamber::heading`) runs to its stop.
 inline FloorWalk floor_walk(const Chamber& chamber, DoorGrid layout, Point party, int height, const FloorGoal& goal,
                             const std::vector<Doorway>& doors, const std::bitset<128 * 128>* sliding = nullptr) {
@@ -332,7 +368,7 @@ inline FloorWalk floor_walk(const Chamber& chamber, DoorGrid layout, Point party
     const auto thresholds = door_thresholds(grid, doors, party);
     std::vector<int> parents;
     const auto reached = walk_floor(grid, heights, terrain, layout, party, chamber.rect, &parents, &thresholds, sliding,
-                                    chamber.heading);
+                                    chamber.heading, chamber.standing);
     constexpr int side = 256;
     auto ice = [&](Point p) { return sliding && (*sliding)[p.y / 16 * 128 + p.x / 16]; };
     // A slide stops at its tile's centre.
@@ -383,6 +419,12 @@ inline FloorWalk floor_walk(const Chamber& chamber, DoorGrid layout, Point party
                 }
             }
     }
+    if (end < 0 && chamber.standing && chamber.standing->any()) {
+        // Standing actors cut the way: the walk the floor itself allows (the party can wait or push past).
+        Chamber open = chamber;
+        open.standing = nullptr;
+        return floor_walk(open, layout, party, height, goal, doors, sliding);
+    }
     if (end < 0) return {};
     std::vector<int> cells;
     for (int cell = end; cell >= 0; cell = parents[cell]) cells.push_back(cell);
@@ -401,8 +443,11 @@ inline FloorWalk floor_walk(const Chamber& chamber, DoorGrid layout, Point party
         }
         return true;
     };
-    std::vector<Point> walk;
-    auto add = [&](Point p) { walk.push_back({p.x, p.y - level(p)}); };
+    std::vector<Point> walk, corners;
+    auto add = [&](Point p) {
+        walk.push_back({p.x, p.y - level(p)});
+        corners.push_back(p);
+    };
     add(party);
     Point anchor = party;
     for (std::size_t i = 1; i < cells.size(); ++i) {
@@ -410,7 +455,51 @@ inline FloorWalk floor_walk(const Chamber& chamber, DoorGrid layout, Point party
         anchor = centre(cells[i]);
         add(anchor);
     }
-    return {std::move(walk)};
+    // A run where the press along its line (a straight run's own; a diagonal's larger projected step)
+    // does not move the party on a slope but a diagonal does: name the diagonal, at the first such spot
+    // before the run's end, sampled every 4px. A slope: a probe of the press's fan lands on ground, not
+    // wall, that is not the party's level (a wall alone is no slope), on a run whose own ground changes
+    // level (a level run beside a ledge is no slope). At the party the fraction of a px is unknown: any of
+    // nine fractions counts.
+    auto slope = [&](Point p, int eighth, Point sub) {
+        for (int side : {0, 1, -1, 2, -2}) {
+            const Point d = press_probe[(eighth * 2 + side) & 15];
+            const int x = (p.x * 256 + sub.x + d.x) >> 8, z = (p.y * 256 + sub.y + d.y) >> 8;
+            if (x >= 0 && z >= 0 && x < 2048 && z < 2048 && grid[4 * (z / 16 * 128 + x / 16) + 2] != 255 &&
+                level({x, z}) != level(p))
+                return true;
+        }
+        return false;
+    };
+    Point press{0, 0};
+    for (std::size_t i = 1; i < corners.size() && !press.x; ++i) {
+        const Point a = corners[i - 1], b = corners[i];
+        const int sx = (b.x > a.x) - (b.x < a.x), sz = (b.y > a.y) - (b.y < a.y);
+        if (!sx && !sz) continue;
+        const bool across = sx && sz ? std::abs(walk[i].x - walk[i - 1].x) >= std::abs(walk[i].y - walk[i - 1].y) : sx;
+        const int straight = across ? (sx > 0 ? 0 : 4) : (sz > 0 ? 2 : 6);
+        // A diagonal run names its own diagonal; a straight one either diagonal beside it.
+        const int diagonals[2] = {sx && sz ? (sx > 0 ? (sz > 0 ? 1 : 7) : (sz > 0 ? 3 : 5)) : (straight + 1) & 7,
+                                  sx && sz ? -1 : (straight + 7) & 7};
+        const int length = std::max(std::abs(b.x - a.x), std::abs(b.y - a.y));
+        bool climbs = level(b) != level(a);
+        for (int along = 4; along < length && !climbs; along += 4)
+            climbs = level({a.x + (b.x - a.x) * along / length, a.y + (b.y - a.y) * along / length}) != level(a);
+        if (!climbs) continue;
+        for (int along = 0; along < length && !press.x; along += 4) {
+            const Point p{a.x + (b.x - a.x) * along / length, a.y + (b.y - a.y) * along / length};
+            if (ice(p)) continue;
+            const bool party_spot = i == 1 && along == 0;
+            for (int f = 0; f < (party_spot ? 9 : 1) && !press.x; ++f) {
+                const Point sub = party_spot ? Point{f % 3 * 127 + 1, f / 3 * 127 + 1} : Point{128, 128};
+                if (!slope(p, straight, sub) || press_moves(grid, heights, terrain, layout, p, straight, sub)) continue;
+                for (int diagonal : diagonals)
+                    if (diagonal >= 0 && !press.x && press_moves(grid, heights, terrain, layout, p, diagonal, sub))
+                        press = {diagonal == 1 || diagonal == 7 ? 1 : -1, diagonal == 1 || diagonal == 3 ? 1 : -1};
+            }
+        }
+    }
+    return {std::move(walk), false, press};
 }
 
 // The field probes just ahead of the party. Prefer the occupied tile. If
