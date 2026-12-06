@@ -64,6 +64,7 @@ inline void draw() {
         if (current == kFirstHero + static_cast<int>(hero.id)) preview = hero.name;
     ImGui::TextUnformatted(gbarecomp::ui_text("Walking character"));
     ImGui::SetNextItemWidth(-1);
+    gbarecomp::touch_ui::fit_list();
     if (ImGui::BeginCombo("##WalkingCharacter", gbarecomp::ui_text(preview))) {
         const auto choice = [current](const char* label, int value) {
             if (gbarecomp::touch_ui::selectable(gbarecomp::ui_text(label), value == current))

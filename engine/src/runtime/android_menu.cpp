@@ -4,10 +4,12 @@
 #include <EGL/egl.h>
 #include <android/native_window_jni.h>
 #include <android/input.h>
+#include <algorithm>
 #include <cfloat>
 #include <cstdio>
 #include "imgui.h"
 #include "imgui_internal.h"
+#include "touch_ui.h"
 
 namespace android_menu {
 namespace {
@@ -252,11 +254,14 @@ void screen_choice(const char* label, const char* (*text)(const char*),
         ImGui::PopStyleVar();
         return pressed;
     };
-    // ImGui's default popup height counts font-height rows; ours are frame-height rows, so give it room for all.
+    // On either screen, every row whole and, as a row's text is drawn rather than measured, its widest label
+    // ("Other screen (not available)") whole beside a native row's "> " mark.
     const ImGuiStyle& style = ImGui::GetStyle();
-    const float rows = static_cast<float>(screens.rows.size());
-    ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(FLT_MAX,
-        rows * (ImGui::GetFrameHeight() + style.ItemSpacing.y) + 2 * style.WindowPadding.y));
+    float widest = 0;
+    for (int i = 0; i < static_cast<int>(screens.rows.size()); ++i)
+        widest = std::max(widest, ImGui::CalcTextSize(screens.label(i, text).c_str()).x);
+    gbarecomp::touch_ui::size_list(
+        widest + ImGui::CalcTextSize("> ").x + 2 * (style.FramePadding.x + style.WindowPadding.x));
     if (!open(label, screens.label(screens.checked, text).c_str())) return;
     for (int i = 0; i < static_cast<int>(screens.rows.size()); ++i) {
         if (row(screens.label(i, text).c_str(), i == screens.checked)) android_choose_companion_screen(i);

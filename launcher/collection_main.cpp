@@ -930,6 +930,7 @@ bool adventure_combo(const char* label, int* value, const char* const choices[],
     const bool listed = ImGui::IsPopupOpen(ImHashStr("##ComboPopup", 0, ImGui::GetID(id.c_str())), 0);
     ImGuiContext& ui = *ImGui::GetCurrentContext();
     ui.ItemUnclipByLog = listed;
+    gbarecomp::touch_ui::fit_list();
     const bool open = ImGui::BeginCombo(id.c_str(), choices[*value]);
     ui.ItemUnclipByLog = false;
     if (listed && (top < child->ClipRect.Min.y || top + ImGui::GetFrameHeight() > child->ClipRect.Max.y))

@@ -398,6 +398,13 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
                 other.left = fold.right;
             }
         }
+        // Keep the touch pane clear of every bar, hidden ones included: a large-screen taskbar
+        // keeps its area while hidden, and nothing the window draws there is shown.
+        Insets stable = windowInsets == null ? Insets.NONE : windowInsets.getInsetsIgnoringVisibility(
+                WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+        if (!other.intersect(stable.left - origin[0], stable.top - origin[1],
+                decor.getWidth() - stable.right - origin[0], decor.getHeight() - stable.bottom - origin[1]))
+            return false;
         if (game.isEmpty() || !canUsePane(other)) return false;
         float density = getResources().getDisplayMetrics().density;
         if (fullscreenParams != null && (density != companionDensity || fontScale() != companionFontScale))

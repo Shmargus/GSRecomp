@@ -382,6 +382,7 @@ private:
         ImGui::TextWrapped("%s", label);
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(-1);
+        gbarecomp::touch_ui::fit_list();
         if (ImGui::BeginCombo("##Track", preview)) {
             if (gbarecomp::touch_ui::selectable(default_name, !target && !shuffle)) save(0);
             track_choices([&](const Recording& song) {

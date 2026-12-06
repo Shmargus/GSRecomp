@@ -270,6 +270,7 @@ inline void draw() {
     chosen = hero->id;
     ImGui::Spacing();
     ImGui::SetNextItemWidth(-1);
+    gbarecomp::touch_ui::fit_list();
     if (ImGui::BeginCombo("##EditHero", hero->name.c_str())) {
         for (const Hero& h : snap.heroes) {
             ImGui::PushID(static_cast<int>(h.id));
@@ -336,6 +337,7 @@ inline void draw() {
     static char filter[32] = {};
     ImGui::Spacing();
     ImGui::SetNextItemWidth(-1);
+    gbarecomp::touch_ui::fit_list();
     if (ImGui::BeginCombo("##EditGive", pick ? name_of(pick).c_str() : ui_text("Choose an item"))) {
         if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
         ImGui::InputTextWithHint("##EditFilter", ui_text("Search"), filter, sizeof filter);
@@ -387,6 +389,7 @@ inline void draw() {
     const std::string djinni_label =
         djinni >= 0 ? djinni_name(static_cast<unsigned>(djinni) / 32u, static_cast<unsigned>(djinni) % 32u)
                     : std::string(ui_text("Choose a Djinni"));
+    gbarecomp::touch_ui::fit_list();
     if (ImGui::BeginCombo("##EditDjinni", djinni_label.c_str())) {
         bool listed = false;
         for (unsigned e = 0; e < kElements; ++e)

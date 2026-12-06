@@ -547,6 +547,7 @@ bool native_combo(const char* id, const char* value) {
     ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0,0,0,0));
     ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0,0,0,0));
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0);
+    touch_ui::fit_list();
     const bool open = ImGui::BeginCombo(id, nullptr, ImGuiComboFlags_NoArrowButton);
     ImGui::PopStyleVar();
     ImGui::PopStyleColor(2);

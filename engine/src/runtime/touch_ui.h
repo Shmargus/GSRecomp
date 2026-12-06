@@ -35,6 +35,22 @@ inline float destination_density = 0.0f;
 
 inline float companion_target() { return std::ceil(kTouchTargetDp * destination_density); }
 
+// A list as tall as its rows up to the screen's height, no narrower than min_width (capped at the width a popup
+// has inside the screen's safe-area padding).
+inline void size_list(float min_width = 0) {
+    const ImVec2 screen = ImGui::GetMainViewport()->WorkSize;
+    const float usable = screen.x - 2 * ImGui::GetStyle().DisplaySafeAreaPadding.x;
+    ImGui::SetNextWindowSizeConstraints(ImVec2(std::min(min_width, usable), 0), ImVec2(FLT_MAX, screen.y));
+}
+
+// Before a BeginCombo. ImGui caps a combo's list at 8 font-height rows, which on the companion's finger-tall rows
+// cuts a row and scrolls with the pane to spare; there the list grows instead. A caller's own constraint stands.
+inline void fit_list() {
+    if (destination_density > 0 && !(ImGui::GetCurrentContext()->NextWindowData.HasFlags &
+                                     ImGuiNextWindowDataFlags_HasSizeConstraint))
+        size_list();
+}
+
 // Stock compact widgets used by game-owned menu pages.
 inline bool selectable(const char* label, bool selected = false) {
     return ImGui::Selectable(label, selected, 0, ImVec2(0, companion_target()));
