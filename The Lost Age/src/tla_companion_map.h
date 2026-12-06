@@ -155,11 +155,11 @@ inline void chest_actors(gba::GbaBus& bus, unsigned field, unsigned room, std::v
     }
 }
 inline const Game& profile() {
-    // The town service module, exit routine, field event slot and flag getter (facts F8), measured on
-    // the English cartridge (the flag getter mapped per revision); ChamberReader checks the cartridge's code there
-    // before using them.
-    static const ServiceModule services{0x08108000u, 0x0810C3F4u, 32, 5, 0x080C8279u, 0x0300006Cu, 0x154,
-                                        TLA_ROM(0x08016CE4u), 0x080D2AFDu};
+    // The town service module's shop table and slots, the field event slot and flag getter (facts F8;
+    // ROM addresses mapped per revision). ChamberReader finds the module's exports and exit routine
+    // from the cartridge's code and checks it before using them.
+    static const ServiceModule services{.shops = TLA_ROM(0x0810C3F4u), .shop_count = 32, .second_inn = 5,
+                                        .field = 0x0300006Cu, .event_id = 0x154, .flag = TLA_ROM(0x08016CE4u)};
     static constexpr Point shrine[] = {{10144, 8330}, {10168, 8354}, {10200, 8354}, {10213, 8341},
         {10324, 8341}, {10332, 8333}, {10360, 8333}, {10381, 8354}, {10423, 8354}, {10423, 8349}};
     // The southern road circles the mountain wall and crosses the river west of the temple.

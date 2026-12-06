@@ -43,10 +43,11 @@ struct SeaFloor {
 };
 
 // The cartridge's town service module, its exit routine and where a door handler reads the
-// event that ran it (facts F8, measured on the English cartridges). Export slots: 1 shop (r0 shop,
-// r1 keeper), 2 Sanctum (r0 priest), 3 inn (r0 inn, r1 keeper), `second_inn` an inn whose keeper is
-// the talk event's actor. `flag` is the story-flag getter, `exit_target` where the exit routine's
-// stub leads: ChamberReader uses the module only on a cartridge whose code there matches.
+// event that ran it (facts F8, C0028). Export slots: 1 shop (r0 shop, r1 keeper), 2 Sanctum (r0 priest),
+// 3 inn (r0 inn, r1 keeper), `second_inn` an inn whose keeper is the talk event's actor. `flag` is the
+// story-flag getter, `exit_target` where the exit routine's stub leads. A profile gives `shops` (mapped
+// per revision), the slots, `field`, `event_id` and `flag`; ChamberReader finds `exports`, `exit` and
+// `exit_target` in the cartridge's code and uses the module only where that code matches.
 struct ServiceModule {
     unsigned exports = 0, shops = 0, shop_count = 0, second_inn = 0, exit = 0, field = 0, event_id = 0;
     unsigned flag = 0, exit_target = 0;
@@ -139,9 +140,9 @@ class ChamberReader {
     bool active(unsigned gate) const {
         return gate == 0xffff || read_flag(ram.data(), gate) == bool(gate & 0x1000);
     }
-    // The measured module (F8) holds on this cartridge (a translation patch or hack may report the
+    // The found module (F8) holds on this cartridge (a translation patch or hack may report the
     // same revision with other code): each export it follows is an `ldr r4,[pc]; bx r4` stub into the
-    // module, the exit routine's stub leads where it was measured, and the flag getter reads the bank.
+    // module, the exit routine's stub (when found) leads to its target, and the flag getter reads the bank.
     // Where an `ldr r4,[pc]; bx r4` stub at `at` leads; 0 when it is none.
     unsigned stub(unsigned at) const {
         const auto b = bytes(at - 0x08000000u, 8);
@@ -151,8 +152,55 @@ class ChamberReader {
     bool genuine() const {
         for (unsigned slot : {1u, 2u, 3u, module.second_inn})
             if (slot && stub(module.exports + 8 * slot) - module.exports >= 0x10000) return false;
-        if (!module.exit_target || stub(module.exit & ~1u) != module.exit_target) return false;
+        if (module.exit && stub(module.exit & ~1u) != module.exit_target) return false;
         return reads_bank();
+    }
+    // Finds the module's exports and exit routine in the cartridge's code, once per ROM for the process.
+    // It relies on what both English cartridges show and the module's linking implies for every revision
+    // (non-English is unseen: no dump in ROMs/; the revisions' configs place the module elsewhere, Seal
+    // German at 080B2600): a module starts with its export run of `ldr r4,[pc]; bx r4` stubs, the module
+    // that reads the shop table holds the table's address in its literal pools (4-aligned words), and the
+    // exit routine (`stores_route`) is reached through one stub. Exports: the nearest run start below
+    // those literals of at least 4 stubs (shorter runs also occur), all literals in one module, else 0 (no
+    // module). Exit: the one stub whose Thumb target stores the route; none or several leave it 0 and
+    // scripted doors follow their own stubs (`exit_call`).
+    void locate() {
+        struct Found { unsigned exports = 0, exit = 0, exit_target = 0; };
+        static std::map<std::pair<const std::uint8_t*, std::size_t>, Found> found;
+        auto [it, fresh] = found.try_emplace({rom.data(), rom.size()});
+        if (fresh) {
+            std::vector<unsigned> literals, runs; // runs: starts of stub runs long enough for the slots
+            std::map<unsigned, bool> routes;      // stub target -> stores the route
+            unsigned exits = 0;
+            const unsigned slots = std::max(4u, module.second_inn + 1);
+            for (unsigned at = 0x08000000u; at - 0x08000000u + 4 <= rom.size(); at += 4) {
+                if (word(at - 0x08000000u) == module.shops) literals.push_back(at);
+                const unsigned to = stub(at);
+                if (!to) continue;
+                if (!stub(at - 8)) {
+                    unsigned n = 1;
+                    while (n < slots && stub(at + 8 * n)) ++n;
+                    if (n == slots) runs.push_back(at);
+                }
+                if (!(to & 1) || !module.field) continue;
+                auto [route, tried] = routes.try_emplace(to);
+                if (tried) route->second = stores_route(to);
+                if (route->second && !exits++) it->second.exit = at + 1, it->second.exit_target = to;
+            }
+            if (exits != 1) it->second.exit = it->second.exit_target = 0;
+            for (const unsigned literal : literals) {
+                const auto above = std::upper_bound(runs.begin(), runs.end(), literal);
+                const unsigned start = above == runs.begin() || literal - above[-1] >= 0x10000 ? 0 : above[-1];
+                if (!start || (it->second.exports && start != it->second.exports)) {
+                    it->second.exports = 0;
+                    break;
+                }
+                it->second.exports = start;
+            }
+        }
+        module.exports = it->second.exports;
+        module.exit = it->second.exit;
+        module.exit_target = it->second.exit_target;
     }
     // The flag getter's literal pool names the story-flag bank.
     bool reads_bank() const {
@@ -422,7 +470,8 @@ public:
         // Elsewhere the field record keeps its layout (inferred: the same RAM code across revisions),
         // so scripted doors still read their route slot; the exit routine's body confirms it where known.
         // The flag getter, mapped per revision, stays where its own code reads the bank: door paths keep their flags.
-        if (module.exports && !genuine())
+        if (module.shops) locate();
+        if (module.shops && (!module.exports || !genuine()))
             module = {.field = module.field, .event_id = module.event_id, .flag = reads_bank() ? module.flag : 0};
         routes_stored = module.field && (!module.exit || stores_route(module.exit_target));
     }

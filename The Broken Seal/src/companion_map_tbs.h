@@ -78,11 +78,11 @@ inline void chest_actors(gba::GbaBus& bus, unsigned field, unsigned, std::vector
     }
 }
 inline const Game& profile() {
-    // The town service module, exit routine, field event slot and flag getter (facts F8), measured on
-    // the English cartridge (the flag getter mapped per revision); ChamberReader checks the cartridge's code there
-    // before using them.
-    static const ServiceModule services{0x080B0000u, 0x080B41ACu, 35, 0, 0x0808A249u, gs::ram(0x03001EBCu), 0x16C,
-                                        gs::rom(0x08079338u), 0x08091E9Du};
+    // The town service module's shop table and slots, the field event slot and flag getter (facts F8;
+    // ROM addresses mapped per revision). ChamberReader finds the module's exports and exit routine
+    // from the cartridge's code and checks it before using them.
+    static const ServiceModule services{.shops = gs::rom(0x080B41ACu), .shop_count = 35, .second_inn = 0,
+                                        .field = gs::ram(0x03001EBCu), .event_id = 0x16C, .flag = gs::rom(0x08079338u)};
     // Both walks start at Vault's south gate. The eastern road crosses the
     // river below the mountains and the narrow bridge west of Goma.
     static constexpr Point lunpa[] = {{5848, 1612}, {5912, 1612}, {5912, 1424}, {5998, 1338},
