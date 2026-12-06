@@ -7822,6 +7822,10 @@ bool message_speed_is_instant() {
 }
 
 }  // namespace
+
+// game_window_open() for the companion Map (companion_map_tbs.h).
+bool tbs_window_open(gba::GbaBus&) { return game_window_open(); }
+
 namespace gsr_runner {
 // ---- Enemy HP bar (shared_game/enemy_hp_bar.h) ------------------------------
 // The drawn name's width in the menu font, from its u16 text.

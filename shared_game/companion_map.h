@@ -65,6 +65,8 @@ struct Game {
     unsigned actor_list, actor_record;
     unsigned world_icons = 0;
     std::span<const PuzzleCrossing> puzzles{};
+    // A stock window (menu, dialogue, portrait) is up: its art can replace the field's tiles and colours.
+    bool (*window_open)(gba::GbaBus&) = nullptr;
     unsigned ship_flag = 0;
     unsigned alternate_chart = 0; // only meaningful while the stock chart is open
     const std::uint8_t* (*foot_masks)(const gba::GbaBus&) = nullptr;
@@ -894,6 +896,21 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
         // The built field's room and entry: a battle requests its own room and back (Seal 510/232).
         door_history.track_arrival(int((unsigned(bus.read16(at + 8)) << 16) | bus.read16(at + 10)), spawn_point(bus, game));
     }
+    // A stock window (menu, dialogue, portrait) can load its art over the field's tiles and colours
+    // (Status: BG palettes 0-1 and char block 0, T15). Each call is one guest frame (VBlank): count the
+    // frames since a window was last up, and have the live floor retaken once they settle.
+    constexpr int kWindowSettleFrames = 30; // as the game's own room copy (tla_gpu_field.cpp)
+    static int window_frames = kWindowSettleFrames;
+    static bool window_retake = false;
+    static unsigned long long window_epoch = 0;
+    if (window_epoch != g_runtime_state_epoch || (game.window_open && game.window_open(bus))) {
+        // A load can land while a window's art is still in video memory: it settles like a window.
+        window_epoch = g_runtime_state_epoch;
+        window_frames = 0;
+        window_retake = true;
+    } else if (window_frames < kWindowSettleFrames) {
+        ++window_frames;
+    }
     if ((!due && door_history.source < 0) || !treasure_tracker::game || !tracker_text::config) return;
     const unsigned room_at = 0x02000000u + treasure_tracker::game->current_room;
     const unsigned room = bus.read16(room_at), door = bus.read16(room_at + 2);
@@ -1119,9 +1136,15 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
             io = ppu->latched_native_line_io() + middle * gba::GbaPpu::kLineIoBytes;
         Chamber chamber{field_game_profile(), bus.ewram_ptr(), io, bus.vram_ptr(), bus.pal_ptr()};
         static MapImage floor, scratch;
-        static int floor_key = 0;
+        static int floor_key = 0, floor_scale = 2;
+        static unsigned long long floor_epoch = 0;
         static Point floor_origin, floor_camera;
-        if (chamber.draw(actor_position(bus, actor, true), scratch, marker)) {
+        // Nothing the floor holds is taken while a window is up or settling: a room or a load it has not
+        // drawn yet waits (no picture, as in a fade).
+        const bool settled = window_frames >= kWindowSettleFrames;
+        const bool fresh = int(key) != floor_key || floor_epoch != g_runtime_state_epoch;
+        Point feet = actor_position(bus, actor, true);
+        if ((settled || !fresh) && chamber.draw(feet, scratch, marker)) {
             // Ice: walks turn only where a slide stops (one table per room, read each sample).
             static std::bitset<128 * 128> ice;
             if (const auto planes = floor_planes(chamber, game.door_grid); planes.grid && ram_record(field + 0x10, 4))
@@ -1144,19 +1167,32 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
             // Animated tiles repaint up to 3% of the pixels every sample (Daila, T2.c2). Keep the drawn
             // art still within a room unless its framing moved, a quarter of it was repainted (a fade),
             // or the camera moved, which streams in terrain the map data does not hold.
-            const bool reframed = int(key) != floor_key || chamber.origin.x != floor_origin.x ||
+            const bool reframed = fresh || chamber.origin.x != floor_origin.x ||
                                   chamber.origin.y != floor_origin.y || floor.width != scratch.width ||
-                                  floor.height != scratch.height;
+                                  floor.height != scratch.height || chamber.scale != floor_scale;
             std::size_t differ = 0;
             if (!reframed)
                 for (std::size_t i = 0; i < scratch.pixels.size(); ++i) differ += floor.pixels[i] != scratch.pixels[i];
             const bool streamed = chamber.camera.x != floor_camera.x || chamber.camera.y != floor_camera.y;
-            if (reframed || differ * 4 > scratch.pixels.size() || (differ && streamed)) {
+            if (settled && (reframed || window_retake || differ * 4 > scratch.pixels.size() || (differ && streamed))) {
+                // After a window, the field is retaken once as it is: what changed under it shows, nothing it drew stays.
+                window_retake = false;
                 std::swap(floor, scratch);
                 floor_key = int(key);
+                floor_epoch = g_runtime_state_epoch;
+                floor_scale = chamber.scale;
                 floor_origin = chamber.origin;
                 floor_camera = chamber.camera;
                 changed = true;
+            } else if (reframed) {
+                // Under a window the held picture keeps its own framing (the window's art can move the cave
+                // crop): pins and the party marker follow it.
+                chamber.origin = floor_origin;
+                chamber.scale = floor_scale;
+                // On a doorway the feet can sit on the far edge of the last tile (Chamber::draw).
+                if (feet.x == chamber.rect.right) --feet.x;
+                if (feet.y == chamber.rect.bottom) --feet.y;
+                marker = chamber.chart_point(feet, floor);
             }
             art = &floor;
             const auto slot = bus.read32(game.actor_slot);
@@ -1213,6 +1249,8 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
                              chamber, at, at.y - actor_position(bus, actor, true).y);
                 if (!guide.choosing) router.button(pins);
             }
+        } else if (!fresh && !settled && !floor.pixels.empty()) {
+            art = &floor; // a window hid the field's layers: its room's picture stays, without overlays
         }
     } else if (view && world) {
         marker = party_marker(bus, game, actor);

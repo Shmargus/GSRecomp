@@ -726,6 +726,13 @@ std::shared_ptr<const Capture> snapshot_capture(const gbarecomp::SceneSnapshot* 
 
 }  // namespace
 
+// game_window_open() now, for the companion Map (tla_companion_map.h).
+bool tla_window_open(gba::GbaBus& bus) {
+    static std::vector<std::uint8_t> dispcnt(2); // the test reads DISPCNT only
+    std::copy_n(bus.io().raw(), 2, dispcnt.begin());
+    return game_window_open(&bus, dispcnt);
+}
+
 // The present hook calls this first (tla_rewind.cpp). True means `rgb`
 // contains the rendered frame or the refusal colour. `held`: an earlier
 // frame's snapshot to draw again instead of this frame's capture.

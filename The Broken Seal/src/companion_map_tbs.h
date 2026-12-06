@@ -5,6 +5,9 @@
 #include "rom_version.h"
 #include "companion_goma.h"
 
+// runner_main.cpp: a game window (menu) is showing now.
+bool tbs_window_open(gba::GbaBus& bus);
+
 namespace gsr::companion_map::tbs {
 // The R chart maps the eastern 4096 world units onto its 240 columns.
 inline Point project(int x, int z) {
@@ -99,7 +102,7 @@ inline const Game& profile() {
         {5848, 1596}, 20 << 16 | 1, []() -> gbarecomp::WorldMapSource& { static WorldMapSource source; source.keep_events(); return source; },
         {0xd4, changes},
         // Actor list read by the field step (0800EF64); no German slot is verified for it.
-        gs::rom_version() == gs::RomVersion::Germany ? 0u : gs::ram(0x03001E64u), 0x70, 0, puzzles};
+        gs::rom_version() == gs::RomVersion::Germany ? 0u : gs::ram(0x03001E64u), 0x70, 0, puzzles, tbs_window_open};
     return game;
 }
 inline void update(gba::GbaBus& bus) {
