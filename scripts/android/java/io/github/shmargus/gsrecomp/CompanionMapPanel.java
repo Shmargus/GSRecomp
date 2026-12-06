@@ -248,12 +248,12 @@ final class CompanionMapPanel extends LinearLayout {
             returnToParty(seen);
         }, this::release);
         zoomRow.addView(live, new LayoutParams(0, touch, 1));
-        locate = control(Mark.RING, "Center on party", () -> {
+        locate = control(Mark.RING, skin.centerOnParty, () -> {
             centerOnParty();
             chart.place();
         });
-        zoomOut = control(Mark.MINUS, "Zoom out", () -> chart.zoomTo(viewport.zoom - 1, chart.getWidth() / 2f, chart.getHeight() / 2f));
-        zoomIn = control(Mark.PLUS, "Zoom in", () -> {
+        zoomOut = control(Mark.MINUS, skin.zoomOut, () -> chart.zoomTo(viewport.zoom - 1, chart.getWidth() / 2f, chart.getHeight() / 2f));
+        zoomIn = control(Mark.PLUS, skin.zoomIn, () -> {
             boolean first = viewport.zoom == 1;
             chart.zoomTo(viewport.zoom + 1, chart.getWidth() / 2f, chart.getHeight() / 2f);
             if (first && hasPartyMarker()) { // the first step in centres on the party, after the zoom has moved the centre

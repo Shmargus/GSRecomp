@@ -312,7 +312,8 @@ void publish_companion_skin() {
              ui_text("Nothing to repair"), ui_text("Can't carry more"), ui_text("Needs no healing"),
              ui_text("Stay the night for %s?"), ui_text("%s for %s?"),
              ui_text("Automatic"), ui_text("Single screen"), ui_text("Other screen"), ui_text("External display"),
-             ui_text("not available")})) g_companion_skin_view = view;
+             ui_text("not available"), ui_text("Lv"), ui_text("Center on party"), ui_text("Zoom out"),
+             ui_text("Zoom in")})) g_companion_skin_view = view;
 }
 #endif
 

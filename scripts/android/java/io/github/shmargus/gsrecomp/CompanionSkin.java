@@ -36,6 +36,8 @@ final class CompanionSkin {
             equipNow, sellFor, repairFor, carried, ok, nothingToRepair, carryMore, needsNoHealing, stayFor, donateFor;
     // The companion screen chooser's rows (CompanionActivity.Screens): its two modes, the two roles and an away screen.
     final String automatic, singleScreen, otherScreen, externalDisplay, notAvailable;
+    // A party card's level prefix, and the Map's three chart controls (spoken descriptions).
+    final String level, centerOnParty, zoomOut, zoomIn;
     final String[] elements;
     // Text inks: white, the cursor's gold and the game's red 0x001F and yellow 0x03FF.
     static final int WHITE = 0, GOLDEN = 1, RED = 2, YELLOW = 3;
@@ -160,6 +162,10 @@ final class CompanionSkin {
         otherScreen = labels[103];
         externalDisplay = labels[104];
         notAvailable = labels[105];
+        level = labels[106];
+        centerOnParty = labels[107];
+        zoomOut = labels[108];
+        zoomIn = labels[109];
         palette = colors(raw);
         advances = widths;
         this.tiles = tiles;

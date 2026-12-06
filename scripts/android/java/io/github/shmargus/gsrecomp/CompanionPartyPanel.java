@@ -384,7 +384,7 @@ final class CompanionPartyPanel extends LinearLayout {
         int word = width(words ? skin.hp + " 9999/9999" : "9999/9999");
         for (int i = 0; i < now.heroCount(); i++)
             if (!now.reserve(i)) // a space typed into a name draws 5 pixels against width()'s 4
-                word = Math.max(word, width(now.name(i) + " Lv 99") + now.name(i).split(" ", -1).length - 1);
+                word = Math.max(word, width(now.name(i) + " " + skin.level + " 99") + now.name(i).split(" ", -1).length - 1);
         return (word + (words ? 8 : 5)) * text + CompanionBattlePanel.Art.PORTRAIT * face; // bare was + 4
     }
 
@@ -857,7 +857,7 @@ final class CompanionPartyPanel extends LinearLayout {
                 set(status, down ? skin.downed : skin.poisoned, false);
                 continue;
             }
-            set(card.findViewWithTag("level"), "Lv " + now.level(i), false);
+            set(card.findViewWithTag("level"), skin.level + " " + now.level(i), false);
             Bitmap portrait = art == null ? null : art.portraits.get(now.heroId(i));
             draw(face, portrait);
             face.setVisibility(portrait == null ? GONE : VISIBLE);
