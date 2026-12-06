@@ -63,6 +63,7 @@ struct DestinationRouter {
     int last_walk_target = 0;
     Point last_walk_party{-1, -1};
     int last_bearing = -1;
+    int last_walk_range = 0; bool last_walk_flies = false; // its route's flight and the PP range then
     std::vector<WorldSearch::Start> field_starts;
     const PuzzlePassage* searching_passage = nullptr;
     // Seal replaces its world foot masks with local floor heights on entry.
@@ -930,7 +931,11 @@ struct DestinationRouter {
             const bool failed = road.finished && road.legs.empty();
             const bool kept = road.follow(map, state, party, end) &&
                 (!failed || std::equal(road_flags.begin(), road_flags.end(), bus.ewram_ptr() + kFlagBank));
+            const bool searching_before = road.side && !road.finished;
             ensure_road(bus, game, !kept, {{party}}, state, end);
+            // A search spanning samples finished against the PP it started with: check it now.
+            if (state.wings && searching_before && road.finished && !road.legs.empty() && !road.follow(map, state, party, end))
+                ensure_road(bus, game, true, {{party}}, state, end);
             if (!road.legs.empty()) {
                 const auto& leg = road.legs.front();
                 const auto* next = road.legs.size() > 1 ? &road.legs[1] : nullptr;
@@ -1037,8 +1042,12 @@ struct DestinationRouter {
             last_walk = pins.walk;
             last_walk_target = target;
             last_walk_party = party;
+            last_walk_range = travel.range;
+            last_walk_flies = std::any_of(road.legs.begin(), road.legs.end(), [](const auto& l) { return l.mode == Travel::Fly; });
         } else if (searching && last_walk_target == target && !last_walk.empty() &&
-                   std::max(std::abs(party.x - last_walk_party.x), std::abs(party.y - last_walk_party.y)) <= 48) {
+                   std::max(std::abs(party.x - last_walk_party.x), std::abs(party.y - last_walk_party.y)) <= 48 &&
+                   // Airborne, or with PP spent since, the PP left may no longer carry its flight.
+                   !(travel.aboard && travel.helm == 8) && !(last_walk_flies && travel.range < last_walk_range)) {
             pins.walk = last_walk;
             pins.bearing = last_bearing;
             held = true;

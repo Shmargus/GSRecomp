@@ -82,6 +82,14 @@ inline bool can_fly(gba::GbaBus& bus) {
     }
     return hover && power;
 }
+// The flight handler drains this sum while airborne (C0062).
+inline int party_pp(gba::GbaBus& bus) {
+    if (!radial_psynergy::game) return 0;
+    int sum = 0;
+    for (const auto who : radial_psynergy::party(bus))
+        sum += std::max(0, int(std::int16_t(bus.read16(radial_psynergy::record(who) + radial_psynergy::kPp))));
+    return sum;
+}
 // A queues world event FB. It accepts the ship as the talk target, or a
 // squared horizontal distance <= 255 with the fixed-point delta shifted
 // before squaring. Replay the target picker so nearby actors, facing, and
@@ -174,7 +182,7 @@ inline const Game& profile() {
         {10147, 8304}, 10 << 16 | 9, []() -> gbarecomp::WorldMapSource& { static WorldMapSource source; source.keep_events(); return source; },
         {0x197, changes}, TLA_ROM(0x080F1140u), puzzles,
         0x020004B6u, 0x02000000u + tla_flat_map::kFileSwitch, foot_masks, TlaWorldClimates::set_of,
-        0x20a8, 0x02000452u, icon_radius, mooring, can_board, can_fly, &sea::passage}; // Sine asset and field travel mode (7 at the helm, 8 airborne).
+        0x20a8, 0x02000452u, icon_radius, mooring, can_board, can_fly, party_pp, &sea::passage}; // Sine asset and field travel mode (7 at the helm, 8 airborne).
     return game;
 }
 inline void update(gba::GbaBus& bus) {

@@ -12,6 +12,7 @@ struct WorldTravel {
     Travel mode = Travel::Walk;
     Point mooring; // saved 16.16 position while ashore
     bool wings = false;
+    int range = 0; // world units of flight the party's PP lasts (`TravelState::range`)
 };
 
 // The one arrival rule for each way of travel, in world units. A walk ends within
@@ -41,7 +42,9 @@ struct WorldSearch {
     };
     // Negative nodes are complements of indoor room/door keys. In the
     // world, each movement mode occupies its own plane of grid cells.
-    struct Back { int cell, distance, transition; };
+    // `range`: flight left on that chain. One PP budget for the whole route: a landing does not
+    // restore it (a later take-off has at least that much). Pruned by distance only.
+    struct Back { int cell, distance, transition, range; };
     struct Leg {
         Travel mode;
         std::vector<Point> path;
@@ -73,6 +76,8 @@ struct WorldSearch {
     WorldMovement::OpenSea sea;
     bool finished = false, explore = false;
     int side = 0;
+    // A route cell in hand for `follow`; a touch-down sinks 48 frames before the hull can sail on.
+    static constexpr int kept_slack = 8, descent = 96;
     std::uint32_t generation = 0;
     // Nodes an exhausted search visited: its failure holds while the party stays on them.
     std::vector<bool> reached;
@@ -98,9 +103,11 @@ struct WorldSearch {
         for (auto start : starts) {
             if (!contains(start.at)) continue;
             const int id = node(start.at, travel.mode);
-            auto [it, fresh] = visited.try_emplace(id, Back{-1, start.cost, start.door});
+            // A route cell in hand: `follow` measures the flight left from the party, not the cell.
+            const int range = std::max(0, travel.range - kept_slack);
+            auto [it, fresh] = visited.try_emplace(id, Back{-1, start.cost, start.door, range});
             if (!fresh && start.cost >= it->second.distance) continue;
-            it->second = {-1, start.cost, start.door};
+            it->second = {-1, start.cost, start.door, range};
             frontier.push({id, start.cost, start.cost + remaining(start.at)});
         }
     }
@@ -175,7 +182,31 @@ struct WorldSearch {
     }
     bool same_equipment(WorldTravel live) const {
         return live.wings == travel.wings && (live.mode != Travel::Walk || live.mode != travel.mode ||
-            (live.mooring.x == travel.mooring.x && live.mooring.y == travel.mooring.y));
+            (live.mooring.x == travel.mooring.x && live.mooring.y == travel.mooring.y)) &&
+            // PP spent ashore or at the helm (a cast) may strand a flight past a passage.
+            (live.mode == Travel::Fly || travel.mode == Travel::Fly || live.range >= travel.range) &&
+            // A failed search holds until PP is regained (a drain only narrows what it ruled out).
+            (!finished || !legs.empty() || live.range <= travel.range);
+    }
+    // The range a flight edge leaves (negative: beyond the PP). Landing is always allowed.
+    int spend(int from, int to, int range) const {
+        if (mode_of(to) == Travel::Fly) {
+            const Point a = center(from), b = center(to);
+            return range - (mode_of(from) == Travel::Fly ? int(std::ceil(std::hypot(b.x - a.x, b.y - a.y))) : 1);
+        }
+        return mode_of(from) == Travel::Fly ? std::max(0, range - descent) : range;
+    }
+    // Recount the chain from its seed: a node a cheaper approach replaced after it was
+    // expanded can leave descendants whose `range` came from the old approach.
+    bool affordable(int id) const {
+        int range = 0, previous = -1;
+        std::vector<int> chain;
+        for (; id != -1; id = visited.at(id).cell) chain.push_back(id);
+        for (auto it = chain.rbegin(); it != chain.rend(); previous = *it++) {
+            if (it == chain.rbegin()) range = visited.at(*it).range;
+            else if (previous >= 0 && *it >= 0 && (range = spend(previous, *it, range)) < 0) return false;
+        }
+        return true;
     }
     // Keep progress across expected mode changes. A player who leaves the
     // line or takes a different transition gets a route from that position.
@@ -203,6 +234,24 @@ struct WorldSearch {
         auto dist = [&](Point at) { return std::hypot(party.x - at.x, party.y - at.y); };
         const auto near = std::min_element(path.begin(), path.end(), [&](Point a, Point b) { return dist(a) < dist(b); });
         if (dist(*near) > Arrival::on_route(live.mode)) return false;
+        // The PP left must still carry every flight left on the route (a drain as planned keeps it).
+        if (live.wings) {
+            double flight = 0;
+            bool landed = false;
+            for (std::size_t l = 0; l < legs.size(); ++l) {
+                if (legs[l].mode != Travel::Fly) continue;
+                const auto& p = legs[l].path;
+                auto at = l ? p.begin() : near;
+                // Count on from the point ahead once the party has passed the nearest one.
+                if (!l && at + 1 < p.end() && (party.x - at->x) * (at[1].x - at->x) + (party.y - at->y) * (at[1].y - at->y) > 0) ++at;
+                if (!l) flight += dist(*at);
+                for (; at + 1 < p.end(); ++at) flight += std::hypot(at[1].x - at->x, at[1].y - at->y);
+                if (landed) flight += descent;
+                landed = true;
+            }
+            // A stop within the arrival radius counts as reached (`Arrival::reached`).
+            if (flight > live.range + 7) return false;
+        }
         // Keep the point before the nearest: the router bears along the segment the party is on.
         path.erase(path.begin(), near == path.begin() ? near : near - 1);
         return true;
@@ -211,17 +260,23 @@ struct WorldSearch {
     void advance(const WorldMovement& movement, const WalkNetwork& lanes, ExpandRoom expand_room, CanBoard can_board) {
         const auto& ground = movement.ground;
         constexpr int surveyed_end = std::numeric_limits<int>::min();
-        auto relax = [&](int from, int cell, int distance, int estimate, int transition = -1) {
-            auto [it, fresh] = visited.try_emplace(cell, Back{from, distance, transition});
+        auto relax = [&](int from, int cell, int distance, int estimate, int transition = -1, int range = -1) {
+            if (range < 0) range = visited.at(from).range;
+            auto [it, fresh] = visited.try_emplace(cell, Back{from, distance, transition, range});
             if (!fresh && distance >= it->second.distance) return;
-            it->second = {from, distance, transition};
+            it->second = {from, distance, transition, range};
             frontier.push({cell, distance, distance + estimate});
         };
         for (int budget = 1400; budget && !frontier.empty(); --budget) {
             const auto n = frontier.top();
             frontier.pop();
-            if (visited.at(n.cell).distance != n.distance) continue;
+            const auto seen = visited.find(n.cell);
+            if (seen == visited.end() || seen->second.distance != n.distance) continue;
             if (n.cell == surveyed_end) {
+                if (!affordable(n.cell)) {
+                    visited.erase(seen); // another approach may still reach the lanes
+                    continue;
+                }
                 finish(visited.at(n.cell).cell, &lanes);
                 return;
             }
@@ -238,13 +293,18 @@ struct WorldSearch {
             const Point p = center(n.cell);
             const Travel mode = mode_of(n.cell);
             auto move = [&](Point to, Travel next_mode, int cost, int angle = -1) {
-                if (contains(to)) relax(n.cell, node(to, next_mode), n.distance + cost, remaining(to), angle);
+                if (!contains(to)) return;
+                const int id = node(to, next_mode);
+                // Each flight ends where the PP lasts; a take-off needs some left.
+                const int range = spend(n.cell, id, visited.at(n.cell).range);
+                if (range < 0) return;
+                relax(n.cell, id, n.distance + cost, remaining(to), angle, range);
             };
             const int tile = p.y / 32 * (ground.map.side_tiles() / 2) + p.x / 32;
             const int crossing = terrain_exits[ground.map.cell_events()[tile]];
             if (mode != Travel::Walk) {
                 if (mode == Travel::Sail && crossing) {
-                    if (crossing == goal_landing) {
+                    if (crossing == goal_landing && affordable(n.cell)) {
                         finish(n.cell, nullptr, true);
                         return;
                     }
@@ -271,7 +331,7 @@ struct WorldSearch {
                 previous = at;
             }, 12);
             if (on_lane) relax(n.cell, surveyed_end, n.distance + int(std::lround(lane_length * 10 / 8)), 0);
-            if (Arrival::reached(Travel::Walk, p, end)) {
+            if (Arrival::reached(Travel::Walk, p, end) && affordable(n.cell)) {
                 finish(n.cell, on_lane ? &lanes : nullptr);
                 return;
             }

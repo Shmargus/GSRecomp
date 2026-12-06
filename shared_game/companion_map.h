@@ -72,6 +72,7 @@ struct Game {
     Point (*mooring)(gba::GbaBus&) = nullptr; // saved 16.16 world coordinates
     bool (*can_board)(gba::GbaBus&, Point, Point, int) = nullptr;
     bool (*can_fly)(gba::GbaBus&) = nullptr;
+    int (*party_pp)(gba::GbaBus&) = nullptr; // current PP summed over the joined party (flight range)
     const SeaPassage* sea_passage = nullptr;
 };
 
@@ -84,6 +85,7 @@ struct TravelState {
     int helm = 0;   // field travel mode while aboard: 7 at the helm, 8 airborne
     bool wings = false;
     Point mooring;  // saved 16.16 world position while ashore
+    int range = 0;  // flight in world units the party's PP lasts (C0062)
     static TravelState read(gba::GbaBus& bus, const Game& game) {
         TravelState s;
         s.aboard = companion_map::aboard(bus, game);
@@ -91,9 +93,13 @@ struct TravelState {
         if (!game.mooring || game.sailing_sine + 2048u > bus.rom_size()) return s;
         s.mooring = game.mooring(bus);
         s.wings = game.can_fly && game.can_fly(bus);
+        // 2 units a frame; the first PP goes 41 frames after take-off, then one every 10 frames
+        // (C0062: 20 * PP + 62 from the helm). Airborne, the next drain may be one frame away:
+        // 20 * (PP - 1) holds at the helm and in the air alike, so a take-off keeps the route.
+        if (s.wings && game.party_pp) s.range = std::max(0, 20 * game.party_pp(bus) - 20);
         return s;
     }
-    WorldTravel as(Travel mode) const { return {mode, mode == Travel::Walk ? mooring : Point{}, wings}; }
+    WorldTravel as(Travel mode) const { return {mode, mode == Travel::Walk ? mooring : Point{}, wings, range}; }
 };
 
 inline std::string area_name(const gba::GbaBus& bus, unsigned room, unsigned door, unsigned base) {
