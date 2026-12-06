@@ -8,6 +8,9 @@ import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.BitmapDrawable;
+import android.text.Layout;
+import android.text.StaticLayout;
+import android.util.Log;
 import android.util.SparseArray;
 import android.util.TypedValue;
 import android.view.GestureDetector;
@@ -130,7 +133,8 @@ final class CompanionMapPanel extends LinearLayout {
     private Mark bearing;
     private Chart chart;
     private ScrollView scroll;
-    private LinearLayout list, zoomRow, routeLine;
+    private LinearLayout caption, list, zoomRow, routeLine;
+    private int captionFit = -1; // the caption's fit (logged when it changes): button side and place lines
     private TextView live;
     private Mark locate, zoomOut, zoomIn;
     private boolean pressing; // a row is held: its name stands on the caption line
@@ -169,7 +173,72 @@ final class CompanionMapPanel extends LinearLayout {
             paneHeight = height;
             build();
         }
+        fitCaption(width);
         super.onMeasure(widthSpec, heightSpec);
+    }
+
+    // The place's whole name, as Journal's caption: the buttons' side padding steps down (6, 4, 3 per text pixel;
+    // less lets text touch the frame) until the place fits its column on one line; a longer name then takes two
+    // lines at the same size, broken at a word, and the caption keeps room for the step line under them so a
+    // held row's name still moves nothing. The text and the touch height stay.
+    // Two lines step the padding again from 6, so they keep the widest padding whose column holds both lines and
+    // every word (a word never breaks inside). On a pane too narrow for that (below about 260 px with Town) the last
+    // step takes the lines the name needs, so no word is hidden.
+    private void fitCaption(int width) {
+        if (caption == null) return;
+        int[] sides = {6 * small, 4 * small, 3 * small};
+        int i = 0, column = 0, need = 0, lines = 1;
+        for (; i < 2 * sides.length; i++) {
+            int side = sides[i % sides.length];
+            for (int c = 0; c < caption.getChildCount(); c++) {
+                View child = caption.getChildAt(c);
+                if (child instanceof TextView && child.getPaddingLeft() != side)
+                    child.setPadding(side, child.getPaddingTop(), side, child.getPaddingBottom());
+            }
+            column = width - caption.getPaddingLeft() - caption.getPaddingRight();
+            for (int c = 0; c < caption.getChildCount(); c++) {
+                View child = caption.getChildAt(c);
+                if (child instanceof TextView && child.getVisibility() != GONE) column -= natural(child);
+            }
+            int room = column - place.getPaddingLeft() - place.getPaddingRight();
+            if (i < sides.length) {
+                // From the text: a TextView measured unbounded reports its last layout's width, the old place's.
+                need = (int) Math.ceil(Layout.getDesiredWidth(place.getText(), place.getPaint()));
+                if (need <= room) break;
+            } else if ((lines = lines(Math.max(1, room))) <= 2 || i == 2 * sides.length - 1) break;
+        }
+        int base = Math.max(touch, 18 * scale);
+        if (place.getMaxLines() != lines) place.setMaxLines(lines);
+        int any = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+        place.measure(MeasureSpec.makeMeasureSpec(Math.max(0, column), MeasureSpec.EXACTLY), any); // its lines there
+        // The route line under the place is its arrow's height, as a line of the game font (an empty step measures
+        // taller), and a scale above and below keeps the top line off the panel's edge; one line on a low-density
+        // pane can need more than the base too.
+        int tall = Math.max(base, place.getMeasuredHeight() + 9 * scale + 2 * scale);
+        if (caption.getMinimumHeight() != tall) caption.setMinimumHeight(tall);
+        int fit = (townOpen ? 1000 : 0) + Math.min(lines, 99) * 10 + i;
+        if (fit != captionFit) {
+            captionFit = fit;
+            Log.d("GSRMap", "caption" + (townOpen ? " with Town" : "") + ": side " + sides[i % sides.length] / small +
+                    ", place " + need + " of " + column + " less its inset, lines " + lines);
+        }
+    }
+
+    // The lines of the place broken as its TextView breaks it (at least two), or more than any pane offers when a
+    // word is wider than the room.
+    private int lines(int room) {
+        CharSequence text = place.getText();
+        StaticLayout layout = StaticLayout.Builder.obtain(text, 0, text.length(), place.getPaint(), room)
+                .setIncludePad(place.getIncludeFontPadding()).setBreakStrategy(place.getBreakStrategy())
+                .setHyphenationFrequency(place.getHyphenationFrequency()).build();
+        for (int line = 0; line < layout.getLineCount(); line++) if (layout.getLineMax(line) > room) return 99; // without a trailing space
+        return Math.max(2, layout.getLineCount());
+    }
+
+    private static int natural(View view) {
+        int any = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+        view.measure(any, any);
+        return view.getMeasuredWidth();
     }
 
     private void build() {
@@ -183,7 +252,7 @@ final class CompanionMapPanel extends LinearLayout {
         pickerChoices.clear();
         legendRows.clear();
 
-        LinearLayout caption = line();
+        caption = line();
         caption.setGravity(Gravity.CENTER_VERTICAL);
         caption.setMinimumHeight(Math.max(touch, 18 * scale)); // place and step, so a held row's name never moves the rest
         caption.setPadding(4 * scale, 0, 0, 0);
@@ -194,7 +263,8 @@ final class CompanionMapPanel extends LinearLayout {
         caption.addView(names, new LayoutParams(0, -2, 1));
         place = text(false, scale);
         place.setAccessibilityHeading(true);
-        place.setMaxLines(1);
+        place.setMaxLines(1); // fitCaption gives a name too long for one line two, at the same size
+        place.setPadding(0, 0, 4 * scale, 0); // the title's inset (the caption's left) before the first button
         names.addView(place, -1, -2);
         routeLine = line();
         routeLine.setGravity(Gravity.CENTER_VERTICAL);
@@ -208,6 +278,7 @@ final class CompanionMapPanel extends LinearLayout {
         townButton = text(true, small);
         say(townButton, skin.town, false);
         townButton.setMinHeight(touch);
+        townButton.setMinimumWidth(0); // the Button style's 88dp floor (C0050): the caption fits by its padding
         CompanionTouch.hostPress(townButton, () -> 1, null, seen -> selectTab.accept(CompanionView.Tab.Town), null);
         townButton.setVisibility(townOpen ? VISIBLE : GONE);
         caption.addView(townButton, new LayoutParams(-2, touch));
@@ -218,6 +289,7 @@ final class CompanionMapPanel extends LinearLayout {
             TextView button = text(true, small);
             say(button, labels[i], false);
             button.setMinHeight(touch);
+            button.setMinimumWidth(0);
             CompanionTouch.hostPress(button, () -> 1, null, seen -> selectTab.accept(tab), null);
             caption.addView(button, new LayoutParams(-2, touch));
         }
@@ -385,6 +457,7 @@ final class CompanionMapPanel extends LinearLayout {
         boolean wasSelecting = padBrowsing;
         boolean wasChoosing = choosing();
         if (changedRoom || art == null) clearSelection();
+        if (!next.area.equals(area)) requestLayout(); // the caption refits the new place in onMeasure
         area = next.area;
         location = key;
         image = art;
