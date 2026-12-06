@@ -2,6 +2,7 @@
 // optional GPU field capture. Never run the guest map menu to obtain a chart.
 #pragma once
 #include "android_display.h"
+#include "companion_battle_opening.h"
 #include "companion_journal.h"
 #include "companion_treasure.h"
 #include "companion_junctions.h"
@@ -108,6 +109,15 @@ inline std::string area_name(const gba::GbaBus& bus, unsigned room, unsigned doo
     return {};
 }
 
+// Where the field's spawn record placed the party (x, z - height); none while no field holds one.
+inline Point spawn_point(gba::GbaBus& bus, const Game& game) {
+    const unsigned field = bus.read32(game.field_slot);
+    if (!ram_record(field, 4)) return {};
+    const unsigned spawn = bus.read32(field);
+    if (!ram_record(spawn, 24) || bus.read16(spawn) != bus.read32(game.actor_slot)) return {};
+    auto integer = [&](unsigned at) { return int(std::int16_t(bus.read16(spawn + at + 2))); };
+    return {integer(8), integer(16) - integer(12)};
+}
 inline Point actor_position(gba::GbaBus& bus, unsigned actor, bool local) {
     if (!ram_record(actor, 0x14)) return {};
     const auto x = static_cast<std::int32_t>(bus.read32(actor + 8));
@@ -137,6 +147,30 @@ struct DoorHistory {
     }
     int source = -1, arrival = -1;
     bool unloaded = false;
+    int spawn_key = -1;
+    unsigned long long spawn_epoch = 0, spawn_frames = 0;
+    bool spawn_battle = false;
+    Point spawn_at, spawn_live;
+
+    // Where the party entered the room it is in, followed every VBlank, attached or not. The spawn
+    // record names it, but a random battle's return to the field writes it where the party stood
+    // (Seal Altmiller): a placement after a battle is no arrival. Any other placement is: a new room
+    // or entry, a loaded state, the field rebuilt by Retreat (even at the same spot).
+    void track_arrival(int key, Point live) {
+        if (spawn_frames != companion_battle_opening::battle_frames) spawn_battle = true;
+        spawn_frames = companion_battle_opening::battle_frames;
+        const bool placed = live.x >= 0 && (live.x != spawn_live.x || live.y != spawn_live.y);
+        if (key != spawn_key || spawn_epoch != g_runtime_state_epoch) {
+            spawn_key = key;
+            spawn_epoch = g_runtime_state_epoch;
+            spawn_at = live;
+            spawn_battle = false;
+        } else if (placed) {
+            if (!spawn_battle || spawn_at.x < 0) spawn_at = live;
+            spawn_battle = false;
+        }
+        spawn_live = live;
+    }
     Threshold departure{};
     int observed_key = -1;
     std::vector<ChestMark> observed;
@@ -807,6 +841,11 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
     // A pending Map or Journal request is answered at once, before it expires.
     const bool due = now >= next || (view && view != polled) || android_peek_request(CompanionRequest::Map).opening ||
                      android_peek_request(CompanionRequest::Journal).opening;
+    if (treasure_tracker::game) {
+        const unsigned at = 0x02000000u + treasure_tracker::game->current_room;
+        // The built field's room and entry: a battle requests its own room and back (Seal 510/232).
+        door_history.track_arrival(int((unsigned(bus.read16(at + 8)) << 16) | bus.read16(at + 10)), spawn_point(bus, game));
+    }
     if ((!due && door_history.source < 0) || !treasure_tracker::game || !tracker_text::config) return;
     const unsigned room_at = 0x02000000u + treasure_tracker::game->current_room;
     const unsigned room = bus.read16(room_at), door = bus.read16(room_at + 2);
@@ -1070,7 +1109,8 @@ inline void sample(gba::GbaBus& bus, const Game& game) {
             art = &floor;
             const auto slot = bus.read32(game.actor_slot);
             const auto& scripted = router.scripted_doors(bus, game, int(key));
-            auto doors = doorways(chamber, floor, game.door_grid, field, slot, door, scripted);
+            const Point arrived_at = door_history.spawn_key == int(key) ? door_history.spawn_at : Point{};
+            auto doors = doorways(chamber, floor, game.door_grid, field, arrived_at, door, scripted);
             door_history.drawn(int(key), scripted, doors, actor_position(bus, actor, false));
             door_history.entered(bus, game, int(key), doors);
             pins.add_doors(doors, room, door_history);

@@ -18,6 +18,9 @@ enum class Kind { Closed, Psynergy, Item, Djinn, Summon, Command, Status, Switch
 inline constexpr int kNoAim = -1, kWholeGroup = 0x100; // other aims are unit IDs
 inline constexpr std::uint16_t kA = 1, kB = 2;         // KEYINPUT bits
 inline constexpr std::uint32_t kKeyInput = 0x04000130;
+// VBlanks a battle was open, counted by the battle panel's sample. The Map tells a battle's return to the field,
+// which rewrites the spawn record where the party stood, from an arrival (companion_map.h).
+inline unsigned long long battle_frames = 0;
 
 struct Opening {
     int id = 0; // zero when nothing is open

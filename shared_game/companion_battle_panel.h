@@ -411,6 +411,9 @@ inline bool send(gba::GbaBus& bus, const Snapshot& now, const companion_battle_a
 // At VBlank, after the snapshots the panel's older pages show.
 inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t enemy_slot,
                    const companion_battle_art::Source& source) {
+    // Counted attached or not: a Map attached after the battle still tells its return from an arrival.
+    if (battle::battle_block(bus.read32(context_slot), battle_retarget::kEnemyList + 2 * battle_retarget::kListMax))
+        ++opening::battle_frames;
     if (companion_party::djinn::moving) return; // a Djinn comparison holds a toggled record
     const unsigned view = android_companion_view();
     if (!view || !party_window_fade::game || !radial_psynergy::game || !list::menus_read(view)) return;

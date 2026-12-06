@@ -502,8 +502,10 @@ inline std::vector<Doorway> doorways(const Chamber& chamber, const MapImage& ima
     }
     return pins;
 }
+// `arrival`: where the party entered the room (`DoorHistory::track_arrival`), judging which
+// threshold is its entrance.
 inline std::vector<Doorway> doorways(const Chamber& chamber, const MapImage& image, DoorGrid layout,
-                                     unsigned field, unsigned actor_slot, unsigned entrance,
+                                     unsigned field, Point arrival, unsigned entrance,
                                      std::span<const std::pair<unsigned, unsigned>> scripted = {}) {
     const auto* state = chamber.record(field);
     const auto* layer = chamber.record(chamber.profile.layer_record_addr);
@@ -511,13 +513,6 @@ inline std::vector<Doorway> doorways(const Chamber& chamber, const MapImage& ima
     const unsigned grid = Chamber::word(layer + (separate ? 0x30 : 0x2c));
     const unsigned heights = separate ? Chamber::word(layer + 0x34) : 0;
     if (!ram_record(grid, 128 * 128 * 4) || (separate && !ram_record(heights, 128 * 128))) return {};
-    Point arrival;
-    const unsigned spawn = Chamber::word(state);
-    if (ram_record(spawn, 24)) {
-        const auto* rec = chamber.record(spawn);
-        if (Chamber::half(rec) == actor_slot)
-            arrival = {Chamber::integer(rec + 8), Chamber::integer(rec + 16) - Chamber::integer(rec + 12)};
-    }
     return doorways(chamber, image, layout, Chamber::word(state + 0x10), chamber.record(grid),
                     separate ? chamber.record(heights) : nullptr, arrival, entrance, scripted);
 }
