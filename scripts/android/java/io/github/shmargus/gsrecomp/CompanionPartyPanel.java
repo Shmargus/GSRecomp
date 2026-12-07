@@ -562,6 +562,8 @@ final class CompanionPartyPanel extends LinearLayout {
             rows.append("over").append(over).append('/').append(armed).append('/').append(aimed).append('/')
                     .append(extra).append('/').append(aimToken).append(refused).append(Arrays.toString(preview))
                     .append(Arrays.toString(rowWords(overlayRow()))).append(now.snapshot);
+            // The equip notes are rebuilt totals: a later rebuild or a changed total redraws them.
+            if (over == NOTES) for (int at = 0; at < now.heroCount(); at++) rows.append(now.note(overlayRow(), at));
         } else if (page == STATUS_PAGE) {
             int at = heroIndex(hero);
             if (at >= 0) rows.append(Arrays.toString(now.page(at))).append(Arrays.toString(now.pageNames(at)))
@@ -626,10 +628,7 @@ final class CompanionPartyPanel extends LinearLayout {
         int kind = page == ITEMS_PAGE ? State.ITEM : page == DJINN_PAGE ? State.DJINNI : State.PSYNERGY;
         for (int i = 0; i < now.rowCount(); i++) {
             if (page == RECOVER_PAGE ? now.group(i) != State.NO_GROUP :
-                    // A worn piece has Equip (to another hero) and Remove rows: listed once.
-                    page == EQUIPMENT_PAGE ? now.kind(i) == State.EQUIP || now.kind(i) == State.REMOVE &&
-                            !(i > 0 && now.kind(i - 1) == State.EQUIP && now.rowHero(i - 1) == now.rowHero(i) &&
-                              now.slot(i - 1) == now.slot(i)) :
+                    page == EQUIPMENT_PAGE ? listedGear(i) :
                     now.rowHero(i) == at && now.kind(i) == kind)
                 rows.add(i);
         }
@@ -637,6 +636,16 @@ final class CompanionPartyPanel extends LinearLayout {
                 Integer.compare(now.group(a), now.group(b)) : Integer.compare(a, b));
         if (page == EQUIPMENT_PAGE) rows.sort((a, b) -> Integer.compare(now.flags(b) & State.NEW, now.flags(a) & State.NEW));
         return rows.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+    // An Equip or Remove row the Equipment page lists: its family's first, so a worn piece with Equip (to
+    // another hero) and Remove rows is listed once, whatever order native sends them in.
+    private boolean listedGear(int row) {
+        int kind = now.kind(row);
+        if (kind != State.EQUIP && kind != State.REMOVE) return false;
+        for (int i : family(row))
+            if (now.kind(i) == State.EQUIP || now.kind(i) == State.REMOVE) return i == row;
+        return false;
     }
 
     // The rows of one kind, in snapshot order.
@@ -735,7 +744,7 @@ final class CompanionPartyPanel extends LinearLayout {
         String end = "";
         if (!item && !djinni && now.cost(i) >= 0) end = now.cost(i) + " " + skin.pp;
         if (item && now.count(i) > 1) end = String.valueOf(now.count(i));
-        if ((now.flags(i) & State.EQUIPPED) != 0) end = end.isEmpty() ? "[E]" : end + " [E]";
+        end = CompanionKit.marked(skin, end, now.flags(i), false);
         if (djinni) end = (now.flags(i) & State.RECOVERING) != 0 ? skin.recovering :
                 (now.flags(i) & State.SET) != 0 ? skin.set : skin.standby;
         return end;
@@ -977,7 +986,7 @@ final class CompanionPartyPanel extends LinearLayout {
             }
             ImageView picture = picture();
             int icon = now.icon(i);
-            boolean item = kind >= State.ITEM && kind <= State.REMOVE, broken = (now.flags(i) & State.BROKEN) != 0;
+            boolean item = kind >= State.ITEM && kind <= State.REMOVE, broken = CompanionKit.broken(now.flags(i));
             boolean djinni = kind == State.DJINNI, found = (now.flags(i) & State.NEW) != 0;
             if (art != null && icon >= 0) draw(picture, djinni ? skin.glyph(1 + icon, art.orbColours) :
                     (item ? art.items : art.psynergy).get(icon));
@@ -1398,9 +1407,8 @@ final class CompanionPartyPanel extends LinearLayout {
                 if (now.rowHero(i) != at) continue;
                 // An exchange returns the whole stack: its count shows, as on the item's row.
                 if ((kind == State.GIVE || kind == State.EQUIP) && now.kind(i) == State.ITEM && now.slot(i) + 1 << 5 == option)
-                    label = now.label(i) + (now.count(i) > 1 ? "  " + now.count(i) : "") +
-                            ((now.flags(i) & State.BROKEN) != 0 ? "  " + skin.broken : "") +
-                            ((now.flags(i) & State.EQUIPPED) != 0 ? " [E]" : "");
+                    label = CompanionKit.marked(skin, now.label(i) + (now.count(i) > 1 ? "  " + now.count(i) : ""),
+                            now.flags(i), true);
                 if (kind == State.DJINNI_GIVE && now.kind(i) == State.DJINNI && now.slot(i) + 1 == option)
                     label = skin.trade + " · " + now.label(i) + "  " +
                             ((now.flags(i) & State.SET) != 0 ? skin.set : skin.standby);

@@ -16,7 +16,6 @@ import android.widget.TextView;
 final class CompanionStatusPage {
     // The page's words before its Psynergy, Djinn and Items, and a Djinni's states.
     static final int WORDS = 30, DJINNI_SET = 0, DJINNI_STANDBY = 1, DJINNI_RECOVERING = 2;
-    static final int EQUIPPED = 1, BROKEN = 2;
 
     private final LinearLayout page;
     private final Context context;
@@ -119,7 +118,7 @@ final class CompanionStatusPage {
             int flags = d[at + 3];
             String count = String.valueOf(d[at + 2]);
             entry(art == null ? null : art.items.get(d[at + 1]), false, names[name++],
-                    (flags & EQUIPPED) != 0 ? count + " [E]" : count, CompanionSkin.WHITE, (flags & BROKEN) != 0);
+                    CompanionKit.marked(skin, count, flags, false), CompanionSkin.WHITE, CompanionKit.broken(flags));
         }
     }
 

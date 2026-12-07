@@ -35,6 +35,8 @@ final class CompanionContract {
             "Party CHOICE_AIM", CompanionPartyPanel.State.CHOICE_AIM,
             "Party TOKEN_SHIFT", CompanionPartyPanel.State.TOKEN_SHIFT, "Party TOKENS", CompanionPartyPanel.State.TOKENS,
             "PARTY_USE", CompanionView.PARTY_USE, "PARTY_TAP", CompanionView.PARTY_TAP,
+            "Party EQUIPPED", CompanionPartyPanel.State.EQUIPPED, "Party BROKEN", CompanionPartyPanel.State.BROKEN,
+            "Party NEW", CompanionPartyPanel.State.NEW,
             "Battle LAYOUT_WORD", CompanionBattlePanel.State.LAYOUT_WORD,
             "Battle OPENING_WORD", CompanionBattlePanel.State.OPENING_WORD,
             "Battle MESSAGE_WORD", CompanionBattlePanel.State.MESSAGE_WORD,

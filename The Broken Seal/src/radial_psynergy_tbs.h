@@ -60,7 +60,7 @@ inline void install(void (*font)()) {
         // the Psynergy menu writes its word to field + 0x17E there
         // (0x080A5C44).
         0u, 0x19Eu, 2u, 0x17Eu,
-        {GS_ROM(0x080A9F10u), GS_ROM(0x08077120u), GS_ROM(0x08077428u),
+        {GS_ROM(0x080A9F10u), GS_ROM(0x08077120u),
          gs::ram(0x03001F2Cu), 0x208u, 0x219u, GS_ROM(0x0808A490u), 0x180u, 0x19Au},
         // Give's refusals: 0x080A2FA6 (an exchange failed), 0x080A2D3C (the add failed).
         {GS_ROM(0x08078708u), GS_ROM(0x08078BF0u), false, gs::usa_europe_rom() ? 0xB84u : 0u},

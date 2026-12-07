@@ -344,7 +344,7 @@ Java_io_github_shmargus_gsrecomp_CompanionContract_values(JNIEnv* env, jclass) {
         kTownHeader, kTownRow, kTownCard,
         kCompanionJournalShowAll, kCompanionJournalChestsOnly, kCompanionJournalWanted,
         P::HeroWords, P::RowWords, P::WholeParty, P::Field, P::ShortcutL, P::ShortcutR,
-        P::ChoiceAim, P::TokenShift, P::Tokens, R::Accept, R::Tap,
+        P::ChoiceAim, P::TokenShift, P::Tokens, R::Accept, R::Tap, P::ItemWorn, P::ItemBroken, P::ItemNew,
         B::Layout, B::Opening, B::Message, B::Back, B::Actor, B::Cursor, B::Aimed, B::ListKind, B::Words,
         B::EnemyWords, B::HeroWords, B::RowWords,
         kChooseCompanionScreen, kCompanionMenuShowing, kRequestCompanion,

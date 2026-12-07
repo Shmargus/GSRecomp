@@ -42,6 +42,7 @@ struct Party {
     std::array<std::uint16_t, 2> shortcuts{};
     std::array<int, kRevive - kAura + 1> recovery_costs{};
     unsigned count = 0;
+    unsigned compared = 0; // give::compared_revision: a finished rebuild republishes the equip notes
     bool operator==(const Party&) const = default;
 };
 
@@ -100,6 +101,14 @@ inline std::string item_description(gba::GbaBus& bus, unsigned item) {
     return recovery_description(bus, equipment->description_text, item);
 }
 
+// A bag word's item flags, the one encoding Party's rows, the Status page and Town's bag rows send:
+// worn, broken, and `recent` (the piece found last).
+inline int item_flags(std::uint16_t word, bool recent = false) {
+    using P = CompanionPartyPanel;
+    return (word & random_weapons::kEquipped ? P::ItemWorn : 0) | (word & 0x400 ? P::ItemBroken : 0) |
+           (recent ? P::ItemNew : 0);
+}
+
 inline std::string item_label(gba::GbaBus& bus, std::uint16_t word, bool show_count, bool battle = false) {
     const unsigned item = word & random_weapons::kItemMask;
     if (!item) return {};
@@ -111,9 +120,10 @@ inline std::string item_label(gba::GbaBus& bus, std::uint16_t word, bool show_co
     const auto record = equipment && item <= equipment->last_item ?
         equipment->item_table + item * random_weapons::kRecordSize : 0;
     const unsigned use = record ? bus.read8(record + random_weapons::kUse) : 0;
-    if (word & 0x400) label += std::string(" [") + gbarecomp::ui_text("Broken") + "]";
+    const int flags = item_flags(word);
+    if (flags & CompanionPartyPanel::ItemBroken) label += std::string(" [") + gbarecomp::ui_text("Broken") + "]";
     else if (use == random_weapons::kUsable) label += std::string(" [") + gbarecomp::ui_text("Intact") + "]";
-    if (word & random_weapons::kEquipped) label += " [E]";
+    if (flags & CompanionPartyPanel::ItemWorn) label += " [E]";
     // The battle list includes the entire bag. Only reusable battle effects
     // get a second line. Kind zero can also cast without wearing out (Trident).
     if (!battle || !record || (use != random_weapons::kUsable && use != 0)) return label;
@@ -130,19 +140,26 @@ inline std::string item_label(gba::GbaBus& bus, std::uint16_t word, bool show_co
     return label;
 }
 
-// needs_room: the piece must enter this bag (a purchase or a Give); its own holder needs no space.
-inline std::string compare_equipment(gba::GbaBus& bus, const give::Bag& bag, const give::Item& item,
+// needs_room: the piece must enter this bag (a purchase or a Give); its own holder needs no space. The numbers
+// are the hero's attack (a weapon) or defense, and any other total that changes, as stock's equip window shows
+// them (give::compare; read here, rebuilt at the Party frame hook).
+inline std::string compare_equipment(gba::GbaBus& bus, unsigned hero, const give::Bag& bag, const give::Item& item,
                                      bool needs_room = true) {
-    const int slot = give::replacement_slot(bag, item);
-    const give::Item worn = slot < 0 ? give::Item{} : bag.slots[slot];
-    std::string label = slot < 0 ? gbarecomp::ui_text("(none)") : item_label(bus, worn.word, false);
-    const bool weapon = item.type == random_weapons::kWeapon;
-    const int current = weapon ? worn.attack : worn.defense;
-    const int offered = weapon ? item.attack : item.defense;
-    label += tracker_text::format("\n%s %d", gbarecomp::ui_text(weapon ? "Weapon Attack" : "Defense"), current);
-    if (!give::can_wear(bag, item)) label += std::string(" · ") + gbarecomp::ui_text("Cannot equip");
-    else if (slot >= 0 && !worn.movable()) label += std::string(" · ") + gbarecomp::ui_text("Locked");
-    else label += tracker_text::format(" → %d (%+d)", offered, offered - current);
+    const auto compared = give::compare(bus, hero, bag, item, false);
+    std::string label = compared.slot < 0 ? gbarecomp::ui_text("(none)") :
+                        item_label(bus, bag.slots[compared.slot].word, false);
+    static constexpr const char* names[] = {"Attack", "Defense", "Agility"};
+    const int shown = item.type == random_weapons::kWeapon ? 0 : 1;
+    label += tracker_text::format("\n%s %d", gbarecomp::ui_text(names[shown]), compared.before[shown]);
+    if (compared.verdict == give::Comparison::CannotWear) label += std::string(" · ") + gbarecomp::ui_text("Cannot equip");
+    else if (compared.verdict == give::Comparison::Locked) label += std::string(" · ") + gbarecomp::ui_text("Locked");
+    else if (compared.after[shown] >= 0) {
+        label += tracker_text::format(" → %d (%+d)", compared.after[shown], compared.after[shown] - compared.before[shown]);
+        for (int s = 0; s < 3; ++s)
+            if (s != shown && compared.after[s] >= 0 && compared.after[s] != compared.before[s])
+                label += tracker_text::format(" · %s %d → %d (%+d)", gbarecomp::ui_text(names[s]), compared.before[s],
+                                              compared.after[s], compared.after[s] - compared.before[s]);
+    }
     if (needs_room && give::capacity(bag, item) < 1) label += std::string(" · ") + gbarecomp::ui_text("Bag full");
     return label;
 }
@@ -210,7 +227,7 @@ inline void status_page(gba::GbaBus& bus, const companion_battle_art::Source& so
         const unsigned item = word & random_weapons::kItemMask;
         if (!item) continue;
         const int icon = source.item_icons ? item_icon(bus, item) : -1;
-        const int flags = (word & random_weapons::kEquipped ? 1 : 0) | (word & 0x400 ? 2 : 0);
+        const int flags = item_flags(word);
         items.insert(items.end(), {int(word), icon, int(random_weapons::item_count(word)), flags});
     }
     words.insert(words.end(), {int(psynergy.size() / 3), int(djinn_rows.size() / 2), int(items.size() / 4)});
@@ -295,9 +312,8 @@ inline void party_panel(gba::GbaBus& bus, const Party& party, CompanionPartyPane
         for (const unsigned id : member.psynergy) {
             if (!id) break;
             const int recovery_cost = id >= kAura && id <= kRevive ? party.recovery_costs[id - kAura] : -1;
-            const int field_cost = recovery_cost >= 0 ? -1 : field_spell_cost(bus, id);
-            const int effect = recovery_cost >= 0 ? recovery_target(id) : field_cost >= 0 ? UseInField : 0;
-            int cost = recovery_cost >= 0 ? recovery_cost : field_cost;
+            const int effect = spell_effect(bus, id);
+            int cost = recovery_cost >= 0 ? recovery_cost : field_spell_cost(bus, id);
             if (cost < 0 && radial_psynergy::game && id < radial_psynergy::game->ability_count)
                 cost = bus.read8(radial_psynergy::ability(id) + radial_psynergy::kCostOffset);
             add({member.id, 1, int(index), id, 0, effect}, companion_icons::psynergy_icon(bus, id), cost, 0, 0,
@@ -322,7 +338,7 @@ inline void party_panel(gba::GbaBus& bus, const Party& party, CompanionPartyPane
             }
             const auto& held = member.bag.slots[slot];
             const bool recent = int(i * random_weapons::kItemSlots + slot) == party.recent_slot;
-            const int flags = (word & random_weapons::kEquipped ? 1 : 0) | (word & 0x400 ? 2 : 0) | (recent ? 4 : 0);
+            const int flags = item_flags(word, recent);
             const int count = int(random_weapons::item_count(word));
             const auto row = [&](int kind) { return PartyRow{member.id, kind, int(slot), word, 1, 0}; };
             add({member.id, RowItem, int(slot), word, 0, member.field_items[slot] >> 16}, icon, -1, count, flags,
@@ -353,7 +369,7 @@ inline void party_panel(gba::GbaBus& bus, const Party& party, CompanionPartyPane
                 std::array<int, 8> choices{};
                 for (unsigned j = 0; j < party.count; ++j) {
                     const auto& to = party.members[j];
-                    auto compared = compare_equipment(bus, to.bag, held, j != i);
+                    auto compared = compare_equipment(bus, to.id, to.bag, held, j != i);
                     if (held.flags & 2) compared += std::string("\n") + gbarecomp::ui_text("Locks when equipped");
                     panel.notes.push_back(std::move(compared));
                     if (j == i) continue;
@@ -418,6 +434,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number, const companion_b
 
     Party party;
     party.field = field_session();
+    party.compared = give::compared_revision;
     if (const auto* profile = radial_psynergy::game)
         party.shortcuts = {bus.read16(profile->shortcut_l), bus.read16(profile->shortcut_r)};
     for (unsigned id = kAura; id <= kRevive; ++id)

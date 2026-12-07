@@ -125,6 +125,15 @@ inline Fees fees(bool age, std::uint32_t anchor) {
     return fees;
 }
 
+// Age's portrait pickers (the shop's recipients, Game Ticket and Sell/Repair heroes, the Sanctum's patients)
+// redraw a new page of four with a wait of their own inside the input loop, after the loop read its cursor:
+// redraw mode 2 (`cmp`: the `cmp rN,#2` 0x1a bytes before the return), then `mov r0,#1`. Returns the loop's
+// head, `head` bytes before the return; 0 at any other wait. Such a wait is named by its loop, so a cursor move
+// keeps the opening and its aim, and moves at a later hook (Wait::redraw).
+inline std::uint32_t page_redraw(std::uint32_t lr, std::uint16_t cmp, std::uint32_t head) {
+    return bus_read_u16(lr - 0x1a) == cmp && bus_read_u16(lr - 6) == 0x2001 ? lr - head : 0;
+}
+
 // The wait at this frame hook during an inn or Sanctum visit (`record` is the service module's record,
 // stock_town.md). `anchor` is the Sanctum's eligibility routine (Seal 080B27B0, Age 0810A898).
 inline Wait read(bool age, std::uint32_t anchor, std::uint32_t record) {
@@ -136,12 +145,11 @@ inline Wait read(bool age, std::uint32_t anchor, std::uint32_t record) {
     // The Sanctum's patient list (Seal 080B2B10, Age 0810ABF0): service Seal r9 / Age r10, the roster
     // index Seal r6 / Age [sp + 0xc], the highlighted hero Seal r10 / Age r8.
     auto loop = lr > anchor && lr - anchor < 0x800 ? companion_battle_list::loop_start(lr) : 0;
-    // Age redraws the portrait page after a cursor move (redraw mode 2, `cmp r0,#2`) with a wait of its
-    // own (0810AD50) inside the same loop, 0xa8 bytes after its head. The loop already read its patient
-    // (r8) for this pass, so a cursor move waits for the next hook (as the shop's Game Ticket picker).
-    const bool redraw = !loop && age && lr > anchor && lr - anchor < 0x800 && bus_read_u16(lr - 0x1a) == 0x2802 &&
-        bus_read_u16(lr - 6) == 0x2001;
-    if (redraw) loop = lr - 0xa8;
+    // Age's portrait page redraw (`cmp r0,#2`, 0810AD50), 0xa8 bytes after the head: the loop already read
+    // its patient (r8) for this pass.
+    const auto redrawn = !loop && age && lr > anchor && lr - anchor < 0x800 ? page_redraw(lr, 0x2802, 0xa8) : 0;
+    const bool redraw = redrawn != 0;
+    if (redraw) loop = redrawn;
     if (loop && bus_read_u16(loop) == (age ? 0x9b01 : 0x4643) && bus_read_u16(loop + 2) == 0x2b00 &&
         bus_read_u16(loop + 4) == (age ? 0xd022 : 0xd01c)) {
         const unsigned service = g_cpu.R[age ? 10 : 9];

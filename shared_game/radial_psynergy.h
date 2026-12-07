@@ -65,7 +65,7 @@ inline std::uint32_t guest(std::uint32_t pc, std::uint32_t r0 = 0, std::uint32_t
 // A game's measured places (The Broken Seal: runner_main.cpp, The Lost Age:
 // tla_radial_psynergy.cpp).
 struct PartyCure {
-    std::uint32_t effect, adjust_pp, refresh; // same guest calls as the stock target menu
+    std::uint32_t effect, adjust_pp; // same guest calls as the stock target menu
     std::uint32_t menu_slot;
     unsigned roster_offset, count_offset;
     std::uint32_t item_event; // stock Item menu check for a scripted use at the player's position

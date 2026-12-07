@@ -201,7 +201,7 @@ bool apply_action(gba::GbaBus& bus, const Action& request) {
         }
     } else {
         cost = field_recovery_cost(bus, id);
-        const bool whole_party = recovery_target(id) == HealParty;
+        const bool whole_party = spell_effect(bus, id) == HealParty;
         if (cost < 0 || whole_party != (request.target == Action::WholeParty) ||
             !radial::knows(bus, member, id) ||
             static_cast<std::int16_t>(bus.read16(record + radial::kPp)) < cost) return false;
@@ -210,6 +210,8 @@ bool apply_action(gba::GbaBus& bus, const Action& request) {
     // Both stock menus supply the roster and a halfword for the result message
     // (Seal +0x25A, Age +0x25E). Give the effect a balanced guest stack frame.
     const auto& c = radial::game->cure;
+    const auto* items = save_editor::state.game ? save_editor::state.game->items : nullptr;
+    if (!items || !items->stats_pc) return false; // the stat rebuild both stock menus finish with
     const auto sp = g_cpu.R[13];
     const auto menu = sp - 0x260;
     if (!retreat_travel::stack_address(menu) || bus.read32(c.menu_slot)) return false;
@@ -230,11 +232,11 @@ bool apply_action(gba::GbaBus& bus, const Action& request) {
             bus.write16(record + random_weapons::kItems + 2 * request.item_slot, field_item.container);
         else
             radial::guest(save_editor::state.game->remove_pc, member, request.item_slot);
-        radial::guest(c.refresh, member);
-        radial::guest(c.refresh, target);
+        radial::guest(items->stats_pc, member);
+        radial::guest(items->stats_pc, target);
     } else {
         if (applied) radial::guest(c.adjust_pp, member, -cost);
-        radial::guest(c.refresh, member);
+        radial::guest(items->stats_pc, member);
     }
     return applied;
 }
@@ -357,8 +359,7 @@ bool party_row(gba::GbaBus& bus, const CompanionRequest& asked, Action& request,
         (row.target == 3 && target != Action::Field) || row.target < 1 || row.target > 3) return false;
     int effect = 0;
     if (row.kind == 1) {
-        effect = field_recovery_cost(bus, row.id) >= 0 ? recovery_target(row.id) :
-                 field_spell_cost(bus, row.id) >= 0 ? UseInField : 0;
+        effect = spell_effect(bus, row.id);
     } else if (row.kind == 2) {
         effect = field_item_target(bus, row.id);
     }
@@ -529,6 +530,10 @@ int recovery_target(unsigned id) {
     if (id == kCurePoison) return PoisonTarget;
     if (id == kRevive) return ReviveTarget;
     return 0;
+}
+
+int spell_effect(gba::GbaBus& bus, unsigned id) {
+    return field_recovery_cost(bus, id) >= 0 ? recovery_target(id) : field_spell_cost(bus, id) >= 0 ? UseInField : 0;
 }
 
 int field_recovery_cost(gba::GbaBus& bus, unsigned id) {

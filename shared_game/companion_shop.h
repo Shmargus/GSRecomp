@@ -123,11 +123,20 @@ inline Wait read(bool age, std::uint32_t anchor, std::uint32_t shop) {
     // bytes after its head (C0042).
     // Age's recipient picker redraws a new page of four portraits the same way (`mov r2,r9; cmp r2,#2`),
     // 0x70 bytes after its head (08108E30): unnamed, that hook would close the opening and its aim.
-    const bool redraw = age && !loop && anchor - lr < 0x2000 && at(-13) == 0x2f02 && at(-3) == 0x2001;
-    const bool paged = age && !loop && anchor - lr < 0x2000 && at(-14) == 0x464a && at(-13) == 0x2a02 &&
-        at(-3) == 0x2001;
-    if (redraw) loop = lr - 0x58;
-    if (paged) loop = lr - 0x70;
+    // Sell and Repair's hero picker has the Game Ticket picker's loop shape and redraw, 0x52 bytes after its
+    // head (08109B5E; seen on the Thor in T20): the head names which (companion_town::page_redraw).
+    std::uint32_t redrawn = 0;
+    if (age && !loop && anchor - lr < 0x2000)
+        for (const std::uint32_t head : {0x58u, 0x52u}) {
+            const auto start = companion_town::page_redraw(lr, 0x2f02, head);
+            if (!redrawn && start && bus_read_u16(start) == 0x2f00) redrawn = start;
+        }
+    const bool redraw = redrawn != 0;
+    const auto paged_at = age && !loop && anchor - lr < 0x2000 && at(-14) == 0x464a ?
+        companion_town::page_redraw(lr, 0x2a02, 0x70) : 0;
+    const bool paged = paged_at != 0;
+    if (redraw) loop = redrawn;
+    if (paged) loop = paged_at;
     if (!loop) return wait;
     const auto first = bus_read_u16(loop);
     const int service = mode(age, shop);
@@ -137,7 +146,7 @@ inline Wait read(bool age, std::uint32_t anchor, std::uint32_t shop) {
     const bool gift = (service == 0 || service == 2) && chosen(age, shop) == 0xe4 &&
         (age ? first == 0x2f00 && bus_read_u16(loop + 4) == 0x9c01 && bus_read_u16(loop + 0x3e) == 0x2f02 :
                first == 0x465b && bus_read_u16(loop + 2) == 0x2b00 && bus_read_u16(loop + 0x18) == 0x23db);
-    if (redraw && !gift) return wait;
+    if (redraw && !gift && service != 1 && service != 3) return wait;
     // Buy and Artifacts use the same shelf and recipient redraw loops. Artifacts
     // rebuilds the shop's stock from available copies before entering the shelf.
     const bool shelf = age ? first == 0x23a0 && bus_read_u16(loop + 4) == 0x3302 :
@@ -149,7 +158,7 @@ inline Wait read(bool age, std::uint32_t anchor, std::uint32_t shop) {
     // Sell shares the hero picker, and Age also shares the inventory grid.
     const bool picker = first == (age ? 0x2f00 : 0x464b) &&
         bus_read_u16(loop + (age ? 4 : 2)) == (age ? 0x9c01 : 0x2b00) &&
-        (!age || bus_read_u16(lr + 2) == 0x2000); // exclude the separate service picker
+        (!age || redraw || bus_read_u16(lr + 2) == 0x2000); // exclude the separate service picker
     const bool bag = first == (age ? 0x4649 : 0x4652) &&
         bus_read_u16(loop + 8) == (age ? 0x9806 : 0x9805) && bus_read_u16(lr + 4) == 0x2102;
     if (shelf || choosing || gift) {
@@ -180,6 +189,11 @@ inline Wait read(bool age, std::uint32_t anchor, std::uint32_t shop) {
         if (index >= heroes) return wait;
         wait.page = Page::Heroes;
         wait.cursor = int(index);
+        if (age) {
+            // One picker at both of its waits, as Recipient's (a26bc50): the loop names it.
+            wait.redraw = redraw;
+            wait.lr = loop;
+        }
         return wait;
     }
     const unsigned member = bus_read_u32(sp + (age ? 0x18 : 0x14)), slot = g_cpu.R[age ? 10 : 7];

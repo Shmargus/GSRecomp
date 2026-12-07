@@ -140,9 +140,10 @@ bool android_set_battle_art(const CompanionBattleArt& portraits, const Companion
 // (Quantity: count x unit; Confirm: the quote, or the price asked, the inn's price or the donation's fee;
 // -1 unknown); question (Confirm: 0 other, 1 "Still want it?" after "can't equip", 2 "Equip it now?", 3 sale
 // quote, 4 repair quote, 5 the inn's "Would you like to stay?", 6 the Sanctum's donation "OK?"); item icon
-// (the item word's icon key, -1 none); aimed (Recipient, Patients: the hero row a first Tap aimed, which a
-// second Tap on it presses; it goes when the stock cursor leaves that hero or with a new snapshot; else -1;
-// never part of the snapshot id). A shop Message after a choice (a Recipient, Quantity or Bag pick or a
+// (the item word's icon key, -1 none); aimed (Recipient, Patients: the hero row a first Tap aimed when it is
+// usable and on the stock cursor, so a second Tap on it presses; it goes when the stock cursor leaves that
+// hero or with a new snapshot; else -1; never part of the snapshot id); item flags (the item word's, as
+// Party's: CompanionPartyPanel ItemWorn, ItemBroken). A shop Message after a choice (a Recipient, Quantity or Bag pick or a
 // sale quote, until the next Services, Shelf or Heroes page) carries that choice's item, hero, count, unit
 // and total.
 // rows, kTownRow words each, labels one each: key (Services, Confirm: icon index; Shelf: stock slot;
@@ -150,9 +151,10 @@ bool android_set_battle_art(const CompanionBattleArt& portraits, const Companion
 // ID, its bag rows and Heroes, Bag, Quantity: the bag word, 0x200 worn, 0x400 broken), bag slot (bag rows;
 // else -1), icon key (the item record's icon; Services, Confirm: the picker's icon, an index of the
 // cartridge's command-icon container; -1 none), price (Shelf, Recipient: unit price; Sell: unit sale price;
-// Repair: repair cost; Patients: the service's fee, -1 not needed; else -1), item count (Heroes, Bag,
-// Quantity; else 0), reason. Labels: the cartridge's caption, item or hero name; Confirm "Yes", "No". Heroes
-// lists every bag item of each listed hero; Bag only the open bag's items; Quantity the buyer's or seller's
+// Repair: repair cost; -1 when the merchant names none; Patients: the service's fee, -1 not needed; else -1), item count (Heroes, Bag,
+// Quantity; else 0), reason, item flags (bag rows: the bag word's, as Party's row flags; else 0). Labels:
+// the cartridge's caption, item or hero name; Confirm "Yes", "No". Heroes lists every bag item of each
+// listed hero (Repair's only the pieces with a repair or a refusal worth reading: no reason 4 or 5); Bag only the open bag's items; Quantity the buyer's or seller's
 // bag (shown, never taken); a consumable's Recipient, after its recipient rows, every listed hero's bag
 // (bag slot >= 0; shown, never taken). A hero with an empty bag has no row (stock buzzes). Patients: one
 // row per roster hero. Fees and eligibility come from the Sanctum's own routines.
@@ -187,7 +189,7 @@ bool android_set_battle_art(const CompanionBattleArt& portraits, const Companion
 // cards, a first Tap aims and a second presses A); Back = B on
 // every page but Message and None; Continue = A on Message (none on the repair's busy
 // Message, asked 4: the hammer runs on its own). Requests on another snapshot are dropped.
-enum { kTownHeader = 12, kTownRow = 7, kTownCard = 10 };
+enum { kTownHeader = 13, kTownRow = 8, kTownCard = 10 };
 struct CompanionTownPanel {
     int snapshot = 0, page = 0, cursor = -1;
     std::string title, item;
@@ -255,6 +257,8 @@ struct CompanionPartyPanel {
     enum { WholeParty = 8, Field = 9, ShortcutL = 11, ShortcutR = 12 };
     // A Tap value's flag that only aims a hero to open its choices, and its aim token's place (1 to Tokens).
     enum { ChoiceAim = 1 << 27, TokenShift = 28, Tokens = 7 };
+    // A bag piece's item flags (companion_party::item_flags): rows, Status page items and Town's bag rows.
+    enum { ItemWorn = 1, ItemBroken = 2, ItemNew = 4 };
     int snapshot = 0, field = 0;
     std::vector<std::string> names, labels, descriptions, notes, status_names, shortcuts;
     std::vector<int> heroes, rows, status;

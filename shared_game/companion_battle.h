@@ -7,6 +7,7 @@
 #include "companion_battle_list.h"
 #include "companion_battle_opening.h"
 #include "companion_battle_rows.h"
+#include "companion_party_give.h"
 #include "challenge_mode.h"
 #include "companion_party_actions.h"
 #include "enemy_hp_bar.h"
@@ -216,6 +217,8 @@ inline void frame(companion_battle_list::Layout layout, std::uint32_t spell_draw
     target_frame();
     companion_battle_list::frame(layout, spell_draw, command_check);
     companion_battle_rows::frame();
+    if (android_companion_view())
+        if (auto* bus = gbarecomp::active_bus()) companion_party::give::compare_pending(*bus); // Party's equip notes
     opening::message_frame();
     if (!android_companion_view()) preview = {};
     opening::end();

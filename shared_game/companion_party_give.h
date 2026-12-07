@@ -2,10 +2,14 @@
 // same choices, so a changed bag is checked again before touching either record.
 #pragma once
 #include "android_display.h"
+#include "companion_party_djinn.h"
 #include "radial_psynergy.h"
 #include "save_editor.h"
 #include "tracker_text.h"
+#include "unit_record.h"
+#include <algorithm>
 #include <array>
+#include <vector>
 
 namespace gsr::companion_party {
 
@@ -32,7 +36,6 @@ constexpr int stack_limit = 30;
 struct Item {
     std::uint16_t word{}, wearers{};
     std::uint8_t type{}, flags{}, use{};
-    int repair_cost = -1, sale_price = 0;
     std::int16_t attack{};
     std::uint8_t defense{};
     bool valid = false;
@@ -56,6 +59,32 @@ inline int shop_price(gba::GbaBus& bus, std::uint32_t row) {
     return radial::game->give.class_items ? int(price) : int(std::int16_t(price));
 }
 
+// Item `id`'s shop price, 0 for none.
+inline int item_price(gba::GbaBus& bus, unsigned id) {
+    const auto* items = save_editor::state.game->items;
+    return id && id <= items->last_item ? shop_price(bus, items->item_table + id * random_weapons::kRecordSize) : 0;
+}
+
+// Sell (Seal b19cc / b1f4c, Age 08109A98 / 0810A108) and Repair (Seal b20e8 / b2328, Age 0810A2AC /
+// 0810A2D8) of a bag piece: the unit price or cost, and the merchant's refusal in stock order. Both
+// merchants quote from the live item price; a worn cursed piece has to be removed first.
+struct Offer {
+    enum Refusal { None, NoSale, Cursed, NotRepairable, Undamaged, TooFewCoins };
+    int price = 0;
+    Refusal refusal = None;
+};
+inline Offer bag_offer(gba::GbaBus& bus, const Item& item, bool selling, int coins) {
+    const int price = item_price(bus, item.id());
+    const bool broken = item.word & 0x400, cursed = item.equipped() && (item.flags & 2);
+    if (selling) {
+        const int sale = (item.flags & 8) ? 0 : broken ? price / 2 : price * 3 / 4;
+        return {sale, !sale ? Offer::NoSale : cursed ? Offer::Cursed : Offer::None};
+    }
+    const int cost = broken ? price / 4 : 0;
+    return {cost, item.use != random_weapons::kUsable ? Offer::NotRepairable : !broken ? Offer::Undamaged :
+                  cursed ? Offer::Cursed : cost > coins ? Offer::TooFewCoins : Offer::None};
+}
+
 inline Item read_item(gba::GbaBus& bus, std::uint16_t word) {
     Item item;
     item.word = word;
@@ -66,13 +95,6 @@ inline Item read_item(gba::GbaBus& bus, std::uint16_t word) {
     item.flags = bus.read8(row + 3);
     item.use = bus.read8(row + random_weapons::kUse);
     item.valid = true;
-    const int price = shop_price(bus, row);
-    if (!(item.flags & 8) && item.movable()) item.sale_price = (word & 0x400) ? price / 2 : price * 3 / 4;
-    // Both merchants quote a quarter of the live item price. A worn
-    // cursed item has to be removed before the merchant accepts it.
-    if ((item.word & 0x400) && item.use == random_weapons::kUsable &&
-        !(item.equipped() && (item.flags & 2)))
-        item.repair_cost = price / 4;
     item.wearers = bus.read16(row + random_weapons::kMask);
     if (item.wearers) {
         item.attack = static_cast<std::int16_t>(bus.read16(row + random_weapons::kAttack));
@@ -124,12 +146,6 @@ inline int category(const Item& item) {
     }
 }
 
-// The shop's equip verdict: none for category 0 (-1), whose rings and Psynergy items stock never
-// refuses and whose consumables it counts instead; else can_wear, as stock tests the same mask.
-inline int shop_wearer(const Bag& bag, const Item& item) {
-    return category(item) ? int(can_wear(bag, item)) : -1;
-}
-
 inline int replacement_slot(const Bag& bag, const Item& item) {
     // Ability-granting items and Age's equipped quest items can coexist.
     if (item.type == 6 || (radial::game->give.class_items && item.type == 11)) return -1;
@@ -138,6 +154,27 @@ inline int replacement_slot(const Bag& bag, const Item& item) {
         if (held.equipped() && held.type == item.type) return i;
     }
     return -1;
+}
+
+// What wearing `offered` changes for hero `hero` (stock's comparison, Seal b1260, Age 081093A4, C0015): the
+// piece it replaces, whether the hero may wear it now (a cursed piece of its type stays on: stock skips "Equip
+// it now?"), and attack, defense and agility before and after one stat rebuild with it worn. The Party note and
+// the shop's Recipient card both show it, as stock's equip window does.
+struct Comparison {
+    enum Verdict { CannotWear, Locked, Ok };
+    Verdict verdict = CannotWear;
+    int slot = -1; // the worn piece it replaces, -1 none
+    std::array<int, 3> before{}, after{}; // after: -1 unless Ok and the rebuild ran
+};
+
+// The verdict and replaced piece alone: the one equip rule Party's Equip, Give's equip choice and the
+// comparison share.
+inline Comparison fit(const Bag& bag, const Item& item) {
+    Comparison result;
+    result.slot = replacement_slot(bag, item);
+    if (!can_wear(bag, item)) return result;
+    result.verdict = result.slot >= 0 && !bag.slots[result.slot].movable() ? Comparison::Locked : Comparison::Ok;
+    return result;
 }
 
 struct GearChoice {
@@ -151,10 +188,91 @@ inline GearChoice gear_choice(const Bag& bag, int slot) {
     const auto& item = bag.slots[slot];
     if (!item.valid) return {};
     if (item.equipped()) return {item.movable() ? GearChoice::Remove : GearChoice::Locked};
-    if (!can_wear(bag, item)) return {};
-    const int old = replacement_slot(bag, item);
-    if (old >= 0 && !bag.slots[old].movable()) return {GearChoice::Locked, old};
-    return {GearChoice::Equip, old, bool(item.flags & 2)};
+    const auto wear = fit(bag, item);
+    if (wear.verdict == Comparison::CannotWear) return {};
+    if (wear.verdict == Comparison::Locked) return {GearChoice::Locked, wear.slot};
+    return {GearChoice::Equip, wear.slot, bool(item.flags & 2)};
+}
+
+// One per hero and item, kept while the hero's record (bag, Djinn, base stats; not current HP or PP) and the
+// loaded state stay: the Party sample asks for every wearable piece on every hero, and the rebuild is a guest
+// call. `rebuilt`: `after` is read, or the verdict needs none.
+struct Compared {
+    unsigned item = 0;
+    Item offered;
+    std::array<std::uint8_t, radial::kRecordSize> record{};
+    bool rebuilt = false;
+    Comparison result;
+};
+inline std::array<std::vector<Compared>, radial::kCasters> compared;
+inline unsigned long long compared_epoch = 0;
+inline unsigned compared_items = 0; // random_weapons::state.revision: a new seed rewrites the item table
+inline unsigned compared_revision = 0; // counts finished rebuilds: the Party sample republishes its notes
+
+// `rebuild`: run the stat rebuild now, from a frame hook only (C0015: never the VBlank sampler). Without it a
+// new or changed entry answers with `after` unread, and compare_pending rebuilds it at the next frame hook.
+inline Comparison compare(gba::GbaBus& bus, unsigned hero, const Bag& bag, const Item& offered, bool rebuild = true) {
+    if (compared_epoch != g_runtime_state_epoch || compared_items != random_weapons::state.revision) {
+        for (auto& list : compared) list.clear();
+        compared_epoch = g_runtime_state_epoch;
+        compared_items = random_weapons::state.revision;
+    }
+    const auto record = radial::record(hero);
+    auto* bytes = bus.ewram_ptr() + (record - 0x02000000u);
+    std::array<std::uint8_t, radial::kRecordSize> key;
+    std::copy_n(bytes, key.size(), key.begin());
+    // Current HP and PP and their fractions (+0x14, +0x16, written beside them: Seal 0807822C, Age 080AEA30):
+    // no total depends on them.
+    std::fill_n(key.begin() + 0x14, 4, 0);
+    std::fill_n(key.begin() + 0x38, 4, 0);
+    auto& list = compared[hero];
+    auto kept = std::find_if(list.begin(), list.end(), [&](const Compared& c) { return c.item == offered.id(); });
+    if (kept != list.end() && kept->record == key && (kept->rebuilt || !rebuild)) return kept->result;
+    if (kept == list.end()) kept = list.insert(list.end(), Compared{offered.id()});
+    kept->offered = offered;
+    kept->record = key;
+    kept->rebuilt = false;
+    auto& result = kept->result;
+    result = fit(bag, offered);
+    const auto combat = unit_record::read_combat(bus, record);
+    result.before = {combat[0], combat[1], combat[2]};
+    result.after.fill(-1);
+    const auto* g = save_editor::state.game;
+    kept->rebuilt = result.verdict != Comparison::Ok || !g || !g->items || !g->items->stats_pc;
+    if (kept->rebuilt || !rebuild) return result;
+    // The replaced piece, else the first slot not worn, else the first Psynergy item, else slot 0, holds
+    // the offer as worn for the rebuild.
+    int slot = result.slot;
+    for (int i = 0; slot < 0 && i < int(kItemSlots); ++i)
+        if (!bag.slots[i].equipped()) slot = i;
+    for (int i = 0; slot < 0 && i < int(kItemSlots); ++i)
+        if (bag.slots[i].type == 6) slot = i;
+    if (slot < 0) slot = 0;
+    std::array<std::uint8_t, radial::kRecordSize> saved;
+    std::copy_n(bytes, saved.size(), saved.begin());
+    djinn::moving = true; // no sampler publishes the toggled record
+    bus.write16(record + random_weapons::kItems + 2 * slot, offered.id() | random_weapons::kEquipped);
+    // A call that does not come back (inside an interrupt) leaves the entry unread, for the next frame hook.
+    if (gbarecomp::guest_call(g->items->stats_pc | 1u, hero, 0, 0, 0, nullptr)) {
+        const auto rebuilt = unit_record::read_combat(bus, record);
+        std::copy_n(rebuilt.begin(), 3, result.after.begin());
+        kept->rebuilt = true;
+        ++compared_revision;
+    }
+    std::copy(saved.begin(), saved.end(), bytes);
+    djinn::moving = false;
+    return result;
+}
+
+// compare's frame-hook half (the frame routine, field and battle): rebuilds the entries a sample found new or
+// changed, a few each frame.
+inline void compare_pending(gba::GbaBus& bus) {
+    // compare would clear the lists this walks.
+    if (compared_epoch != g_runtime_state_epoch || compared_items != random_weapons::state.revision) return;
+    int budget = 8;
+    for (unsigned hero = 0; hero < compared.size(); ++hero)
+        for (auto& entry : compared[hero])
+            if (!entry.rebuilt && budget-- > 0) compare(bus, hero, read_bag(bus, hero), entry.offered);
 }
 
 struct Options {
@@ -175,17 +293,14 @@ inline Options options(const Bag& from, int slot, const Bag& to) {
         }
     } else result.quantity = std::min(room, item.count());
     if (!result.quantity && !result.swaps) return {};
-    if (can_wear(to, item)) {
-        const int old = replacement_slot(to, item);
-        result.equip = old < 0 || to.slots[old].movable();
-    }
+    result.equip = fit(to, item).verdict == Comparison::Ok;
     return result;
 }
 
 // Stock finishes inventory changes in a different order in each game.
 inline bool refresh(int who) {
     const auto& game = *radial::game;
-    auto first = game.cure.refresh, second = game.give.rebuild_abilities;
+    auto first = save_editor::state.game->items->stats_pc, second = game.give.rebuild_abilities;
     if (game.give.class_items) std::swap(first, second);
     return gbarecomp::guest_call(first | 1u, who, 0, 0, 0, nullptr) &&
            gbarecomp::guest_call(second | 1u, who, 0, 0, 0, nullptr);

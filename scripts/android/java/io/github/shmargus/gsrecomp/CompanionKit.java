@@ -79,6 +79,19 @@ final class CompanionKit {
 
     static String meter(String word, String gap, int value, int most) { return word + gap + value + "/" + most; }
 
+    // A bag piece's item flags (companion_party::item_flags: Party's rows, the Status page, Town's bag rows).
+    static boolean worn(int flags) { return (flags & CompanionPartyPanel.State.EQUIPPED) != 0; }
+
+    static boolean broken(int flags) { return (flags & CompanionPartyPanel.State.BROKEN) != 0; }
+
+    // `text` (a name, count or price) with the piece's marks after it: "[Broken]" when `named` (where no
+    // stroked icon says it), then "[E]" when worn.
+    static String marked(CompanionSkin skin, String text, int flags, boolean named) {
+        if (named && broken(flags)) text += (text.isEmpty() ? "" : " ") + "[" + skin.broken + "]";
+        if (worn(flags)) text += text.isEmpty() ? "[E]" : " [E]";
+        return text;
+    }
+
     // The panels' way to each other: Town while a shop visit is open, then Map (Monsters in battle), Party,
     // Journal and Settings, each panel's caption less its own. CompanionView keeps the visit and battle here
     // and tells it once; a tab press is refused at finger-down while the host owns input.

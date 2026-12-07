@@ -43,6 +43,8 @@ struct Action {
 enum FieldTarget { HealTarget = 1, PoisonTarget = 2, ReviveTarget = 4, PpTarget = 8,
                    AnyAlly = 16, HealParty = 32, UseInField = 64 };
 int recovery_target(unsigned spell);
+// A spell's field effect: its recovery target, else UseInField for a field spell, else 0 (Party rows and requests).
+int spell_effect(gba::GbaBus& bus, unsigned spell);
 int field_item_target(gba::GbaBus& bus, unsigned word);
 // The FieldTarget modes hero `id` can take now. Party rows and their execution both use it, and
 // the battle ally picker (`battle`: as the stock Cure Poison pick, a downed hero is no poison target).

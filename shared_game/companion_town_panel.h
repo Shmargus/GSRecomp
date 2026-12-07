@@ -5,7 +5,6 @@
 // key lands once (C0012).
 #pragma once
 #include "companion_battle_opening.h"
-#include "companion_party_djinn.h"
 #include "companion_party_status.h"
 #include "random_weapons.h"
 #include "companion_party_give.h"
@@ -20,8 +19,8 @@ namespace give = companion_party::give;
 namespace opening = companion_battle_opening;
 using companion_shop::Page;
 
-enum Header { Coins, Service, Kind, Item, Hero, Count, Most, Unit, Total, Asked, ItemIcon, Aimed };
-enum Row { Key, Word, Slot, Icon, Price, Held, Reason };
+enum Header { Coins, Service, Kind, Item, Hero, Count, Most, Unit, Total, Asked, ItemIcon, Aimed, ItemFlags };
+enum Row { Key, Word, Slot, Icon, Price, Held, Reason, Flags };
 enum Card { Id, Equip, Carried, Worn, Stats };
 enum TownCard { Hp = 1, MaxHp, Pp, MaxPp, Fees }; // an inn's or Sanctum's card
 enum Reasons { Usable, BagFull, TooFewCoins, Refused, Undamaged, NotRepairable, Locked, StackFull, NoNeed };
@@ -66,65 +65,6 @@ inline void forget() {
     companion_town::choice = false;
 }
 
-// Stock's comparison (Seal b1260, Age 081093A4), rerun for one hero and item (C0015).
-struct Comparison {
-    unsigned item = 0;
-    unsigned long long epoch = 0;
-    std::array<std::uint16_t, random_weapons::kItemSlots> bag{};
-    std::array<int, 7> words{}; // worn word, then ATK, DEF, AGL before and after
-    bool wears = false;
-    std::array<std::uint16_t, 3> totals{}; // the hero's ATK, DEF, AGL when compared (a Djinn moved changes them)
-};
-inline std::array<Comparison, radial::kCasters> comparisons;
-
-// A hero who cannot wear the offer, or whose worn piece of its type is cursed, gets no comparison, as stock
-// offers no equip then (worn word, ATK, DEF, AGL -1).
-inline const std::array<int, 7>& compare(gba::GbaBus& bus, unsigned hero, const give::Bag& bag,
-                                         const give::Item& offered, bool wears) {
-    auto& kept = comparisons[hero];
-    std::array<std::uint16_t, random_weapons::kItemSlots> words{};
-    for (unsigned i = 0; i < words.size(); ++i) words[i] = bag.slots[i].word;
-    const auto record = radial::record(hero);
-    std::array<std::uint16_t, 3> totals{};
-    for (int s = 0; s < 3; ++s) totals[s] = bus.read16(record + 0x3C + 2 * s);
-    if (kept.item == offered.id() && kept.epoch == g_runtime_state_epoch && kept.bag == words && kept.wears == wears &&
-        kept.totals == totals)
-        return kept.words;
-    kept = {offered.id(), g_runtime_state_epoch, words, {}, wears, totals};
-    kept.words.fill(-1);
-    const auto* g = save_editor::state.game;
-    if (!wears || !g || !g->items || !g->items->stats_pc) return kept.words;
-    // The first worn piece of the offered type, else the first slot not worn, else the first
-    // Psynergy item, else slot 0, takes the offer as worn for one stat rebuild.
-    int slot = -1;
-    for (int i = 0; slot < 0 && i < int(words.size()); ++i)
-        if (bag.slots[i].equipped() && bag.slots[i].type == offered.type) slot = i;
-    const bool replaces = slot >= 0;
-    if (replaces && !bag.slots[slot].movable()) return kept.words; // a cursed piece stays on: stock skips "Equip it now?"
-    for (int i = 0; slot < 0 && i < int(words.size()); ++i)
-        if (!bag.slots[i].equipped()) slot = i;
-    for (int i = 0; slot < 0 && i < int(words.size()); ++i)
-        if (bag.slots[i].type == 6) slot = i;
-    if (slot < 0) slot = 0;
-    kept.words[0] = replaces ? bag.slots[slot].word : 0;
-    for (int s = 0; s < 3; ++s) kept.words[1 + 2 * s] = bus.read16(record + 0x3C + 2 * s);
-    auto* bytes = bus.ewram_ptr() + (record - 0x02000000u);
-    std::array<std::uint8_t, radial::kRecordSize> saved;
-    std::copy_n(bytes, saved.size(), saved.begin());
-    companion_party::djinn::moving = true; // no sampler publishes the toggled record
-    bus_write_u16(record + random_weapons::kItems + 2 * slot, offered.id() | random_weapons::kEquipped);
-    if (gbarecomp::guest_call(g->items->stats_pc | 1u, hero, 0, 0, 0, nullptr))
-        for (int s = 0; s < 3; ++s) kept.words[2 + 2 * s] = bus.read16(record + 0x3C + 2 * s);
-    std::copy(saved.begin(), saved.end(), bytes);
-    companion_party::djinn::moving = false;
-    return kept.words;
-}
-
-inline int price_of(gba::GbaBus& bus, unsigned id) {
-    const auto* items = save_editor::state.game->items;
-    return id && id <= items->last_item ? give::shop_price(bus, items->item_table + id * random_weapons::kRecordSize) : 0;
-}
-
 // The caption before the count in stock's "You have 3" window beside the quantity spinner: the line its
 // helper (Seal b1470, Age 081095B0) loads first, Seal 0xC90 and Age 0x123D "You have \x16", cut at the count's
 // code. The load sits a fixed distance before `anchor`; "" where its code differs.
@@ -142,22 +82,16 @@ inline std::string you_have(gba::GbaBus& bus, bool age, std::uint32_t anchor) {
     return tracker_text::utf8(text);
 }
 
-// Sell (Seal b19cc / b1f4c, Age 08109A98 / 0810A108) and Repair (Seal b20e8 / b2328, Age 0810A2AC /
-// 0810A2D8): the unit price or cost, and the merchant's refusal in stock order.
-inline std::pair<int, int> bag_offer(gba::GbaBus& bus, const give::Item& item, bool selling, int coins) {
-    const int price = price_of(bus, item.id());
-    const bool broken = item.word & 0x400, cursed = item.equipped() && (item.flags & 2);
-    if (selling) {
-        const int sale = (item.flags & 8) ? 0 : broken ? price / 2 : price * 3 / 4;
-        return {sale, !sale ? Refused : cursed ? Locked : Usable};
-    }
-    const int cost = broken ? price / 4 : 0;
-    return {cost, item.use != random_weapons::kUsable ? NotRepairable : !broken ? Undamaged : cursed ? Locked :
-                  cost > coins ? TooFewCoins : Usable};
+// The merchant's refusal of a bag piece (give::bag_offer) as the panel's reason code.
+inline int reason(give::Offer::Refusal refusal) {
+    static constexpr int codes[] = {Usable, Refused, Locked, NotRepairable, Undamaged, TooFewCoins};
+    return codes[refusal];
 }
 
+// A bag row (slot >= 0) carries its word's item flags as Party's rows do; the word stays for live checks.
 inline void row(CompanionTownPanel& panel, int key, int word, int slot, int icon, int price, int held, int reason) {
-    panel.rows.insert(panel.rows.end(), {key, word, slot, icon, price, held, reason});
+    panel.rows.insert(panel.rows.end(), {key, word, slot, icon, price, held, reason,
+                                         slot >= 0 ? companion_party::item_flags(std::uint16_t(word)) : 0});
 }
 
 // The panel's words for this wait; labels and names are added when it is sent.
@@ -172,7 +106,7 @@ inline void build(gba::GbaBus& bus, bool age, std::uint32_t shop, const companio
     const int service = town ? wait.service : wait.page == Page::Services ? -1 : stock::mode(age, shop);
     panel.page = int(wait.page);
     panel.cursor = wait.cursor;
-    panel.header = {coins, service, town ? visit.town : stock::kind(age, shop), 0, -1, 0, 0, 0, 0, 0, -1, -1};
+    panel.header = {coins, service, town ? visit.town : stock::kind(age, shop), 0, -1, 0, 0, 0, 0, 0, -1, -1, 0};
     auto& header = panel.header;
     std::array<give::Bag, radial::kCasters> bags;
     for (unsigned i = 0; i < heroes; ++i) bags[i] = give::read_bag(bus, stock::roster(age, shop, i));
@@ -207,10 +141,10 @@ inline void build(gba::GbaBus& bus, bool age, std::uint32_t shop, const companio
             header[Item] = header[Count] = header[Unit] = 0;
             header[Hero] = wait.hero;
             if (wait.hero >= 0) {
-                const int word = bus_read_u16(radial::record(wait.hero) + random_weapons::kItems + 2 * wait.slot);
+                const int word = random_weapons::item_slot(bus, radial::record(wait.hero), wait.slot);
                 header[Item] = word;
                 header[Count] = wait.amount;
-                header[Unit] = bag_offer(bus, give::read_item(bus, word), true, coins).first;
+                header[Unit] = give::bag_offer(bus, give::read_item(bus, word), true, coins).price;
             }
         }
         if (wait.question == stock::EquipNow) header[Item] &= ~0x400; // asked only once a repair has mended it
@@ -219,14 +153,14 @@ inline void build(gba::GbaBus& bus, bool age, std::uint32_t shop, const companio
     case Page::Shelf:
         for (int i = 0; i < wait.count; ++i) {
             const unsigned id = stock::stock(age, shop, i);
-            const int price = price_of(bus, id);
+            const int price = give::item_price(bus, id);
             // Stock's A opens the recipients for any shelf item; their cards say "Not enough coins".
             row(panel, i, int(id), -1, companion_party::item_icon(bus, id), price, 0, Usable);
         }
         break;
     case Page::Recipient: {
         offered = give::read_item(bus, stock::chosen(age, shop));
-        const int price = wait.gift ? -1 : price_of(bus, offered.id()); // the Game Ticket is free
+        const int price = wait.gift ? -1 : give::item_price(bus, offered.id()); // the Game Ticket is free
         header[Item] = int(offered.id());
         header[Unit] = price;
         for (unsigned i = 0; i < heroes; ++i) {
@@ -279,7 +213,7 @@ inline void build(gba::GbaBus& bus, bool age, std::uint32_t shop, const companio
         header[Unit] = context.unit;
         header[Total] = context.unit >= 0 ? context.unit * context.count : -1;
         if (context.hero >= 0 && context.slot >= 0) {
-            const int live = bus_read_u16(radial::record(context.hero) + random_weapons::kItems + 2 * context.slot);
+            const int live = random_weapons::item_slot(bus, radial::record(context.hero), context.slot);
             if ((live & random_weapons::kItemMask) == (context.word & random_weapons::kItemMask)) header[Item] = live;
         }
         break;
@@ -291,8 +225,17 @@ inline void build(gba::GbaBus& bus, bool age, std::uint32_t shop, const companio
             for (int slot = 0; slot < int(random_weapons::kItemSlots); ++slot) {
                 const auto& item = bags[i].slots[slot];
                 if (!item.id()) continue;
-                const auto [price, reason] = bag_offer(bus, item, service == 1, coins);
-                row(panel, hero, item.word, slot, companion_party::item_icon(bus, item.id()), price, item.count(), reason);
+                const auto offer = give::bag_offer(bus, item, service == 1, coins);
+                // Repair's Heroes lists only the pieces with a repair or a refusal worth reading; its Bag keeps
+                // the stock's full grid, so the stock cursor's slot is always shown.
+                if (wait.page == Page::Heroes && service == 3 &&
+                    (offer.refusal == give::Offer::Undamaged || offer.refusal == give::Offer::NotRepairable))
+                    continue;
+                // No price (-1) where the merchant names none: a piece it won't buy (cursed too) or has nothing to
+                // mend. Too few coins keeps the price it asks.
+                const bool priced = offer.refusal == give::Offer::None || offer.refusal == give::Offer::TooFewCoins;
+                row(panel, hero, item.word, slot, companion_party::item_icon(bus, item.id()),
+                    priced && offer.price > 0 ? offer.price : -1, item.count(), reason(offer.refusal));
             }
         }
         if (wait.page == Page::Bag) header[Hero] = wait.hero;
@@ -300,7 +243,10 @@ inline void build(gba::GbaBus& bus, bool age, std::uint32_t shop, const companio
     default:
         break;
     }
-    if (header[Item]) header[ItemIcon] = companion_party::item_icon(bus, unsigned(header[Item]) & random_weapons::kItemMask);
+    if (header[Item]) {
+        header[ItemIcon] = companion_party::item_icon(bus, unsigned(header[Item]) & random_weapons::kItemMask);
+        header[ItemFlags] = companion_party::item_flags(std::uint16_t(header[Item]));
+    }
     // The purchase's prompts and the messages after a choice keep the chosen hero's card, as frozen on Recipient.
     if (!town && context.hero >= 0 &&
         (wait.page == Page::Quantity || (wait.page == Page::Message && context.word) ||
@@ -345,11 +291,18 @@ inline void build(gba::GbaBus& bus, bool age, std::uint32_t shop, const companio
             card[Carried] = held;
             continue;
         }
-        card[Equip] = give::shop_wearer(bags[i], offered);
-        const int old = give::replacement_slot(bags[i], offered);
-        if (card[Equip] == 1 && old >= 0 && !bags[i].slots[old].movable()) card[Equip] = 2;
-        const auto& compared = compare(bus, hero, bags[i], offered, card[Equip] == 1);
-        std::copy(compared.begin(), compared.end(), card + Worn);
+        // A hero who cannot wear the offer, or whose worn piece of its type is cursed, gets no comparison, as
+        // stock offers no equip then (worn word, ATK, DEF, AGL -1).
+        const auto compared = give::compare(bus, hero, bags[i], offered);
+        card[Equip] = compared.verdict == give::Comparison::Ok ? 1 :
+                      compared.verdict == give::Comparison::Locked ? 2 : 0;
+        if (card[Equip] == 1) {
+            card[Worn] = compared.slot >= 0 ? bags[i].slots[compared.slot].word : 0;
+            for (int s = 0; s < 3; ++s) {
+                card[Stats + 2 * s] = compared.before[s];
+                card[Stats + 2 * s + 1] = compared.after[s];
+            }
+        }
         if (card[Equip] > 0 && (offered.flags & 2)) card[Equip] |= 4; // the offer locks when equipped
     }
 }
@@ -437,7 +390,7 @@ inline void remember(bool age, std::uint32_t shop, const companion_shop::Wait& w
 inline void take() { android_take_request(CompanionRequest::Town); }
 
 // Aim, Accept or Tap on a row (Quantity: a count). The row is checked against the live game first.
-inline void answer(bool age, std::uint32_t shop, const companion_shop::Wait& wait, const CompanionTownPanel& panel,
+inline void answer(gba::GbaBus& bus, bool age, std::uint32_t shop, const companion_shop::Wait& wait, const CompanionTownPanel& panel,
                    const CompanionRequest& request) {
     auto& open = opening::current;
     const int value = request.value;
@@ -451,8 +404,7 @@ inline void answer(bool age, std::uint32_t shop, const companion_shop::Wait& wai
         const int* row = &panel.rows[value * kTownRow];
         usable = row[Reason] == Usable;
         const auto live = [&] {
-            return row[Slot] >= 0 && bus_read_u16(radial::record(row[Key]) + random_weapons::kItems + 2 * row[Slot]) ==
-                unsigned(row[Word]);
+            return row[Slot] >= 0 && random_weapons::item_slot(bus, radial::record(row[Key]), row[Slot]) == row[Word];
         };
         switch (wait.page) {
         case Page::Services:
@@ -485,8 +437,10 @@ inline void answer(bool age, std::uint32_t shop, const companion_shop::Wait& wai
             return take();
         }
     }
-    // The loop already read its hero for this pass: a move waits for the next hook, the request kept.
-    if (wait.redraw && to != wait.cursor) return;
+    // The loop already read its hero for this pass: a move waits for the next hook, the request kept. So does
+    // an A, which Age ignores in the frame that redraws a moved cursor (C0016): a Heroes row's one Accept moved
+    // the cursor at the last hook and reaches this redraw with its A still to press.
+    if (wait.redraw) return;
     const bool press = usable && (request.action == CompanionRequest::Accept ||
                                   (request.action == CompanionRequest::Tap && open.aimed == value));
     open.aimed = value;
@@ -506,7 +460,7 @@ inline void answer(bool age, std::uint32_t shop, const companion_shop::Wait& wai
 }
 
 // A Heroes row's item, once its bag is open.
-inline void follow(bool age, const companion_shop::Wait& wait, const CompanionTownPanel& panel) {
+inline void follow(gba::GbaBus& bus, bool age, const companion_shop::Wait& wait, const CompanionTownPanel& panel) {
     auto& carry = visit.carry;
     if (carry.hero < 0) return;
     if (wait.page == Page::Heroes) {
@@ -515,7 +469,7 @@ inline void follow(bool age, const companion_shop::Wait& wait, const CompanionTo
         return;
     }
     if (wait.page != Page::Bag || wait.hero != carry.hero ||
-        bus_read_u16(radial::record(carry.hero) + random_weapons::kItems + 2 * carry.slot) != unsigned(carry.word)) {
+        random_weapons::item_slot(bus, radial::record(carry.hero), carry.slot) != carry.word) {
         carry = {};
         return;
     }
@@ -654,17 +608,22 @@ inline void frame(bool age, std::uint32_t anchor) {
             open.cursor = wait.cursor;
             open.aimed = opening::kNoAim;
         }
-        follow(age, wait, panel);
+        follow(bus, age, wait, panel);
         const auto request = opening::pending();
         if (request.action == CompanionRequest::Aim || request.action == CompanionRequest::Accept ||
             request.action == CompanionRequest::Tap)
-            answer(age, shop, wait, panel, request);
+            answer(bus, age, shop, wait, panel, request);
         remember(age, shop, wait, panel, opening::current.cursor);
-        // The hero card a first tap aimed, after this hook's answer: outside the snapshot (an aim keeps the id),
-        // so Java's frame and "Tap again" follow the one aim that presses A.
+        // The hero card a first tap aimed, after this hook's answer, only when a second tap on it presses A:
+        // usable and on the stock cursor (answer() aims an unusable card but never presses it). Outside the
+        // snapshot (an aim keeps the id), so Java's frame and "Tap again" follow it alone.
         if ((wait.page == Page::Recipient || wait.page == Page::Patients) && open.aimed >= 0 &&
-            std::size_t(open.aimed) * kTownRow < panel.rows.size() && panel.rows[open.aimed * kTownRow + Slot] < 0)
-            panel.header[Aimed] = open.aimed;
+            std::size_t(open.aimed) * kTownRow < panel.rows.size()) {
+            const int* aimed = &panel.rows[open.aimed * kTownRow];
+            if (aimed[Slot] < 0 && aimed[Reason] == Usable &&
+                int(companion_shop::roster_index(age, shop, aimed[Key])) == wait.cursor)
+                panel.header[Aimed] = open.aimed;
+        }
     }
     send(bus, wait, std::move(panel), view);
 }
