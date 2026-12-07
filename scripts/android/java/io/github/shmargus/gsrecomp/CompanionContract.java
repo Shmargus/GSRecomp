@@ -49,6 +49,7 @@ final class CompanionContract {
             "Battle ROW_WORDS", CompanionBattlePanel.State.ROW_WORDS,
             "CHOOSE_SCREEN", CompanionActivity.CHOOSE_SCREEN, "MENU_SHOWING", CompanionActivity.MENU_SHOWING,
             "REQUEST_COMPANION", CompanionActivity.REQUEST_COMPANION,
+            "Map LETTER_TAG", CompanionMapPanel.LETTER_TAG,
     };
     private static Boolean holds;
 

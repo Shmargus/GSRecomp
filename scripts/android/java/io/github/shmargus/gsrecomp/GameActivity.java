@@ -202,7 +202,7 @@ public class GameActivity extends CompanionActivity<CompanionView> {
 
     // One Map snapshot from native android_set_map_panel. Art and chamber pictures come only when they change.
     public void setMapPanel(String name, int location, int snapshot, int x, int y, int facing, int width, int height,
-                            short[] pixels, int[] pins, String[] labels, String caption, String step, int bearing, int[] actions,
+                            short[] pixels, int[] pins, int[] tags, String[] labels, String caption, String step, int bearing, int[] actions,
                             String[] actionLabels, String[] chambers, int[] destinations, short[] pictures, int[] walk) {
         runOnUiThread(() -> {
             CompanionView.mapSnapshot = snapshot;
@@ -210,7 +210,7 @@ public class GameActivity extends CompanionActivity<CompanionView> {
             if (width > 0) mapViewport.enter(location);
             Bitmap chart = width == 0 ? null : pixels == null ? map.art
                     : Bitmap.createBitmap(CompanionSkin.colors(pixels), width, height, Bitmap.Config.ARGB_8888);
-            map = new CompanionMapPanel.Snapshot(name, location, chart, x, y, facing, pins, labels, caption, step, bearing,
+            map = new CompanionMapPanel.Snapshot(name, location, chart, x, y, facing, pins, tags, labels, caption, step, bearing,
                     actions, actionLabels, chambers, destinations,
                     pictures == null && CompanionMapPanel.isPicker(actions) ? map.pictures : pictures, walk);
             companion(view -> view.map(map));

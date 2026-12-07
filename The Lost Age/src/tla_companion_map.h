@@ -110,13 +110,13 @@ inline bool can_board(gba::GbaBus& bus, Point ship, Point from, int facing) {
     if (bus.read8(0x02000452u) != 1) return false;
     const unsigned field = bus.read32(0x0300006cu);
     if (!ram_block(field, 0x314, 4)) return false;
-    const unsigned hull = bus.read32(field + 0x14 + 8 * 4);
+    const unsigned hull = field_actor(bus, field, 8);
     if (!ram_block(hull, 0x5a, 4) || int(bus.read32(hull + 8)) != ship.x ||
         int(bus.read32(hull + 16)) != ship.y) return false;
     if (alongside) return true;
     const unsigned slot = bus.read32(0x02000454u);
     if (slot >= 192) return false;
-    const unsigned actor = bus.read32(field + 0x14 + 4 * slot);
+    const unsigned actor = field_actor(bus, field, slot);
     if (!ram_block(actor, 0x14, 4)) return false;
     gbarecomp::DryRunBus scratch(&bus, 8192, false);
     scratch.write32(actor + 8, from.x);
@@ -150,7 +150,7 @@ inline void chest_actors(gba::GbaBus& bus, unsigned field, unsigned room, std::v
             if (!kind || (kind & 0x4000)) break;
             if (at + 8 > bytes) return;
             if (here && row < 16) {
-                const unsigned actor = bus.read32(field + 0x14 + 4 * (0x40 + row));
+                const unsigned actor = field_actor(bus, field, 0x40 + row);
                 if (actor) out.push_back({unsigned(Chamber::half(rom + at + 4)), actor});
             }
         }
@@ -163,15 +163,14 @@ inline const Game& profile() {
     // from the cartridge's code and checks it before using them.
     static const ServiceModule services{.shops = TLA_ROM(0x0810C3F4u), .shop_count = 32, .second_inn = 5,
                                         .field = 0x0300006Cu, .event_id = 0x154, .flag = TLA_ROM(0x08016CE4u)};
-    static constexpr Point shrine[] = {{10144, 8330}, {10168, 8354}, {10200, 8354}, {10213, 8341},
-        {10324, 8341}, {10332, 8333}, {10360, 8333}, {10381, 8354}, {10423, 8354}, {10423, 8349}};
-    // The southern road circles the mountain wall and crosses the river west of the temple.
+    // The southern road circles the mountain wall and crosses the river west of the temple. The ground
+    // masks miss that crossing: without this walk the world search sends the party by ship (T19.c5, Thor).
     static constexpr Point temple[] = {{10144, 8330}, {10144, 8354}, {10112, 8386}, {10112, 8454},
         {10070, 8496}, {9936, 8496}, {9894, 8538}, {9816, 8538}, {9729, 8623}, {9729, 8632},
         {9724, 8739}, {9716, 8747}, {9716, 8784}, {9760, 8828}, {9760, 8859}, {9823, 8859},
         {9844, 8838}, {9844, 8826}, {9957, 8713}, {10003, 8713}, {10070, 8646}, {10097, 8646},
         {10126, 8618}, {10137, 8618}, {10137, 8589}};
-    static constexpr WorldEntrance entrances[] = {{21, 1, 4, temple}, {23, 3, 90, shrine}};
+    static constexpr WorldEntrance entrances[] = {{21, 1, temple}};
     // World entry applies these story-dependent replacements to the identity
     // grid (02008E82..02008EC6). Each source coordinate selects a 16-cell piece.
     static constexpr WorldPieceChange changes[] = {
@@ -182,7 +181,8 @@ inline const Game& profile() {
         0x0300006Cu, 0x18A, 0x02000454u,
         tla_rom::version() == tla_rom::Version::English ? 0xE58u : 0x1025u,
         0x8682, project, load, chest_actors, TLA_ROM(0x08680000u), DoorGrid::SeparateHeight, services, entrances,
-        {10147, 8304}, 10 << 16 | 9, []() -> gbarecomp::WorldMapSource& { static WorldMapSource source; source.keep_events(); return source; },
+        // No authored gate: Daila's own scripted world icon (world_connections) is its place.
+        {}, -1, []() -> gbarecomp::WorldMapSource& { static WorldMapSource source; source.keep_events(); return source; },
         {0x197, changes}, 0x03000014u, 0x80, TLA_ROM(0x080F1140u), puzzles, tla_window_open, // actor list: field step 08027502
         0x020004B6u, 0x02000000u + tla_flat_map::kFileSwitch, foot_masks, TlaWorldClimates::set_of,
         0x20a8, 0x02000452u, icon_radius, mooring, can_board, can_fly, party_pp, &sea::passage}; // Sine asset and field travel mode (7 at the helm, 8 airborne).

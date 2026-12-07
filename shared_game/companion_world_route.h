@@ -3,6 +3,7 @@
 #pragma once
 #include "companion_world_sailing.h"
 #include "companion_town_map.h"
+#include <chrono>
 #include <deque>
 #include <queue>
 #include <unordered_map>
@@ -260,6 +261,11 @@ struct WorldSearch {
     void advance(const WorldMovement& movement, const WalkNetwork& lanes, ExpandRoom expand_room, CanBoard can_board) {
         const auto& ground = movement.ground;
         constexpr int surveyed_end = std::numeric_limits<int>::min();
+        // One call spends about 4 ms (R263): a chamber draw takes milliseconds, a node about one
+        // microsecond, so the clock is read after each draw and every 256 nodes. Where the calls
+        // split the search leaves its order unchanged; cached chambers are free.
+        using Clock = std::chrono::steady_clock;
+        const auto stop = Clock::now() + std::chrono::microseconds(4000);
         auto relax = [&](int from, int cell, int distance, int estimate, int transition = -1, int range = -1) {
             if (range < 0) range = visited.at(from).range;
             auto [it, fresh] = visited.try_emplace(cell, Back{from, distance, transition, range});
@@ -267,7 +273,8 @@ struct WorldSearch {
             it->second = {from, distance, transition, range};
             frontier.push({cell, distance, distance + estimate});
         };
-        for (int budget = 1400; budget && !frontier.empty(); --budget) {
+        for (int popped = 1; !frontier.empty(); ++popped) {
+            if (!(popped & 255) && Clock::now() >= stop) break;
             const auto n = frontier.top();
             frontier.pop();
             const auto seen = visited.find(n.cell);
@@ -287,7 +294,7 @@ struct WorldSearch {
                             relax(n.cell, node(arrival, mode), n.distance + cost, remaining(arrival), key);
                     } else relax(n.cell, ~key, n.distance + cost, n.estimate - n.distance);
                 });
-                if (drew) break; // At most one speculative chamber drawn per map sample; cached ones are free.
+                if (drew && Clock::now() >= stop) break;
                 continue;
             }
             const Point p = center(n.cell);
@@ -322,8 +329,7 @@ struct WorldSearch {
                 movement.connections(p, mode, travel.wings, sea, move);
                 continue;
             }
-            // The town gate and its surveyed approaches are walking
-            // connections to this destination. Charge their entire walk.
+            // A surveyed approach is a walking connection to its destination. Charge its entire walk.
             double lane_length = 0;
             Point previous = p;
             const bool on_lane = lanes.trace(p, [&](Point at) {

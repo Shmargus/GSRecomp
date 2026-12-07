@@ -84,7 +84,7 @@ final class ChamberPickerView extends LinearLayout {
         super.onMeasure(w, h);
     }
 
-    View addDestination(int x, int y, int ordinal, boolean current, String label, Consumer<View> bind) {
+    View addDestination(int x, int y, int pinTag, boolean current, String label, Consumer<View> bind) {
         String destination = label;
         int ink = current ? CompanionSkin.YELLOW : CompanionSkin.WHITE; // the route's current destination
         // Chest names can include the reward. Keep them visible and selectable beside the numbered pins.
@@ -116,8 +116,7 @@ final class ChamberPickerView extends LinearLayout {
                 }
             }
         };
-        String tag = chests ? Integer.toString(Math.max(1, ordinal)) : ordinal > 26 ? Integer.toString(ordinal) :
-                ordinal > 0 ? Character.toString((char) ('A' + ordinal - 1)) : "1";
+        String tag = CompanionMapPanel.tagText(pinTag); // native's tag for this destination
         button.setTextSize(14);
         skin.text(button, tag, false);
         if (current && !chests) skin.text(heading, name + "\n" + destination, false);

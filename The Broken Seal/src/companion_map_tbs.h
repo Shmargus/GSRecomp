@@ -86,19 +86,13 @@ inline const Game& profile() {
     // from the cartridge's code and checks it before using them.
     static const ServiceModule services{.shops = gs::rom(0x080B41ACu), .shop_count = 35, .second_inn = 0,
                                         .field = gs::ram(0x03001EBCu), .event_id = 0x16C, .flag = gs::rom(0x08079338u)};
-    // Both walks start at Vault's south gate. The eastern road crosses the
-    // river below the mountains and the narrow bridge west of Goma.
-    static constexpr Point lunpa[] = {{5848, 1612}, {5912, 1612}, {5912, 1424}, {5998, 1338},
-        {5998, 1304}, {5914, 1220}, {5860, 1220}, {5861, 1185}};
-    static constexpr Point goma[] = {{5848, 1612}, {5912, 1612}, {6100, 1612}, {6164, 1548},
-        {6268, 1548}, {6280, 1536}, {6280, 1416}, {6296, 1399}, {6296, 1378}, {6310, 1364},
-        {6310, 1324}, {6408, 1325}, {6424, 1325}, {6424, 1311}};
-    static constexpr WorldEntrance entrances[] = {{106, 1, 35, lunpa}, {25, 1, 6, goma}};
     // World entry overlay: until flag 090A, install piece 108 at cell 3B.
     static constexpr WorldPieceChange changes[] = {{0x090a, 0x3b, 0x108}};
     static const Game game{240, 160, gs::ram(0x03001EBCu), 0x19E, 0x02000434u,
         gs::rom_version() == gs::RomVersion::Usa ? 0x99Bu : 0xBDFu, 0x0682,
-        project, load, chest_actors, gs::rom(0x08320000u), DoorGrid::PackedHeight, services, entrances,
+        // No authored approach: the world search walks to Lunpa's and Goma's caves on the ground masks.
+        project, load, chest_actors, gs::rom(0x08320000u), DoorGrid::PackedHeight, services, {},
+        // Vault's gate: a scripted world event the world connections do not report (`Game::town_trigger`).
         {5848, 1596}, 20 << 16 | 1, []() -> gbarecomp::WorldMapSource& { static WorldMapSource source; source.keep_events(); return source; },
         {0xd4, changes},
         // Actor list read by the field step (0800EF64); no German slot is verified for it.

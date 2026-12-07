@@ -6,6 +6,11 @@
 #include <optional>
 
 namespace gsr::companion_map {
+// The field's actor in table `slot` (the field record's +0x14 words); 0 past the table's 192 slots.
+inline unsigned field_actor(gba::GbaBus& bus, unsigned field, unsigned slot) {
+    return slot < 192 ? bus.read32(field + 0x14 + 4 * slot) : 0;
+}
+
 struct FieldHint {
     const char* action = nullptr;
     Point landmark; // field x, z minus height
@@ -55,7 +60,7 @@ struct FieldPuzzle {
 
     FieldObject object(unsigned slot) const {
         if (slot >= 192 || !ram_block(field, 0x18 + slot * 4, 4)) return {};
-        const unsigned at = bus.read32(field + 0x14 + slot * 4);
+        const unsigned at = field_actor(bus, field, slot);
         if (!ram_block(at, 0x14, 4)) return {};
         const Point ground{std::int16_t(bus.read16(at + 10)), std::int16_t(bus.read16(at + 18))};
         if ((!ground.x && !ground.y) || ground.x < 0 || ground.x >= 2048 ||
@@ -127,98 +132,40 @@ struct FieldPuzzle {
         return nearest.x < 0 ? FieldHint{} : FieldHint{action, nearest};
     }
 
+    // The party's walk to the doorway (`floor_walk`) on the ground the room script left: its
+    // platforms, obstacles and cracks (`PuzzleWalk`). The line ends at the next decision: a hop or a
+    // fresh crack needs a different input from following the ground to the doorway.
     FieldHint doorway(unsigned route, const char* action, const PuzzleFloor& rules = {}) const {
         const auto [door, ambiguous] = return_door(doors, route);
         const auto floor = ground();
         if (!door || ambiguous || !floor || party.x < 0 || party.y < 0 ||
             party.x >= 2048 || party.y >= 2048) return {};
-        constexpr int side = 128, cells = side * side;
-        const int end = door->first_cell;
-        if (end < 0 || end >= cells) return {};
+        constexpr int cells = 128 * 128;
+        if (door->first_cell < 0 || door->first_cell >= cells) return {};
         FieldHint hint{action, {chamber.origin.x + door->pin.x * chamber.scale, chamber.origin.y + door->pin.y * chamber.scale}};
-        auto tile = [](int x, int z) { return (z / 16) * side + x / 16; };
-        std::bitset<cells> solid, platforms;
+        auto tile = [](Point at) { return (at.y / 16) * 128 + at.x / 16; };
+        std::bitset<cells> solid, platforms, cracks;
         for (unsigned i = 0; i < rules.platforms; ++i) {
             const auto obj = object(rules.first_platform + i);
-            if (obj.ground.x >= 0 && obj.height + rules.platform_height == height)
-                platforms.set(tile(obj.ground.x, obj.ground.y));
+            if (obj.ground.x >= 0 && obj.height + rules.platform_height == height) platforms.set(tile(obj.ground));
         }
         for (unsigned i = 0; i < rules.obstacles; ++i) {
             const auto obj = object(rules.first_obstacle + i);
-            if (obj.ground.x >= 0 && obj.height == height) solid.set(tile(obj.ground.x, obj.ground.y));
+            if (obj.ground.x >= 0 && obj.height == height) solid.set(tile(obj.ground));
         }
-        auto level = [&](int x, int z) {
-            const int cell = tile(x, z);
-            return platforms[cell] ? height : floor_height(floor->surface(cell), x % 16, z % 16, layout);
-        };
-        auto jump = [&](int cell) { return (floor->cells[cell * 4 + (floor->heights ? 3 : 1)] & 0x80) != 0; };
-
-        // The two halves of a sloped tile can meet different ledges. Sample
-        // the same four quadrants as retain_walkable. A hop covers one empty
-        // tile between marked lips or a scripted platform and its bank.
-        constexpr int width = side * 2;
-        auto node = [](int x, int z) { return (z / 8) * width + x / 8; };
-        auto position = [](int n) -> Point { return {n % width * 8 + 4, n / width * 8 + 4}; };
-        const int start = node(party.x, party.y);
-        std::bitset<cells> thresholds;
-        std::vector<int> group;
-        threshold_cells(floor->cells, end, thresholds, group);
-        std::bitset<width * width> seen;
-        std::vector<std::uint16_t> previous(width * width), open{std::uint16_t(start)};
-        seen.set(start);
-        int finish = -1;
-        for (std::size_t i = 0; i < open.size(); ++i) {
-            const int from = open[i];
-            const auto [x, z] = position(from);
-            if (thresholds[tile(x, z)]) { finish = from; break; }
-            for (Point d : {Point{8, 0}, {0, -8}, {-8, 0}, {0, 8}}) {
-                int nx = x + d.x, nz = z + d.y;
-                if (nx < 0 || nx >= 2048 || nz < 0 || nz >= 2048) continue;
-                int cell = tile(nx, nz);
-                if (solid[cell]) continue;
-                if (level(nx, nz) < height - 8 || floor->event(cell) == 255) {
-                    if (!rules.hop || cell == tile(x, z)) continue;
-                    nx = x + 4 * d.x;
-                    nz = z + 4 * d.y;
-                    if (nx < 0 || nx >= 2048 || nz < 0 || nz >= 2048) continue;
-                    cell = tile(nx, nz);
-                    const int lip = tile(x, z);
-                    if (!(jump(lip) && jump(cell)) && !platforms[lip] && !platforms[cell]) continue;
-                } else if (std::abs(level(x + d.x / 2, z + d.y / 2) - height) > 8) continue;
-                const unsigned event = floor->event(cell);
-                const int to = node(nx, nz);
-                if (seen[to] || solid[cell] || level(nx, nz) != height || event == 255 ||
-                    !chamber.rect.contains(nx, nz - height) || chamber.excluded(nx, nz - height)) continue;
-                if (cell != tile(x, z) && event >= rules.first_crack && event - rules.first_crack < rules.cracks &&
-                    flag(rules.first_weak_flag + event - rules.first_crack)) continue;
-                seen.set(to);
-                previous[to] = std::uint16_t(from);
-                open.push_back(std::uint16_t(to));
-            }
+        // A weakened crack gives way under a second step: the walk keeps off it, except the one underfoot.
+        for (int cell = 0; rules.cracks && cell < cells; ++cell) {
+            const unsigned event = floor->event(cell);
+            if (event < rules.first_crack || event - rules.first_crack >= rules.cracks) continue;
+            if (!flag(rules.first_weak_flag + event - rules.first_crack)) cracks.set(cell);
+            else if (cell != tile(party)) solid.set(cell);
         }
-        if (finish < 0) return hint;
-        std::vector<Point> path;
-        for (int at = finish; at != start; at = previous[at]) path.push_back(position(at));
-        path.push_back(position(start));
-        std::reverse(path.begin(), path.end());
-
-        // End the line at the next decision. A hop or a fresh crack needs a
-        // different input from following the ground to the doorway.
-        hint.walk.push_back({party.x, party.y - height});
-        for (std::size_t i = 1; i < path.size(); ++i) {
-            auto [x, z] = path[i];
-            const auto before = path[i - 1];
-            const unsigned event = floor->event(tile(x, z));
-            const bool hop = std::abs(x - before.x) + std::abs(z - before.y) == 32;
-            const bool crack = tile(x, z) != tile(before.x, before.y) && event >= rules.first_crack &&
-                               event - rules.first_crack < rules.cracks;
-            hint.landmark = {x, z - height};
-            hint.walk.push_back(hint.landmark);
-            if (hop || crack) {
-                hint.action = hop ? rules.hop : "Cross the marked crack";
-                break;
-            }
-        }
+        const PuzzleWalk puzzle{&solid, &platforms, &cracks, height, rules.hop != nullptr};
+        auto walk = floor_walk(chamber, layout, party, height, {.door_cell = door->first_cell}, doors, nullptr, &puzzle);
+        if (walk.walk.empty()) return hint;
+        hint.walk = std::move(walk.walk);
+        hint.landmark = hint.walk.back();
+        if (walk.stop != WalkStop::Goal) hint.action = walk.stop == WalkStop::Hop ? rules.hop : "Cross the marked crack";
         return hint;
     }
 

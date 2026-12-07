@@ -1,9 +1,9 @@
 // Surveyed world lanes. Coordinates are projected onto the ground art (x, z - height).
 // Walks meet at shared points, including forks and loops. Towns and their keepers are
-// read from the cartridge (TownServices); a profile still authors two world facts the
-// cartridge does not give: a town reached by a scripted world event has no walk-on cell
-// to aim for (`Game::town_trigger`), and the walks surveyed from that gate to its nearby
-// places (`Game::entrances`) start there.
+// read from the cartridge (TownServices), and the world search walks the cartridge's own
+// ground (`WorldSearch`); a profile still authors two world facts the cartridge does not
+// give: a town reached by a scripted world event has no walk-on cell to aim for
+// (`Game::town_trigger`), and a walk the ground masks break (`WorldEntrance::approach`).
 #pragma once
 #include "companion_field_map.h"
 #include <cmath>

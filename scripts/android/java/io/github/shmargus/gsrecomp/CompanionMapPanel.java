@@ -56,7 +56,7 @@ final class CompanionMapPanel extends LinearLayout {
         final String area;
         final int location, x, y, facing;
         final Bitmap art;
-        final int[] pins;
+        final int[] pins, pinTags;
         final String[] pinLabels;
         final String hint, step;
         final int bearing;
@@ -65,7 +65,7 @@ final class CompanionMapPanel extends LinearLayout {
         final int[] destinations, walk;
         final short[] pictures;
 
-        Snapshot(String area, int location, Bitmap art, int x, int y, int facing, int[] pins, String[] pinLabels,
+        Snapshot(String area, int location, Bitmap art, int x, int y, int facing, int[] pins, int[] pinTags, String[] pinLabels,
                  String hint, String step, int bearing, int[] actions, String[] labels, String[] chambers,
                  int[] destinations, short[] pictures, int[] walk) {
             this.area = area;
@@ -75,6 +75,7 @@ final class CompanionMapPanel extends LinearLayout {
             this.y = y;
             this.facing = facing;
             this.pins = pins;
+            this.pinTags = pinTags;
             this.pinLabels = pinLabels;
             this.hint = hint;
             this.step = step;
@@ -87,13 +88,14 @@ final class CompanionMapPanel extends LinearLayout {
             this.walk = walk;
         }
 
-        static final Snapshot NONE = new Snapshot("", 0, null, -1, -1, -1, new int[0], new String[0], "", "", -1,
+        static final Snapshot NONE = new Snapshot("", 0, null, -1, -1, -1, new int[0], new int[0], new String[0], "", "", -1,
                 new int[0], new String[0], new String[0], new int[0], null, new int[0]);
     }
 
     private static final int CHEST = 0, ENTRANCE = 2, CROSSED = 3, CROSSED_ENTRANCE = 4, WORLD_ENTRANCE = 5;
     private static final int GUIDE_PIN = 8, CHEST_BEARING = 16, GUIDED_EXIT = 32, PIN_KIND_MASK = GUIDE_PIN - 1;
     private static final int PIN_FIELDS = 5;
+    static final int LETTER_TAG = 1 << 16; // CompanionMapSnapshot::LetterTag
     private static final int CURRENT_DESTINATION = 1, CHEST_DESTINATION = 2;
     private static final int ARRIVED = 8;
     private static final int OPEN_JUNCTIONS = -2, CLOSE_JUNCTIONS = -3, OPEN_CHESTS = -5, OPEN_UNEXPLORED = -6,
@@ -110,7 +112,7 @@ final class CompanionMapPanel extends LinearLayout {
     private int location;
     private Bitmap image;
     private int markerX = -1, markerY = -1, markerFacing;
-    private int[] pins = {};
+    private int[] pins = {}, pinTags = {};
     private String[] pinLabels = {};
     private Snapshot menu = Snapshot.NONE;
     private int doorCount, guidePin = -1;
@@ -437,6 +439,7 @@ final class CompanionMapPanel extends LinearLayout {
         markerY = y;
         markerFacing = next.facing;
         pins = next.pins;
+        pinTags = next.pinTags;
         pinLabels = next.pinLabels;
         int doors = 0;
         while (doors < pinLabels.length && (kind(doors) & PIN_KIND_MASK) != CHEST) ++doors;
@@ -848,12 +851,13 @@ final class CompanionMapPanel extends LinearLayout {
 
     private int kind(int index) { return pins[4 * index + 2]; }
 
-    private String pinTag(int index) {
-        if (index >= doorCount) {
-            return pinLabels.length - doorCount > 1 ? Integer.toString(index - doorCount + 1) : "";
-        }
-        if (doorCount == 1) return "";
-        return index < 26 ? Character.toString((char) ('A' + index)) : Integer.toString(index + 1);
+    // The tag native gave a pin (CompanionMapSnapshot::tags).
+    private String pinTag(int index) { return index < pinTags.length ? tagText(pinTags[index]) : ""; }
+
+    // A sent tag as drawn: none, a number, or LETTER_TAG + i for the letter 'A' + i.
+    static String tagText(int tag) {
+        if (tag == 0) return "";
+        return tag >= LETTER_TAG ? Character.toString((char) ('A' + tag - LETTER_TAG)) : Integer.toString(tag);
     }
 
     private void activatePin(int seen, int index) {
@@ -1235,8 +1239,8 @@ final class CompanionMapPanel extends LinearLayout {
                 canvas.drawRect(x - 5 * u, y, x + 5 * u, y + 3 * u, paint);
                 paint.setColor(0xffffffff);
                 canvas.drawRect(x - u, y - 2 * u, x + u, y + u, paint);
-                if (pinLabels.length - doorCount > 1) {
-                    String number = pinTag(i);
+                String number = pinTag(i);
+                if (!number.isEmpty()) {
                     float half = skin.wordWidth(number) * size / 2f + u;
                     paint.setColor(0xff22190e);
                     canvas.drawRect(x - half, y - 6 * u - 8 * size, x + half, y - 5 * u, paint);

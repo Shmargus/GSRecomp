@@ -275,6 +275,9 @@ struct CompanionMapSnapshot {
     // x, y, kind and action for each pin, and its label.
     std::vector<int> markers;
     std::vector<std::string> labels;
+    // Each pin's tag on the chart and legend: 0 none, a number, or LetterTag + i for the letter 'A' + i.
+    enum { LetterTag = 1 << 16 };
+    std::vector<int> tags;
     std::string caption; // the hint beside the chart: a picker's title, progress or the next action
     std::string step;    // the route's destination or current step, on the caption line
     // Toward the next step in eighths of a turn clockwise from east, Arrived, or -1 for none.
@@ -283,7 +286,7 @@ struct CompanionMapSnapshot {
     std::vector<int> actions;
     std::vector<std::string> action_labels;
     // Each chest or exit action after Back carries its chamber picture index,
-    // x and y on the 128 × 96 tile, ordinal, and these display flags.
+    // x and y on the 128 × 96 tile, tag (as `tags`), and these display flags.
     enum { Current = 1, Chest = 2 };
     std::vector<std::string> chambers;
     std::vector<int> chamber_pins;

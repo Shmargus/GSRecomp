@@ -243,14 +243,15 @@ void android_set_party_preview(int snapshot, int value, bool refused, const std:
 
 bool android_set_map_panel(const CompanionMapSnapshot& map, const std::uint16_t* pixels,
                            const std::vector<std::uint16_t>* pictures) {
-    return companion_call("setMapPanel", "(Ljava/lang/String;IIIIIII[S[I[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I[I[Ljava/lang/String;[Ljava/lang/String;[I[S[I)V",
+    return companion_call("setMapPanel", "(Ljava/lang/String;IIIIIII[S[I[I[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I[I[Ljava/lang/String;[Ljava/lang/String;[I[S[I)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto label = env->NewStringUTF(map.area.c_str());
             if (!label) return;
             auto art = pixels ? colors(env, pixels, map.width * map.height) : nullptr;
             if (env->ExceptionCheck()) return;
             auto pins = integers(env, map.markers);
-            auto type = pins ? env->FindClass("java/lang/String") : nullptr;
+            auto tags = pins ? integers(env, map.tags) : nullptr;
+            auto type = tags ? env->FindClass("java/lang/String") : nullptr;
             auto labels = type ? strings(env, type, map.labels) : nullptr;
             auto caption = labels ? env->NewStringUTF(map.caption.c_str()) : nullptr;
             auto step = caption ? env->NewStringUTF(map.step.c_str()) : nullptr;
@@ -262,7 +263,7 @@ bool android_set_map_panel(const CompanionMapSnapshot& map, const std::uint16_t*
             if (env->ExceptionCheck()) return;
             auto walk = chamber_pins ? integers(env, map.walk) : nullptr;
             if (walk) env->CallVoidMethod(activity, method, label, map.location, map.snapshot, map.x, map.y, map.facing,
-                                              map.width, map.height, art, pins, labels, caption, step, map.bearing, keys,
+                                              map.width, map.height, art, pins, tags, labels, caption, step, map.bearing, keys,
                                               choices, chambers, chamber_pins, tiles, walk);
         });
 }
@@ -347,6 +348,7 @@ Java_io_github_shmargus_gsrecomp_CompanionContract_values(JNIEnv* env, jclass) {
         B::Layout, B::Opening, B::Message, B::Back, B::Actor, B::Cursor, B::Aimed, B::ListKind, B::Words,
         B::EnemyWords, B::HeroWords, B::RowWords,
         kChooseCompanionScreen, kCompanionMenuShowing, kRequestCompanion,
+        CompanionMapSnapshot::LetterTag,
     };
     return integers(env, values);
 }

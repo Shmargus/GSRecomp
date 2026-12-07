@@ -931,35 +931,16 @@ public:
                           const std::uint8_t* heights, const std::uint8_t* terrain, DoorGrid layout, Point start,
                           Chamber::Rect rect, const std::bitset<128 * 128>* sliding) {
         if (start.x < 0 || start.y < 0 || start.x >= 2048 || start.y >= 2048) return false;
-        constexpr int side = 256;
         const auto blocked = door_thresholds(grid, doors, start);
         std::vector<int> parents;
         const auto reached = walk_floor(grid, heights, terrain, layout, start, rect, &parents, &blocked, sliding);
         walks.doors = doors;
         walks.steps.clear();
-        for (const auto& door : doors) {
-            std::vector<int> group;
-            std::bitset<128 * 128> checked;
-            threshold_cells(grid, door.first_cell, checked, group);
-            int best = -1;
-            threshold_approaches(grid, heights, terrain, layout, group, reached, [&](int cell) {
-                int steps = 0;
-                for (int at = cell; at >= 0 && (best < 0 || steps < best); at = parents[at]) ++steps;
-                if (best < 0 || steps < best) best = steps;
-            });
-            walks.steps.push_back(best);
-        }
+        for (const auto& door : doors)
+            walks.steps.push_back(door_steps(grid, heights, terrain, layout, door.first_cell, reached, parents).second);
         walks.reached.assign(walks.stops.size(), false);
-        for (std::size_t i = 0; i < walks.stops.size(); ++i) {
-            const Point stop = walks.stops[i];
-            for (int z = 0; z < side && !walks.reached[i]; ++z)
-                for (int x = std::max(0, stop.x / 8 - 3); x <= std::min(side - 1, stop.x / 8 + 3); ++x) {
-                    if (!reached[z * side + x]) continue;
-                    const int cx = x * 8 + 4, cz = z * 8 + 4;
-                    const int dy = cz - ground_level(grid, heights, terrain, layout, cx, cz) - stop.y;
-                    if ((cx - stop.x) * (cx - stop.x) + dy * dy <= 24 * 24) { walks.reached[i] = true; break; }
-                }
-        }
+        for (std::size_t i = 0; i < walks.stops.size(); ++i)
+            walks.reached[i] = nearest_reached(grid, heights, terrain, layout, reached, walks.stops[i], sliding) >= 0;
         return true;
     }
 };
@@ -983,15 +964,15 @@ class TownServices {
     std::map<int, ScriptedDoors> scripts;       // by key, any room
     std::map<int, Reach> reaches;               // by key, any room read
     std::map<unsigned, bool> packs;             // rooms whose pack calls the service module
-    std::array<std::uint8_t, 512> flags{};
+    unsigned long long flags = 0;               // the flag bank revision read under (`DoorHistory::flag_revision`)
     unsigned id = ~0u, kinds = 0;
     unsigned party = ~0u; // `room_town`
     int outside = -1; // the last key surveyed outside any town
     int street = -1;  // the member that names the town: its street (own town byte, a door onto the world)
 
-    void validate(const std::uint8_t* bank) {
-        if (std::equal(flags.begin(), flags.end(), bank)) return;
-        std::copy_n(bank, flags.size(), flags.begin());
+    void validate(unsigned long long bank) {
+        if (flags == bank) return;
+        flags = bank;
         members.clear();
         arrivals.clear();
         scripts.clear();
@@ -1075,7 +1056,7 @@ public:
     }
     // `make()` returns a ChamberReader; it is called only when the cache cannot answer.
     template<class Make>
-    void survey(int key, const std::uint8_t* bank, Make make) {
+    void survey(int key, unsigned long long bank, Make make) {
         validate(bank);
         if (key >= 0 && members.contains(key)) party = id;
         if (key < 0 || members.contains(key) || key == outside) return;
@@ -1139,7 +1120,7 @@ public:
         return std::hypot(at->second.x - k->stop.x, at->second.y - k->stop.y);
     }
     template<class Make>
-    const ScriptedDoors& scripted(int key, const std::uint8_t* bank, Make make) {
+    const ScriptedDoors& scripted(int key, unsigned long long bank, Make make) {
         validate(bank);
         auto [it, fresh] = scripts.try_emplace(key);
         if (fresh) it->second = make().scripted_doors(key >> 16, key & 65535);
@@ -1154,15 +1135,14 @@ public:
 class ChamberCache {
     using Key = std::tuple<unsigned, unsigned, bool, unsigned, std::vector<std::pair<unsigned, int>>>;
     std::map<Key, std::optional<ChamberPreview>> entries;
-    std::array<std::uint8_t, 512> flags{};
-    unsigned long long revision = 0;
+    unsigned long long flags = 0, revision = 0;
     ChamberPreview live;
 
 public:
-    void validate(const std::uint8_t* bank, unsigned long long trail_revision) {
-        if (trail_revision == revision && std::equal(flags.begin(), flags.end(), bank)) return;
+    void validate(unsigned long long bank, unsigned long long trail_revision) {
+        if (trail_revision == revision && flags == bank) return;
         entries.clear();
-        std::copy_n(bank, flags.size(), flags.begin());
+        flags = bank;
         revision = trail_revision;
     }
     // Null when the chamber cannot be drawn. Sets `drew` when the read was not cached.
