@@ -149,12 +149,6 @@ inline bool read_picker(const battle::Battle& now, Picker& picker, Action& actio
     return true;
 }
 
-// The Status page takes the menu panel away before it waits, and returns to this menu.
-inline bool opening_status(const Picker& picker) {
-    constexpr unsigned kStatus = 7;
-    return picker.layout == Layout::Opening && picker.cursor >= 0 && picker.icons[picker.cursor] == kStatus;
-}
-
 inline std::string action_name(gba::GbaBus& bus, const Action& action) {
     switch (action.kind) {
     case Kind::Closed: return {};
@@ -329,10 +323,8 @@ inline void read_status(gba::GbaBus& bus, const companion_battle_art::Source& so
         picker.rows.push_back(row);
     }
     if (picker.actor < 0) return;
-    const auto& levels = row_facts::levels;
-    const bool known = levels.opening == open.opening && levels.hero == picker.actor && levels.epoch == g_runtime_state_epoch;
-    companion_party::status_page(bus, source, static_cast<unsigned>(picker.actor),
-                                 known ? levels.values : std::array<int, 4>{-1, -1, -1, -1}, picker.detail);
+    const auto hero = static_cast<unsigned>(picker.actor);
+    companion_party::status_page(bus, source, hero, row_facts::field_level(bus, hero), picker.detail);
 }
 
 inline std::string row_name(gba::GbaBus& bus, const Picker& picker, const Row& row) {
@@ -450,7 +442,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t e
             else if (picker.layout == Layout::Status) read_status(bus, source, picker);
             owner = snapshot.opening;
         } else if (snapshot.message || list::stock == CompanionStamp::now(view) ||
-                   (!held && !opening_status(picker))) {
+                   (!held && !list::on_status(picker.layout == Layout::Opening, picker.cursor, picker.icons))) {
             picker = {};
         }
         snapshot.picker = picker;
@@ -458,11 +450,9 @@ inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t e
         snapshot.enemy_count = now.count;
         const auto base = bus.read32(enemy_slot);
         for (unsigned i = 0; i < now.count; ++i) {
-            const auto unit = now.enemies[i].unit;
             snapshot.enemy_conditions[i].fill(-1);
-            if (unit && ram_block(base, battle::kSlots * battle::hp::kUnitStride, 4))
-                snapshot.enemy_conditions[i] =
-                    row_facts::conditions(bus, base + (unit - battle::hp::kFirstEnemy) * battle::hp::kUnitStride);
+            if (const auto record = battle::enemy_record(base, now.enemies[i].unit))
+                snapshot.enemy_conditions[i] = row_facts::conditions(bus, record);
         }
         for (auto& enemy : snapshot.enemies) enemy.unit = enemy.target = 0; // the picker has them
         if (picker.layout == Layout::Status) status_heroes(bus, snapshot);

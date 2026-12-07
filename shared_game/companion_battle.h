@@ -49,6 +49,12 @@ inline bool open(gba::GbaBus& bus, std::uint32_t context_slot) {
     return ram_block(bus.read32(context_slot), battle_retarget::kEnemyList + 2 * battle_retarget::kListMax, 4);
 }
 
+// Enemy `unit`'s record in the block at `base`; 0 when the block or the unit is out of range.
+inline std::uint32_t enemy_record(std::uint32_t base, unsigned unit) {
+    if (unit < hp::kFirstEnemy || unit > hp::kLastEnemy || !ram_block(base, kSlots * hp::kUnitStride, 4)) return 0;
+    return base + (unit - hp::kFirstEnemy) * hp::kUnitStride;
+}
+
 // Units that can be chosen in the open pick. Bits count from the first unit ID
 // on the cursor's side. The frame hook and VBlank sampler share a thread.
 inline unsigned candidates = 0;
@@ -145,9 +151,8 @@ inline void target_frame() {
             const auto id = bus_read_u16(list + 2 * i);
             if (id < first || id > last || !can_recover(id, preview.recovery)) continue;
             if (!ally) {
-                const auto base = bus_read_u32(game.enemy_base_slot);
-                if (!ram_block(base, kSlots * hp::kUnitStride, 4) ||
-                    !bus_read_u16(base + (id - first) * hp::kUnitStride + hp::kCurrentHpOffset)) continue;
+                const auto record = enemy_record(bus_read_u32(game.enemy_base_slot), id);
+                if (!record || !bus_read_u16(record + hp::kCurrentHpOffset)) continue;
             }
             candidates |= 1u << (id - first);
         }
@@ -241,8 +246,8 @@ inline Battle read(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t e
             // Keep an empty name and an untappable slot until the game's end marker.
             auto& enemy = battle.enemies[battle.count++];
             if (show_hp) enemy.maximum = 0;
-            if (unit < hp::kFirstEnemy || unit > hp::kLastEnemy) continue;
-            const auto record = base + (unit - hp::kFirstEnemy) * hp::kUnitStride;
+            const auto record = enemy_record(base, unit);
+            if (!record) continue;
             const auto current = bus.read16(record + hp::kCurrentHpOffset);
             if (!current) continue;
             enemy.unit = unit;

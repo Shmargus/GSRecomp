@@ -65,6 +65,17 @@ inline bool red_box_text(const std::uint8_t* io, const std::uint8_t* vram) {
     return red;
 }
 
+// The open target pick's gem, read in this attachment and loaded state, and a unit under its cursor this
+// frame (enemy_hp_bar's). Not companion_battle_opening::current: on The Lost Age this one reads no unit on
+// the frame the cursor moves while the opening still names one, and that frame's picture stays as it was (T18.c1).
+struct Target {
+    bool read = false, cursor = false;
+};
+inline Target target(const CompanionStamp& now = CompanionStamp::now()) {
+    const bool read = companion_battle::gem.at == now;
+    return {read, read && enemy_hp_bar::cursor_unit() != enemy_hp_bar::kNoUnit};
+}
+
 // Both screens hold a picker's picture until the next one opens or the round starts.
 struct Hold {
     bool choosing = false; // also while the Status page closes
@@ -101,16 +112,11 @@ inline Hold hold(std::uint16_t dispcnt, std::uint16_t bg0cnt, const std::uint8_t
         choosing = status = false;
         return {};
     }
-    const bool read = gem.at == seen;
-    const bool cursor = read && enemy_hp_bar::cursor_unit() != enemy_hp_bar::kNoUnit;
-    const bool picker = kind != Kind::Closed || cursor;
+    const bool picker = kind != Kind::Closed || target(seen).cursor;
     if (picker) status = false;
     // The Status page draws before its picker is read: the opening menu's cursor on Status holds through it.
-    constexpr unsigned kStatusIcon = 7;
     const auto& open = list::current;
-    if (kind == Kind::Command && open.list.actor < 0 && open.cursor >= 0 &&
-        open.list.commands[open.cursor] == kStatusIcon)
-        status = true;
+    if (list::on_status(kind == Kind::Command && open.list.actor < 0, open.cursor, open.list.commands)) status = true;
     // Pickers close and open over a black panel that fills the menu layer's bottom
     // rows. The battle message window replaces it, so the panel's bottom left cell
     // tells a change of picker from the first frame of a message.
@@ -193,10 +199,9 @@ inline std::optional<Cut> sample(const FieldScene& scene, const std::uint8_t* vr
         return cut;
     }
     const auto& gem = companion_battle::gem;
-    const bool read = gem.at.current();
-    const bool cursor = read && enemy_hp_bar::cursor_unit() != enemy_hp_bar::kNoUnit;
+    const auto pick = target();
     Cut cut;
-    if (cursor || (read && bus_read_u32(gem.caller_slot) == gem.caller)) {
+    if (pick.cursor || (pick.read && bus_read_u32(gem.caller_slot) == gem.caller)) {
         cut.gem = gem.tile;
         cut.refusal = gem.ally && red_box_text(io, vram);
     }

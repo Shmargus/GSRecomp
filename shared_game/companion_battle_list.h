@@ -43,6 +43,13 @@ struct Picker {
 };
 inline Picker current;
 
+// The opening menu's cursor on Status (its icon 7). The Status page takes the menu panel away before it
+// waits, and returns to this menu. `opening_menu`: a Command list without an actor.
+inline bool on_status(bool opening_menu, int cursor, const std::array<std::uint8_t, 6>& commands) {
+    constexpr unsigned kStatus = 7;
+    return opening_menu && cursor >= 0 && commands[cursor] == kStatus;
+}
+
 // The game's frame routine reads the open menus again after an attachment.
 // A view's first snapshot waits for that, or briefly if the game is not running it.
 inline CompanionStamp read; // the attachment and loaded state `current` was read in

@@ -81,6 +81,13 @@ final class CompanionBattlePanel extends LinearLayout {
         int heroTarget(int i) { return hero(i, 5); }
         int heroMarks(int i) { return hero(i, 6); }
         int[] heroConditions(int i) { return conditions(heroValues, i * HERO_WORDS + 7); }
+        // The acting hero's card, -1 none.
+        int actorCard() {
+            int card = -1;
+            for (int i = 0; i < heroes.length; i++)
+                if (hero(i, 0) == actor()) card = i;
+            return card;
+        }
         int rowCount() { return rows.length; }
         String rowName(int i) { return rows[i]; }
         String rowText(int i) { return texts[i]; }
@@ -349,10 +356,7 @@ final class CompanionBattlePanel extends LinearLayout {
 
     private void showBar(int layout) {
         back.setVisibility(now.back() ? VISIBLE : INVISIBLE);
-        int hero = -1;
-        if (layout != State.ROUND && layout != State.OPENING)
-            for (int i = 0; i < now.heroes.length; i++)
-                if (now.hero(i, 0) == now.actor()) hero = i;
+        int hero = layout != State.ROUND && layout != State.OPENING ? now.actorCard() : -1;
         Bitmap face = hero < 0 ? null : portrait(hero);
         String name = hero < 0 ? "" : now.heroes[hero];
         String values = hero < 0 ? "" : CompanionKit.meter(skin.hp, now.hero(hero, 1), now.hero(hero, 2)) + "\n" +
@@ -530,11 +534,12 @@ final class CompanionBattlePanel extends LinearLayout {
 
     private void showHeroes() {
         String gap = heroesAcross ? "\n" : " ";
+        int actor = now.actorCard();
         for (int i = 0; i < now.heroes.length; i++) {
             View card = heroes.findViewWithTag(i);
             boolean pick = now.layout() == State.ALLY_TARGET || now.layout() == State.STATUS;
             boolean target = pick && now.heroTarget(i) >= 0;
-            boolean acting = !pick && now.layout() != State.ROUND && now.layout() != State.OPENING && now.hero(i, 0) == now.actor();
+            boolean acting = !pick && now.layout() != State.ROUND && now.layout() != State.OPENING && i == actor;
             boolean down = now.hero(i, 1) == 0;
             // An ally pick marks the heroes as the enemy cells are; one it cannot take looks the same.
             int marks = pick ? now.heroMarks(i) : acting ? State.CURSOR : 0;
@@ -744,9 +749,7 @@ final class CompanionBattlePanel extends LinearLayout {
     // The Status page of the cursor hero (companion_battle_panel.h has the words), drawn by CompanionStatusPage.
     private void buildPage() {
         page.removeAllViews();
-        int hero = -1;
-        for (int i = 0; i < now.heroes.length; i++)
-            if (now.hero(i, 0) == now.actor()) hero = i;
+        int hero = now.actorCard();
         if (hero < 0) return;
         CompanionStatusPage.build(page, skin, scale, art, now.detail(), now.detailNames(), now.hero(hero, 1),
                 now.hero(hero, 2), now.hero(hero, 3), now.hero(hero, 4), now.heroConditions(hero));
