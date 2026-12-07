@@ -256,13 +256,8 @@ bool apply_state(const std::vector<uint8_t>& blob, const SectionMap& sections,
     // untouched.
     apply(TAG_SAVX, [&](SnapshotReader& r) {
         gba::GbaSave& sv = ctx.bus->save();
-        uint32_t len = r.u32();
+        const uint32_t len = r.u32();
         if (!r.ok()) return;
-        // Early dual-screen states kept the trail at the end of this section.
-        const std::size_t fixed = sv.extension_size();
-        if (ok && len > fixed && r.has(len, 1) &&
-            sv.trail().merge_after(fixed, blob.data() + sections.at(TAG_SAVX).off + 4, len))
-            len = static_cast<uint32_t>(fixed);
         if (len != sv.extension_size()) {
             std::fprintf(stderr, "[snapshot] SAVX length %u != extension size "
                                  "%zu, skipped\n", len, sv.extension_size());

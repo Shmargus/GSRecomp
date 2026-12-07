@@ -9,6 +9,7 @@
 #include "snapshot.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -118,24 +119,6 @@ void test_merge() {
     CHECK(std::equal(other.bytes().begin(), other.bytes().end(),
                      salvaged.bytes().end() - std::ptrdiff_t(other.bytes().size())));
 
-    // After fixed bytes: only what begins as a trail does.
-    Bytes combined(16, 0xFF);
-    combined.insert(combined.end(), longer.bytes().begin(), longer.bytes().end());
-    SaveTrail early;
-    CHECK(early.merge_after(16, combined.data(), combined.size()) && early.dirty());
-    CHECK(early.bytes() == longer.bytes());
-    SaveTrail refused;
-    CHECK(!refused.merge_after(16, combined.data(), 16));
-    CHECK(!refused.merge_after(16, combined.data(), 16 + SaveTrail::kRecordBytes - 1));
-    CHECK(!refused.merge_after(17, combined.data(), combined.size()));
-    CHECK(!refused.merge_after(0, combined.data(), combined.size()));
-    CHECK(!refused.merge_after(0, cleared.data(), cleared.size()));
-    // Whatever the bytes after them look like.
-    Bytes save(SaveTrail::kRecordBytes, 0xFF);
-    save.insert(save.end(), other.bytes().begin(), other.bytes().end());
-    CHECK(!refused.merge_after(0, save.data(), save.size()));
-    CHECK(!refused.merge_after(16, combined.data() + SaveTrail::kRecordBytes, combined.size() - SaveTrail::kRecordBytes));
-    CHECK(refused.bytes().empty() && !refused.dirty());
 }
 
 void test_file() {
@@ -214,28 +197,71 @@ void test_file() {
     CHECK(!again.flush(path / "inside.trail", &err) && again.dirty());
     CHECK(again.flush(path, &err) && !again.dirty());
 
-    // The same for what followed the fixed bytes of an early file.
-    const fs::path early_path = temp("early.sav.trail");
-    Bytes early = trail_of(1, 4).bytes();
-    early[SaveTrail::kRecordBytes + 22] ^= 1;
-    SaveTrail migrated;
-    CHECK(migrated.merge_after(0, early.data(), early.size()));
-    CHECK(!migrated.flush(path / "inside.trail", &err) && migrated.dirty());
-    // A damaged state loaded meanwhile does not take its place.
-    Bytes other_state = trail_of(1, 2).bytes();
-    other_state.push_back(1);
-    CHECK(migrated.merge_after(0, other_state.data(), other_state.size()));
-    CHECK(migrated.flush(early_path, &err) && !migrated.dirty());
-    CHECK(slurp(early_path).size() == 3 * SaveTrail::kRecordBytes);
-    CHECK(slurp(early_path.string() + ".damaged") == early);
-    // Even when there is nothing new in it.
-    early = trail_of(1, 1).bytes();
-    early.push_back(1);
-    CHECK(migrated.merge_after(0, early.data(), early.size()) && migrated.dirty());
-    CHECK(migrated.flush(early_path, &err));
-    CHECK(slurp(early_path.string() + ".damaged-2") == early);
-    migrated.add({}, payload(80));
-    CHECK(migrated.flush(early_path, &err) && !fs::exists(early_path.string() + ".damaged-3"));
+}
+
+// A trail goes with a copied save, into whatever trail is there.
+void test_copy() {
+    const fs::path from = temp("from.sav.trail"), to = temp("to.sav.trail");
+    std::string err;
+    // Nothing to copy writes nothing.
+    CHECK(SaveTrail::copy(from, to, &err) && !fs::exists(to));
+    const SaveTrail source = trail_of(1, 3);
+    spill(from, source.bytes());
+    CHECK(SaveTrail::copy(from, to, &err) && slurp(to) == source.bytes());
+    CHECK(slurp(from) == source.bytes());
+    // Again: nothing repeated.
+    CHECK(SaveTrail::copy(from, to, &err) && slurp(to) == source.bytes());
+    // The destination keeps its own records, and gains the others.
+    const SaveTrail own = trail_of(40, 2), shared = trail_of(1, 4);
+    spill(to, own.bytes());
+    spill(from, shared.bytes());
+    CHECK(SaveTrail::copy(from, to, &err));
+    SaveTrail both;
+    both.load(to);
+    CHECK(both.bytes().size() == 6 * SaveTrail::kRecordBytes);
+    CHECK(both.merge(own.bytes().data(), own.bytes().size()) && !both.dirty());
+    CHECK(both.merge(shared.bytes().data(), shared.bytes().size()) && !both.dirty());
+    // A destination that cannot be written says so.
+    CHECK(!SaveTrail::copy(from, to / "inside.trail", &err) && !err.empty());
+    // A destination that has every source record is not written again.
+    const Bytes stored = slurp(to);
+    fs::last_write_time(to, fs::file_time_type::clock::now() - std::chrono::hours(24));
+    const auto old = fs::last_write_time(to);  // as the file system keeps it
+    CHECK(SaveTrail::copy(from, to, &err) && slurp(to) == stored && fs::last_write_time(to) == old);
+    // A source there but not whole fails and touches nothing.
+    Bytes cut = shared.bytes();
+    cut.push_back(7);
+    spill(from, cut);
+    err.clear();
+    CHECK(!SaveTrail::copy(from, to, &err) && err == "cannot read " + from.string());
+    CHECK(slurp(to) == stored && fs::last_write_time(to) == old);
+    fs::remove(from);
+    fs::create_directory(from);
+    CHECK(!SaveTrail::copy(from, to, &err) && err == "cannot read " + from.string());
+    CHECK(slurp(to) == stored && fs::last_write_time(to) == old);
+    fs::remove(from);
+    // A destination there but not whole fails and is left where it is.
+    spill(from, trail_of(70, 2).bytes());
+    Bytes damaged = stored;
+    damaged.resize(damaged.size() - 1);
+    spill(to, damaged);
+    CHECK(!SaveTrail::copy(from, to, &err) && err == "cannot read " + to.string());
+    CHECK(slurp(to) == damaged && !fs::exists(to.string() + ".damaged"));
+    fs::remove(to);
+    fs::create_directory(to);
+    CHECK(!SaveTrail::copy(from, to, &err) && err == "cannot read " + to.string());
+    CHECK(fs::is_directory(to) && fs::is_empty(to) && !fs::exists(to.string() + ".damaged"));
+    fs::remove(to);
+    // A source is whole on its own: a record whose predecessor only the
+    // destination has is still missing from it.
+    const Bytes pair = trail_of(80, 2).bytes();
+    const Bytes first(pair.begin(), pair.begin() + SaveTrail::kRecordBytes);
+    spill(to, first);
+    spill(from, Bytes(pair.begin() + SaveTrail::kRecordBytes, pair.end()));
+    CHECK(!SaveTrail::copy(from, to, &err) && err == "cannot read " + from.string());
+    CHECK(slurp(to) == first);
+    fs::remove(from);
+    fs::remove(to);
 }
 
 // --- save states -------------------------------------------------------------
@@ -340,34 +366,17 @@ void test_states() {
     CHECK(load(state) && holds_files() && save.trail().dirty());
     CHECK(save.trail().bytes().size() == 5 * SaveTrail::kRecordBytes);
 
-    // An early dual-screen state: the trail after the files in one section.
-    auto early = sections_of(plain);
-    Bytes& combined = *find(early, "SAVX");
-    combined.clear();
-    push_word(combined, files.size() + trail.bytes().size());
-    combined.insert(combined.end(), files.begin(), files.end());
-    combined.insert(combined.end(), trail.bytes().begin(), trail.bytes().end());
+    // A section of another size, longer included, leaves the files as they
+    // are (stock).
+    auto longer_files = sections_of(plain);
+    Bytes& files_section = *find(longer_files, "SAVX");
+    files_section.clear();
+    push_word(files_section, files.size() + trail.bytes().size());
+    files_section.insert(files_section.end(), files.begin(), files.end());
+    files_section.insert(files_section.end(), trail.bytes().begin(), trail.bytes().end());
     running({});
-    CHECK(load(state_of(plain, early)) && holds_files() && save.extension_dirty());
-    CHECK(save.trail().bytes() == trail.bytes() && save.extension_size() == files.size());
-    // Neither cut short nor beside a damaged section does it add records.
-    const Bytes whole = combined;
-    auto refused = [&](const std::vector<Section>& state_sections) {
-        running({});
-        CHECK(!load(state_of(plain, state_sections)));
-        CHECK(!holds_files() && save.trail().bytes().empty());
-    };
-    combined.pop_back();
-    refused(early);
-    combined = whole;
-    auto beside = early;
-    find(beside, "PPU0")->clear();
-    refused(beside);
-    // The same size with anything else after the files is still refused.
-    std::fill(combined.begin() + 4 + files.size(), combined.end(), uint8_t(0xFF));
-    running({});
-    CHECK(load(state_of(plain, early)) && !holds_files() && !save.extension_dirty());
-    CHECK(save.trail().bytes().empty());
+    CHECK(load(state_of(plain, longer_files)) && !holds_files() && !save.extension_dirty());
+    CHECK(save.trail().bytes().empty() && !save.trail().dirty());
 
     // A damaged state changes nothing.
     auto damaged = sections_of(state);
@@ -567,6 +576,7 @@ int main() {
     test_add();
     test_merge();
     test_file();
+    test_copy();
     test_states();
     test_doorways();
     test_new_game();

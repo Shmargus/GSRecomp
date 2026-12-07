@@ -42,10 +42,6 @@ public:
     // Adds the records in `data` that are not here yet. A damaged record, and
     // any that continue from it, are left out; false when there were any.
     bool merge(const uint8_t* data, std::size_t size);
-    // Early dual-screen builds kept the trail at the end of the fixed save
-    // extension. Adds it, and true, when that is what follows `fixed` bytes.
-    // The whole of a damaged one goes beside the file.
-    bool merge_after(std::size_t fixed, const uint8_t* data, std::size_t size);
 
     // There is something the file does not have.
     bool dirty() const { return dirty_; }
@@ -54,11 +50,16 @@ public:
     // Writes the file when dirty, with any records another copy put there. A
     // damaged file is kept beside it.
     bool flush(const std::filesystem::path& path, std::string* err);
+    // The trail goes with a save copied from `from` to `to`: adds the records
+    // of the file at `from` to the one at `to`, which keeps its own. Nothing
+    // to add (no file at `from`, or `to` has them all) writes nothing. Either
+    // file there but unreadable or damaged: false, and nothing is touched.
+    static bool copy(const std::filesystem::path& from, const std::filesystem::path& to,
+                     std::string* err);
 
 private:
     std::vector<uint8_t> bytes_;
     std::map<Id, std::size_t> offsets_;
-    std::vector<uint8_t> damaged_;  // to be kept beside the file
     bool dirty_ = false;
 };
 

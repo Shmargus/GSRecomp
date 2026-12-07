@@ -1,6 +1,7 @@
 #pragma once
 #include "collection_storage.h"
 #include "../engine/src/gba/save_extension.h"
+#include "../engine/src/gba/save_trail.h"
 
 namespace gsr_collection {
 // Only the developer collection launcher creates these copies. The ROM and
@@ -31,6 +32,11 @@ inline bool create_english_save_test(const fs::path& collection, int game,
         while (!fs::create_directory(directory));
         const auto state_base = directory / normal.state_base.filename();
         const auto save = fs::path(state_base.native() + fs::path(".sav").native());
+        // Its crossed doorways first (engine gba/save_trail.h): a damaged trail
+        // leaves no save that looks ready.
+        std::string trail_error;
+        if (!gba::SaveTrail::copy(gba::save_trail_path(source), gba::save_trail_path(save), &trail_error))
+            throw std::runtime_error(trail_error);
         storage_detail::copy_preserving_time(source, save);
         // Save files 4..9 too (engine gba/save_extension.h), when there are any.
         const fs::path more = gba::save_extension_path(source);

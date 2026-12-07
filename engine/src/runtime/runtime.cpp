@@ -1461,9 +1461,6 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                 std::fprintf(stderr, "[gbarecomp:runtime] %s\n", err.c_str());
                 return 1;
             }
-            const bool had_trail = bus.save().trail().merge_after(
-                bus.save().extension_size(), ext_bytes.data(), ext_bytes.size());
-            if (had_trail) ext_bytes.resize(bus.save().extension_size());
             if (ext_bytes.size() > bus.save().extension_size()) {
                 std::fprintf(stderr,
                              "[gbarecomp:runtime] save extension too large: %s "
@@ -1483,7 +1480,6 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                 std::printf("save_extension_loaded path=\"%s\" size=%zu\n",
                             ext_path.c_str(), ext_bytes.size());
             }
-            if (had_trail) bus.save().mark_extension_dirty();
         }
     }
     bus.io().set_ppu(&ppu);

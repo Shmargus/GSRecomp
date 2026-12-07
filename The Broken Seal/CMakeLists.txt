@@ -1119,6 +1119,7 @@ if(GSR_BUILD_LOCAL_RUNNER)
             "${GSR_LAUNCHER_DIR}/collection_main.cpp"
             "${GSR_LAUNCHER_DIR}/collection_session.cpp"
             "${GBARECOMP_ROOT}/src/gba/sha1.cpp"
+            "${GBARECOMP_ROOT}/src/gba/save_trail.cpp"
             "${GBARECOMP_ROOT}/src/runtime/crash_handler.cpp"
             "${GBARECOMP_ROOT}/src/runtime/game_options.cpp"
             "${GBARECOMP_ROOT}/src/gba/file_replace.cpp")

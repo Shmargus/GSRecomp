@@ -72,21 +72,6 @@ bool SaveTrail::merge(const uint8_t* data, std::size_t size) {
     return whole;
 }
 
-bool SaveTrail::merge_after(std::size_t fixed, const uint8_t* data, std::size_t size) {
-    if (size < fixed + kRecordBytes) return false;
-    // A trail begins with a record that has none before it.
-    data += fixed;
-    const auto clear = [](uint8_t byte) { return byte == 0; };
-    if (!std::all_of(data, data + sizeof(Id), clear) ||
-        std::all_of(data + sizeof(Id), data + kRecordBytes, clear)) return false;
-    if (!merge(data, size - fixed)) {
-        // The file comes first and is rewritten. A later state keeps its own.
-        if (damaged_.empty()) damaged_.assign(data, data + (size - fixed));
-        dirty_ = true;
-    }
-    return true;
-}
-
 void SaveTrail::load(const std::filesystem::path& path) {
     std::vector<uint8_t> records;
     const bool was_dirty = dirty_;
@@ -107,13 +92,27 @@ bool SaveTrail::flush(const std::filesystem::path& path, std::string* err) {
             return false;
         }
     }
-    if (!damaged_.empty()) {
-        if (!replace_file(damaged_path(path), damaged_.data(), damaged_.size(), err)) return false;
-        damaged_.clear();
-    }
     if (!replace_file(path, bytes_.data(), bytes_.size(), err)) return false;
     dirty_ = false;
     return true;
+}
+
+bool SaveTrail::copy(const std::filesystem::path& from, const std::filesystem::path& to,
+                     std::string* err) {
+    // Either file there but not whole, each read on its own: nothing is touched.
+    SaveTrail source, trail;
+    for (auto [path, into] : {std::pair{&from, &source}, std::pair{&to, &trail}}) {
+        std::vector<uint8_t> records;
+        if (!read_records(*path, &records) || !into->merge(records.data(), records.size())) {
+            if (err) *err = "cannot read " + path->string();
+            return false;
+        }
+    }
+    // Only what the source adds is missing from the destination, written as
+    // read here: never set aside as flush would.
+    trail.dirty_ = false;
+    trail.merge(source.bytes_.data(), source.bytes_.size());
+    return !trail.dirty_ || replace_file(to, trail.bytes_.data(), trail.bytes_.size(), err);
 }
 
 }  // namespace gba

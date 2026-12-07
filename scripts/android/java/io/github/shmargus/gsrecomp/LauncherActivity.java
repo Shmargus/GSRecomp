@@ -29,13 +29,11 @@ public class LauncherActivity extends CompanionActivity<View> {
 
     @Override
     protected boolean canUsePane(Rect bounds, Attachment size) {
-        // Two title targets across. Vertically the form needs its heading,
-        // a scrollable target and Done, plus the modal margins and padding.
-        float text = 16 * size.fontScale;
-        float row = Math.max(48, text + 6);
-        return bounds.width() >= (2 * 48 + 64) * size.density
-                && bounds.height() >= (text + 2 * row + 64) * size.density;
+        return settingsFit(bounds.width(), bounds.height(), size.density, size.fontScale);
     }
+
+    // Whether the collection's Settings form fits a pane this size (collection_main.cpp).
+    private static native boolean settingsFit(int widthPx, int heightPx, float density, float fontScale);
 
     @Override
     protected View createCompanionContent(Context context, Attachment size) { return new View(context); }

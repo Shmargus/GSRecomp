@@ -33,6 +33,7 @@
 #include "../engine/src/runtime/soft_reset.h"
 #ifdef __ANDROID__
 #include "android_host.h"
+#include <jni.h>
 #include <SDL_system.h>
 #include "../engine/src/runtime/android_menu.h"
 #include "../engine/src/runtime/android_display.h"
@@ -2657,6 +2658,22 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     return result;
 }
 } // namespace
+
+#ifdef __ANDROID__
+// Whether the Settings form (run, "Settings") fits a companion pane of this size: two title tabs across; down, its
+// heading, a scrollable row and Done, each a touch target or a line of its text at the pane's font scale.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_io_github_shmargus_gsrecomp_LauncherActivity_settingsFit(JNIEnv*, jclass, jint width_px, jint height_px,
+                                                              jfloat density, jfloat font_scale) {
+    using gbarecomp::touch_ui::kTextDp, gbarecomp::touch_ui::kTouchTargetDp;
+    constexpr float kChromeDp = 64;  // the modal's margins (a quarter target each side), padding and spacing
+    const float text = kTextDp * font_scale;
+    const float row = std::max(kTouchTargetDp, text + 2 * ImGuiStyle().FramePadding.y);
+    // Thresholds scaled to pixels, not pixels to dp: the order Java used, so a pane on the boundary decides the same.
+    return width_px >= (2 * kTouchTargetDp + kChromeDp) * density &&
+           height_px >= (text + 2 * row + kChromeDp) * density;
+}
+#endif
 
 int main(int argc, char** argv) {
     SDL_SetMainReady();
