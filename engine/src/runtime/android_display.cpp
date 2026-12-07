@@ -281,6 +281,12 @@ jstring translate_label(JNIEnv* env, jclass, jstring english) {
     env->ReleaseStringUTFChars(english, key);
     return out;
 }
+// GameActivity.screenLabel: the Settings panel's chooser row, in the skin's words.
+jstring screen_label(JNIEnv* env, jclass, jint kind, jint number, jboolean away) {
+    const auto text = skin_text.load();
+    return env->NewStringUTF(CompanionScreens::compose(kind, number, away,
+        text ? text : +[](const char* english) { return english; }).c_str());
+}
 }
 
 bool android_set_companion_skin(const std::uint8_t* tiles, const std::uint8_t* widths,
@@ -288,9 +294,10 @@ bool android_set_companion_skin(const std::uint8_t* tiles, const std::uint8_t* w
     skin_text.store(translate);
     return companion_call("setCompanionSkin", "([B[B[S)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
-            static const JNINativeMethod native{"translate", "(Ljava/lang/String;)Ljava/lang/String;",
-                                                reinterpret_cast<void*>(translate_label)};
-            if (env->RegisterNatives(env->GetObjectClass(activity), &native, 1) != 0) return;
+            static const JNINativeMethod natives[] = {
+                {"translate", "(Ljava/lang/String;)Ljava/lang/String;", reinterpret_cast<void*>(translate_label)},
+                {"screenLabel", "(IIZ)Ljava/lang/String;", reinterpret_cast<void*>(screen_label)}};
+            if (env->RegisterNatives(env->GetObjectClass(activity), natives, 2) != 0) return;
             auto art = bytes(env, tiles, 256 * 32);
             auto advance = art ? bytes(env, widths, 224) : nullptr;
             auto pal = advance ? colors(env, palette, 16) : nullptr;
@@ -507,13 +514,11 @@ const CompanionScreens& android_companion_screens() {
     return screens;
 }
 
-std::string CompanionScreens::label(int row, const char* (*text)(const char*)) const {
+std::string CompanionScreens::compose(int kind, int number, bool away, const char* (*text)(const char*)) {
     static const char* const kinds[] = {"Automatic", "Single screen", "Other screen", "External display"};
-    if (row < 0 || row >= static_cast<int>(rows.size())) return {};
-    const Row& r = rows[static_cast<std::size_t>(row)];
-    std::string out = text(kinds[std::clamp(r.kind, 0, 3)]);
-    if (r.number > 0) out += " " + std::to_string(r.number);
-    if (r.away) out += std::string(" (") + text("not available") + ")";
+    std::string out = text(kinds[std::clamp(kind, 0, 3)]);
+    if (number > 0) out += " " + std::to_string(number);
+    if (away) out += std::string(" (") + text("not available") + ")";
     return out;
 }
 

@@ -192,6 +192,8 @@ public class GameActivity extends CompanionActivity<CompanionView> {
     // The menu text of an English key in the cartridge's language (ui_text). Native registers it before it
     // first calls setCompanionSkin (android_set_companion_skin); CompanionSkin asks it for each label.
     static native String translate(String english);
+    // A companion screen chooser row's label in those words (CompanionScreens::compose), registered with translate.
+    static native String screenLabel(int kind, int number, boolean away);
 
     public void setCompanionSkin(byte[] tiles, byte[] widths, short[] palette) {
         runOnUiThread(() -> {

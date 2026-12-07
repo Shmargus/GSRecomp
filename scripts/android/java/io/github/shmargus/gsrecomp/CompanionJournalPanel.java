@@ -9,7 +9,6 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.Space;
@@ -403,22 +402,14 @@ final class CompanionJournalPanel extends LinearLayout {
         refresh();
     }
 
-    // A toggle (C0037): the wanted state is the opposite of the label shown at finger-down. The button is
-    // rebuilt whenever its flag changes, so the label it was built with is that label, for a screen reader's
-    // click (no finger-down) too.
+    // A kit toggle (C0037) whose press names the snapshot it went down on. The button is rebuilt whenever its
+    // flag changes, so the state it was built with is the one it shows.
     private TextView toggle(String label, boolean on, int value) {
         TextView button = text(true, small);
         say(button, label, on);
         mark(button, on);
-        CompanionTouch.hostPress(button, () -> CompanionTouch.hostOwnsInput() ? 0 : now.snapshot, null,
-                seen -> request(seen, value | (on ? 0 : State.WANTED)), null);
-        button.setAccessibilityDelegate(new AccessibilityDelegate() { // a screen reader hears on or off
-            @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
-                super.onInitializeAccessibilityNodeInfo(host, info);
-                info.setCheckable(true);
-                info.setChecked(on);
-            }
-        });
+        CompanionKit.toggle(button, CompanionTouch::hostPress, () -> CompanionTouch.hostOwnsInput() ? 0 : now.snapshot,
+                () -> on, () -> true, (seen, wanted) -> request(seen, value | (wanted ? State.WANTED : 0)));
         return button;
     }
 

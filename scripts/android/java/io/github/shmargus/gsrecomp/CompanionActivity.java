@@ -2,6 +2,7 @@ package io.github.shmargus.gsrecomp;
 
 import android.app.Presentation;
 import android.content.Context;
+import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Rect;
 import android.hardware.display.DeviceProductInfo;
@@ -128,6 +129,11 @@ abstract class CompanionActivity<V extends View> extends GsrActivity implements 
 
         displays = getSystemService(DisplayManager.class);
         displays.registerDisplayListener(this, null); // For the whole activity, even while paused.
+        // Automatic's first place: the screen Play left, if it is lit. The choice is read first, so loading it on
+        // resume clears none of this. A recreated activity starts afresh, as it did before.
+        choice = CompanionChoice.load(this, choice);
+        Display seed = state != null ? null : displays.getDisplay(getIntent().getIntExtra(PLAY_DISPLAY, Display.INVALID_DISPLAY));
+        if (seed != null && seed.getState() == Display.STATE_ON) lastDisplay = seed.getDisplayId();
     }
 
     @Override
@@ -199,7 +205,7 @@ abstract class CompanionActivity<V extends View> extends GsrActivity implements 
 
     // The screen chooser's rows, one owner for every place that draws them: the Settings panel's Screen page, the
     // stock menu and the collection's form (android_menu::screen_choice, which pulls them with getCompanionScreens).
-    // A row's label is its kind's, numbered when two screens share a role, with "(not available)" while away.
+    // A row's label is native's CompanionScreens::compose, for the panel through GameActivity.screenLabel.
     static final class Screens {
         static final int AUTOMATIC = 0, SINGLE = 1, OTHER = 2, EXTERNAL = 3;
         final int generation, checked;
@@ -311,12 +317,27 @@ abstract class CompanionActivity<V extends View> extends GsrActivity implements 
         reconcileDisplays(); // Validate against the live host and eligible outputs.
     }
 
-    protected final boolean singleScreenChosen() { return choice.mode == CompanionChoice.Mode.Single; }
-
-    // The collection on another screen moves Play to the lit main one (LauncherActivity), unless Single is chosen.
+    // The collection on another screen can move Play to the lit main one (playDisplay).
     protected final boolean playMovesToMain(Display host) {
         Display main = displays == null ? null : displays.getDisplay(Display.DEFAULT_DISPLAY);
         return host.getDisplayId() != Display.DEFAULT_DISPLAY && main != null && main.getState() == Display.STATE_ON;
+    }
+
+    // Where Play from the collection on `host` starts the game (LauncherActivity), as the companion choice wants
+    // it: on the lit main screen, so the companion has the screen the collection was on, unless Single screen is
+    // chosen or the chosen companion screen is the main one. INVALID_DISPLAY: where the collection is.
+    protected final int playDisplay(Display host) {
+        if (!playMovesToMain(host) || choice.mode == CompanionChoice.Mode.Single) return Display.INVALID_DISPLAY;
+        Display chosen = choice.find(attachedDisplays(host).values());
+        return chosen != null && chosen.getDisplayId() == Display.DEFAULT_DISPLAY ? Display.INVALID_DISPLAY
+                : Display.DEFAULT_DISPLAY;
+    }
+
+    // The collection's screen when Play moved the game off it: Automatic's first place for the game's companion
+    // (lastDisplay). Carried from the launcher through the session to the game (GsrActivity.startChild).
+    static final String PLAY_DISPLAY = "companionPlayDisplay";
+    static void carryPlayDisplay(Intent from, Intent to) {
+        if (from.hasExtra(PLAY_DISPLAY)) to.putExtra(PLAY_DISPLAY, from.getIntExtra(PLAY_DISPLAY, Display.INVALID_DISPLAY));
     }
 
     private void setChoice(CompanionChoice next) {

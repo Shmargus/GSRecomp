@@ -273,31 +273,26 @@ void restyle(SDL_Window* window, const ImGuiStyle& base, float sizes, float font
 bool active() { return showing > 0; }
 bool placing() { return asked && !window && !refused && SDL_GetTicks64() - asked < 300; }
 void screen_choice(const char* label, const char* (*text)(const char*),
-                   bool (*open)(const char*, const char*), bool (*row)(const char*, bool)) {
+                   const std::function<bool(const char*, const char*)>& open,
+                   const std::function<bool(const char*, bool)>& row) {
     const CompanionScreens& screens = android_companion_screens();
     if (!screens.offered) return;
-    if (!text) text = [](const char* english) { return english; };
-    if (!open) open = [](const char* id, const char* value) { return ImGui::BeginCombo(id, value); };
-    // As tall as the combo, which the form sizes for a finger: on the companion, its list row (touch_ui).
-    if (!row) row = [](const char* id, bool chosen) {
-        ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0, 0.5f));
-        const float height = gbarecomp::touch_ui::destination_density ? gbarecomp::touch_ui::companion_target()
-                                                                      : ImGui::GetFrameHeight();
-        const bool pressed = ImGui::Selectable(id, chosen, 0, ImVec2(0, height));
-        ImGui::PopStyleVar();
-        return pressed;
+    const auto name = [&](int i) {
+        if (i < 0 || i >= static_cast<int>(screens.rows.size())) return std::string();
+        const CompanionScreens::Row& r = screens.rows[static_cast<std::size_t>(i)];
+        return CompanionScreens::compose(r.kind, r.number, r.away, text);
     };
     // On either screen, every row whole and, as a row's text is drawn rather than measured, its widest label
     // ("Other screen (not available)") whole beside a native row's "> " mark.
     const ImGuiStyle& style = ImGui::GetStyle();
     float widest = 0;
     for (int i = 0; i < static_cast<int>(screens.rows.size()); ++i)
-        widest = std::max(widest, ImGui::CalcTextSize(screens.label(i, text).c_str()).x);
+        widest = std::max(widest, ImGui::CalcTextSize(name(i).c_str()).x);
     gbarecomp::touch_ui::size_list(
         widest + ImGui::CalcTextSize("> ").x + 2 * (style.FramePadding.x + style.WindowPadding.x));
-    if (!open(label, screens.label(screens.checked, text).c_str())) return;
+    if (!open(label, name(screens.checked).c_str())) return;
     for (int i = 0; i < static_cast<int>(screens.rows.size()); ++i) {
-        if (row(screens.label(i, text).c_str(), i == screens.checked)) android_choose_companion_screen(i);
+        if (row(name(i).c_str(), i == screens.checked)) android_choose_companion_screen(i);
         if (i == screens.checked) ImGui::SetItemDefaultFocus();
     }
     ImGui::EndCombo();

@@ -916,11 +916,11 @@ bool adventure_checkbox(const char* label, bool* value, bool fit) {
     return ImGui::Checkbox(wrap_setting(label, width).c_str(), value);
 }
 
-bool adventure_combo(const char* label, int* value, const char* const choices[], int count,
-                     bool fit, float target) {
+// A choice begun as BeginCombo (rows: adventure_row); fitted, its label above it and full width.
+bool adventure_open(const char* label, const char* value, bool fit) {
     // One ID in both layouts, so an open list survives the companion's arrival.
     const std::string id = std::string("###") + label;
-    if (!fit) return ImGui::Combo((label + id).c_str(), value, choices, count);
+    if (!fit) return ImGui::BeginCombo((label + id).c_str(), value);
     ImGui::TextUnformatted(label);
     ImGui::SetNextItemWidth(-FLT_MIN);
     // If a resize puts this open choice outside the child's clip rectangle, keep
@@ -931,16 +931,22 @@ bool adventure_combo(const char* label, int* value, const char* const choices[],
     ImGuiContext& ui = *ImGui::GetCurrentContext();
     ui.ItemUnclipByLog = listed;
     gbarecomp::touch_ui::fit_list();
-    const bool open = ImGui::BeginCombo(id.c_str(), choices[*value]);
+    const bool open = ImGui::BeginCombo(id.c_str(), value);
     ui.ItemUnclipByLog = false;
     if (listed && (top < child->ClipRect.Min.y || top + ImGui::GetFrameHeight() > child->ClipRect.Max.y))
         ImGui::SetScrollFromPosY(child, top - child->Pos.y, 0.5f);
-    if (!open) return false;
+    return open;
+}
+bool adventure_row(const char* label, bool chosen, float height) { return ImGui::Selectable(label, chosen, 0, {0, height}); }
+
+bool adventure_combo(const char* label, int* value, const char* const choices[], int count,
+                     bool fit, float target) {
+    if (!adventure_open(label, choices[*value], fit)) return false;
     bool changed = false;
     for (int i = 0; i < count; ++i) {
         ImGui::PushID(i); // Row IDs as ImGui::Combo's, so a highlighted row survives the switch.
         const bool selected = *value == i;
-        if (ImGui::Selectable(choices[i], selected, 0, {0, target})) {
+        if (adventure_row(choices[i], selected, fit ? target : 0) && !selected) { // as ImGui::Combo: a change only
             *value = i;
             changed = true;
         }
@@ -2363,7 +2369,9 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             }
 #endif
 #ifdef __ANDROID__
-            android_menu::screen_choice("Companion screen");
+            android_menu::screen_choice("Companion screen", [](const char* english) { return english; },
+                [&](const char* label, const char* value) { return adventure_open(label, value, fit_adventure); },
+                [&](const char* label, bool chosen) { return adventure_row(label, chosen, target); }); // finger rows as before
 #endif
             if (!fit_adventure) ImGui::EndChild();
             ImGui::Separator();

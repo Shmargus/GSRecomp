@@ -51,17 +51,19 @@ public class LauncherActivity extends CompanionActivity<View> {
         return super.onUnhandledMessage(command, param);
     }
 
-    // A game started from the collection on another screen opens on the main one, so the companion has the
-    // screen the collection was on. Not while the main screen sleeps, nor for a player who chose Single screen.
+    // A game started from the collection opens where the companion choice puts it (playDisplay): moved to the
+    // main screen, it carries the screen the collection was on, where Automatic puts the companion.
     // Play starts the session (game setup and build), which starts the game on its own display.
     @Override
     public void startActivityForResult(Intent intent, int requestCode, Bundle options) {
         Display here = getWindow().getDecorView().getDisplay();
         String target = intent.getComponent() == null ? "" : intent.getComponent().getClassName();
+        int display = Display.INVALID_DISPLAY;
         if (options == null && (target.equals(SessionActivity.class.getName()) || target.equals(GameActivity.class.getName()))
-                && here != null && playMovesToMain(here) && !singleScreenChosen()) {
-            options = ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY).toBundle();
-            Log.i(TAG, "launcher starts the game on display " + Display.DEFAULT_DISPLAY + " from " + here.getDisplayId());
+                && here != null && (display = playDisplay(here)) != Display.INVALID_DISPLAY) {
+            options = ActivityOptions.makeBasic().setLaunchDisplayId(display).toBundle();
+            intent.putExtra(PLAY_DISPLAY, here.getDisplayId());
+            Log.i(TAG, "launcher starts the game on display " + display + " from " + here.getDisplayId());
             returnDisplay = here.getDisplayId();
             returnRequest = requestCode;
         }

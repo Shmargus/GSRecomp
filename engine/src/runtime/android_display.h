@@ -74,8 +74,10 @@ struct CompanionScreens {
     int generation = 0, checked = -1;
     bool offered = false; // the Companion screen control shows only then
     std::vector<Row> rows;
-    // A row's label, its words passed through `text` (the menu's translation, or as given).
-    std::string label(int row, const char* (*text)(const char*)) const;
+    // A row's label, its words passed through `text` (the menu's translation, or as given): the kind's name,
+    // numbered when two screens share a role, with "(not available)" while away. Every place that draws the rows
+    // asks it: the stock menu and the collection (android_menu::screen_choice), the Settings panel (JNI).
+    static std::string compose(int kind, int number, bool away, const char* (*text)(const char*));
 };
 const CompanionScreens& android_companion_screens();
 bool android_read_screens_event(const SDL_Event& event);

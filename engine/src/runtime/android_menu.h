@@ -2,6 +2,7 @@
 // the SDL backend's NewFrame and finish after submitting the draw data.
 #pragma once
 #include <SDL.h>
+#include <functional>
 
 struct ImGuiStyle;
 
@@ -26,9 +27,9 @@ bool active();
 // While a companion asked for by begin may still arrive (briefly; Java answers at once when none will).
 bool placing();
 // The Companion screen control and its rows (android_companion_screens) in an ImGui menu, shown only while
-// Java offers it. A menu with its own widgets and translations passes them; null draws plain ImGui in English.
-// `open` begins the rows (a combo) with the current row's label and is ended by the call.
-void screen_choice(const char* label, const char* (*text)(const char*) = nullptr,
-                   bool (*open)(const char* label, const char* value) = nullptr,
-                   bool (*row)(const char* label, bool chosen) = nullptr);
+// Java offers it, drawn with the menu's own translation and widgets: `open` begins the rows (a combo) with the
+// current row's label and is ended by the call; `row` draws one row and returns its press.
+void screen_choice(const char* label, const char* (*text)(const char*),
+                   const std::function<bool(const char* label, const char* value)>& open,
+                   const std::function<bool(const char* label, bool chosen)>& row);
 } // namespace android_menu

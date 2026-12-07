@@ -6,6 +6,7 @@ import android.graphics.drawable.BitmapDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.Space;
@@ -13,7 +14,9 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
@@ -45,6 +48,33 @@ final class CompanionKit {
 
     // Nonzero while a press may begin: nothing marks or acts while the quit prompt or Settings menu has input.
     static int free() { return CompanionTouch.hostOwnsInput() ? 0 : 1; }
+
+    // A panel's press: CompanionTouch::hostPress, or a scrolling body's hostTap (CompanionScrollView).
+    interface Press { void bind(View view, IntSupplier snapshot, IntConsumer down, IntConsumer up, Runnable cancel); }
+
+    interface Toggled { void accept(int seen, boolean wanted); }
+
+    // A toggle (C0037): finger-down keeps the state shown and the lift asks for its opposite; a screen reader's
+    // click (no finger-down) acts on the state shown now, and hears the toggle as checkable, on or off. `seen` is
+    // the panel's token for a press (0: none; none either while not `ready`), handed to `act` with the wanted state.
+    static void toggle(View view, Press press, IntSupplier seen, BooleanSupplier on, BooleanSupplier ready, Toggled act) {
+        boolean[] down = {false, false}; // a finger-down's: whether there was one, and the state it saw
+        press.bind(view, () -> ready.getAsBoolean() ? seen.getAsInt() : 0, token -> {
+            down[0] = true;
+            down[1] = on.getAsBoolean();
+        }, token -> {
+            boolean shown = down[0] ? down[1] : on.getAsBoolean();
+            down[0] = false;
+            act.accept(token, !shown);
+        }, () -> down[0] = false);
+        view.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setCheckable(true);
+                info.setChecked(ready.getAsBoolean() && on.getAsBoolean());
+            }
+        });
+    }
 
     // A caption fit's side paddings per text pixel, widest first (less than 3 lets text touch the frame).
     static int[] sides(int small) { return new int[] {6 * small, 4 * small, 3 * small, small}; }

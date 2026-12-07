@@ -29,16 +29,17 @@ inline void djinn_page(CompanionJournal& out) {
         for (int i = 0; i < game.per_element; ++i) {
             const int slot = e * game.per_element + i;
             const int reward = found.shows[slot];
-            const bool have = (found.have[e] & (1u << i)) != 0;
+            const bool have = dt::has(game, found, slot);
+            const bool named = dt::named(game, found, slot, show_all);
             std::string detail = dt::entry_name(game, found, slot, show_all);
             if (have) detail = "✓ " + detail;
             // A shuffled spot stays in its original element and keeps its route.
             // Explain the reward's element only when the tracker reveals its name.
-            if ((have || show_all) && reward / game.per_element != e) {
+            if (named && reward / game.per_element != e) {
                 detail += ", ";
                 detail += gbarecomp::ui_text(dt::kElementNames[reward / game.per_element]);
             }
-            out.djinn.push_back(reward / game.per_element | (have ? kFound : 0) | (have || show_all ? kNamed : 0));
+            out.djinn.push_back(reward / game.per_element | (have ? kFound : 0) | (named ? kNamed : 0));
             out.names.push_back(std::move(detail));
             out.labels.push_back(tracker_text::name(game.djinn[reward].name)); // drawn only when named
             out.locations.push_back(dt::entry_location(game, slot));

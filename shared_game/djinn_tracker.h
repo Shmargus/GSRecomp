@@ -242,10 +242,20 @@ inline std::string title(const Game& g, const Found& f) {
     return tracker_text::format(gbarecomp::ui_text("Djinn  %d/%d"), f.total, kElements * g.per_element);
 }
 
+// Whether the save has the Djinni at `slot` (element-major).
+inline bool has(const Game& g, const Found& f, int slot) {
+    return (f.have[slot / g.per_element] >> (slot % g.per_element)) & 1u;
+}
+
+// Whether the tracker may name the Djinni at `slot`: found, or showing all.
+inline bool named(const Game& g, const Found& f, int slot, bool show_all) {
+    return show_all || has(g, f, slot);
+}
+
 // Slots keep their original location even when Random Djinn changes the reward.
 inline std::string entry_name(const Game& g, const Found& f, int slot, bool show_all) {
-    const bool have = (f.have[slot / g.per_element] >> (slot % g.per_element)) & 1u;
-    if (!have && !show_all) return gbarecomp::ui_text("Unfound Djinni");
+    if (!named(g, f, slot, show_all)) return gbarecomp::ui_text("Unfound Djinni");
+    const bool have = has(g, f, slot);
     std::string name = tracker_text::name(g.djinn[f.shows[slot]].name);
     if (!have) name += gbarecomp::ui_text(" (not found yet)");
     return name;

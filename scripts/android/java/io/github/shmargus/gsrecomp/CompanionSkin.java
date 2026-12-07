@@ -34,8 +34,6 @@ final class CompanionSkin {
     // and Repair's line for a hero with nothing broken; the Sanctum's reason, the inn's and a donation's questions.
     final String town, bagFull, tooFewCoins, refused, undamaged, unrepairable, cannotEquip, canEquip, stillWant,
             equipNow, sellFor, repairFor, carried, ok, nothingToRepair, carryMore, needsNoHealing, stayFor, donateFor;
-    // The companion screen chooser's rows (CompanionActivity.Screens): its two modes, the two roles and an away screen.
-    final String automatic, singleScreen, otherScreen, externalDisplay, notAvailable;
     // A party card's level prefix, and the Map's three chart controls (spoken descriptions).
     final String level, centerOnParty, zoomOut, zoomIn;
     final String[] elements;
@@ -160,11 +158,6 @@ final class CompanionSkin {
         needsNoHealing = text("Needs no healing");
         stayFor = text("Stay the night for %s?");
         donateFor = text("%s for %s?");
-        automatic = text("Automatic");
-        singleScreen = text("Single screen");
-        otherScreen = text("Other screen");
-        externalDisplay = text("External display");
-        notAvailable = text("not available");
         level = text("Lv");
         centerOnParty = text("Center on party");
         zoomOut = text("Zoom out");

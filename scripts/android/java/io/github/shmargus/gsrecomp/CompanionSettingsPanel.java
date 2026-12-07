@@ -310,19 +310,15 @@ final class CompanionSettingsPanel extends LinearLayout {
     private void screenBody() {
         CompanionActivity.Screens rows = screens;
         if (rows == null) return;
-        String[] kinds = {skin.automatic, skin.singleScreen, skin.otherScreen, skin.externalDisplay};
         View[] cells = new View[rows.kinds.length];
         for (int i = 0; i < cells.length; i++) {
             int index = i;
-            String label = kinds[Math.max(0, Math.min(kinds.length - 1, rows.kinds[i]))];
-            if (rows.numbers[i] > 0) label += " " + rows.numbers[i];
-            if (rows.away[i]) label += " (" + skin.notAvailable + ")";
-            String shown = label;
+            String label = GameActivity.screenLabel(rows.kinds[i], rows.numbers[i], rows.away[i]);
             TextView choice = row(label, () -> 1, seen -> {
                 selection.select(Page.Display); // first: a choice can detach this panel
                 chooseScreen.accept(rows.code(index));
             });
-            marks.add(() -> chosen(choice, shown, index == rows.checked, true));
+            marks.add(() -> chosen(choice, label, index == rows.checked, true));
             cells[i] = choice;
         }
         grid(cells, 1);
@@ -382,19 +378,12 @@ final class CompanionSettingsPanel extends LinearLayout {
         return view;
     }
 
-    // A toggle (C0037): the press keeps the state shown at finger-down (1 off, 2 on) and asks for its opposite.
+    // A kit toggle (C0037) on the body's scroll-aware press; it asks for the wanted state, 1 on or 0 off.
     private TextView toggle(String label, int control, BooleanSupplier on, BooleanSupplier ready) {
         TextView view = control();
         say(view, label, false);
-        tap(view, () -> !ready.getAsBoolean() ? 0 : on.getAsBoolean() ? 2 : 1, seen -> request(control, seen == 1 ? 1 : 0));
+        CompanionKit.toggle(view, scroll::hostTap, () -> 1, on, ready, (seen, wanted) -> request(control, wanted ? 1 : 0));
         marks.add(() -> chosen(view, label, ready.getAsBoolean() && on.getAsBoolean(), ready.getAsBoolean()));
-        view.setAccessibilityDelegate(new AccessibilityDelegate() { // a screen reader hears on or off
-            @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
-                super.onInitializeAccessibilityNodeInfo(host, info);
-                info.setCheckable(true);
-                info.setChecked(ready.getAsBoolean() && on.getAsBoolean());
-            }
-        });
         return view;
     }
 

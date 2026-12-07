@@ -249,6 +249,7 @@ public abstract class GsrActivity extends SDLActivity {
             public void run() {
                 Class<?> target = "game".equals(kind) ? GameActivity.class : SessionActivity.class;
                 Intent intent = new Intent(GsrActivity.this, target);
+                CompanionActivity.carryPlayDisplay(getIntent(), intent);
                 intent.putExtra("args", args);
                 startActivityForResult(intent, REQUEST_CHILD);
             }
