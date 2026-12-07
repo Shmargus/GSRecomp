@@ -30,6 +30,9 @@ final class CompanionBattlePanel extends LinearLayout {
                 ALLY_TARGET = 7, RESERVE = 8;
         static final int CURSOR = 1, AFFECTED = 2, AIMED = 4;
         static final int CONDITIONS = 8, ENEMY_WORDS = 4 + CONDITIONS, HERO_WORDS = 7 + CONDITIONS, ROW_WORDS = 9;
+        // The state words' positions (android_display.h CompanionBattleState).
+        static final int LAYOUT_WORD = 0, OPENING_WORD = 1, MESSAGE_WORD = 2, BACK_WORD = 3, ACTOR_WORD = 4, CURSOR_WORD = 5,
+                AIMED_WORD = 6, LIST_KIND_WORD = 7, STATE_WORDS = 8;
         // List kinds (state word 7), companion_battle_opening.h Kind.
         static final int PSYNERGY = 1, ITEM = 2, DJINN = 3, SUMMON = 4;
         // Row colours and flags.
@@ -63,14 +66,14 @@ final class CompanionBattlePanel extends LinearLayout {
 
         boolean active() { return layout() != CLOSED_LAYOUT; }
         boolean picker() { return opening() != 0 && !message(); }
-        int layout() { return state[0]; }
-        int opening() { return state[1]; }
-        boolean message() { return state[2] != 0; }
-        boolean back() { return state[3] != 0; }
-        int actor() { return state[4]; }
-        int cursor() { return state[5]; }
-        boolean aimed() { return state[6] != 0; }
-        int listKind() { return state[7]; }
+        int layout() { return state[LAYOUT_WORD]; }
+        int opening() { return state[OPENING_WORD]; }
+        boolean message() { return state[MESSAGE_WORD] != 0; }
+        boolean back() { return state[BACK_WORD] != 0; }
+        int actor() { return state[ACTOR_WORD]; }
+        int cursor() { return state[CURSOR_WORD]; }
+        boolean aimed() { return state[AIMED_WORD] != 0; }
+        int listKind() { return state[LIST_KIND_WORD]; }
         int enemy(int i, int word) { return enemyValues[i * ENEMY_WORDS + word]; }
         int[] enemyConditions(int i) { return conditions(enemyValues, i * ENEMY_WORDS + 4); }
         boolean hidesHp() { return enemyValues.length == 0 || enemy(0, 3) < 0; }
@@ -152,8 +155,7 @@ final class CompanionBattlePanel extends LinearLayout {
         }
     }
 
-    // The smallest pane the layouts are drawn for, in the game's pixels.
-    private static final int GRID_WIDTH = 248, GRID_HEIGHT = 200, GAP = 10;
+    private static final int GAP = 10;
     // The top bar's height, and the side of its square buttons (the Town stepper's too).
     static final int BAR = 36;
     private final CompanionSkin skin;
@@ -177,7 +179,7 @@ final class CompanionBattlePanel extends LinearLayout {
     private int[] rowInks = {};
     private int revealed = -1;
     // The panel's own gesture, which answers a message. Its request carries the opening seen at its start.
-    private int seen, rowSeen;
+    private int seen;
     private boolean alive, fingerDown;
     private float downX, downY;
 
@@ -207,7 +209,7 @@ final class CompanionBattlePanel extends LinearLayout {
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         int width = MeasureSpec.getSize(widthSpec);
-        int fit = Math.max(1, Math.min(width / GRID_WIDTH, MeasureSpec.getSize(heightSpec) / GRID_HEIGHT));
+        int fit = CompanionKit.fit(width, MeasureSpec.getSize(heightSpec));
         if (fit != scale || width != paneWidth) {
             scale = fit;
             paneWidth = width;
@@ -353,8 +355,8 @@ final class CompanionBattlePanel extends LinearLayout {
                 if (now.hero(i, 0) == now.actor()) hero = i;
         Bitmap face = hero < 0 ? null : portrait(hero);
         String name = hero < 0 ? "" : now.heroes[hero];
-        String values = hero < 0 ? "" : skin.hp + " " + now.hero(hero, 1) + "/" + now.hero(hero, 2) + "\n" +
-                skin.pp + " " + now.hero(hero, 3) + "/" + now.hero(hero, 4);
+        String values = hero < 0 ? "" : CompanionKit.meter(skin.hp, now.hero(hero, 1), now.hero(hero, 2)) + "\n" +
+                CompanionKit.meter(skin.pp, now.hero(hero, 3), now.hero(hero, 4));
         if (layout == State.RESERVE) {
             // The Lost Age previews the waiting row in the outgoing hero's place: native names who leaves.
             int cursor = now.cursor();
@@ -553,17 +555,14 @@ final class CompanionBattlePanel extends LinearLayout {
             }
             set(card.findViewWithTag("stats"), skin.hp + gap + now.hero(i, 1) + "\n" + skin.pp + gap + now.hero(i, 3), false);
             int[] conditions = now.heroConditions(i);
-            // Languages without the status icons keep the Poisoned word.
-            boolean poisonWord = !down && Arrays.stream(conditions).anyMatch(icon ->
-                    (icon == 1 || icon == 2) && (art == null || art.conditions.get(icon) == null));
+            // The Downed text stands for the down icon (16), so the card keeps one line (Conditions.word).
+            String word = Conditions.word(skin, art, now.hero(i, 1), conditions, false);
             TextView downed = card.findViewWithTag("status");
-            downed.setVisibility(down || poisonWord ? VISIBLE : GONE);
-            set(downed, down ? skin.downed : poisonWord ? skin.poisoned : "", false);
-            // The Downed text stands for the down icon (16), so the card keeps one line.
-            ((Conditions) card.findViewWithTag("conditions")).show(down ?
-                    Arrays.stream(conditions).filter(icon -> icon != 16).toArray() : conditions);
-            card.setContentDescription(describe(now.heroes[i], skin.hp + " " + now.hero(i, 1) + "/" + now.hero(i, 2) +
-                    ", " + skin.pp + " " + now.hero(i, 3) + "/" + now.hero(i, 4), down, conditions));
+            downed.setVisibility(word.isEmpty() ? GONE : VISIBLE);
+            set(downed, word, false);
+            ((Conditions) card.findViewWithTag("conditions")).show(Conditions.shown(art, now.hero(i, 1), conditions, false));
+            card.setContentDescription(describe(now.heroes[i], CompanionKit.meter(skin.hp, now.hero(i, 1), now.hero(i, 2)) +
+                    ", " + CompanionKit.meter(skin.pp, now.hero(i, 3), now.hero(i, 4)), down, conditions));
         }
     }
 
@@ -585,18 +584,9 @@ final class CompanionBattlePanel extends LinearLayout {
             row.setBackground(skin.new Cell(8 * scale, true));
             rowTexts[i] = reserve ? reserveCard(row, i) : listRow(row, i);
             int index = i;
-            scroll.onTap(row, () -> {
-                rowSeen = now.opening();
-                if (rowSeen != 0) CompanionView.requestBattle(rowSeen, CompanionView.BATTLE_AIM, index);
-            }, () -> rowSeen = 0, v -> {
-                // A screen reader's click has no finger down: it aims first.
-                boolean touched = rowSeen != 0;
-                int opening = touched ? rowSeen : now.opening();
-                rowSeen = 0;
-                if (opening == 0 || !v.isShown()) return;
-                if (!touched) CompanionView.requestBattle(opening, CompanionView.BATTLE_AIM, index);
-                CompanionView.requestBattle(opening, CompanionView.BATTLE_ACCEPT, index);
-            });
+            // A screen reader's click aims first too (tap's down).
+            scroll.tap(row, () -> now.opening(), opening -> CompanionView.requestBattle(opening, CompanionView.BATTLE_AIM, index),
+                    opening -> CompanionView.requestBattle(opening, CompanionView.BATTLE_ACCEPT, index), null);
             list.addView(row, -1, -2);
         }
         revealed = -1;
@@ -650,8 +640,8 @@ final class CompanionBattlePanel extends LinearLayout {
         TextView name = text(Gravity.START);
         name.setText(now.rowName(i));
         TextView values = text(Gravity.START);
-        values.setText(skin.hp + " " + now.rowExtra(i, 0) + "/" + now.rowExtra(i, 1) + "\n" +
-                skin.pp + " " + now.rowExtra(i, 2) + "/" + now.rowExtra(i, 3));
+        values.setText(CompanionKit.meter(skin.hp, now.rowExtra(i, 0), now.rowExtra(i, 1)) + "\n" +
+                CompanionKit.meter(skin.pp, now.rowExtra(i, 2), now.rowExtra(i, 3)));
         about.addView(name);
         about.addView(values);
         row.addView(about, new LayoutParams(0, -2, 1));
@@ -788,6 +778,24 @@ final class CompanionBattlePanel extends LinearLayout {
         Conditions(Context context, int scale, Art art) {
             this(context, scale, art, false);
         }
+
+        // The one rule for a hero's condition word and icons, from its HP and icon ids. Languages without the
+        // status icons keep the Poisoned word. `downIcon` (Party): the down icon (16) stands for Downed where the
+        // cartridge has it, the word where not, and only the icons the cartridge has are drawn. Else (battle) the
+        // Downed word always stands for icon 16, which is dropped; the other icons keep their places.
+        static String word(CompanionSkin skin, Art art, int hp, int[] icons, boolean downIcon) {
+            if (hp == 0) return downWord(art, hp, downIcon) ? skin.downed : "";
+            for (int icon : icons) if ((icon == 1 || icon == 2) && missing(art, icon)) return skin.poisoned;
+            return "";
+        }
+
+        static boolean downWord(Art art, int hp, boolean downIcon) { return hp == 0 && (!downIcon || missing(art, 16)); }
+
+        static int[] shown(Art art, int hp, int[] icons, boolean downIcon) {
+            return Arrays.stream(icons).filter(icon -> downIcon ? !missing(art, icon) : hp != 0 || icon != 16).toArray();
+        }
+
+        private static boolean missing(Art art, int icon) { return art == null || art.conditions.get(icon) == null; }
 
         Conditions(Context context, int scale, Art art, boolean oneRow) {
             super(context);

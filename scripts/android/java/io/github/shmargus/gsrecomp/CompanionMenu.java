@@ -31,17 +31,16 @@ final class CompanionMenu extends FrameLayout implements TextureView.SurfaceText
     private static volatile Target current;
     private static int sequence;
     private final View content;
-    private final float density, fontScale; // The attachment's (CompanionActivity).
+    private final CompanionActivity.Attachment size;
     private Target target;
     private Surface surface;
     private int pointer = -1;
 
     // A pane built while the menu is open shows it or nothing, never the content first.
-    CompanionMenu(View content, float density, float fontScale, boolean menuOpen) {
+    CompanionMenu(View content, CompanionActivity.Attachment size, boolean menuOpen) {
         super(content.getContext());
         this.content = content;
-        this.density = density;
-        this.fontScale = fontScale;
+        this.size = size;
         if (menuOpen) content.setVisibility(INVISIBLE);
         TextureView menu = new TextureView(getContext());
         menu.setSurfaceTextureListener(this);
@@ -52,6 +51,8 @@ final class CompanionMenu extends FrameLayout implements TextureView.SurfaceText
     }
 
     static Target target() { return current; }
+
+    View content() { return content; }
 
     // Any id but 0 means the menu is open (-1: no frame here yet, android_menu::show),
     // including a late one meant for the pane this one replaced.
@@ -64,7 +65,7 @@ final class CompanionMenu extends FrameLayout implements TextureView.SurfaceText
 
     private void publish(int width, int height) {
         pointer = -1;
-        target = new Target(surface, ++sequence, width, height, density, fontScale);
+        target = new Target(surface, ++sequence, width, height, size.density, size.fontScale);
         current = target;
         notifyMenuEvent(-1, target.generation, 0, 0);
     }

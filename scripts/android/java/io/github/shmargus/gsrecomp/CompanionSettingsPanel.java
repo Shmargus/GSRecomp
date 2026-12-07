@@ -16,7 +16,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 
@@ -26,7 +25,7 @@ import java.util.function.IntSupplier;
 // lift on the same control acts, and a scroll never does. The volume bar previews while dragged and asks on lift.
 final class CompanionSettingsPanel extends LinearLayout {
     // The request's action, CompanionSetting in android_display.h.
-    private static final int VOLUME = 1, MUTE = 2, FPS = 3, SHARP = 4, VSYNC = 5, MODE = 6, ASPECT = 7,
+    static final int VOLUME = 1, MUTE = 2, FPS = 3, SHARP = 4, VSYNC = 5, MODE = 6, ASPECT = 7,
             PUZZLE_HINTS = 8, MENU = 9;
 
     enum Page {
@@ -58,13 +57,10 @@ final class CompanionSettingsPanel extends LinearLayout {
     }
 
     private static final String TAG = "GSRSettings";
-    // The smallest pane the panel is drawn for, in the game's pixels, as in the battle, Party, Town and Journal panels.
-    private static final int GRID_WIDTH = 248, GRID_HEIGHT = 200;
     private final CompanionSkin skin;
-    private final Consumer<CompanionView.Tab> selectTab;
-    private final Consumer<Page> navigate;
+    private final CompanionKit.Tabs tabs;
+    private final CompanionView.Selection selection; // the page shown (GameActivity keeps it)
     private final IntConsumer chooseScreen; // CompanionActivity.chooseCompanionScreen
-    private Page page = Page.Root;
     private DisplayState state;
     private CompanionActivity.Screens screens;
     private int volume = -1, maxVolume = 100;
@@ -72,43 +68,33 @@ final class CompanionSettingsPanel extends LinearLayout {
     private int scale, small, touch, paneWidth, paneHeight;
     // The body's text and row scale: the panel's, less one per step while the page would scroll (not below 3).
     private int step, ladderRoom, captionFit = -1;
-    private boolean townOpen, inBattle; // as Journal's caption: Town while a visit is open, Monsters in battle
     private LinearLayout caption, list;
-    private TextView title, back, townButton, mapButton, level;
+    private TextView title, back, level;
     private final List<TextView> tabButtons = new ArrayList<>(); // inert while the Screen page's rows are open
     private VolumeBar bar;
     private CompanionScrollView scroll;
     // Each body control's look from the values shown: run after every new value, never rebuilding a row.
     private final List<Runnable> marks = new ArrayList<>();
 
-    CompanionSettingsPanel(Context context, CompanionSkin skin, Consumer<CompanionView.Tab> selectTab,
-                           Consumer<Page> navigate, IntConsumer chooseScreen) {
+    CompanionSettingsPanel(Context context, CompanionSkin skin, CompanionKit.Tabs tabs,
+                           CompanionView.Selection selection, IntConsumer chooseScreen) {
         super(context);
         this.skin = skin;
-        this.selectTab = selectTab;
-        this.navigate = navigate;
+        this.tabs = tabs;
+        this.selection = selection;
         this.chooseScreen = chooseScreen;
         setOrientation(VERTICAL);
         setMotionEventSplittingEnabled(false);
         setBackgroundColor(skin.palette[7]);
     }
 
-    void town(boolean open) {
-        townOpen = open;
-        if (townButton != null) townButton.setVisibility(open ? VISIBLE : GONE);
-    }
-
-    void battle(boolean active) {
-        inBattle = active;
-        if (mapButton != null) say(mapButton, active ? skin.monsters : skin.map, false);
-    }
-
-    void page(Page next) {
-        if (next == null) return;
-        page = next;
+    // The Selection's page changed.
+    void pageChanged() {
         step = 0;
         if (scale != 0) render();
     }
+
+    private Page page() { return selection.settings(); }
 
     // New sizes or aspects rebuild the page's rows; any other value only moves the marks.
     void showDisplay(DisplayState value) {
@@ -123,7 +109,7 @@ final class CompanionSettingsPanel extends LinearLayout {
     // The screen chooser's rows (CompanionActivity owns them): the Companion screen row shows while offered.
     void screens(CompanionActivity.Screens rows) {
         screens = rows;
-        if (scale != 0 && page != Page.Root && page != Page.AspectRatio) renderBody();
+        if (scale != 0 && page() != Page.Root && page() != Page.AspectRatio) renderBody();
     }
 
     void show(int level, boolean mute, int maximum) {
@@ -143,7 +129,7 @@ final class CompanionSettingsPanel extends LinearLayout {
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         int width = MeasureSpec.getSize(widthSpec), height = MeasureSpec.getSize(heightSpec);
-        int fit = Math.max(1, Math.min(width / GRID_WIDTH, height / GRID_HEIGHT));
+        int fit = CompanionKit.fit(width, height);
         if (fit != scale || width != paneWidth || height != paneHeight) {
             scale = fit;
             paneWidth = width;
@@ -160,8 +146,8 @@ final class CompanionSettingsPanel extends LinearLayout {
             renderBody();
             super.onMeasure(widthSpec, heightSpec);
         }
-        while (list.getMeasuredHeight() > scroll.getMeasuredHeight() && body() > Math.min(scale, 3)) {
-            Log.d(TAG, "fit " + page + " step " + step + ": body " + list.getMeasuredHeight() + " > room " +
+        while (list.getMeasuredHeight() > scroll.getMeasuredHeight() && body() > CompanionKit.floor(scale)) {
+            Log.d(TAG, "fit " + page() + " step " + step + ": body " + list.getMeasuredHeight() + " > room " +
                     scroll.getMeasuredHeight() + " at scale " + body());
             ladderRoom = scroll.getMeasuredHeight();
             step++;
@@ -173,28 +159,27 @@ final class CompanionSettingsPanel extends LinearLayout {
     // Journal's fit: the caption buttons' side padding steps down (6, 4, 3, 1 per text pixel) until the row fits.
     // The text and the touch height stay.
     private void fitCaption(int width) {
-        int[] sides = {6 * small, 4 * small, 3 * small, small};
+        int[] sides = CompanionKit.sides(small);
         for (int i = 0; i < sides.length; i++) {
             for (int k = 0; k < caption.getChildCount(); k++) {
                 View child = caption.getChildAt(k);
-                if (child instanceof TextView && child != title && child.getPaddingLeft() != sides[i])
-                    child.setPadding(sides[i], child.getPaddingTop(), sides[i], child.getPaddingBottom());
+                if (child instanceof TextView && child != title) CompanionKit.pad(child, sides[i]);
             }
             int need = caption.getPaddingLeft() + caption.getPaddingRight();
             for (int k = 0; k < caption.getChildCount(); k++)
                 if (caption.getChildAt(k).getVisibility() != GONE) need += natural(caption.getChildAt(k));
             if (need > width && i < sides.length - 1) continue;
-            int at = (townOpen ? 100 : 0) + page.ordinal() * 10 + i;
+            int at = (tabs.townOpen() ? 100 : 0) + page().ordinal() * 10 + i;
             if (at != captionFit) {
                 captionFit = at;
-                Log.d(TAG, "caption " + page + (townOpen ? " with Town" : "") + ": side " + sides[i] / small +
+                Log.d(TAG, "caption " + page() + (tabs.townOpen() ? " with Town" : "") + ": side " + sides[i] / small +
                         ", width " + need + " of " + width);
             }
             return;
         }
     }
 
-    private int body() { return Math.max(Math.min(scale, 3), scale - step); }
+    private int body() { return CompanionKit.stepped(scale, step); }
 
     // A body label's side inset from the list's edge: past the cells' margin and clear of their frames.
     private int inset() { return scale + 4 * body(); }
@@ -205,8 +190,8 @@ final class CompanionSettingsPanel extends LinearLayout {
     private void build() {
         removeAllViews();
         Context c = getContext();
-        small = Math.max(Math.min(scale, 3), scale - 1);
-        touch = Math.max(CompanionSkin.dp(c, 48), 12 * scale);
+        small = CompanionKit.small(scale); // was max(min(scale, 3), scale - 1): one size larger at scale <= 3
+        touch = CompanionKit.touch(c, scale);
         // The caption row, as Journal's: Back off the first page, the page's name, then the other tabs.
         caption = line();
         caption.setGravity(Gravity.CENTER_VERTICAL);
@@ -214,7 +199,7 @@ final class CompanionSettingsPanel extends LinearLayout {
         addView(caption, -1, -2);
         back = text(true, small);
         say(back, skin.back, false);
-        CompanionTouch.hostPress(back, this::free, null, seen -> navigate.accept(page.parent()), null);
+        CompanionTouch.hostPress(back, this::free, null, seen -> selection.select(page().parent()), null);
         caption.addView(back, new LayoutParams(-2, touch));
         title = text(false, small);
         title.setAccessibilityHeading(true);
@@ -222,23 +207,7 @@ final class CompanionSettingsPanel extends LinearLayout {
         title.setSingleLine(true);
         caption.addView(title, new LayoutParams(0, -2, 1));
         tabButtons.clear();
-        townButton = text(true, small);
-        say(townButton, skin.town, false);
-        CompanionTouch.hostPress(townButton, this::tabFree, null, seen -> selectTab.accept(CompanionView.Tab.Town), null);
-        tabButtons.add(townButton);
-        townButton.setVisibility(townOpen ? VISIBLE : GONE);
-        caption.addView(townButton, new LayoutParams(-2, touch));
-        CompanionView.Tab[] tabs = {CompanionView.Tab.Map, CompanionView.Tab.Party, CompanionView.Tab.Journal};
-        String[] labels = {inBattle ? skin.monsters : skin.map, skin.party, skin.journal};
-        for (int i = 0; i < tabs.length; i++) {
-            CompanionView.Tab tab = tabs[i];
-            TextView button = text(true, small);
-            say(button, labels[i], false);
-            CompanionTouch.hostPress(button, this::tabFree, null, seen -> selectTab.accept(tab), null);
-            caption.addView(button, new LayoutParams(-2, touch));
-            tabButtons.add(button);
-            if (i == 0) mapButton = button;
-        }
+        tabButtons.addAll(tabs.add(caption, CompanionView.Tab.Settings, skin, () -> text(true, small), touch, this::tabFree));
         scroll = new CompanionScrollView(c);
         scroll.setFocusable(false);
         addView(scroll, new LayoutParams(-1, 0, 1));
@@ -249,11 +218,10 @@ final class CompanionSettingsPanel extends LinearLayout {
         render();
     }
 
-    // Nonzero while a press may begin: nothing marks or acts while the quit prompt or Settings menu has input.
-    private int free() { return CompanionTouch.hostOwnsInput() ? 0 : 1; }
+    private int free() { return CompanionKit.free(); }
 
     // The Screen page's rows are a choice to make or leave by Back: the other tabs wait.
-    private int tabFree() { return page == Page.Screen ? 0 : free(); }
+    private int tabFree() { return page() == Page.Screen ? 0 : free(); }
 
     private static void request(int control, int value) {
         CompanionView.request(CompanionView.SURFACE_SETTINGS, 1, control, value);
@@ -261,10 +229,10 @@ final class CompanionSettingsPanel extends LinearLayout {
 
     // The caption and body of the page shown.
     private void render() {
-        back.setVisibility(page == Page.Root ? GONE : VISIBLE);
-        say(title, page == Page.Root ? skin.settings : page == Page.Display ? skin.display
-                : page == Page.Screen ? skin.companionScreen : skin.aspectRatio, true);
-        for (TextView tab : tabButtons) enabled(tab, page != Page.Screen);
+        back.setVisibility(page() == Page.Root ? GONE : VISIBLE);
+        say(title, page() == Page.Root ? skin.settings : page() == Page.Display ? skin.display
+                : page() == Page.Screen ? skin.companionScreen : skin.aspectRatio, true);
+        for (TextView tab : tabButtons) enabled(tab, page() != Page.Screen);
         captionFit = -1;
         renderBody();
         scroll.scrollTo(0, 0);
@@ -276,9 +244,9 @@ final class CompanionSettingsPanel extends LinearLayout {
         marks.clear();
         list.removeAllViews();
         level = null;
-        if (page == Page.Root) rootBody();
-        else if (page == Page.Display) displayBody();
-        else if (page == Page.Screen) screenBody();
+        if (page() == Page.Root) rootBody();
+        else if (page() == Page.Display) displayBody();
+        else if (page() == Page.Screen) screenBody();
         else aspectBody();
         refresh();
     }
@@ -301,21 +269,21 @@ final class CompanionSettingsPanel extends LinearLayout {
         list.addView(bar, slider);
         bar.setBackground(skin.new Cell(8 * body(), true));
         grid(new View[] {toggle(skin.fieldPuzzleHints, PUZZLE_HINTS, () -> state.puzzleHints, () -> state != null)}, 1);
-        grid(new View[] {row(skin.display, () -> 1, seen -> navigate.accept(Page.Display)),
+        grid(new View[] {row(skin.display, () -> 1, seen -> selection.select(Page.Display)),
                 row(skin.settingsMenu, () -> 1, seen -> request(MENU, 1))}, 2);
         sizes();
     }
 
     private void displayBody() {
         TextView aspect = row(skin.aspectRatio, () -> state != null && state.aspectEnabled ? 1 : 0,
-                seen -> navigate.accept(Page.AspectRatio));
+                seen -> selection.select(Page.AspectRatio));
         marks.add(() -> {
             set(aspect, state == null ? skin.aspectRatio : skin.aspectRatio + "  " + state.aspects[state.aspect], false);
             enabled(aspect, state != null && state.aspectEnabled);
         });
         grid(new View[] {aspect}, 1);
         if (screens != null && screens.offered)
-            grid(new View[] {row(skin.companionScreen, () -> 1, seen -> navigate.accept(Page.Screen))}, 1);
+            grid(new View[] {row(skin.companionScreen, () -> 1, seen -> selection.select(Page.Screen))}, 1);
         grid(new View[] {toggle(skin.showFps, FPS, () -> state.fps, () -> state != null),
                 toggle(skin.sharpPixels, SHARP, () -> state.sharp, () -> state != null && !state.sharpLocked),
                 toggle(skin.vsync, VSYNC, () -> state.vsync, () -> state != null)}, 3);
@@ -330,7 +298,7 @@ final class CompanionSettingsPanel extends LinearLayout {
             int index = i;
             TextView choice = row(state.aspects[i], () -> state != null && state.aspectEnabled ? 1 : 0, seen -> {
                 request(ASPECT, index);
-                navigate.accept(Page.Display);
+                selection.select(Page.Display);
             });
             marks.add(() -> chosen(choice, state.aspects[index], index == state.aspect, state.aspectEnabled));
             rows[i] = choice;
@@ -351,7 +319,7 @@ final class CompanionSettingsPanel extends LinearLayout {
             if (rows.away[i]) label += " (" + skin.notAvailable + ")";
             String shown = label;
             TextView choice = row(label, () -> 1, seen -> {
-                navigate.accept(Page.Display); // first: a choice can detach this panel
+                selection.select(Page.Display); // first: a choice can detach this panel
                 chooseScreen.accept(rows.code(index));
             });
             marks.add(() -> chosen(choice, shown, index == rows.checked, true));
@@ -434,18 +402,7 @@ final class CompanionSettingsPanel extends LinearLayout {
     // turn; a lift on it, with no scroll and no host turn since, acts on that. A screen reader's click acts on
     // what is shown now.
     private void tap(View view, IntSupplier shown, IntConsumer act) {
-        int[] seen = {0}, turn = {0};
-        boolean[] down = {false};
-        scroll.onTap(view, () -> {
-            down[0] = true;
-            seen[0] = CompanionTouch.hostOwnsInput() ? 0 : shown.getAsInt();
-            turn[0] = CompanionTouch.hostTurn();
-        }, () -> down[0] = false, v -> {
-            boolean pressed = down[0];
-            down[0] = false;
-            int value = pressed ? seen[0] : CompanionTouch.hostOwnsInput() ? 0 : shown.getAsInt();
-            if (value != 0 && v.isShown() && (!pressed || CompanionTouch.sameHostTurn(turn[0]))) act.accept(value);
-        });
+        scroll.hostTap(view, shown, null, act, null);
     }
 
     private void refresh() {
@@ -465,11 +422,7 @@ final class CompanionSettingsPanel extends LinearLayout {
         view.setSelected(chosen);
     }
 
-    private static int natural(View view) {
-        int any = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
-        view.measure(any, any);
-        return view.getMeasuredWidth();
-    }
+    private static int natural(View view) { return CompanionKit.natural(view); }
 
     private LinearLayout line() { return CompanionKit.line(getContext()); }
 

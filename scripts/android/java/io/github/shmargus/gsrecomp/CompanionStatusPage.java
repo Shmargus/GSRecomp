@@ -43,7 +43,7 @@ final class CompanionStatusPage {
         if (d.length < WORDS || names.length < 12) return;
         // names after the class: Attack, Defense, Agility, Luck, Lv, Power, Resist, Djinn, Exp, Normal, Unable to fight.
         pair(names[5] + " " + d[1], names[9] + " " + d[2]);
-        pair(skin.hp + " " + hp + "/" + maxHp, skin.pp + " " + pp + "/" + maxPp);
+        pair(CompanionKit.meter(skin.hp, hp, maxHp), CompanionKit.meter(skin.pp, pp, maxPp));
         pair(names[1] + " " + d[3], names[2] + " " + d[4]);
         pair(names[3] + " " + d[5], names[4] + " " + d[6]);
         // A column per element under its orb; Lv and Djinn rows only when known and drawn.
@@ -83,7 +83,7 @@ final class CompanionStatusPage {
         }
         // The conditions' icons, as the stock page; Normal without any. Unable to fight stands for
         // the down icon (16) where the cartridge's icons are not read.
-        boolean down = hp == 0 && (art == null || art.conditions.get(16) == null);
+        boolean down = CompanionBattlePanel.Conditions.downWord(art, hp, true);
         LinearLayout state = line();
         state.setGravity(Gravity.CENTER_VERTICAL);
         state.setPadding(0, 4 * scale, 0, 0);

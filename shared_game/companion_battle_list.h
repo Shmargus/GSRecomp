@@ -3,6 +3,7 @@
 
 #include "android_display.h"
 #include "companion_battle_opening.h"
+#include "gba_ram.h"
 #include "radial_psynergy.h"
 #include "random_weapons.h"
 #include "runtime_arm.h"
@@ -44,11 +45,10 @@ inline Picker current;
 
 // The game's frame routine reads the open menus again after an attachment.
 // A view's first snapshot waits for that, or briefly if the game is not running it.
-inline unsigned read_view = 0;
-inline unsigned long long read_epoch = 0; // the loaded state `current` was read in
+inline CompanionStamp read; // the attachment and loaded state `current` was read in
 inline bool status_labels = false; // the companion can label this revision's Status page
 inline bool menus_read(unsigned view) {
-    if (read_view == view) return true;
+    if (read.view == view) return true;
     using Clock = std::chrono::steady_clock;
     static unsigned waiting = 0;
     static Clock::time_point since{};
@@ -223,19 +223,13 @@ inline void find_scripted_slot(std::uint32_t target_return) {
 }
 inline bool scripted() {
     const auto block = scripted_slot ? bus_read_u32(scripted_slot) : 0;
-    const bool ram = (block >= 0x02000000u && block < 0x02040000u - 0xdc) ||
-                     (block >= 0x03000000u && block < 0x03008000u - 0xdc);
-    return !ram || (block & 3u) || bus_read_u32(block + 0xd8);
+    return !ram_block(block, 0xe0, 4, true) || bus_read_u32(block + 0xd8);
 }
 // A picker left to the stock game, in the attachment and loaded state it was seen in.
-struct Stock {
-    unsigned view = 0;
-    unsigned long long epoch = 0;
-};
-inline Stock stock;
+inline CompanionStamp stock;
 // A picker the companion does not serve keeps the stock top screen and Back
 // until a recognised one opens.
-inline void leave_to_stock() { stock = {android_companion_view(), g_runtime_state_epoch}; }
+inline void leave_to_stock() { stock = CompanionStamp::now(); }
 inline bool refuse_scripted() {
     if (!scripted()) return false;
     leave_to_stock();
@@ -244,7 +238,7 @@ inline bool refuse_scripted() {
 
 inline void command_frame(Layout layout, std::uint32_t sp, std::uint32_t lr) {
     const auto menu = g_cpu.R[9];
-    if (menu < 0x02000000u || menu > 0x02040000u - 0x1e0 || (menu & 3u) ||
+    if (!ram_block(menu, 0x1e0, 4) ||
         bus_read_u32(sp + 0x10) != menu + 0x1b0 || bus_read_u32(sp + 0x18) != menu + 0x1c0) {
         current = {};
         return;
@@ -291,7 +285,7 @@ inline void djinn_frame(Layout layout, std::uint32_t sp) {
     auto& row = g_cpu.R[10];
     auto& page = g_cpu.R[11];
     if (refuse_scripted() || actor >= radial::kCasters || count > kDjinnSlots || (count && !valid_cursor(count, page, row)) ||
-        entries < 0x02000000u || entries > 0x02040000u - 4 * count || (entries & 3u)) {
+        !ram_block(entries, 4 * count, 4)) {
         current = {};
         return;
     }
@@ -400,10 +394,7 @@ inline void status_frame(Layout layout, std::uint32_t sp) {
     const auto count = bus_read_u32(unit_slot + 4);
     const auto entries = bus_read_u32(unit_slot + 8);
     // The temporary roster allocator uses IWRAM first and falls back to EWRAM.
-    const auto bytes = 2 * (count + 1);
-    const bool in_iwram = entries >= 0x03000000u && entries <= 0x03008000u - bytes;
-    const bool in_ewram = entries >= 0x02000000u && entries <= 0x02040000u - bytes;
-    if (count > radial::kCasters || cursor >= count || (entries & 1u) || (!in_iwram && !in_ewram) ||
+    if (count > radial::kCasters || cursor >= count || !ram_block(entries, 2 * (count + 1), 2, true) ||
         bus_read_u16(entries + 2 * count) != 0xff) {
         current = {};
         return;
@@ -436,8 +427,7 @@ inline void serve(Layout layout, Kind kind, std::uint32_t sp, std::uint32_t lr);
 inline unsigned served = 0; // counts the hooks a picker's own wait was served at, with its stack in sp
 inline void frame(Layout layout, std::uint32_t spell_draw, std::uint32_t command_check) {
     const unsigned view = android_companion_view();
-    read_epoch = g_runtime_state_epoch;
-    read_view = view; // the shop and town menus are read just before this
+    read = CompanionStamp::now(view); // the shop and town menus are read just before this
     const auto sp = g_cpu.R[13];
     const auto lr = g_cpu.R[14] & ~1u;
     const auto kind = open_list(layout, lr, sp, spell_draw, command_check);
@@ -488,7 +478,7 @@ inline void serve(Layout layout, Kind kind, std::uint32_t sp, std::uint32_t lr) 
     auto& page_register = g_cpu.R[items ? 9 : 11];
     const auto page = page_in_register ? page_register : bus_read_u32(sp + 0x3c);
     if (count > (items ? random_weapons::kItemSlots : radial::kAbilitySlots) ||
-        ids < 0x02000000u || ids > 0x02040000u - 2 * count || (ids & 1u) ||
+        !ram_block(ids, 2 * count, 2) ||
         record_offset >= radial::kCasters * radial::kRecordSize || record_offset % radial::kRecordSize ||
         (count && !valid_cursor(count, page, row))) {
         current = {};

@@ -162,9 +162,12 @@ bool android_set_battle_art(const CompanionBattleArt& portraits, const Companion
     });
 }
 
-bool android_set_town_panel(const CompanionTownPanel& panel) {
+// Queued like the attachment, so a detach clears it before the next view's first tab; read at capture.
+static std::atomic<int> showing{0}; // Town too as its turn goes out, before Java's echo
+int android_companion_showing() { return showing.load(std::memory_order_relaxed); }
+bool android_set_town_panel(const CompanionTownPanel& panel, bool open_town) {
     return companion_call("setTownPanel",
-        "(IIILjava/lang/String;Ljava/lang/String;[I[I[I[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;)V",
+        "(IIILjava/lang/String;Ljava/lang/String;[I[I[I[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;Z)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto title = env->NewStringUTF(panel.title.c_str());
             auto item = title ? env->NewStringUTF(panel.item.c_str()) : nullptr;
@@ -176,7 +179,8 @@ bool android_set_town_panel(const CompanionTownPanel& panel) {
             auto names = labels ? strings(env, type, panel.names) : nullptr;
             auto descriptions = names ? strings(env, type, panel.descriptions) : nullptr;
             if (descriptions) env->CallVoidMethod(activity, method, panel.snapshot, panel.page, panel.cursor, title, item,
-                                                  header, rows, cards, labels, names, descriptions);
+                                                  header, rows, cards, labels, names, descriptions, jboolean(open_town));
+            if (descriptions && open_town) showing.store(kCompanionShowsTown, std::memory_order_relaxed);
         });
 }
 
@@ -263,16 +267,33 @@ bool android_set_map_panel(const CompanionMapSnapshot& map, const std::uint16_t*
         });
 }
 
+namespace {
+// The skin's translation, set by the engine's copy of this file, which registers GameActivity.translate (Java
+// would otherwise enter libmain's copy, which has no menu tables).
+std::atomic<const char* (*)(const char*)> skin_text{nullptr};
+jstring translate_label(JNIEnv* env, jclass, jstring english) {
+    const char* key = english ? env->GetStringUTFChars(english, nullptr) : nullptr;
+    if (!key) return english;
+    const auto text = skin_text.load();
+    const char* found = text ? text(key) : key;
+    jstring out = found != key ? env->NewStringUTF(found) : english;
+    env->ReleaseStringUTFChars(english, key);
+    return out;
+}
+}
+
 bool android_set_companion_skin(const std::uint8_t* tiles, const std::uint8_t* widths,
-                                const std::uint16_t* palette, const std::vector<std::string>& labels) {
-    return companion_call("setCompanionSkin", "([B[B[S[Ljava/lang/String;)V",
+                                const std::uint16_t* palette, const char* (*translate)(const char*)) {
+    skin_text.store(translate);
+    return companion_call("setCompanionSkin", "([B[B[S)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
+            static const JNINativeMethod native{"translate", "(Ljava/lang/String;)Ljava/lang/String;",
+                                                reinterpret_cast<void*>(translate_label)};
+            if (env->RegisterNatives(env->GetObjectClass(activity), &native, 1) != 0) return;
             auto art = bytes(env, tiles, 256 * 32);
             auto advance = art ? bytes(env, widths, 224) : nullptr;
             auto pal = advance ? colors(env, palette, 16) : nullptr;
-            auto string_type = pal ? env->FindClass("java/lang/String") : nullptr;
-            auto text = string_type ? strings(env, string_type, labels) : nullptr;
-            if (text) env->CallVoidMethod(activity, method, art, advance, pal, text);
+            if (pal) env->CallVoidMethod(activity, method, art, advance, pal);
         });
 }
 
@@ -280,10 +301,8 @@ namespace {
 // The launcher loads the game engine in the same process. Both use the
 // same SDL queue, even though Java calls into libmain and the game pumps
 // events in its own library. Other SDL_USEREVENT producers use code zero.
-// The codes are positions: PartyAction and TownChoice are no longer sent (the Town panel has its Town requests),
-// nor SetDjinnShowAll (the Journal panel has its Journal requests). The Settings panel's controls share
-// SettingsRequest.
-enum CompanionCommand { PartyAction = 1, BattleRequest, MapRequest, SetDjinnShowAll, BrowseTreasure, TownChoice, ViewChanged, PartyRequest, TownRequest, ShowTown, JournalRequest, SettingsRequest, ScreensChanged };
+// The Settings panel's controls share SettingsRequest.
+enum CompanionCommand { BattleRequest = 1, MapRequest, ViewChanged, PartyRequest, TownRequest, Showing, JournalRequest, SettingsRequest, ScreensChanged };
 
 void push_command(int command, jint value = 0) {
     SDL_Event event{};
@@ -295,36 +314,42 @@ void push_command(int command, jint value = 0) {
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionJournalPanel_browseTreasure(JNIEnv*, jclass, jboolean visible) {
-    push_command(BrowseTreasure, visible ? 1 : 0);
+Java_io_github_shmargus_gsrecomp_GameActivity_companionShowing(JNIEnv*, jclass, jint word) {
+    push_command(Showing, word);
 }
-
-// Queued like the attachment, so a detach clears it before the next view's first tab; read at capture.
-static std::atomic<bool> town_shown{false};
-bool android_companion_town_shown() { return town_shown.load(std::memory_order_relaxed); }
-void android_show_town() { town_shown.store(true, std::memory_order_relaxed); }
-
-extern "C" JNIEXPORT void JNICALL
-Java_io_github_shmargus_gsrecomp_CompanionView_showTown(JNIEnv*, jclass, jboolean shown) {
-    push_command(ShowTown, shown ? 1 : 0);
-}
-
-static bool browsing_treasure = false;
-bool android_browsing_treasure() { return browsing_treasure; }
 
 bool android_read_map_event(const SDL_Event& event) {
-    if (event.type == SDL_USEREVENT && event.user.code == ShowTown) {
-        town_shown.store(event.user.data1 != nullptr, std::memory_order_relaxed);
-        return true;
-    }
-    if (event.type != SDL_USEREVENT || event.user.code != BrowseTreasure) return false;
-    browsing_treasure = event.user.data1 != nullptr;
+    if (event.type != SDL_USEREVENT || event.user.code != Showing) return false;
+    showing.store(int(reinterpret_cast<std::intptr_t>(event.user.data1)), std::memory_order_relaxed);
     return true;
 }
 
-// Each surface keeps the code it had before the requests shared one record.
+// Each surface's code on the SDL queue.
 constexpr int request_codes[CompanionRequest::Surfaces] = {BattleRequest, MapRequest, PartyRequest, TownRequest,
                                                           JournalRequest, SettingsRequest};
+
+// The values Java mirrors from android_display.h, in CompanionContract.NAMES order.
+extern "C" JNIEXPORT jintArray JNICALL
+Java_io_github_shmargus_gsrecomp_CompanionContract_values(JNIEnv* env, jclass) {
+    using R = CompanionRequest;
+    using S = CompanionSetting;
+    using B = CompanionBattleState;
+    using P = CompanionPartyPanel;
+    const std::vector<int> values = {
+        R::Battle, R::Map, R::Party, R::Town, R::Journal, R::Settings,
+        R::Aim, R::Accept, R::Tap, R::Back, R::Continue,
+        int(S::Volume), int(S::Mute), int(S::Fps), int(S::Sharp), int(S::Vsync), int(S::Mode), int(S::Aspect),
+        int(S::PuzzleHints), int(S::Menu),
+        kTownHeader, kTownRow, kTownCard,
+        kCompanionJournalShowAll, kCompanionJournalChestsOnly, kCompanionJournalWanted,
+        P::HeroWords, P::RowWords, P::WholeParty, P::Field, P::ShortcutL, P::ShortcutR,
+        P::ChoiceAim, P::TokenShift, P::Tokens, R::Accept, R::Tap,
+        B::Layout, B::Opening, B::Message, B::Back, B::Actor, B::Cursor, B::Aimed, B::ListKind, B::Words,
+        B::EnemyWords, B::HeroWords, B::RowWords,
+        kChooseCompanionScreen, kCompanionMenuShowing, kRequestCompanion,
+    };
+    return integers(env, values);
+}
 
 extern "C" JNIEXPORT void JNICALL
 Java_io_github_shmargus_gsrecomp_CompanionView_request(JNIEnv*, jclass, jint surface, jint opening, jint action, jint value) {
@@ -491,8 +516,7 @@ std::string CompanionScreens::label(int row, const char* (*text)(const char*)) c
 }
 
 void android_choose_companion_screen(int row) {
-    constexpr Uint32 kChooseCompanion = 0x8000; // CompanionActivity: SDLActivity.COMMAND_USER
-    SDL_AndroidSendMessage(kChooseCompanion, screens.generation << 8 | row);
+    SDL_AndroidSendMessage(kChooseCompanionScreen, screens.generation << 8 | row);
 }
 
 bool android_read_view_event(const SDL_Event& event) {
@@ -503,8 +527,7 @@ bool android_read_view_event(const SDL_Event& event) {
     if (attached && ++last == 0) last = 2;
     view.store(attached ? last : 0, std::memory_order_relaxed);
     if (!attached) {
-        town_shown.store(false, std::memory_order_relaxed);
-        browsing_treasure = false;
+        showing.store(0, std::memory_order_relaxed);
         // A tap must not outlive the controls it was made on.
         android_drop_companion_input();
         battle_back = 0;

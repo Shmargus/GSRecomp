@@ -10,11 +10,135 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.Space;
 import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 
 // The drawing helpers the battle, Party and Town panels share: lines, text in the game font at the
-// panel's integer scale, pictures drawn without filtering, and rows of equal cells.
+// panel's integer scale, pictures drawn without filtering, and rows of equal cells. Also every panel's
+// shell: its scale on the grid, caption sizes and tab buttons, and the text measures rows pair by.
 final class CompanionKit {
     private CompanionKit() {}
+
+    // A panel State's text at i, "" outside its list: the States' one bounded row lookup.
+    static String entry(String[] list, int i) { return i >= 0 && i < list.length ? list[i] : ""; }
+
+    // The smallest pane a panel is drawn for, in the game's pixels.
+    static final int GRID_WIDTH = 248, GRID_HEIGHT = 200;
+
+    // A panel's integer scale: as many grids as fit the pane, at least one.
+    static int fit(int width, int height) { return Math.max(1, Math.min(width / GRID_WIDTH, height / GRID_HEIGHT)); }
+
+    // Caption buttons and hints: a step below the panel's scale.
+    static int small(int scale) { return Math.max(1, scale - 1); }
+
+    // A control's touch height: a finger's, or the panel's 12 game pixels.
+    static int touch(Context c, int scale) { return Math.max(CompanionSkin.dp(c, 48), 12 * scale); }
+
+    // The ladder a page that would scroll steps down: one scale per step, never below 3 (or the panel's own).
+    static int floor(int scale) { return Math.min(scale, 3); }
+
+    static int stepped(int scale, int steps) { return Math.max(floor(scale), scale - steps); }
+
+    // Nonzero while a press may begin: nothing marks or acts while the quit prompt or Settings menu has input.
+    static int free() { return CompanionTouch.hostOwnsInput() ? 0 : 1; }
+
+    // A caption fit's side paddings per text pixel, widest first (less than 3 lets text touch the frame).
+    static int[] sides(int small) { return new int[] {6 * small, 4 * small, 3 * small, small}; }
+
+    static void pad(View view, int side) {
+        if (view.getPaddingLeft() != side) view.setPadding(side, view.getPaddingTop(), side, view.getPaddingBottom());
+    }
+
+    static int natural(View view) {
+        int any = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+        view.measure(any, any);
+        return view.getMeasuredWidth();
+    }
+
+    // A line's width in game pixels: its words and a space after each.
+    static int width(CompanionSkin skin, String line) {
+        int total = 0;
+        for (String word : line.split(" ")) total += skin.wordWidth(word) + 4;
+        return total;
+    }
+
+    // Whether an item row fits half the panel (game pixels): padding, icon, the name's longest word and the
+    // value at its right as drawn (width() counts a gap after its last word).
+    static boolean halfWidth(CompanionSkin skin, String label, String end) {
+        int word = 0;
+        for (String w : label.split(" ")) word = Math.max(word, skin.wordWidth(w));
+        return 12 + CompanionBattlePanel.Art.SMALL_ICON + 8 + word + (end.isEmpty() ? 0 : width(skin, end) - 4) <= GRID_WIDTH / 2 - 4;
+    }
+
+    // "HP 16/41": a meter's word, then its value over its most.
+    static String meter(String word, int value, int most) { return meter(word, " ", value, most); }
+
+    static String meter(String word, String gap, int value, int most) { return word + gap + value + "/" + most; }
+
+    // The panels' way to each other: Town while a shop visit is open, then Map (Monsters in battle), Party,
+    // Journal and Settings, each panel's caption less its own. CompanionView keeps the visit and battle here
+    // and tells it once; a tab press is refused at finger-down while the host owns input.
+    static final class Tabs {
+        private static final CompanionView.Tab[] ORDER = {CompanionView.Tab.Town, CompanionView.Tab.Map,
+                CompanionView.Tab.Party, CompanionView.Tab.Journal, CompanionView.Tab.Settings};
+        private final Consumer<CompanionView.Tab> select;
+        private CompanionSkin skin;
+        private boolean townOpen, inBattle;
+        // Each panel's caption buttons now, by its own tab: its Town and Map buttons (null where it has none).
+        private final EnumMap<CompanionView.Tab, TextView[]> shown = new EnumMap<>(CompanionView.Tab.class);
+
+        Tabs(Consumer<CompanionView.Tab> select) { this.select = select; }
+
+        boolean townOpen() { return townOpen; }
+
+        void town(boolean open) {
+            townOpen = open;
+            for (TextView[] buttons : shown.values()) if (buttons[0] != null) buttons[0].setVisibility(open ? View.VISIBLE : View.GONE);
+        }
+
+        void battle(boolean active) {
+            if (inBattle == active) return;
+            inBattle = active;
+            for (TextView[] buttons : shown.values()) if (buttons[1] != null) say(skin, buttons[1], label(CompanionView.Tab.Map), false);
+        }
+
+        // The other tabs' buttons at the end of `caption`, each `button` made as the panel draws its controls,
+        // `touch` high. `free` (nonzero: may press) adds a panel's own wait. Returns them in order.
+        List<TextView> add(LinearLayout caption, CompanionView.Tab own, CompanionSkin art, Supplier<TextView> button,
+                           int touch, IntSupplier free) {
+            skin = art;
+            List<TextView> added = new ArrayList<>();
+            TextView[] kept = new TextView[2];
+            for (CompanionView.Tab tab : ORDER) {
+                if (tab == own) continue;
+                TextView view = button.get();
+                say(skin, view, label(tab), false);
+                CompanionTouch.hostPress(view, () -> CompanionKit.free() == 0 ? 0 : free.getAsInt(), null, seen -> select.accept(tab), null);
+                if (tab == CompanionView.Tab.Town) {
+                    view.setVisibility(townOpen ? View.VISIBLE : View.GONE);
+                    kept[0] = view;
+                } else if (tab == CompanionView.Tab.Map) kept[1] = view;
+                caption.addView(view, new LinearLayout.LayoutParams(-2, touch));
+                added.add(view);
+            }
+            shown.put(own, kept);
+            return added;
+        }
+
+        private String label(CompanionView.Tab tab) {
+            switch (tab) {
+                case Town: return skin.town;
+                case Map: return inBattle ? skin.monsters : skin.map;
+                case Party: return skin.party;
+                case Journal: return skin.journal;
+                default: return skin.settings;
+            }
+        }
+    }
 
     static LinearLayout line(Context c) {
         LinearLayout view = new LinearLayout(c);

@@ -1,5 +1,7 @@
 // Android Party actions run at the field button poll on the emulation thread.
 #pragma once
+#include "android_display.h"
+
 #include <cstdint>
 #include <vector>
 
@@ -21,7 +23,8 @@ int field_recovery_cost(gba::GbaBus& bus, unsigned id);
 
 // One Party action, decoded from a Party request (party_row) for give, transfer and the field actions.
 struct Action {
-    enum { WholeParty = 8, Field = 9, OwnGear = 10, ShortcutL = 11, ShortcutR = 12 };
+    enum { WholeParty = CompanionPartyPanel::WholeParty, Field = CompanionPartyPanel::Field, OwnGear = 10,
+           ShortcutL = CompanionPartyPanel::ShortcutL, ShortcutR = CompanionPartyPanel::ShortcutR };
     static bool shortcut_target(int target) { return target == ShortcutL || target == ShortcutR; }
     int field = 0, member = -1, target = -1;
     int order_slot = -1, target_order_slot = -1;
@@ -41,12 +44,14 @@ enum FieldTarget { HealTarget = 1, PoisonTarget = 2, ReviveTarget = 4, PpTarget 
                    AnyAlly = 16, HealParty = 32, UseInField = 64 };
 int recovery_target(unsigned spell);
 int field_item_target(gba::GbaBus& bus, unsigned word);
-// The FieldTarget modes hero `id` can take now. Party rows and their execution both use it.
-int field_targets(gba::GbaBus& bus, unsigned id);
+// The FieldTarget modes hero `id` can take now. Party rows and their execution both use it, and
+// the battle ally picker (`battle`: as the stock Cure Poison pick, a downed hero is no poison target).
+int field_targets(gba::GbaBus& bus, unsigned id, bool battle = false);
 
 // Party panel row kinds (android_display.h CompanionPartyPanel). Give to Djinni Give or Trade
-// preview on Aim and confirm on Accept. Order (exchange places with the target hero) and Shortcut
-// (put the spell on L or R) take Accept only.
+// preview on a Tap and confirm on a Tap of the aim drawn; a Use on one hero aims and confirms the
+// same way. Order (exchange places with the target hero) and Shortcut (put the spell on L or R) take
+// Accept only.
 enum PartyRowKind { RowPsynergy = 1, RowItem, RowGive, RowEquip, RowRemove, RowDjinniSet, RowDjinniGive, RowDjinni,
                     RowOrder, RowShortcut };
 

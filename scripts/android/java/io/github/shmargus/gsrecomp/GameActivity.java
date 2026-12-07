@@ -19,10 +19,10 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.function.Consumer;
 
 // Game window. Runs in its own process (see GsrActivity).
-public class GameActivity extends CompanionActivity {
-    private volatile CompanionView companionView;
+public class GameActivity extends CompanionActivity<CompanionView> {
     private CompanionSkin menuSkin;
     private CompanionMapPanel.Snapshot map = CompanionMapPanel.Snapshot.NONE;
     private final SparseBooleanArray heldMapKeys = new SparseBooleanArray();
@@ -33,21 +33,14 @@ public class GameActivity extends CompanionActivity {
     private CompanionBattlePanel.Art battleArt;
     private CompanionPartyPanel.State partyPanel = CompanionPartyPanel.State.EMPTY;
     private int lastPicker;
-    private CompanionView.Tab fieldTab = CompanionView.Tab.Map, lastPage = CompanionView.Tab.Journal;
-    private volatile CompanionSettingsPanel.Page settingsPage = CompanionSettingsPanel.Page.Root;
+    // The companion's tab and pages, kept across attachments; selected() shows each change.
+    private final CompanionView.Selection selection = new CompanionView.Selection(this::selected);
     private CompanionSettingsPanel.DisplayState displayState;
-    private volatile CompanionView.Tab selectedTab = CompanionView.Tab.Map;
     private int volume = -1, maxVolume;
     private boolean mute;
     private CompanionTownPanel.State townPanel = CompanionTownPanel.State.CLOSED;
-    // The tab shown when the shop visit opened Town, returned to at its end if Town is still shown.
-    private CompanionView.Tab visitTab = CompanionView.Tab.Map;
-    // The Party panel's hero ID and page, kept across a rebuild.
-    private int partyHero = -1, partyPage = CompanionPartyPanel.PSYNERGY_PAGE;
     private CompanionJournalPanel.State journal = CompanionJournalPanel.State.EMPTY;
     private SparseArray<Bitmap> journalArt; // the Djinn pictures by element
-    private int selectedDjinni; // Element-major tracker slot, retained with the game session.
-    private CompanionJournalPanel.Page journalPage = CompanionJournalPanel.Page.Djinn;
 
     private static final int MAX_TRACE_BYTES = 512 * 1024;
 
@@ -160,7 +153,7 @@ public class GameActivity extends CompanionActivity {
 
     // The running title samples and sends only for an attached companion.
     private static native void notifyCompanion(boolean attached);
-    public boolean isCompanionAttached() { return companionView != null; }
+    public boolean isCompanionAttached() { return hasCompanion(); }
 
     @Override
     protected void companionAttached() {
@@ -169,7 +162,6 @@ public class GameActivity extends CompanionActivity {
 
     @Override
     protected void companionDetached() {
-        companionView = null;
         notifyCompanion(false);
     }
 
@@ -182,9 +174,10 @@ public class GameActivity extends CompanionActivity {
         runOnUiThread(() -> {
             journal = new CompanionJournalPanel.State(snapshot, flags, perElement, djinn, elements, names, labels,
                     locations, location, selected, area, progress, rows, keys, chestsOnly);
-            if (companionView != null) companionView.journal(journal);
-            if (openMap && selectedTab == CompanionView.Tab.Journal && journalPage == CompanionJournalPanel.Page.Treasure)
-                selectTab(CompanionView.Tab.Map);
+            companion(view -> view.journal(journal));
+            if (openMap && selection.tab() == CompanionView.Tab.Journal
+                    && selection.journal() == CompanionJournalPanel.Page.Treasure)
+                selection.select(CompanionView.Tab.Map);
         });
     }
 
@@ -192,14 +185,18 @@ public class GameActivity extends CompanionActivity {
     public void setJournalArt(int[] ids, short[] pixels) {
         runOnUiThread(() -> {
             journalArt = CompanionBattlePanel.Art.cut(ids, pixels, CompanionBattlePanel.Art.PORTRAIT);
-            if (companionView != null) companionView.journalArt(journalArt);
+            companion(view -> view.journalArt(journalArt));
         });
     }
 
-    public void setCompanionSkin(byte[] tiles, byte[] widths, short[] palette, String[] labels) {
+    // The menu text of an English key in the cartridge's language (ui_text). Native registers it before it
+    // first calls setCompanionSkin (android_set_companion_skin); CompanionSkin asks it for each label.
+    static native String translate(String english);
+
+    public void setCompanionSkin(byte[] tiles, byte[] widths, short[] palette) {
         runOnUiThread(() -> {
-            menuSkin = new CompanionSkin(tiles, widths, palette, labels);
-            if (companionView != null) restore(companionView);
+            menuSkin = new CompanionSkin(tiles, widths, palette);
+            companion(this::restore);
         });
     }
 
@@ -216,7 +213,7 @@ public class GameActivity extends CompanionActivity {
             map = new CompanionMapPanel.Snapshot(name, location, chart, x, y, facing, pins, labels, caption, step, bearing,
                     actions, actionLabels, chambers, destinations,
                     pictures == null && CompanionMapPanel.isPicker(actions) ? map.pictures : pictures, walk);
-            if (companionView != null) companionView.map(map);
+            companion(view -> view.map(map));
         });
     }
 
@@ -230,12 +227,12 @@ public class GameActivity extends CompanionActivity {
                     rows, rowValues, texts, detailNames, detail);
             boolean active = battlePanel.active(), picker = battlePanel.picker() && battlePanel.opening() != lastPicker;
             if (picker) lastPicker = battlePanel.opening();
-            CompanionView.Tab tab = selectedTab;
-            if (active && !was) fieldTab = selectedTab;
-            if (active && (!was || picker)) tab = CompanionView.Tab.Map;
-            if (was && !active) tab = fieldTab;
-            selectedTab = tab;
-            if (companionView != null) companionView.battlePanel(battlePanel, tab);
+            companion(view -> view.battlePanel(battlePanel));
+            // Battle shows its panel in Map's place, from its start and for each new picker; its end returns to
+            // the tab it turned from.
+            if (active && !was) selection.turn(CompanionView.Tab.Map);
+            else if (active && picker) selection.select(CompanionView.Tab.Map);
+            else if (was && !active) selection.back(true);
         });
     }
 
@@ -244,26 +241,22 @@ public class GameActivity extends CompanionActivity {
         runOnUiThread(() -> {
             battleArt = new CompanionBattlePanel.Art(heroes, portraits, commands, icons, itemIds, items,
                     psynergyIds, psynergy, conditionIds, conditions, orbColours);
-            if (companionView != null) companionView.battleArt(battleArt);
+            companion(view -> view.battleArt(battleArt));
         });
     }
 
-    // The Town panel snapshot of a shop, inn or Sanctum (android_display.h CompanionTownPanel), the one owner
-    // of a visit's tab: the visit's first snapshot opens Town, attached or not, and remembers the tab it
-    // replaced; the visit's end returns there only while Town is still shown. A tab picked during the visit stays.
+    // The Town panel snapshot of a shop, inn or Sanctum (android_display.h CompanionTownPanel). openTown: the
+    // visit's first snapshot (companion_town_panel.h decides), which turns to Town; the visit's end returns to
+    // the tab it turned from only while Town is still shown. A tab picked during the visit stays.
     public void setTownPanel(int snapshot, int page, int cursor, String title, String item, int[] header, int[] rows,
-                             int[] cards, String[] labels, String[] names, String[] descriptions) {
+                             int[] cards, String[] labels, String[] names, String[] descriptions, boolean openTown) {
         runOnUiThread(() -> {
             boolean was = townPanel.open();
             townPanel = new CompanionTownPanel.State(snapshot, page, cursor, title, item, header, rows, cards, labels, names,
                     descriptions);
-            if (companionView != null) companionView.townPanel(townPanel);
-            if (townPanel.open() && !was) {
-                visitTab = selectedTab;
-                selectTab(CompanionView.Tab.Town);
-            } else if (!townPanel.open() && was && selectedTab == CompanionView.Tab.Town) {
-                selectTab(visitTab);
-            }
+            companion(view -> view.townPanel(townPanel));
+            if (openTown && townPanel.open()) selection.turn(CompanionView.Tab.Town);
+            else if (!townPanel.open() && was && selection.tab() == CompanionView.Tab.Town) selection.back(false);
         });
     }
 
@@ -273,13 +266,13 @@ public class GameActivity extends CompanionActivity {
         runOnUiThread(() -> {
             partyPanel = new CompanionPartyPanel.State(snapshot, field, names, heroes, labels, descriptions, rows, notes,
                     status, statusNames, shortcuts);
-            if (companionView != null) companionView.partyPanel(partyPanel);
+            companion(view -> view.partyPanel(partyPanel));
         });
     }
 
     public void setPartyPreview(int snapshot, int value, boolean refused, String[] lines) {
         runOnUiThread(() -> {
-            if (companionView != null) companionView.partyPreview(snapshot, value, refused, lines);
+            companion(view -> view.partyPreview(snapshot, value, refused, lines));
         });
     }
 
@@ -288,7 +281,7 @@ public class GameActivity extends CompanionActivity {
             volume = level;
             mute = muted;
             maxVolume = maximum;
-            if (companionView != null) companionView.audio(volume, mute, maxVolume);
+            companion(view -> view.audio(volume, mute, maxVolume));
         });
     }
 
@@ -298,24 +291,19 @@ public class GameActivity extends CompanionActivity {
         runOnUiThread(() -> {
             displayState = new CompanionSettingsPanel.DisplayState(fps, sharp, sharpLocked, vsync,
                     mode, aspect, aspectEnabled, puzzleHints, modes, aspects);
-            if (companionView != null) companionView.display(displayState);
+            companion(view -> view.display(displayState));
         });
     }
 
-    private void selectSettingsPage(CompanionSettingsPanel.Page page) {
-        settingsPage = page;
-        if (companionView != null) companionView.settingsPage(page);
-    }
-
     private boolean companionHasBack() {
-        return companionView != null && selectedTab == CompanionView.Tab.Settings
-                && settingsPage != CompanionSettingsPanel.Page.Root;
+        return hasCompanion() && selection.tab() == CompanionView.Tab.Settings
+                && selection.settings() != CompanionSettingsPanel.Page.Root;
     }
 
     public boolean backFromCompanionSettings() {
         if (!companionHasBack()) return false;
         runOnUiThread(() -> {
-            if (companionHasBack()) selectSettingsPage(settingsPage.parent());
+            if (companionHasBack()) selection.select(selection.settings().parent());
         });
         return true;
     }
@@ -323,51 +311,51 @@ public class GameActivity extends CompanionActivity {
     private void restore(CompanionView view) {
         view.skin(menuSkin);
         view.battleArt(battleArt);
-        view.battlePanel(battlePanel, selectedTab);
-        view.partyChoice(partyHero, partyPage);
+        view.battlePanel(battlePanel);
         view.partyPanel(partyPanel);
         view.townPanel(townPanel);
-        view.tab(selectedTab);
+        view.selected(CompanionView.Selection.Part.Tab);
         view.audio(volume, mute, maxVolume);
         view.display(displayState);
         view.screens(companionScreens());
-        view.settingsPage(settingsPage);
+        view.selected(CompanionView.Selection.Part.Settings);
         view.journalArt(journalArt);
         view.journal(journal);
-        view.djinni(selectedDjinni);
-        view.journalPage(journalPage);
+        view.selected(CompanionView.Selection.Part.Djinni);
+        view.selected(CompanionView.Selection.Part.Journal);
         view.map(map);
+        companionShowing(selection.showing());
     }
 
     @Override
     protected void companionScreensChanged(Screens rows) {
-        if (companionView != null) companionView.screens(rows);
+        companion(view -> view.screens(rows));
     }
 
-    private void selectTab(CompanionView.Tab tab) {
-        if (tab == CompanionView.Tab.Town && !townPanel.open()) return; // a press made as the visit ended
-        selectedTab = tab;
-        // Town is not a page battle's corner returns to: no visit outlives the field.
-        if (tab != CompanionView.Tab.Map && tab != CompanionView.Tab.Town) lastPage = tab;
-        if (companionView != null) companionView.tab(tab);
-        Log.d(TAG, "Companion selected " + tab);
+    // What the attached companion shows, for native (android_companion_showing): the one sender. A detach
+    // clears it there; restore sends it again.
+    private static native void companionShowing(int word);
+
+    // The Selection's one listener: the attached view shows the change, and native hears a new tab or page.
+    private void selected(CompanionView.Selection.Part part) {
+        if (part == CompanionView.Selection.Part.Tab) Log.d(TAG, "Companion selected " + selection.tab());
+        companion(view -> {
+            view.selected(part);
+            if (part == CompanionView.Selection.Part.Tab || part == CompanionView.Selection.Part.Journal)
+                companionShowing(selection.showing());
+        });
+    }
+
+    // Hands the attached companion's view an update; none while detached (restore brings it up to date).
+    private void companion(Consumer<CompanionView> update) {
+        CompanionView view = companionContent();
+        if (view != null) update.accept(view);
     }
 
     @Override
-    protected View createCompanionContent(Context context) {
-        CompanionView view = new CompanionView(context, mapViewport, this::selectTab, slot -> {
-            selectedDjinni = slot;
-            if (companionView != null) companionView.djinni(slot);
-            Log.d(TAG, "Companion selected Djinni slot=" + slot);
-        }, page -> {
-            journalPage = page;
-            if (companionView != null) companionView.journalPage(page);
-        }, this::selectSettingsPage, this::chooseCompanionScreen, () -> selectTab(lastPage), this::restore, (hero, page) -> {
-            partyHero = hero;
-            partyPage = page;
-        });
+    protected CompanionView createCompanionContent(Context context, Attachment size) {
+        CompanionView view = new CompanionView(context, mapViewport, selection, this::chooseCompanionScreen);
         restore(view);
-        companionView = view;
         return view;
     }
 
@@ -379,7 +367,7 @@ public class GameActivity extends CompanionActivity {
         runOnUiThread(() -> {
             hostOwnsInput = owned;
             CompanionTouch.hostOwnsInput(owned);
-            if (owned && companionView != null) companionView.endMapBrowsing();
+            if (owned) companion(CompanionView::endMapBrowsing);
         });
     }
 
@@ -412,12 +400,13 @@ public class GameActivity extends CompanionActivity {
                 if (event.getAction() == KeyEvent.ACTION_UP) heldMapKeys.delete(slot);
                 return true;
             }
-            if (!hostOwnsInput && companionView != null && event.getAction() == KeyEvent.ACTION_DOWN
-                    && event.getRepeatCount() == 0 && companionView.mapKey(key)) {
+            CompanionView view = companionContent();
+            if (!hostOwnsInput && view != null && event.getAction() == KeyEvent.ACTION_DOWN
+                    && event.getRepeatCount() == 0 && view.mapKey(key)) {
                 heldMapKeys.put(slot, true);
                 // Browsing takes the stick and D-pad: a walk held through R3 stops now, not at the next
                 // motion event or key-up; the held D-pad key's repeats and real key-up are consumed.
-                if (companionView.mapBrowsing()) {
+                if (view.mapBrowsing()) {
                     for (int i = 0; i < lastMotion.size(); i++) { // every controller's stick
                         MotionEvent centred = centred(lastMotion.valueAt(i));
                         super.dispatchGenericMotionEvent(centred);
@@ -447,8 +436,9 @@ public class GameActivity extends CompanionActivity {
             // Each controller's stick state, for centring it when browsing starts.
             lastMotion.put(event.getDeviceId(), MotionEvent.obtain(event));
         }
-        if (!hostOwnsInput && event.isFromSource(InputDevice.SOURCE_JOYSTICK) && companionView != null
-                && companionView.mapMotion(event)) {
+        CompanionView view = companionContent();
+        if (!hostOwnsInput && event.isFromSource(InputDevice.SOURCE_JOYSTICK) && view != null
+                && view.mapMotion(event)) {
             // Map browsing owns the stick and D-pad: the game sees them centred, which also releases
             // a walk SDL received before R3. Other axes pass as they are.
             MotionEvent centred = centred(event);

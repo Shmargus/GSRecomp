@@ -1,9 +1,9 @@
 // The Party roster and field Djinn preview read the same rebuilt character status.
 #pragma once
-#include "party_window_fade.h"
 #include "radial_psynergy.h"
 #include "run_sheet.h"
 #include "tracker_text.h"
+#include "unit_record.h"
 #include <unordered_map>
 
 namespace gsr::companion_party {
@@ -62,10 +62,9 @@ inline std::string command_name(gba::GbaBus& bus, unsigned line) {
 }
 
 inline void read_status(gba::GbaBus& bus, std::uint32_t record, Status& member) {
-    member.stats = {bus.read16(record + party_window_fade::game->hp_offset), bus.read16(record + 0x34),
-                    static_cast<std::int16_t>(bus.read16(record + radial_psynergy::kPp)), bus.read16(record + 0x36)};
-    member.combat_stats = {bus.read16(record + 0x3C), bus.read16(record + 0x3E), bus.read16(record + 0x40), bus.read8(record + 0x42)};
-    member.character_class = bus.read8(record + random_psynergy::kClass);
+    member.stats = unit_record::read_stats(bus, record);
+    member.combat_stats = unit_record::read_combat(bus, record);
+    member.character_class = bus.read8(record + unit_record::kClass);
     read_psynergy(bus, record, member);
 }
 } // namespace gsr::companion_party

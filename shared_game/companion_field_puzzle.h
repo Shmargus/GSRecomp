@@ -54,9 +54,9 @@ struct FieldPuzzle {
     bool flag(unsigned id) const { return read_flag(bus.ewram_ptr(), id); }
 
     FieldObject object(unsigned slot) const {
-        if (slot >= 192 || !ram_record(field, 0x18 + slot * 4)) return {};
+        if (slot >= 192 || !ram_block(field, 0x18 + slot * 4, 4)) return {};
         const unsigned at = bus.read32(field + 0x14 + slot * 4);
-        if (!ram_record(at, 0x14)) return {};
+        if (!ram_block(at, 0x14, 4)) return {};
         const Point ground{std::int16_t(bus.read16(at + 10)), std::int16_t(bus.read16(at + 18))};
         if ((!ground.x && !ground.y) || ground.x < 0 || ground.x >= 2048 ||
             ground.y < 0 || ground.y >= 2048) return {};
@@ -68,10 +68,10 @@ struct FieldPuzzle {
     // Preserve row priority when a script assigns a second action to an actor.
     struct Event { unsigned gate; bool enabled; };
     std::optional<Event> event(unsigned mask, unsigned value, unsigned id) const {
-        if (!ram_record(field, 0x14)) return {};
+        if (!ram_block(field, 0x14, 4)) return {};
         unsigned at = bus.read32(field + 0x10);
         std::optional<Event> disabled;
-        for (; ram_record(at, 12); at += 12) {
+        for (; ram_block(at, 12, 4); at += 12) {
             const unsigned type = bus.read32(at);
             if (type == 0xffffffffu) break;
             if ((type & mask) != value || bus.read8(at + 4) != id) continue;
@@ -101,7 +101,7 @@ struct FieldPuzzle {
         const unsigned grid = Chamber::word(layer + (separate ? 0x30 : 0x2c));
         const unsigned heights = separate ? Chamber::word(layer + 0x34) : 0;
         constexpr int cells = 128 * 128;
-        if (!ram_record(grid, cells * 4) || (separate && !ram_record(heights, cells))) return {};
+        if (!ram_block(grid, cells * 4, 4) || (separate && !ram_block(heights, cells, 4))) return {};
         return PuzzleGround{chamber.record(grid), separate ? chamber.record(heights) : nullptr,
                             chamber.record(0x0202c000)};
     }

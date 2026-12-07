@@ -12,7 +12,6 @@ import android.widget.LinearLayout;
 import android.widget.Space;
 import android.widget.TextView;
 import java.util.ArrayList;
-import java.util.function.Consumer;
 import java.util.function.IntSupplier;
 
 // The Town panel: the shop's, inn's or Sanctum's stock menu on the lower screen during a visit. Native
@@ -70,14 +69,14 @@ final class CompanionTownPanel extends LinearLayout {
         int header(int word) { return word < header.length ? header[word] : -1; }
         int rowCount() { return rows.length / ROW; }
         int row(int i, int word) { return rows[i * ROW + word]; }
-        String label(int i) { return i < labels.length ? labels[i] : ""; }
-        String description(int i) { return i >= 0 && i < descriptions.length ? descriptions[i] : ""; }
+        String label(int i) { return CompanionKit.entry(labels, i); }
+        String description(int i) { return CompanionKit.entry(descriptions, i); }
         int cardCount() { return cards.length / CARD; }
         int card(int i, int word) { return cards[i * CARD + word]; }
-        String heroName(int card) { return card >= 0 && 2 * card < names.length ? names[2 * card] : ""; }
-        String wornName(int card) { return card >= 0 && 2 * card + 1 < names.length ? names[2 * card + 1] : ""; }
+        String heroName(int card) { return card >= 0 ? CompanionKit.entry(names, 2 * card) : ""; }
+        String wornName(int card) { return card >= 0 ? CompanionKit.entry(names, 2 * card + 1) : ""; }
         // The cartridge's "You have" caption before a count, after the cards' names; "" unknown.
-        String have() { return 2 * cardCount() < names.length ? names[2 * cardCount()] : ""; }
+        String have() { return CompanionKit.entry(names, 2 * cardCount()); }
         // The card of a hero ID, -1 when not listed.
         int cardOf(int id) {
             for (int i = 0; i < cardCount(); i++) if (card(i, ID) == id) return i;
@@ -89,17 +88,13 @@ final class CompanionTownPanel extends LinearLayout {
         boolean picks() { return page == RECIPIENT || page == PATIENTS; }
     }
 
-    // The smallest pane the panel is drawn for, in the game's pixels, as in the battle and Party panels.
-    private static final int GRID_WIDTH = 248, GRID_HEIGHT = 200;
     private final CompanionSkin skin;
-    private final Consumer<CompanionView.Tab> selectTab;
+    private final CompanionKit.Tabs tabs;
     private CompanionBattlePanel.Art art;
     private State now = State.CLOSED;
     private int scale, small, touch, paneWidth, paneHeight;
     // The row held under a finger (-1 none). The card a first tap aimed is native's (header AIMED).
     private int held = -1;
-    // A row press: the snapshot and host turn at finger-down.
-    private int rowSeen, rowTurn;
     private TextView title, wallet, described, hint, back, count, total;
     private LinearLayout list;
     private CompanionScrollView scroll;
@@ -121,10 +116,10 @@ final class CompanionTownPanel extends LinearLayout {
     // spinner, lines of cards to choose from.
     private final ArrayList<View> fills = new ArrayList<>();
 
-    CompanionTownPanel(Context context, CompanionSkin skin, Consumer<CompanionView.Tab> selectTab) {
+    CompanionTownPanel(Context context, CompanionSkin skin, CompanionKit.Tabs tabs) {
         super(context);
         this.skin = skin;
-        this.selectTab = selectTab;
+        this.tabs = tabs;
         setOrientation(VERTICAL);
         setMotionEventSplittingEnabled(false);
         setBackgroundColor(skin.palette[7]);
@@ -142,7 +137,6 @@ final class CompanionTownPanel extends LinearLayout {
         now = state;
         if (rebuild) {
             held = -1;
-            rowSeen = 0;
             cardStep = 0;
         }
         if (scale == 0) return;
@@ -155,13 +149,12 @@ final class CompanionTownPanel extends LinearLayout {
         if (visibility != VISIBLE && scroll != null) {
             scroll.cancelTap();
             held = -1;
-            rowSeen = 0;
         } else if (visibility == VISIBLE && scale != 0 && isShown()) refresh(); // a pad move made while hidden
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         int width = MeasureSpec.getSize(widthSpec), height = MeasureSpec.getSize(heightSpec);
-        int fit = Math.max(1, Math.min(width / GRID_WIDTH, height / GRID_HEIGHT));
+        int fit = CompanionKit.fit(width, height);
         if (fit != scale || width != paneWidth || height != paneHeight) {
             scale = fit;
             paneWidth = width;
@@ -178,7 +171,7 @@ final class CompanionTownPanel extends LinearLayout {
             render();
             super.onMeasure(widthSpec, heightSpec);
         }
-        while (carded && list.getMeasuredHeight() > scroll.getMeasuredHeight() && cardScale > Math.min(scale, 3)) {
+        while (carded && list.getMeasuredHeight() > scroll.getMeasuredHeight() && cardScale > CompanionKit.floor(scale)) {
             ladderRoom = scroll.getMeasuredHeight();
             cardStep++;
             render();
@@ -204,8 +197,8 @@ final class CompanionTownPanel extends LinearLayout {
     private void build() {
         removeAllViews();
         Context c = getContext();
-        small = Math.max(1, scale - 1);
-        touch = Math.max(CompanionSkin.dp(c, 48), 12 * scale);
+        small = CompanionKit.small(scale);
+        touch = CompanionKit.touch(c, scale);
         // The caption row, as Party's: the shop's name and the wallet, then the other tabs.
         LinearLayout caption = line();
         caption.setGravity(Gravity.CENTER_VERTICAL);
@@ -220,16 +213,7 @@ final class CompanionTownPanel extends LinearLayout {
         names.addView(title, -1, -2);
         wallet = text(false, small);
         names.addView(wallet, -1, -2);
-        CompanionView.Tab[] tabs = {CompanionView.Tab.Map, CompanionView.Tab.Party, CompanionView.Tab.Journal,
-                CompanionView.Tab.Settings};
-        String[] labels = {skin.map, skin.party, skin.journal, skin.settings};
-        for (int i = 0; i < tabs.length; i++) {
-            CompanionView.Tab tab = tabs[i];
-            TextView button = text(true, small);
-            say(button, labels[i], false);
-            CompanionTouch.hostPress(button, () -> 1, null, seen -> selectTab.accept(tab), null);
-            caption.addView(button, new LayoutParams(-2, touch));
-        }
+        tabs.add(caption, CompanionView.Tab.Town, skin, () -> text(true, small), touch, () -> 1);
         scroll = new CompanionScrollView(c);
         scroll.setFocusable(false);
         scroll.setFillViewport(true); // a message's tap area fills the page
@@ -273,7 +257,7 @@ final class CompanionTownPanel extends LinearLayout {
         list.setClickable(false);
         fills.clear();
         carded = false;
-        cardScale = Math.max(Math.min(scale, 3), scale - cardStep);
+        cardScale = CompanionKit.stepped(scale, cardStep);
         rowViews = new View[now.rowCount()];
         heads = new View[now.cardCount()];
         cardViews = new View[now.rowCount()];
@@ -420,27 +404,19 @@ final class CompanionTownPanel extends LinearLayout {
     // the stock cursor first, never for an unusable row. A drag, a new snapshot or host input since
     // finger-down sends nothing.
     private void press(View view, int index, int up) {
-        scroll.onTap(view, () -> {
-            rowSeen = now.snapshot;
-            rowTurn = CompanionTouch.hostTurn();
-            if (CompanionTouch.hostOwnsInput()) return;
+        scroll.hostTap(view, () -> now.snapshot, seen -> {
             held = index;
             refresh();
-        }, () -> {
-            rowSeen = 0;
+        }, seen -> {
             held = -1;
-            refresh();
-        }, v -> {
-            boolean touched = rowSeen != 0; // a screen reader's click has no finger down
-            int seen = touched ? rowSeen : now.snapshot;
-            rowSeen = 0;
-            held = -1;
-            if (seen != 0 && seen == now.snapshot && v.isShown() && index < now.rowCount() &&
-                    (touched ? CompanionTouch.sameHostTurn(rowTurn) : !CompanionTouch.hostOwnsInput())) {
+            if (seen == now.snapshot && index < now.rowCount()) {
                 if (up == CompanionView.BATTLE_TAP) request(seen, up, index);
                 else request(seen, now.row(index, State.REASON) == State.USABLE ? up : CompanionView.BATTLE_AIM,
                         index); // an unusable row only moves the stock cursor
             }
+            refresh();
+        }, () -> {
+            held = -1;
             refresh();
         });
     }
@@ -497,21 +473,10 @@ final class CompanionTownPanel extends LinearLayout {
         return end;
     }
 
-    // Whether a row fits half the panel (game pixels), as Party's: padding, icon, the name's longest
-    // word and the value as drawn.
-    private boolean halfWidth(int i) {
-        int word = 0;
-        for (String w : now.label(i).split(" ")) word = Math.max(word, skin.wordWidth(w));
-        String end = rowEnd(i);
-        return 12 + CompanionBattlePanel.Art.SMALL_ICON + 8 + word + (end.isEmpty() ? 0 : width(end) - 4) <= GRID_WIDTH / 2 - 4;
-    }
+    // Whether a row fits half the panel, as Party's.
+    private boolean halfWidth(int i) { return CompanionKit.halfWidth(skin, now.label(i), rowEnd(i)); }
 
-    // A line's width in game pixels: its words and a space between them.
-    private int width(String line) {
-        int total = 0;
-        for (String word : line.split(" ")) total += skin.wordWidth(word) + 4;
-        return total;
-    }
+    private int width(String line) { return CompanionKit.width(skin, line); }
 
     // Item rows: two to a line when every row of the page fits half the width, else every row full width
     // (R183), so no name is cut. `pairs` is decided by the caller for the whole page.
@@ -1001,8 +966,8 @@ final class CompanionTownPanel extends LinearLayout {
                 }
             } else {
                 // No-break spaces as the fee line's: "HP 177/177" stays on one line (CompanionSkin draws a space).
-                append(lines, skin.hp + "\u00a0" + hp + "/" + now.card(c, State.MAX_HP));
-                append(lines, skin.pp + "\u00a0" + now.card(c, State.PP) + "/" + now.card(c, State.MAX_PP));
+                append(lines, CompanionKit.meter(skin.hp, "\u00a0", hp, now.card(c, State.MAX_HP)));
+                append(lines, CompanionKit.meter(skin.pp, "\u00a0", now.card(c, State.PP), now.card(c, State.MAX_PP)));
                 if (hp == 0) append(lines, skin.downed);
             }
         }

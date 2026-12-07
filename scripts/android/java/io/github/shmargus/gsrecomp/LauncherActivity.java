@@ -23,27 +23,26 @@ import java.security.MessageDigest;
 import javax.net.ssl.HttpsURLConnection;
 
 // Collection window. Runs in its own process (see GsrActivity).
-public class LauncherActivity extends CompanionActivity {
+public class LauncherActivity extends CompanionActivity<View> {
     @Override
     protected String part() { return "launcher"; }
 
     @Override
-    protected boolean canUsePane(Rect bounds) {
+    protected boolean canUsePane(Rect bounds, Attachment size) {
         // Two title targets across. Vertically the form needs its heading,
         // a scrollable target and Done, plus the modal margins and padding.
-        float density = getResources().getDisplayMetrics().density;
-        float text = 16 * getResources().getConfiguration().fontScale;
+        float text = 16 * size.fontScale;
         float row = Math.max(48, text + 6);
-        return bounds.width() >= (2 * 48 + 64) * density
-                && bounds.height() >= (text + 2 * row + 64) * density;
+        return bounds.width() >= (2 * 48 + 64) * size.density
+                && bounds.height() >= (text + 2 * row + 64) * size.density;
     }
 
     @Override
-    protected View createCompanionContent(Context context) { return new View(context); }
+    protected View createCompanionContent(Context context, Attachment size) { return new View(context); }
 
     @Override
     protected boolean onUnhandledMessage(int command, Object param) {
-        if (command == COMMAND_USER + 2) {
+        if (command == REQUEST_COMPANION) {
             boolean requested = (Integer)param != 0;
             requestCompanion(requested);
             if (requested && !hasCompanion()) CompanionMenu.refuse(); // The form opens on this screen now.
@@ -58,11 +57,9 @@ public class LauncherActivity extends CompanionActivity {
     @Override
     public void startActivityForResult(Intent intent, int requestCode, Bundle options) {
         Display here = getWindow().getDecorView().getDisplay();
-        Display main = getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
         String target = intent.getComponent() == null ? "" : intent.getComponent().getClassName();
         if (options == null && (target.equals(SessionActivity.class.getName()) || target.equals(GameActivity.class.getName()))
-                && here != null && here.getDisplayId() != Display.DEFAULT_DISPLAY
-                && main != null && main.getState() == Display.STATE_ON && !singleScreenChosen()) {
+                && here != null && playMovesToMain(here) && !singleScreenChosen()) {
             options = ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY).toBundle();
             Log.i(TAG, "launcher starts the game on display " + Display.DEFAULT_DISPLAY + " from " + here.getDisplayId());
             returnDisplay = here.getDisplayId();

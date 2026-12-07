@@ -5,9 +5,9 @@
 #include "companion_party_status.h"
 #include "android_display.h"
 #include "challenge_mode.h"
-#include "party_window_fade.h"
 #include "radial_psynergy.h"
 #include "save_editor.h"
+#include "unit_record.h"
 #include <bit>
 #include <bitset>
 
@@ -321,7 +321,7 @@ bool action_row(gba::GbaBus& bus, const PartyRow& row, unsigned target, unsigned
 // cast and apply_action paths then re-check the hero, slot word, knows and PP.
 bool party_row(gba::GbaBus& bus, const CompanionRequest& asked, Action& request, PartyRow& chosen) {
     const unsigned index = asked.value & 0xFFF, target = (unsigned(asked.value) >> 12) & 15;
-    const unsigned extra = (unsigned(asked.value) >> 16) & 0x7FFF;
+    const unsigned extra = (unsigned(asked.value) & (CompanionPartyPanel::ChoiceAim - 1)) >> 16;
     if (index >= published_rows.size()) return false;
     const auto& row = published_rows[index];
     chosen = row;
@@ -345,12 +345,13 @@ bool party_row(gba::GbaBus& bus, const CompanionRequest& asked, Action& request,
         return false;
     }
     if (row.kind >= RowGive && row.kind <= RowDjinniGive) {
-        if (asked.action != CompanionRequest::Aim && asked.action != CompanionRequest::Accept) return false;
+        if (asked.action != CompanionRequest::Tap) return false;
         request = {};
         request.field = static_cast<int>(session);
         return action_row(bus, row, target, extra, request);
     }
-    if (asked.action != CompanionRequest::Accept || extra) return false;
+    // One hero is aimed first (Tap); the whole party and the field take one press (Accept).
+    if (asked.action != (row.target == 1 ? CompanionRequest::Tap : CompanionRequest::Accept) || extra) return false;
     if ((row.target == 1 && target >= radial::kCasters) ||
         (row.target == 2 && target != Action::WholeParty) ||
         (row.target == 3 && target != Action::Field) || row.target < 1 || row.target > 3) return false;
@@ -381,14 +382,26 @@ bool party_row(gba::GbaBus& bus, const CompanionRequest& asked, Action& request,
     return true;
 }
 
-// The one preview owner for Give, Equip, Remove and Djinn. Aim runs the real action on the live
-// records, reads Status before and after and always puts the records and standby list back.
-// Accept runs it again and keeps it only when the bytes before and after are the preview's.
-struct Preview {
-    int snapshot = 0, value = 0;
+// The one aim owner for Party rows on one hero. A Tap aims: Give, Equip, Remove and Djinn preview,
+// running the real action on the live records, reading Status before and after and always putting
+// the records and standby list back. A Tap on the aim Java drew when the press began (its token and
+// value) confirms it: Use applies, a preview runs again and is kept only when the bytes before and
+// after are the preview's. A refusal or a hero's choices is drawn but never confirms.
+struct Aim {
+    int snapshot = 0, value = -1, token = 0;
+    bool confirms = false;
     std::vector<std::uint8_t> before, after;
 };
-Preview last_preview;
+Aim aim;
+
+// Keeps `next` as the aim under a new token and publishes it for Java to draw.
+void publish_aim(Aim next, bool refused, const std::vector<std::string>& lines) {
+    static int tokens = 0;
+    tokens = tokens % CompanionPartyPanel::Tokens + 1;
+    next.token = tokens;
+    android_set_party_preview(next.snapshot, next.value | next.token << CompanionPartyPanel::TokenShift, refused, lines);
+    aim = std::move(next);
+}
 
 std::vector<std::uint8_t> save(gba::GbaBus& bus, const std::vector<unsigned>& heroes) {
     auto* ram = bus.ewram_ptr();
@@ -442,25 +455,20 @@ std::string give_refusal(gba::GbaBus& bus, const Action& request) {
     return command_name(bus, give::capacity(to, item) == 0 ? text + 1 : text);
 }
 
+// `confirm`: the Tap named the aim (poll_field); otherwise it previews.
 bool preview_action(gba::GbaBus& bus, const CompanionRequest& asked, const Action& request,
-                    const PartyRow& row) {
-    const bool confirm = asked.action == CompanionRequest::Accept;
+                    const PartyRow& row, bool confirm) {
     const unsigned member = request.member, other = (unsigned(asked.value) >> 12) & 15;
     std::vector<unsigned> heroes{member};
     if (other != member) heroes.push_back(other);
     if (!confirm && row.kind == RowGive && !request.equip) {
         if (auto reason = give_refusal(bus, request); !reason.empty()) {
-            last_preview = {};
-            android_set_party_preview(asked.opening, asked.value, true, {std::move(reason)});
+            publish_aim({asked.opening, asked.value}, true, {std::move(reason)});
             return false;
         }
     }
     const auto start = save(bus, heroes);
-    if (confirm && (last_preview.snapshot != asked.opening || last_preview.value != asked.value ||
-                    start != last_preview.before)) {
-        last_preview = {};
-        return false;
-    }
+    if (confirm && start != aim.before) return false;
     std::vector<Status> before(heroes.size()), after(heroes.size());
     for (std::size_t i = 0; i < heroes.size(); ++i) read_status(bus, radial::record(heroes[i]), before[i]);
     // A Give card shows the bags' changed counts, and Status only where it changed (worn gear given away).
@@ -473,19 +481,14 @@ bool preview_action(gba::GbaBus& bus, const CompanionRequest& asked, const Actio
     const auto end = save(bus, heroes);
     if (ok) for (std::size_t i = 0; i < heroes.size(); ++i) read_status(bus, radial::record(heroes[i]), after[i]);
     if (ok && gives) for (const auto who : heroes) bags_after.push_back(give::read_bag(bus, who));
-    if (confirm) ok = ok && end == last_preview.after;
+    if (confirm) ok = ok && end == aim.after;
     if (!confirm || !ok) restore(bus, heroes, start);
     djinn::moving = false;
-    if (confirm) {
-        last_preview = {};
-        return ok;
-    }
+    if (confirm) return ok;
     if (!ok) {
-        last_preview = {};
-        android_set_party_preview(asked.opening, asked.value, true, {});
+        publish_aim({asked.opening, asked.value}, true, {});
         return false;
     }
-    last_preview = {asked.opening, asked.value, start, end};
     std::vector<std::string> cards;
     for (std::size_t i = 0; i < heroes.size(); ++i) {
         std::string lines = gives ? item_changes(bags_before[i], bags_after[i]) : "";
@@ -493,21 +496,19 @@ bool preview_action(gba::GbaBus& bus, const CompanionRequest& asked, const Actio
             lines += (lines.empty() ? "" : "\n") + djinn::changes(bus, before[i], after[i]);
         cards.push_back(run_sheet::hero_name(bus, *run_sheet::state.game, heroes[i]) + "\n" + lines);
     }
-    android_set_party_preview(asked.opening, asked.value, false, cards);
+    publish_aim({asked.opening, asked.value, 0, true, start, end}, false, cards);
     return true;
 }
 } // namespace
 
-int field_targets(gba::GbaBus& bus, unsigned id) {
-    const auto* game = party_window_fade::game;
-    if (!game || id >= radial::kCasters) return 0;
-    const auto record = game->hero_records + id * game->hero_record_size;
-    const int hp = bus.read16(record + game->hp_offset), hp_max = bus.read16(record + 0x34);
-    const int pp = static_cast<std::int16_t>(bus.read16(record + radial::kPp)), pp_max = bus.read16(record + 0x36);
+int field_targets(gba::GbaBus& bus, unsigned id, bool battle) {
+    if (!radial::game || id >= radial::kCasters) return 0;
+    const auto record = unit_record::record(id);
+    const auto [hp, hp_max, pp, pp_max] = unit_record::read_stats(bus, record);
     int targets = AnyAlly | UseInField;
     if (pp < pp_max) targets |= PpTarget;
     if (hp > 0 && hp < hp_max) targets |= HealTarget | HealParty;
-    if (bus.read8(record + kPoisonOffset)) targets |= PoisonTarget;
+    if (bus.read8(record + kPoisonOffset) && (!battle || hp != 0)) targets |= PoisonTarget;
     if (hp == 0 && !challenge::excluded(id)) targets |= ReviveTarget;
     return targets;
 }
@@ -591,8 +592,13 @@ std::uint32_t poll_field(gba::GbaBus& bus, std::uint32_t field, bool available) 
     PartyRow row;
     // A Party tap made on a replaced snapshot, or on rows read before a load, does nothing.
     // The old request waits a poll.
-    const auto asked = android_take_request(CompanionRequest::Party);
+    auto asked = android_take_request(CompanionRequest::Party);
     if (!asked.opening || asked.opening != published_snapshot || published_epoch != g_runtime_state_epoch) return 0;
+    // A Tap carries the token of the aim drawn when its press began (0 none), and may only aim a hero.
+    const bool tap = asked.action == CompanionRequest::Tap;
+    const int token = tap ? (unsigned(asked.value) >> CompanionPartyPanel::TokenShift) & CompanionPartyPanel::Tokens : 0;
+    const bool choose = tap && (asked.value & CompanionPartyPanel::ChoiceAim);
+    if (tap) asked.value &= CompanionPartyPanel::ChoiceAim - 1;
     if (!party_row(bus, asked, request, row)) {
         radial::guest(radial::game->sound, 0x72);
         return 0;
@@ -610,10 +616,19 @@ std::uint32_t poll_field(gba::GbaBus& bus, std::uint32_t field, bool available) 
         return 0;
     }
     const bool previewed = row.kind >= RowGive && row.kind <= RowDjinniGive;
-    const bool applied = previewed ? preview_action(bus, asked, request, row) : apply_action(bus, request);
-    if (previewed && asked.action == CompanionRequest::Aim) {
-        if (!applied) radial::guest(radial::game->sound, 0x72);
+    const bool confirm = tap && !choose && token && aim.confirms && aim.token == token &&
+                         aim.snapshot == asked.opening && aim.value == asked.value;
+    if (tap && !confirm) {
+        if (previewed && !choose) {
+            if (!preview_action(bus, asked, request, row, false)) radial::guest(radial::game->sound, 0x72);
+        } else publish_aim({asked.opening, asked.value | (choose ? CompanionPartyPanel::ChoiceAim : 0), 0, !choose},
+                           false, {});
         return 0;
+    }
+    const bool applied = previewed ? preview_action(bus, asked, request, row, true) : apply_action(bus, request);
+    if (tap) {
+        aim = {};
+        android_set_party_preview(asked.opening, -1, false, {});
     }
     unsigned success_sound = (request.item_slot >= 0 || request.offered >= 0) ? 0x7E : 0xAD;
     if (request.djinni >= 0) success_sound = request.set_djinni ? 0x8B : 0xAF;

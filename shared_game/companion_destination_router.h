@@ -731,7 +731,7 @@ struct DestinationRouter {
             const auto crossing = std::find_if(game.puzzles.begin(), game.puzzles.end(),
                 [&](const auto& c) { return c.room == room && c.hint; });
             const bool hints = (service() || p) && gbarecomp::game_option_get(gbarecomp::kOptionFieldPuzzleHints, 0);
-            if ((service() || p) && crossing != game.puzzles.end() && ram_record(actor, 0x14)) {
+            if ((service() || p) && crossing != game.puzzles.end() && ram_block(actor, 0x14, 4)) {
                 const auto& passage = *crossing->passage;
                 const bool local_goal = p && std::any_of(game.puzzles.begin(), game.puzzles.end(),
                     [&](const auto& c) { return c.room == unsigned(p->landing >> 16) && c.passage == &passage; });
@@ -975,7 +975,7 @@ struct DestinationRouter {
                         pins.markers[i] &= ~(MapPins::Guide | MapPins::GuidedExit);
                     const Point saved = state.mooring;
                     const unsigned actor = party_actor(bus, game, bus.read32(game.field_slot), travel.aboard);
-                    const bool ready = ram_record(actor, 0x14) &&
+                    const bool ready = ram_block(actor, 0x14, 4) &&
                         game.can_board(bus, saved, fixed, bus.read16(actor + 6));
                     const Point hull{saved.x >> 16, saved.y >> 16};
                     const bool turn = !ready && game.can_board(bus, saved, fixed, WorldMovement::octant(party, hull) * 0x2000);

@@ -5,11 +5,16 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.widget.ScrollView;
+import java.util.function.IntConsumer;
+import java.util.function.IntSupplier;
 
 class CompanionScrollView extends ScrollView {
     private final int touchSlop;
     private float downX, downY;
     private boolean dragged, left;
+    // The row a finger went down on, with the snapshot and host turn then (tap).
+    private View pressView;
+    private int pressSeen, pressTurn;
 
     CompanionScrollView(Context context) {
         super(context);
@@ -34,6 +39,50 @@ class CompanionScrollView extends ScrollView {
 
     final void cancelTap() {
         dragged = true;
+        pressView = null;
+        pressSeen = 0;
+    }
+
+    // The snapshot a finger on a row went down on, until it lifts or the press is cancelled (0 none).
+    final int pressSeen() { return pressSeen; }
+
+    // A row's press, the scroll twin of CompanionTouch.press: finger-down takes the snapshot (`seen`, 0: nothing
+    // to press) and runs `down(seen)`; a lift on the row with no drag sends `up(seen)`; any other end runs
+    // `cancel`. A screen reader's click is a press and lift at once on the snapshot now. `up` checks whether its
+    // own state still holds. `down` and `cancel` may be null.
+    final void tap(View view, IntSupplier snapshot, IntConsumer down, IntConsumer up, Runnable cancel) {
+        tap(view, snapshot, down, up, cancel, false);
+    }
+
+    // As CompanionTouch.hostPress: also refused when the quit prompt or Settings menu owns input at finger-down
+    // (no `down` then), or took it since.
+    final void hostTap(View view, IntSupplier snapshot, IntConsumer down, IntConsumer up, Runnable cancel) {
+        tap(view, snapshot, down, up, cancel, true);
+    }
+
+    private void tap(View view, IntSupplier snapshot, IntConsumer down, IntConsumer up, Runnable cancel, boolean host) {
+        onTap(view, () -> {
+            pressView = view;
+            pressSeen = snapshot.getAsInt();
+            pressTurn = CompanionTouch.hostTurn();
+            if (pressSeen != 0 && !(host && CompanionTouch.hostOwnsInput()) && down != null) down.accept(pressSeen);
+        }, () -> {
+            pressView = null;
+            pressSeen = 0;
+            if (cancel != null) cancel.run();
+        }, v -> {
+            boolean touched = pressView == v;
+            int seen = touched ? pressSeen : snapshot.getAsInt();
+            pressView = null;
+            pressSeen = 0;
+            boolean free = !host || (touched ? CompanionTouch.sameHostTurn(pressTurn) : !CompanionTouch.hostOwnsInput());
+            if (seen == 0 || !v.isShown() || !free) {
+                if (cancel != null) cancel.run();
+                return;
+            }
+            if (!touched && down != null) down.accept(seen);
+            up.accept(seen);
+        });
     }
 
     final void onTap(View view, OnClickListener listener) {

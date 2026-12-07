@@ -39,6 +39,35 @@ inline Element read(gba::GbaBus& bus, std::uint32_t record, unsigned element, co
     return {owned, owned & bus.read32(at + 16), owned & recovery[element]};
 }
 
+// The stock Set or Unset of one Djinni on hero `who`'s live record, then the stat rebuild. `roster`
+// also moves it onto or off the standby list, as the field menu does; the battle pickers' comparison
+// (trial) toggles only the record. Nothing is put back here.
+inline bool toggle(unsigned who, unsigned element, unsigned index, bool set, bool roster) {
+    const auto* g = save_editor::state.game;
+    std::uint32_t changed = 0;
+    return gbarecomp::guest_call((set ? radial::game->djinn.set : g->djinni_unset_pc) | 1u, who, element, index, 0,
+                                 &changed) && changed &&
+           (!roster || gbarecomp::guest_call((set ? g->djinni_leave_pc : g->djinni_join_pc) | 1u,
+                                             who, element, index, 0, nullptr)) &&
+           gbarecomp::guest_call(g->items->stats_pc | 1u, who, 0, 0, 0, nullptr);
+}
+
+// The stock pickers' comparison (Seal 0x08022B44, Age 0x080464DC): toggle the Djinni on the live
+// record, let `read` see the rebuilt record, then put it back byte for byte. False when refused.
+template <class Read>
+inline bool trial(gba::GbaBus& bus, unsigned who, unsigned element, unsigned index, bool set, Read&& read) {
+    const auto record = radial::record(who);
+    auto* hero = bus.ewram_ptr() + (record - 0x02000000u);
+    std::array<std::uint8_t, radial::kRecordSize> saved;
+    std::copy_n(hero, saved.size(), saved.begin());
+    moving = true; // no sampler publishes the toggled record
+    const bool ok = toggle(who, element, index, set, false);
+    if (ok) read(record);
+    std::copy(saved.begin(), saved.end(), hero);
+    moving = false;
+    return ok;
+}
+
 inline bool change(gba::GbaBus& bus, unsigned who, unsigned id, bool set) {
     const auto* g = save_editor::state.game;
     const unsigned element = id / kNameStride, index = id % kNameStride;
@@ -58,11 +87,7 @@ inline bool change(gba::GbaBus& bus, unsigned who, unsigned id, bool set) {
     std::copy_n(hero, before.size(), before.begin());
     // The list routines compact or append in place. Include the count in the rollback.
     const std::vector<std::uint8_t> old_list(list, list + 4 * (capacity + 1));
-    std::uint32_t changed = 0;
-    if (gbarecomp::guest_call((set ? profile.set : g->djinni_unset_pc) | 1u, who, element, index, 0, &changed) &&
-        changed && gbarecomp::guest_call((set ? g->djinni_leave_pc : g->djinni_join_pc) | 1u,
-                                         who, element, index, 0, nullptr) &&
-        gbarecomp::guest_call(g->items->stats_pc | 1u, who, 0, 0, 0, nullptr)) return true;
+    if (toggle(who, element, index, set, true)) return true;
     std::copy(before.begin(), before.end(), hero);
     std::copy(old_list.begin(), old_list.end(), list);
     return false;

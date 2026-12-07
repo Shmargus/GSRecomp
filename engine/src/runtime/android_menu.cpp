@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <cstdio>
+#include <iterator>
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "touch_ui.h"
@@ -33,7 +34,7 @@ void leave_screen();
 void show(int id) {
     if (showing == id) return;
     if (id <= 0 && showing > 0) leave_screen(); // A finger on the pane cannot lift from the host menu.
-    SDL_AndroidSendMessage(0x8001, id); // GameActivity.COMMAND_USER + 1
+    SDL_AndroidSendMessage(kCompanionMenuShowing, id);
     showing = id;
 }
 
@@ -165,6 +166,7 @@ bool handle_event(const SDL_Event& e) {
 }
 
 bool begin(bool requested, SDL_Renderer* software_renderer) {
+    gbarecomp::touch_ui::destination_density = 0;
     if (!requested) {
         close();
         asked = 0;
@@ -199,6 +201,7 @@ bool begin(bool requested, SDL_Renderer* software_renderer) {
     io.DisplaySize = ImVec2(static_cast<float>(width), static_cast<float>(height));
     io.DisplayFramebufferScale = ImVec2(1, 1);
     if (showing != generation) leave_screen();
+    gbarecomp::touch_ui::destination_density = dpi;
     return true;
 }
 
@@ -230,6 +233,7 @@ void finish() {
         release();
     }
     show(posted ? generation : 0);
+    gbarecomp::touch_ui::destination_density = 0;
 }
 
 void close() {
@@ -238,8 +242,34 @@ void close() {
     changed = true;
 }
 
-float density() { return window ? dpi : 0; }
-float font_scale() { return window ? font : 1; }
+float density() { return gbarecomp::touch_ui::destination_density; }
+float font_scale() { return gbarecomp::touch_ui::destination_density > 0 ? font : 1; }
+float density(SDL_Window* window) {
+    static float host = 0;
+    static int display = -1;
+    if (gbarecomp::touch_ui::destination_density > 0) {
+        host = 0;
+        return gbarecomp::touch_ui::destination_density;
+    }
+    const int now = window ? SDL_GetWindowDisplayIndex(window) : 0;
+    if (!host || now != display) {
+        display = now;
+        host = gbarecomp::touch_ui::density(window);
+    }
+    return host;
+}
+void restyle(SDL_Window* window, const ImGuiStyle& base, float sizes, float font_px, float text_px) {
+    static float fitted[4];
+    const float now[4] = {gbarecomp::touch_ui::destination_density, sizes, font_px, text_px};
+    if (font_px <= 0 || std::equal(std::begin(now), std::end(now), std::begin(fitted))) return;
+    std::copy(std::begin(now), std::end(now), std::begin(fitted));
+    ImGuiStyle& style = ImGui::GetStyle();
+    ImGuiStyle sized = base;
+    std::copy(std::begin(style.Colors), std::end(style.Colors), std::begin(sized.Colors));
+    style = sized;
+    ImGui::GetIO().FontGlobalScale = text_px / font_px;
+    gbarecomp::touch_ui::apply_style(window, sizes, text_px);
+}
 bool active() { return showing > 0; }
 bool placing() { return asked && !window && !refused && SDL_GetTicks64() - asked < 300; }
 void screen_choice(const char* label, const char* (*text)(const char*),
@@ -248,9 +278,12 @@ void screen_choice(const char* label, const char* (*text)(const char*),
     if (!screens.offered) return;
     if (!text) text = [](const char* english) { return english; };
     if (!open) open = [](const char* id, const char* value) { return ImGui::BeginCombo(id, value); };
-    if (!row) row = [](const char* id, bool chosen) { // as tall as the combo, which the form sizes for a finger
+    // As tall as the combo, which the form sizes for a finger: on the companion, its list row (touch_ui).
+    if (!row) row = [](const char* id, bool chosen) {
         ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0, 0.5f));
-        const bool pressed = ImGui::Selectable(id, chosen, 0, ImVec2(0, ImGui::GetFrameHeight()));
+        const float height = gbarecomp::touch_ui::destination_density ? gbarecomp::touch_ui::companion_target()
+                                                                      : ImGui::GetFrameHeight();
+        const bool pressed = ImGui::Selectable(id, chosen, 0, ImVec2(0, height));
         ImGui::PopStyleVar();
         return pressed;
     };

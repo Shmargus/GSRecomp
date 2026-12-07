@@ -859,7 +859,7 @@ public:
         const unsigned height_grid = age ? Chamber::word(layer + 0x34) : 0;
         const bool resident = room == live_room &&
             Chamber::word(layer + (age ? 0x30 : 0x2c)) == profile.id_grid_addr + 4 * ground &&
-            (!age || ram_record(height_grid, cells));
+            (!age || ram_block(height_grid, cells, 4));
         if (!resident && live_planes.empty()) live_planes.assign(ram.begin() + 0x10000, ram.begin() + 0x2c400);
         else if (resident && !live_planes.empty()) std::copy(live_planes.begin(), live_planes.end(), ram.begin() + 0x10000);
         if (!resident && !load_terrain(section, !walks)) return false;

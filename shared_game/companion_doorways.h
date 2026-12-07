@@ -209,7 +209,7 @@ inline FloorPlanes floor_planes(const Chamber& chamber, DoorGrid layout) {
     const bool separate = layout == DoorGrid::SeparateHeight;
     const unsigned grid_at = Chamber::word(layer + (separate ? 0x30 : 0x2c));
     const unsigned heights_at = separate ? Chamber::word(layer + 0x34) : 0;
-    if (!ram_record(grid_at, 128 * 128 * 4) || (separate && !ram_record(heights_at, 128 * 128))) return {};
+    if (!ram_block(grid_at, 128 * 128 * 4, 4) || (separate && !ram_block(heights_at, 128 * 128, 4))) return {};
     return {chamber.record(grid_at), separate ? chamber.record(heights_at) : nullptr, chamber.record(0x0202c000u)};
 }
 
@@ -221,7 +221,7 @@ inline FloorPlanes floor_planes(const Chamber& chamber, DoorGrid layout) {
 // those slides, in the packs of Seal rooms 50-52, 62-67 and Age 206-222, 269-274, 279-285, 292-295.
 inline bool slide_handler(const Chamber& chamber, unsigned handler) {
     const unsigned stub = handler & ~1u;
-    if (stub < 0x02000000u || !ram_record(stub, 8)) return false;
+    if (stub < 0x02000000u || !ram_block(stub, 8, 4)) return false;
     const auto* code = chamber.record(stub);
     const unsigned hi = Chamber::half(code + 2), lo = Chamber::half(code + 4);
     unsigned routine = stub;
@@ -231,7 +231,7 @@ inline bool slide_handler(const Chamber& chamber, unsigned handler) {
         routine = stub + 6 + unsigned(offset);
     }
     constexpr unsigned span = 0x180; // the loop's head; its literals lie within 1 KiB after it
-    if (routine < 0x02000000u || !ram_record(routine & ~3u, span + 1024)) return false;
+    if (routine < 0x02000000u || !ram_block(routine & ~3u, span + 1024, 4)) return false;
     bool held = false, snap = false, wall = false;
     int shift = -16, table = -16;
     for (unsigned at = 0; at < span; at += 2) {
@@ -253,7 +253,7 @@ inline bool slide_handler(const Chamber& chamber, unsigned handler) {
 inline std::bitset<128 * 128> sliding_tiles(const Chamber& chamber, const std::uint8_t* grid, unsigned events) {
     std::bitset<128 * 128> tiles;
     std::bitset<256> ice;
-    for (unsigned at = events; grid && ram_record(at, 12); at += 12) {
+    for (unsigned at = events; grid && ram_block(at, 12, 4); at += 12) {
         const auto* event = chamber.record(at);
         const unsigned type = Chamber::word(event);
         if (type == 0xffffffffu) break;
@@ -534,11 +534,11 @@ inline std::vector<Doorway> doorways(const Chamber& chamber, const MapImage& ima
     std::array<unsigned, 256> transitions{};
     bool any = false;
     for (unsigned at = events; ; at += 12) {
-        if (!ram_record(at, 4)) return {};
+        if (!ram_block(at, 4, 4)) return {};
         const auto* event = chamber.record(at);
         const unsigned type = Chamber::word(event);
         if (type == 0xffffffffu) break;
-        if (!ram_record(at, 12)) return {};
+        if (!ram_block(at, 12, 4)) return {};
         // Some doors run an opening script (type 2): the cartridge's handler names the route it
         // takes (`scripted`, read by ChamberReader).
         const auto script = (type & 15) == 2 ? std::find_if(scripted.begin(), scripted.end(),
@@ -601,7 +601,7 @@ inline std::vector<Doorway> doorways(const Chamber& chamber, const MapImage& ima
     const bool separate = layout == DoorGrid::SeparateHeight;
     const unsigned grid = Chamber::word(layer + (separate ? 0x30 : 0x2c));
     const unsigned heights = separate ? Chamber::word(layer + 0x34) : 0;
-    if (!ram_record(grid, 128 * 128 * 4) || (separate && !ram_record(heights, 128 * 128))) return {};
+    if (!ram_block(grid, 128 * 128 * 4, 4) || (separate && !ram_block(heights, 128 * 128, 4))) return {};
     return doorways(chamber, image, layout, Chamber::word(state + 0x10), chamber.record(grid),
                     separate ? chamber.record(heights) : nullptr, arrival, entrance, scripted);
 }

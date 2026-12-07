@@ -75,18 +75,17 @@ struct Hold {
 inline Hold hold(std::uint16_t dispcnt, std::uint16_t bg0cnt, const std::uint8_t* vram) {
     using companion_battle_list::Kind;
     static bool choosing = false, status = false;
-    static unsigned view = 0;
-    static unsigned long long epoch = 0;
-    if (view != android_companion_view() || epoch != g_runtime_state_epoch) choosing = status = false;
-    view = android_companion_view();
-    epoch = g_runtime_state_epoch;
+    static CompanionStamp seen;
+    if (!seen.current()) choosing = status = false;
+    seen = CompanionStamp::now();
+    const unsigned view = seen.view;
     if (!view || !battle::is_battle_frame(dispcnt)) {
         choosing = status = false;
         return {};
     }
     // The picker is read in the game's frame routine, which a new view or a loaded state has yet to reach.
     namespace list = companion_battle_list;
-    const auto kind = list::read_view == view && list::read_epoch == epoch ? list::current.list.kind : Kind::Closed;
+    const auto kind = list::read == seen ? list::current.list.kind : Kind::Closed;
     // The lower screen shows Status. The Lost Age hides the other fighters with it: a bare arena.
     if (kind == Kind::Status) {
         choosing = status = true;
@@ -96,13 +95,13 @@ inline Hold hold(std::uint16_t dispcnt, std::uint16_t bg0cnt, const std::uint8_t
     // as when the cursor moves. The next list overwrites it.
     auto& gem = companion_battle::gem;
     auto& stock = companion_battle::stock;
-    if (kind != Kind::Closed) gem.view = stock.view = 0;
+    if (kind != Kind::Closed) gem.at.view = stock.view = 0;
     // A picker left to the stock game shows its own HUD, not the list before it.
-    if (stock.view == view && stock.epoch == epoch) {
+    if (stock == seen) {
         choosing = status = false;
         return {};
     }
-    const bool read = gem.view == view && gem.epoch == epoch;
+    const bool read = gem.at == seen;
     const bool cursor = read && enemy_hp_bar::cursor_unit() != enemy_hp_bar::kNoUnit;
     const bool picker = kind != Kind::Closed || cursor;
     if (picker) status = false;
@@ -174,7 +173,7 @@ inline void message_rows(const std::uint8_t* io, const std::uint8_t* vram, Cut& 
 // A shop's, inn's or Sanctum's choice the Town tab shows: its windows leave the top screen, and stay
 // off through the keeper's messages after it. The messages stay on the top screen.
 inline std::optional<Cut> shop(const std::uint8_t* io, const std::uint8_t* vram) {
-    if (!companion_town::choice || !android_companion_town_shown() || !enabled()) return {};
+    if (!companion_town::choice || android_companion_showing() != kCompanionShowsTown || !enabled()) return {};
     Cut cut;
     message_rows(io, vram, cut);
     if (!cut.keep) return {}; // no message window: stock, as a cut with nothing kept would be battle's
@@ -194,7 +193,7 @@ inline std::optional<Cut> sample(const FieldScene& scene, const std::uint8_t* vr
         return cut;
     }
     const auto& gem = companion_battle::gem;
-    const bool read = gem.view == android_companion_view() && gem.epoch == g_runtime_state_epoch;
+    const bool read = gem.at.current();
     const bool cursor = read && enemy_hp_bar::cursor_unit() != enemy_hp_bar::kNoUnit;
     Cut cut;
     if (cursor || (read && bus_read_u32(gem.caller_slot) == gem.caller)) {

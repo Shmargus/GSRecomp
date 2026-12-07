@@ -109,15 +109,15 @@ inline bool can_board(gba::GbaBus& bus, Point ship, Point from, int facing) {
     }
     if (bus.read8(0x02000452u) != 1) return false;
     const unsigned field = bus.read32(0x0300006cu);
-    if (!ram_record(field, 0x314)) return false;
+    if (!ram_block(field, 0x314, 4)) return false;
     const unsigned hull = bus.read32(field + 0x14 + 8 * 4);
-    if (!ram_record(hull, 0x5a) || int(bus.read32(hull + 8)) != ship.x ||
+    if (!ram_block(hull, 0x5a, 4) || int(bus.read32(hull + 8)) != ship.x ||
         int(bus.read32(hull + 16)) != ship.y) return false;
     if (alongside) return true;
     const unsigned slot = bus.read32(0x02000454u);
     if (slot >= 192) return false;
     const unsigned actor = bus.read32(field + 0x14 + 4 * slot);
-    if (!ram_record(actor, 0x14)) return false;
+    if (!ram_block(actor, 0x14, 4)) return false;
     gbarecomp::DryRunBus scratch(&bus, 8192, false);
     scratch.write32(actor + 8, from.x);
     scratch.write32(actor + 16, from.y);

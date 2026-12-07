@@ -15,8 +15,6 @@ import android.widget.LinearLayout;
 import android.widget.Space;
 import android.widget.TextView;
 import java.util.Arrays;
-import java.util.function.Consumer;
-import java.util.function.IntConsumer;
 
 // The Journal panel: the stock trackers' Djinn and Treasure pages on the battle kit (android_display.h
 // CompanionJournal). Native reads every count, name, place and chest; this view draws the last snapshot in
@@ -63,9 +61,9 @@ final class CompanionJournalPanel extends LinearLayout {
         int elementCount() { return perElement > 0 ? elements.length : 0; }
         String element(int e) { return elements[e]; }
         int word(int slot) { return djinn[slot]; }
-        String name(int slot) { return slot < names.length ? names[slot] : ""; }
-        String label(int slot) { return slot < labels.length ? labels[slot] : ""; } // shown only when named
-        String location(int slot) { return slot < locations.length ? locations[slot] : ""; }
+        String name(int slot) { return CompanionKit.entry(names, slot); }
+        String label(int slot) { return CompanionKit.entry(labels, slot); } // shown only when named
+        String location(int slot) { return CompanionKit.entry(locations, slot); }
         int found(int e) {
             int n = 0;
             for (int i = 0; i < perElement; i++) if ((djinn[e * perElement + i] & FOUND) != 0) n++;
@@ -85,22 +83,15 @@ final class CompanionJournalPanel extends LinearLayout {
         }
     }
 
-    // The Treasure page is on screen: native browses the room's chests for it (android_browsing_treasure).
-    private static native void browseTreasure(boolean visible);
-
     private static final String TAG = "GSRJournal";
-    // The smallest pane the panel is drawn for, in the game's pixels, as in the battle, Party and Town panels.
-    private static final int GRID_WIDTH = 248, GRID_HEIGHT = 200;
     private final CompanionSkin skin;
-    private final Consumer<CompanionView.Tab> selectTab;
-    private final Consumer<Page> selectPage;
-    private final IntConsumer selectSlot;
+    private final CompanionKit.Tabs tabs;
+    private final CompanionView.Selection selection; // the page and the Djinni chosen (GameActivity keeps it)
     private CompanionBattlePanel.Art art; // the font's orb colours
     private SparseArray<Bitmap> given; // the element pictures as setJournalArt sent them
     // The Djinn pictures by element, as stock draws found and unfound, cut to their opaque pixels.
     private SparseArray<Bitmap> bright, dim;
     private State now = State.EMPTY;
-    private Page page = Page.Djinn;
     private int slot; // the chosen Djinni, element-major (GameActivity keeps it)
     private int scale, small, touch, bar, paneWidth, paneHeight;
     // The body's text and cell scale: the panel's, less one per step while the page would scroll (not below 3).
@@ -108,12 +99,10 @@ final class CompanionJournalPanel extends LinearLayout {
     // The caption's fit (logged when it changes) and the scale the strip's line counts were measured at.
     private int captionFit = -1, stripAt;
     private int tabSide; // the element tabs' side padding, which Show all aside shares
-    // The Djinni or Treasure row held under a finger (-1 none), and a row press's Map snapshot and host turn.
-    private int held = -1, heldRow = -1, rowSeen, rowTurn;
-    private int pressed = -1; // the Djinni a finger went down on (-1 none), marked or not
-    private TextView djinnButton, treasureButton, townButton, mapButton, name, where, areaText, progressText;
+    // The Djinni or Treasure row held under a finger (-1 none).
+    private int held = -1, heldRow = -1;
+    private TextView djinnButton, treasureButton, name, where, areaText, progressText;
     private TextView show; // the Djinn page's Show all, in the caption after the switch or aside
-    private boolean townOpen, inBattle; // as Party's caption: Town while a visit is open, Monsters in battle
     // aside: Show all at the tab line's right (no caption fit had room).
     private boolean aside;
     // head: the Treasure page's area and Chests only; tabRow: the Djinn page's element tabs.
@@ -123,13 +112,12 @@ final class CompanionJournalPanel extends LinearLayout {
     // The strip's line counts for each element page: the longest name and place at the strip's width.
     private int[] nameLines = {}, placeLines = {};
 
-    CompanionJournalPanel(Context context, CompanionSkin skin, Consumer<CompanionView.Tab> selectTab,
-                          Consumer<Page> selectPage, IntConsumer selectSlot) {
+    CompanionJournalPanel(Context context, CompanionSkin skin, CompanionKit.Tabs tabs,
+                          CompanionView.Selection selection) {
         super(context);
         this.skin = skin;
-        this.selectTab = selectTab;
-        this.selectPage = selectPage;
-        this.selectSlot = selectSlot;
+        this.tabs = tabs;
+        this.selection = selection;
         setOrientation(VERTICAL);
         setMotionEventSplittingEnabled(false);
         setBackgroundColor(skin.palette[7]);
@@ -181,10 +169,10 @@ final class CompanionJournalPanel extends LinearLayout {
     void show(State state) {
         if (state == null) return;
         boolean rebuild = state.snapshot != now.snapshot || state.flags != now.flags ||
-                (page == Page.Djinn ? !state.sameDjinn(now) : !state.sameTreasure(now));
+                (page() == Page.Djinn ? !state.sameDjinn(now) : !state.sameTreasure(now));
         boolean lines = state.perElement != now.perElement || !state.sameDjinn(now);
         // Rows or progress changed in the same area: the toggle's press and the scroll stay; the body refits.
-        boolean rows = rebuild && page == Page.Treasure && state.snapshot == now.snapshot && state.flags == now.flags &&
+        boolean rows = rebuild && page() == Page.Treasure && state.snapshot == now.snapshot && state.flags == now.flags &&
                 state.chestsOnly.equals(now.chestsOnly) && state.area.equals(now.area) && areaText != null;
         now = state;
         if (slot >= now.slots()) slot = 0;
@@ -192,35 +180,23 @@ final class CompanionJournalPanel extends LinearLayout {
         if (scale == 0) return;
         if (rows) {
             heldRow = -1;
-            rowSeen = 0;
             step = 0;
             say(progressText, now.progress, false);
             renderBody();
         } else if (rebuild) {
             held = heldRow = -1;
-            rowSeen = 0;
             step = 0;
             render();
         } else refresh();
     }
 
-    void town(boolean open) {
-        townOpen = open;
-        if (townButton != null) townButton.setVisibility(open ? VISIBLE : GONE);
-    }
-
-    void battle(boolean active) {
-        inBattle = active;
-        if (mapButton != null) say(mapButton, active ? skin.monsters : skin.map, false);
-    }
-
-    void page(Page shown) {
-        if (shown == null || shown == page) return;
-        page = shown;
+    // The Selection's page changed.
+    void pageChanged() {
         step = 0;
         if (scale != 0) render();
-        browse();
     }
+
+    private Page page() { return selection.journal(); }
 
     // The Djinni GameActivity keeps: a new element page rebuilds the body, a Djinni of the same one moves the mark.
     void djinni(int chosen) {
@@ -228,7 +204,7 @@ final class CompanionJournalPanel extends LinearLayout {
         slot = chosen >= 0 && chosen < Math.max(1, now.slots()) ? chosen : 0;
         held = -1;
         if (scale == 0) return;
-        if (element && page == Page.Djinn) {
+        if (element && page() == Page.Djinn) {
             step = 0;
             render();
         } else refresh();
@@ -242,19 +218,13 @@ final class CompanionJournalPanel extends LinearLayout {
         super.onVisibilityAggregated(visible);
         if (!visible && scroll != null) {
             scroll.cancelTap();
-            pressed = held = heldRow = -1;
-            rowSeen = 0;
+            held = heldRow = -1;
         }
-        browse();
-    }
-
-    private void browse() {
-        browseTreasure(isShown() && page == Page.Treasure);
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         int width = MeasureSpec.getSize(widthSpec), height = MeasureSpec.getSize(heightSpec);
-        int fit = Math.max(1, Math.min(width / GRID_WIDTH, height / GRID_HEIGHT));
+        int fit = CompanionKit.fit(width, height);
         if (fit != scale || width != paneWidth || height != paneHeight) {
             scale = fit;
             paneWidth = width;
@@ -273,8 +243,8 @@ final class CompanionJournalPanel extends LinearLayout {
             renderBody();
             super.onMeasure(widthSpec, heightSpec);
         }
-        while (list.getMeasuredHeight() > scroll.getMeasuredHeight() && body() > Math.min(scale, 3)) {
-            Log.d(TAG, "fit " + page + " step " + step + ": body " + list.getMeasuredHeight() + " > room " +
+        while (list.getMeasuredHeight() > scroll.getMeasuredHeight() && body() > CompanionKit.floor(scale)) {
+            Log.d(TAG, "fit " + page() + " step " + step + ": body " + list.getMeasuredHeight() + " > room " +
                     scroll.getMeasuredHeight() + " at scale " + body());
             ladderRoom = room();
             step++;
@@ -292,7 +262,7 @@ final class CompanionJournalPanel extends LinearLayout {
     // all takes the tab line's right and the steps run for the rest, with 1 last so a narrow pane keeps
     // Settings on it. The text and the touch height stay. Views move only when the fit changes.
     private void fitCaption(int width) {
-        int[] sides = {6 * small, 4 * small, 3 * small, small};
+        int[] sides = CompanionKit.sides(small);
         for (int pass = show == null ? 1 : 0; pass < 2; pass++) {
             boolean beside = pass == 0; // Show all in the caption
             for (int i = 0; i < sides.length - (beside ? 1 : 0); i++) {
@@ -300,11 +270,11 @@ final class CompanionJournalPanel extends LinearLayout {
                 int need = captionWidth(beside);
                 if (need > width && (pass == 0 || i < sides.length - 1)) continue;
                 if (show != null && aside == beside) place(!beside);
-                else if (show != null && !beside) pad(show, tabSide); // the beside pass measured it with its own
-                int fit = (townOpen ? 1000 : 0) + page.ordinal() * 100 + pass * 10 + i;
+                else if (show != null && !beside) CompanionKit.pad(show, tabSide); // the beside pass measured it with its own
+                int fit = (tabs.townOpen() ? 1000 : 0) + page().ordinal() * 100 + pass * 10 + i;
                 if (fit != captionFit) {
                     captionFit = fit;
-                    Log.d(TAG, "caption " + page + (townOpen ? " with Town" : "") + ": " + (show == null ? "" :
+                    Log.d(TAG, "caption " + page() + (tabs.townOpen() ? " with Town" : "") + ": " + (show == null ? "" :
                             aside ? "Show all aside, " : "Show all beside, ") + "side " + sides[i] / small +
                             ", width " + need + " of " + width);
                 }
@@ -316,13 +286,9 @@ final class CompanionJournalPanel extends LinearLayout {
     private void pad(int side, boolean beside) {
         for (int i = 0; i < caption.getChildCount(); i++) {
             View child = caption.getChildAt(i);
-            if (child instanceof TextView && child != show) pad(child, side);
+            if (child instanceof TextView && child != show) CompanionKit.pad(child, side);
         }
-        if (show != null && beside) pad(show, side); // aside: djinnTabs pads it as the tabs
-    }
-
-    private static void pad(View view, int side) {
-        if (view.getPaddingLeft() != side) view.setPadding(side, view.getPaddingTop(), side, view.getPaddingBottom());
+        if (show != null && beside) CompanionKit.pad(show, side); // aside: djinnTabs pads it as the tabs
     }
 
     private int captionWidth(boolean beside) {
@@ -353,13 +319,13 @@ final class CompanionJournalPanel extends LinearLayout {
         if (view != null && view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view);
     }
 
-    private int body() { return Math.max(Math.min(scale, 3), scale - step); }
+    private int body() { return CompanionKit.stepped(scale, step); }
 
     private void build() {
         removeAllViews();
         Context c = getContext();
-        small = Math.max(1, scale - 1);
-        touch = Math.max(CompanionSkin.dp(c, 48), 12 * scale);
+        small = CompanionKit.small(scale);
+        touch = CompanionKit.touch(c, scale);
         bar = Math.max(CompanionSkin.dp(c, 48), CompanionBattlePanel.BAR * scale);
         // The caption row, as Town's: the two pages (the page's name and the switch), then the other tabs.
         caption = line();
@@ -367,27 +333,13 @@ final class CompanionJournalPanel extends LinearLayout {
         caption.setMinimumHeight(touch);
         addView(caption, -1, -2);
         djinnButton = text(true, small);
-        CompanionTouch.hostPress(djinnButton, this::free, null, seen -> selectPage.accept(Page.Djinn), null);
+        CompanionTouch.hostPress(djinnButton, this::free, null, seen -> selection.select(Page.Djinn), null);
         caption.addView(djinnButton, new LayoutParams(-2, touch));
         treasureButton = text(true, small);
-        CompanionTouch.hostPress(treasureButton, this::free, null, seen -> selectPage.accept(Page.Treasure), null);
+        CompanionTouch.hostPress(treasureButton, this::free, null, seen -> selection.select(Page.Treasure), null);
         caption.addView(treasureButton, new LayoutParams(-2, touch));
         caption.addView(new Space(c), new LayoutParams(0, 1, 1));
-        townButton = text(true, small);
-        say(townButton, skin.town, false);
-        CompanionTouch.hostPress(townButton, this::free, null, seen -> selectTab.accept(CompanionView.Tab.Town), null);
-        townButton.setVisibility(townOpen ? VISIBLE : GONE);
-        caption.addView(townButton, new LayoutParams(-2, touch));
-        CompanionView.Tab[] tabs = {CompanionView.Tab.Map, CompanionView.Tab.Party, CompanionView.Tab.Settings};
-        String[] labels = {inBattle ? skin.monsters : skin.map, skin.party, skin.settings};
-        for (int i = 0; i < tabs.length; i++) {
-            CompanionView.Tab tab = tabs[i];
-            TextView button = text(true, small);
-            say(button, labels[i], false);
-            CompanionTouch.hostPress(button, this::free, null, seen -> selectTab.accept(tab), null);
-            caption.addView(button, new LayoutParams(-2, touch));
-            if (i == 0) mapButton = button;
-        }
+        tabs.add(caption, CompanionView.Tab.Journal, skin, () -> text(true, small), touch, () -> 1);
         head = line();
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(2 * scale, scale, 2 * scale, scale);
@@ -415,8 +367,7 @@ final class CompanionJournalPanel extends LinearLayout {
         render();
     }
 
-    // Nonzero while a press may begin: nothing marks or acts while the quit prompt or Settings menu has input.
-    private int free() { return CompanionTouch.hostOwnsInput() ? 0 : 1; }
+    private int free() { return CompanionKit.free(); }
 
     private void request(int seen, int value) {
         if (seen != 0 && seen == now.snapshot) CompanionView.requestJournal(seen, CompanionView.BATTLE_TAP, value);
@@ -424,7 +375,7 @@ final class CompanionJournalPanel extends LinearLayout {
 
     // The head line and body of the page shown.
     private void render() {
-        boolean djinn = page == Page.Djinn;
+        boolean djinn = page() == Page.Djinn;
         say(djinnButton, djinn ? djinnLabel() : skin.djinn, djinn);
         say(treasureButton, skin.treasure, !djinn);
         mark(djinnButton, djinn);
@@ -447,7 +398,7 @@ final class CompanionJournalPanel extends LinearLayout {
         rowViews = new View[0];
         scroll.cancelTap();
         list.removeAllViews();
-        if (page == Page.Djinn) djinnBody();
+        if (page() == Page.Djinn) djinnBody();
         else treasureBody();
         refresh();
     }
@@ -485,7 +436,7 @@ final class CompanionJournalPanel extends LinearLayout {
     // padding.
     private void djinnTabs() {
         tabRow.removeAllViews();
-        if (page != Page.Djinn) return;
+        if (page() != Page.Djinn) return;
         boolean away = aside && show != null;
         View[] row = null;
         boolean own = false;
@@ -496,7 +447,7 @@ final class CompanionJournalPanel extends LinearLayout {
                 for (boolean each : new boolean[] {false, true}) {
                     row = elementTabs(stacked, side * small);
                     own = each;
-                    if (away) pad(show, side * small);
+                    if (away) CompanionKit.pad(show, side * small);
                     int room = paneWidth - tabRow.getPaddingLeft() - tabRow.getPaddingRight() -
                             (away ? natural(show) : 0);
                     int need = tabsWidth(row, each);
@@ -547,7 +498,7 @@ final class CompanionJournalPanel extends LinearLayout {
             }
             button.setContentDescription(now.element(e) + " " + count + "/" + now.perElement);
             CompanionTouch.hostPress(button, this::free, null, seen -> {
-                if (now.perElement > 0 && slot / now.perElement != element) selectSlot.accept(element * now.perElement);
+                if (now.perElement > 0 && slot / now.perElement != element) selection.selectDjinni(element * now.perElement);
             }, null);
             made[e] = button;
         }
@@ -565,11 +516,7 @@ final class CompanionJournalPanel extends LinearLayout {
         return own ? sum : wide * tabs.length;
     }
 
-    private static int natural(View view) {
-        int any = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
-        view.measure(any, any);
-        return view.getMeasuredWidth();
-    }
+    private static int natural(View view) { return CompanionKit.natural(view); }
 
     // The area's name in gold over its progress, then Chests only.
     private void treasureHead() {
@@ -634,20 +581,15 @@ final class CompanionJournalPanel extends LinearLayout {
             }
             cell.addView(label, new LayoutParams(0, -2, 1));
             cell.setContentDescription((i + 1) + ". " + CompanionSkin.shown(now.name(s)) + ", " + now.location(s));
-            scroll.onTap(cell, () -> {
-                pressed = s;
-                rowTurn = CompanionTouch.hostTurn();
-                if (CompanionTouch.hostOwnsInput()) return;
+            scroll.hostTap(cell, () -> 1, seen -> {
                 held = s;
                 refresh();
-            }, () -> {
-                pressed = held = -1;
+            }, seen -> {
+                held = -1;
+                selection.selectDjinni(s);
                 refresh();
-            }, v -> {
-                boolean touched = pressed == s; // a screen reader's click has no finger down
-                pressed = held = -1;
-                if (v.isShown() && (touched ? CompanionTouch.sameHostTurn(rowTurn) : !CompanionTouch.hostOwnsInput()))
-                    selectSlot.accept(s);
+            }, () -> {
+                held = -1;
                 refresh();
             });
             cells[i] = cell;
@@ -756,14 +698,10 @@ final class CompanionJournalPanel extends LinearLayout {
     // Whether a row fits half the panel (game pixels), as Town's: padding, the longest word and Map.
     private boolean halfWidth(int i) {
         String end = now.key(i) > 0 ? skin.map : "";
-        return 12 + skin.wordWidth(CompanionSkin.shown(now.row(i))) + (end.isEmpty() ? 0 : 4 + width(end)) <= GRID_WIDTH / 2 - 4;
+        return 12 + skin.wordWidth(CompanionSkin.shown(now.row(i))) + (end.isEmpty() ? 0 : 4 + width(end)) <= CompanionKit.GRID_WIDTH / 2 - 4;
     }
 
-    private int width(String line) {
-        int total = 0;
-        for (String word : line.split(" ")) total += skin.wordWidth(word) + 4;
-        return total;
-    }
+    private int width(String line) { return CompanionKit.width(skin, line); }
 
     private View chestRow(int i, int side, int at) {
         int key = now.key(i);
@@ -780,23 +718,15 @@ final class CompanionJournalPanel extends LinearLayout {
         row.addView(value, -2, -2);
         row.setContentDescription(now.row(i) + ", " + skin.map);
         // The row names the Map snapshot its finger went down on, as the Map's own rows do.
-        scroll.onTap(row, () -> {
-            rowSeen = CompanionView.mapSnapshot;
-            rowTurn = CompanionTouch.hostTurn();
-            if (CompanionTouch.hostOwnsInput()) return;
+        scroll.hostTap(row, () -> CompanionView.mapSnapshot, seen -> {
             heldRow = i;
             refresh();
-        }, () -> {
-            rowSeen = 0;
+        }, seen -> {
             heldRow = -1;
+            CompanionView.requestMap(seen, now.location, key);
             refresh();
-        }, v -> {
-            boolean pressed = rowSeen != 0;
-            int seen = pressed ? rowSeen : CompanionView.mapSnapshot; // a screen reader's click
-            rowSeen = 0;
+        }, () -> {
             heldRow = -1;
-            if (seen != 0 && v.isShown() && (pressed ? CompanionTouch.sameHostTurn(rowTurn) : !CompanionTouch.hostOwnsInput()))
-                CompanionView.requestMap(seen, now.location, key);
             refresh();
         });
         return row;
@@ -811,7 +741,7 @@ final class CompanionJournalPanel extends LinearLayout {
 
     // The marks: the chosen element's cells and strip, the chosen chest; a held target is marked instead.
     private void refresh() {
-        if (page == Page.Djinn) {
+        if (page() == Page.Djinn) {
             int first = now.perElement > 0 ? slot - slot % now.perElement : 0, marked = held >= 0 ? held : slot;
             for (int i = 0; i < cells.length; i++) {
                 ((CompanionSkin.Cell) cells[i].getBackground()).mark(first + i == marked, false, false);

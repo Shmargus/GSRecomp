@@ -8,10 +8,12 @@
 #include "companion_icons.h"
 #include "companion_party_djinn.h"
 #include "gba_bus.h"
+#include "gba_ram.h"
 #include "radial_psynergy.h"
 #include "random_weapons.h"
 #include "runtime.h"
 #include "save_editor.h"
+#include "unit_record.h"
 #include <array>
 #include <cstdint>
 
@@ -57,12 +59,12 @@ struct Comparison {
 inline Comparison comparison;
 
 inline std::array<int, 6> stats(gba::GbaBus& bus, std::uint32_t record) {
-    return {static_cast<std::int16_t>(bus.read16(record + 0x38)), static_cast<std::int16_t>(bus.read16(record + 0x3a)),
-            bus.read16(record + 0x3c), bus.read16(record + 0x3e), bus.read16(record + 0x40), bus.read8(record + 0x42)};
+    const auto [hp, max_hp, pp, max_pp] = unit_record::read_stats(bus, record);
+    const auto [attack, defense, agility, luck] = unit_record::read_combat(bus, record);
+    return {static_cast<std::int16_t>(hp), pp, attack, defense, agility, luck};
 }
 
-// The stock recipe (Seal 0x08022B44, Age 0x080464DC): toggle the Djinni on the
-// live record, recompute, read, then put the record back byte for byte.
+// The stock recipe, without the field menu's standby list (companion_party::djinn::trial).
 // Per opening (stats change between turns); a failed one is tried again.
 inline void compare(gba::GbaBus& bus, int opening, int actor, std::uint32_t word) {
     if (comparison.valid && comparison.opening == opening && comparison.actor == actor && comparison.word == word &&
@@ -74,25 +76,14 @@ inline void compare(gba::GbaBus& bus, int opening, int actor, std::uint32_t word
         element >= 4 || index >= g->djinn_per_element) return;
     // The stock pickers show no comparison for a recovering Djinni.
     if ((companion_party::djinn::recovering(bus)[element] >> index) & 1u) return;
-    constexpr unsigned kClass = 0x129;
-    const auto record = radial::record(static_cast<unsigned>(actor));
-    auto* hero = bus.ewram_ptr() + (record - 0x02000000u);
-    std::array<std::uint8_t, radial::kRecordSize> saved;
-    std::copy_n(hero, saved.size(), saved.begin());
-    comparison.classes[0] = bus.read8(record + kClass);
+    const auto record = unit_record::record(static_cast<unsigned>(actor));
+    comparison.classes[0] = bus.read8(record + unit_record::kClass);
     comparison.before = stats(bus, record);
     const bool set = (bus.read32(record + g->djinn_owned + 16 + 4 * element) >> index) & 1u;
-    std::uint32_t changed = 0;
-    companion_party::djinn::moving = true; // no sampler publishes the toggled record
-    if (gbarecomp::guest_call((set ? g->djinni_unset_pc : radial::game->djinn.set) | 1u, actor, element, index, 0,
-                              &changed) && changed &&
-        gbarecomp::guest_call(g->items->stats_pc | 1u, actor, 0, 0, 0, nullptr)) {
-        comparison.classes[1] = bus.read8(record + kClass);
-        comparison.after = stats(bus, record);
-        comparison.valid = true;
-    }
-    std::copy(saved.begin(), saved.end(), hero);
-    companion_party::djinn::moving = false;
+    comparison.valid = companion_party::djinn::trial(bus, actor, element, index, !set, [&](std::uint32_t at) {
+        comparison.classes[1] = bus.read8(at + unit_record::kClass);
+        comparison.after = stats(bus, at);
+    });
 }
 
 // The Status page's element levels for its cursor hero, from the game's routine
@@ -181,20 +172,20 @@ inline void frame() {
     switch (next.kind) {
     case Kind::Summon: {
         const auto counts = bus->read32(sp + 0x54);
-        if (counts >= 0x02000000u && counts <= 0x02040000u - 4)
+        if (ram_block(counts, 4, 1))
             for (unsigned e = 0; e < 4; ++e) next.counts[e] = bus->read8(counts + e);
         break;
     }
     case Kind::Djinn: {
         const auto entries = bus->read32(sp + 0x38);
         next.rows = std::min<unsigned>(open.list.count, list::kDjinnSlots);
-        if (entries < 0x02000000u || entries > 0x02040000u - 4 * next.rows || (entries & 3u)) {
+        if (!ram_block(entries, 4 * next.rows, 4)) {
             next.rows = 0;
             break;
         }
         const auto slot = list::scripted_slot;
         const auto block = slot ? bus->read32(slot) : 0;
-        const bool chosen = block >= 0x02000000u && block <= 0x02040000u - 0x104;
+        const bool chosen = ram_block(block, 0x104, 1);
         for (unsigned i = 0; i < next.rows; ++i) {
             next.words[i] = bus->read32(entries + 4 * i);
             for (unsigned n = 0; chosen && n < 8 && !next.queued[i]; ++n)

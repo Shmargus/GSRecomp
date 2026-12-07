@@ -121,9 +121,9 @@ inline CompanionBattleArt packed(gba::GbaBus& bus, std::uint32_t table, unsigned
 
 // Once for each companion view.
 inline void publish(gba::GbaBus& bus, const Source& source) {
-    static unsigned shown = 0;
+    static CompanionSent<> shown;
     const unsigned view = android_companion_view();
-    if (shown == view) return;
+    if (shown.served(view)) return;
     const auto* game = radial_psynergy::game;
     // The text's element orbs are drawn in the first 16 OBJ colours, not the window's.
     std::vector<std::uint16_t> orb_colours;
@@ -133,7 +133,7 @@ inline void publish(gba::GbaBus& bus, const Source& source) {
                                packed(bus, source.item_icons, source.item_icon_count, source.obj_palette),
                                game ? packed(bus, game->icons, game->icon_count, game->icon_palette) : CompanionBattleArt{},
                                packed(bus, source.status_icons, kStatusIcons, source.obj_palette), orb_colours))
-        shown = view;
+        shown.sent({}, view);
 }
 
 } // namespace gsr::companion_battle_art

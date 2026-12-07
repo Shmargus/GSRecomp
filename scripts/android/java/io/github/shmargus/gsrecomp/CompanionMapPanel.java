@@ -24,15 +24,12 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.function.Consumer;
 
 // The Map on the lower screen. One caption line holds the place, the route step with its
 // bearing, and Party, Journal and Settings. Below it the room or world chart is drawn whole
 // to cover its slot, still, with the party marker over it. The hint, the actions, the pin
 // legend, the pickers and the world zoom sit in a column beside the chart.
 final class CompanionMapPanel extends LinearLayout {
-    // The smallest pane the text is sized for, in the game's pixels, as in the battle panel.
-    private static final int GRID_WIDTH = 248, GRID_HEIGHT = 200;
     // The side column's share of the pane, the same in every room and on the world chart so the
     // buttons stay put: room for the longest action label, Change destination, on one line.
     private static final int COLUMN_SHARE_NUMERATOR = 3, COLUMN_SHARE_DENOMINATOR = 8; // was 72 game pixels at the column's text scale, and the chart as wide as its art
@@ -104,7 +101,7 @@ final class CompanionMapPanel extends LinearLayout {
 
     private final CompanionSkin skin;
     private final Viewport viewport;
-    private final Consumer<CompanionView.Tab> selectTab;
+    private final CompanionKit.Tabs tabs;
     // Sizes from the integer fit: the caption's text scale, the column's, and the touch size.
     private int scale, small, touch, paneWidth, paneHeight;
 
@@ -138,26 +135,19 @@ final class CompanionMapPanel extends LinearLayout {
     private TextView live;
     private Mark locate, zoomOut, zoomIn;
     private boolean pressing; // a row is held: its name stands on the caption line
-    private TextView townButton;
-    private boolean townOpen; // a shop visit is open: the caption offers Town
     private static final int HELD_NONE = 0, HELD_ACTION = 1, HELD_CHOICE = 2, HELD_PIN = 3;
     private int heldRole, heldId;
     private String heldLabel;
     private boolean rowsHeld; // a rebuild waits for the held row's finger, while that row stays in the snapshot
 
-    CompanionMapPanel(Context context, CompanionSkin skin, Viewport viewport, Consumer<CompanionView.Tab> selectTab) {
+    CompanionMapPanel(Context context, CompanionSkin skin, Viewport viewport, CompanionKit.Tabs tabs) {
         super(context);
         this.skin = skin;
         this.viewport = viewport;
-        this.selectTab = selectTab;
+        this.tabs = tabs;
         setOrientation(VERTICAL);
         setMotionEventSplittingEnabled(false);
         setBackgroundColor(skin.palette[7]);
-    }
-
-    void town(boolean open) {
-        townOpen = open;
-        if (townButton != null) townButton.setVisibility(open ? VISIBLE : GONE);
     }
 
     static boolean isPicker(int[] actions) {
@@ -166,7 +156,7 @@ final class CompanionMapPanel extends LinearLayout {
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         int width = MeasureSpec.getSize(widthSpec), height = MeasureSpec.getSize(heightSpec);
-        int fit = Math.max(1, Math.min(width / GRID_WIDTH, height / GRID_HEIGHT));
+        int fit = CompanionKit.fit(width, height);
         if (fit != scale || width != paneWidth || height != paneHeight) {
             scale = fit;
             paneWidth = width;
@@ -186,14 +176,13 @@ final class CompanionMapPanel extends LinearLayout {
     // step takes the lines the name needs, so no word is hidden.
     private void fitCaption(int width) {
         if (caption == null) return;
-        int[] sides = {6 * small, 4 * small, 3 * small};
+        int[] sides = Arrays.copyOf(CompanionKit.sides(small), 3);
         int i = 0, column = 0, need = 0, lines = 1;
         for (; i < 2 * sides.length; i++) {
             int side = sides[i % sides.length];
             for (int c = 0; c < caption.getChildCount(); c++) {
                 View child = caption.getChildAt(c);
-                if (child instanceof TextView && child.getPaddingLeft() != side)
-                    child.setPadding(side, child.getPaddingTop(), side, child.getPaddingBottom());
+                if (child instanceof TextView) CompanionKit.pad(child, side);
             }
             column = width - caption.getPaddingLeft() - caption.getPaddingRight();
             for (int c = 0; c < caption.getChildCount(); c++) {
@@ -216,10 +205,10 @@ final class CompanionMapPanel extends LinearLayout {
         // pane can need more than the base too.
         int tall = Math.max(base, place.getMeasuredHeight() + 9 * scale + 2 * scale);
         if (caption.getMinimumHeight() != tall) caption.setMinimumHeight(tall);
-        int fit = (townOpen ? 1000 : 0) + Math.min(lines, 99) * 10 + i;
+        int fit = (tabs.townOpen() ? 1000 : 0) + Math.min(lines, 99) * 10 + i;
         if (fit != captionFit) {
             captionFit = fit;
-            Log.d("GSRMap", "caption" + (townOpen ? " with Town" : "") + ": side " + sides[i % sides.length] / small +
+            Log.d("GSRMap", "caption" + (tabs.townOpen() ? " with Town" : "") + ": side " + sides[i % sides.length] / small +
                     ", place " + need + " of " + column + " less its inset, lines " + lines);
         }
     }
@@ -235,17 +224,13 @@ final class CompanionMapPanel extends LinearLayout {
         return Math.max(2, layout.getLineCount());
     }
 
-    private static int natural(View view) {
-        int any = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
-        view.measure(any, any);
-        return view.getMeasuredWidth();
-    }
+    private static int natural(View view) { return CompanionKit.natural(view); }
 
     private void build() {
         removeAllViews();
         Context c = getContext();
-        small = Math.max(1, scale - 1);
-        touch = Math.max(CompanionSkin.dp(c, 48), 12 * scale);
+        small = CompanionKit.small(scale);
+        touch = CompanionKit.touch(c, scale);
         shownActions = new int[0];
         shownPins = new String[0];
         shownMarkers = new int[0];
@@ -275,24 +260,11 @@ final class CompanionMapPanel extends LinearLayout {
         step.setPadding(scale, 0, 2 * scale, 0);
         step.setMaxLines(1);
         routeLine.addView(step, new LayoutParams(0, -2, 1));
-        townButton = text(true, small);
-        say(townButton, skin.town, false);
-        townButton.setMinHeight(touch);
-        townButton.setMinimumWidth(0); // the Button style's 88dp floor (C0050): the caption fits by its padding
-        CompanionTouch.hostPress(townButton, () -> 1, null, seen -> selectTab.accept(CompanionView.Tab.Town), null);
-        townButton.setVisibility(townOpen ? VISIBLE : GONE);
-        caption.addView(townButton, new LayoutParams(-2, touch));
-        CompanionView.Tab[] tabs = {CompanionView.Tab.Party, CompanionView.Tab.Journal, CompanionView.Tab.Settings};
-        String[] labels = {skin.party, skin.journal, skin.settings};
-        for (int i = 0; i < tabs.length; i++) {
-            CompanionView.Tab tab = tabs[i];
+        tabs.add(caption, CompanionView.Tab.Map, skin, () -> {
             TextView button = text(true, small);
-            say(button, labels[i], false);
-            button.setMinHeight(touch);
-            button.setMinimumWidth(0);
-            CompanionTouch.hostPress(button, () -> 1, null, seen -> selectTab.accept(tab), null);
-            caption.addView(button, new LayoutParams(-2, touch));
-        }
+            button.setMinimumWidth(0); // the Button style's 88dp floor (C0050): the caption fits by its padding
+            return button;
+        }, touch, () -> 1);
 
         LinearLayout body = line();
         addView(body, new LayoutParams(-1, 0, 1));

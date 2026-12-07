@@ -32,7 +32,8 @@ import java.util.Arrays;
 import java.util.TreeMap;
 
 // Places a companion beside the SDL surface or on a selected presentation display.
-abstract class CompanionActivity extends GsrActivity implements DisplayManager.DisplayListener {
+// V is the content view the subclass builds for each attachment.
+abstract class CompanionActivity<V extends View> extends GsrActivity implements DisplayManager.DisplayListener {
     protected static final String TAG = "GSRecomp";
     private DisplayManager displays;
     private boolean resumed;
@@ -41,21 +42,40 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
     // The screen chooser's rows as last published, and the choices they stand for.
     private volatile Screens screens;
     private CompanionChoice[] screenChoices = {};
-    // The attached companion, and its window when that is a presentation.
-    private CompanionMenu menuPane;
+    // The attached companion, the one record of whether one is (native asks from its own thread), and its
+    // window when that is a presentation.
+    private volatile CompanionMenu menuPane;
     private Presentation companion;
     private boolean displayChanged; // Since the presentation was built.
-    // The attachment owns the menu's size: both are read once per attachment.
-    private float companionDensity, companionFontScale;
+    private Attachment attachment;
     private int menuShowing; // The native menu's last state (CompanionMenu.showMenu).
     private final Runnable retry = this::reconcileDisplays;
     private boolean companionRequested;
-    protected abstract View createCompanionContent(Context context);
-    protected boolean canUsePane(Rect bounds) { return !bounds.isEmpty(); }
+    protected abstract V createCompanionContent(Context context, Attachment size);
+    protected boolean canUsePane(Rect bounds, Attachment size) { return !bounds.isEmpty(); }
     protected void companionAttached() {}
     protected void companionDetached() {}
     protected final boolean hasCompanion() { return menuPane != null; }
+    // The attached companion's content, or null.
+    @SuppressWarnings("unchecked")
+    protected final V companionContent() {
+        CompanionMenu pane = menuPane;
+        return pane == null ? null : (V) pane.content();
+    }
     public CompanionMenu.Target getCompanionMenuTarget() { return CompanionMenu.target(); }
+
+    // The attachment owns the companion's size, read once per attachment: the pane's from this window, a
+    // presentation's from its display. A change rebuilds the attachment (reconcileDisplays, showPanes).
+    static final class Attachment {
+        final float density, fontScale;
+        Attachment(float density, float fontScale) {
+            this.density = density;
+            this.fontScale = fontScale;
+        }
+        boolean same(Attachment other) {
+            return other != null && density == other.density && fontScale == other.fontScale;
+        }
+    }
 
     private ViewGroup.LayoutParams fullscreenParams;
 
@@ -158,15 +178,16 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
         return on;
     }
 
-    // SDL delivers the native menu and chooser commands on the UI thread.
+    // SDL messages from native (android_display.h CompanionMessage), delivered on the UI thread.
+    static final int CHOOSE_SCREEN = COMMAND_USER, MENU_SHOWING = COMMAND_USER + 1, REQUEST_COMPANION = COMMAND_USER + 2;
     @Override
     protected boolean onUnhandledMessage(int command, Object param) {
-        if (command == COMMAND_USER + 1) {
+        if (command == MENU_SHOWING) {
             menuShowing = (Integer)param;
             if (menuPane != null) menuPane.showMenu(menuShowing);
             return true;
         }
-        if (command != COMMAND_USER) return super.onUnhandledMessage(command, param);
+        if (command != CHOOSE_SCREEN) return super.onUnhandledMessage(command, param);
         chooseCompanionScreen((Integer)param);
         return true;
     }
@@ -263,11 +284,7 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
             if (++shared[kinds[i]] > 1) numbers[i] = shared[kinds[i]];
         }
         if (away) gone[count - 1] = true;
-        // The collection on another screen moves Play to the lit main one (LauncherActivity): Single keeps it here.
-        Display main = displays.getDisplay(Display.DEFAULT_DISPLAY);
-        boolean playMoves = host.getDisplayId() != Display.DEFAULT_DISPLAY && main != null
-                && main.getState() == Display.STATE_ON;
-        boolean offered = !attached.isEmpty() || hinge != null || playMoves
+        boolean offered = !attached.isEmpty() || hinge != null || playMovesToMain(host)
                 || choice.mode != CompanionChoice.Mode.Automatic;
         Screens last = screens;
         Screens next = new Screens(last == null ? 1 : last.generation, checked, offered, kinds, numbers, gone);
@@ -296,6 +313,12 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
 
     protected final boolean singleScreenChosen() { return choice.mode == CompanionChoice.Mode.Single; }
 
+    // The collection on another screen moves Play to the lit main one (LauncherActivity), unless Single is chosen.
+    protected final boolean playMovesToMain(Display host) {
+        Display main = displays == null ? null : displays.getDisplay(Display.DEFAULT_DISPLAY);
+        return host.getDisplayId() != Display.DEFAULT_DISPLAY && main != null && main.getState() == Display.STATE_ON;
+    }
+
     private void setChoice(CompanionChoice next) {
         if (next != choice) lastDisplay = Display.INVALID_DISPLAY; // Automatic starts afresh.
         choice = next;
@@ -305,7 +328,7 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
         if (!resumed) return;
         Display host = getWindow().getDecorView().getDisplay();
         if (host != null) publishScreens(host); // The collection offers the chooser with no companion asked.
-        if (!companionRequested) {
+        if (!companionRequested || !CompanionContract.holds()) {
             detachCompanion();
             return;
         }
@@ -329,7 +352,7 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
         Display target = on.containsValue(chosen) ? chosen : null;
         // A panel can still be changing density as it wakes, and its views are not always told.
         if (target != null && companionIsOn(target) && companion.isShowing()
-                && metrics(target).density == companionDensity && fontScale() == companionFontScale) {
+                && attachment.same(new Attachment(metrics(target).density, fontScale()))) {
             lastDisplay = target.getDisplayId();
             return;
         }
@@ -405,17 +428,15 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
         if (!other.intersect(stable.left - origin[0], stable.top - origin[1],
                 decor.getWidth() - stable.right - origin[0], decor.getHeight() - stable.bottom - origin[1]))
             return false;
-        if (game.isEmpty() || !canUsePane(other)) return false;
-        float density = getResources().getDisplayMetrics().density;
-        if (fullscreenParams != null && (density != companionDensity || fontScale() != companionFontScale))
+        Attachment size = new Attachment(getResources().getDisplayMetrics().density, fontScale());
+        if (game.isEmpty() || !canUsePane(other, size)) return false;
+        if (fullscreenParams != null && !size.same(attachment))
             detachCompanion(); // Rebuild at the new size.
         if (fullscreenParams == null) {
             detachCompanion();
             fullscreenParams = mSurface.getLayoutParams();
-            companionDensity = density;
-            companionFontScale = fontScale();
-            menuPane = new CompanionMenu(createCompanionContent(this), companionDensity, companionFontScale,
-                    menuShowing != 0);
+            attachment = size;
+            menuPane = new CompanionMenu(createCompanionContent(this, size), size, menuShowing != 0);
             mLayout.addView(menuPane);
             companionAttached();
             Log.i(TAG, "Companion attached in other pane");
@@ -438,8 +459,7 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
     }
 
     private void showCompanion(Display display) {
-        companionDensity = metrics(display).density;
-        companionFontScale = fontScale();
+        attachment = new Attachment(metrics(display).density, fontScale());
         Presentation window = new Presentation(this, display);
         if (!canShow(window, display)) {
             // It shares the last one's resources until those are collected.
@@ -450,8 +470,8 @@ abstract class CompanionActivity extends GsrActivity implements DisplayManager.D
         }
         window.getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
         displayChanged = false;
-        menuPane = new CompanionMenu(createCompanionContent(window.getContext()), companionDensity,
-                companionFontScale, menuShowing != 0);
+        menuPane = new CompanionMenu(createCompanionContent(window.getContext(), attachment), attachment,
+                menuShowing != 0);
         companion = window;
         window.setContentView(menuPane);
         window.setOnDismissListener(dialog -> {

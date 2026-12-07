@@ -28,11 +28,10 @@ struct Row {
 // The Journal's Treasure page (companion_journal.h publishes it with the Djinn page).
 inline void page(CompanionJournal& out, bool located, int location,
                  std::span<const companion_map::RouteDestination> destinations,
-                 const companion_map::RouteDestination& selected) {
+                 const companion_map::RouteDestination& selected, bool chests) {
     namespace tt = treasure_tracker;
     const auto& game = *tt::game;
     const int place = located ? tt::current_place.load(std::memory_order_relaxed) : -1;
-    const bool chests = gbarecomp::game_option_get(tt::kChestsOnlyKey, 0) != 0;
     const bool contents = gbarecomp::game_option_get(tt::kContentsKey, 0) != 0;
 
     std::vector<Row> rows;

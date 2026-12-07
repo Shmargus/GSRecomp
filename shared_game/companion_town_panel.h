@@ -11,6 +11,7 @@
 #include "companion_party_give.h"
 #include "companion_party.h"
 #include "companion_shop.h"
+#include "unit_record.h"
 #include <tuple>
 
 namespace gsr::companion_town_panel {
@@ -53,6 +54,7 @@ struct Visit {
     bool age = false;
     std::uint32_t anchor = 0; // the Sanctum routine, which names its services (companion_town::service_line)
     std::string have; // the cartridge's "You have" caption of stock's quantity window, "" unknown
+    bool turn = false; // the visit's first snapshot is still to send: Java turns to Town with it
 };
 inline Visit visit;
 
@@ -118,10 +120,6 @@ inline const std::array<int, 7>& compare(gba::GbaBus& bus, unsigned hero, const 
     return kept.words;
 }
 
-inline int icon_of(gba::GbaBus& bus, unsigned id) {
-    const auto* items = save_editor::state.game->items;
-    return id && id <= items->last_item ? bus.read16(items->item_table + id * random_weapons::kRecordSize + 6) : -1;
-}
 inline int price_of(gba::GbaBus& bus, unsigned id) {
     const auto* items = save_editor::state.game->items;
     return id && id <= items->last_item ? give::shop_price(bus, items->item_table + id * random_weapons::kRecordSize) : 0;
@@ -223,7 +221,7 @@ inline void build(gba::GbaBus& bus, bool age, std::uint32_t shop, const companio
             const unsigned id = stock::stock(age, shop, i);
             const int price = price_of(bus, id);
             // Stock's A opens the recipients for any shelf item; their cards say "Not enough coins".
-            row(panel, i, int(id), -1, icon_of(bus, id), price, 0, Usable);
+            row(panel, i, int(id), -1, companion_party::item_icon(bus, id), price, 0, Usable);
         }
         break;
     case Page::Recipient: {
@@ -234,7 +232,7 @@ inline void build(gba::GbaBus& bus, bool age, std::uint32_t shop, const companio
         for (unsigned i = 0; i < heroes; ++i) {
             const int room = give::capacity(bags[i], offered); // 0 its stack is full, -1 no free slot
             const int reason = room == 0 ? StackFull : room < 0 ? BagFull : price > coins ? TooFewCoins : Usable;
-            row(panel, int(stock::roster(age, shop, i)), int(offered.id()), -1, icon_of(bus, offered.id()), price, 0, reason);
+            row(panel, int(stock::roster(age, shop, i)), int(offered.id()), -1, companion_party::item_icon(bus, offered.id()), price, 0, reason);
         }
         // A consumable's buyers' bags, as Quantity's rows after the recipients: all of them, so an aim keeps the
         // snapshot (Java shows the aimed hero's).
@@ -243,7 +241,7 @@ inline void build(gba::GbaBus& bus, bool age, std::uint32_t shop, const companio
                 for (int slot = 0; slot < int(random_weapons::kItemSlots); ++slot) {
                     const auto& item = bags[i].slots[slot];
                     if (item.id())
-                        row(panel, int(stock::roster(age, shop, i)), item.word, slot, icon_of(bus, item.id()), -1,
+                        row(panel, int(stock::roster(age, shop, i)), item.word, slot, companion_party::item_icon(bus, item.id()), -1,
                             item.count(), Usable);
                 }
         break;
@@ -267,7 +265,7 @@ inline void build(gba::GbaBus& bus, bool age, std::uint32_t shop, const companio
             if (int(stock::roster(age, shop, i)) != context.hero) continue;
             for (int slot = 0; slot < int(random_weapons::kItemSlots); ++slot) {
                 const auto& item = bags[i].slots[slot];
-                if (item.id()) row(panel, context.hero, item.word, slot, icon_of(bus, item.id()), -1, item.count(), Usable);
+                if (item.id()) row(panel, context.hero, item.word, slot, companion_party::item_icon(bus, item.id()), -1, item.count(), Usable);
             }
         }
         break;
@@ -294,7 +292,7 @@ inline void build(gba::GbaBus& bus, bool age, std::uint32_t shop, const companio
                 const auto& item = bags[i].slots[slot];
                 if (!item.id()) continue;
                 const auto [price, reason] = bag_offer(bus, item, service == 1, coins);
-                row(panel, hero, item.word, slot, icon_of(bus, item.id()), price, item.count(), reason);
+                row(panel, hero, item.word, slot, companion_party::item_icon(bus, item.id()), price, item.count(), reason);
             }
         }
         if (wait.page == Page::Bag) header[Hero] = wait.hero;
@@ -302,7 +300,7 @@ inline void build(gba::GbaBus& bus, bool age, std::uint32_t shop, const companio
     default:
         break;
     }
-    if (header[Item]) header[ItemIcon] = icon_of(bus, unsigned(header[Item]) & random_weapons::kItemMask);
+    if (header[Item]) header[ItemIcon] = companion_party::item_icon(bus, unsigned(header[Item]) & random_weapons::kItemMask);
     // The purchase's prompts and the messages after a choice keep the chosen hero's card, as frozen on Recipient.
     if (!town && context.hero >= 0 &&
         (wait.page == Page::Quantity || (wait.page == Page::Message && context.word) ||
@@ -331,11 +329,11 @@ inline void build(gba::GbaBus& bus, bool age, std::uint32_t shop, const companio
         int* card = &panel.cards[panel.cards.size() - kTownCard];
         if (town_page) {
             // HP and PP as the records hold them (stock_town.md Inn step 6), then the Sanctum's fees.
-            const auto record = radial::record(hero);
-            card[Hp] = std::int16_t(bus.read16(record + 0x38));
-            card[MaxHp] = bus.read16(record + 0x34);
-            card[Pp] = std::int16_t(bus.read16(record + 0x3A));
-            card[MaxPp] = bus.read16(record + 0x36);
+            const auto stats = unit_record::read_stats(bus, unit_record::record(hero));
+            card[Hp] = std::int16_t(stats[0]);
+            card[MaxHp] = stats[1];
+            card[Pp] = stats[2];
+            card[MaxPp] = stats[3];
             for (int aid = 0; aid < 4; ++aid) card[Fees + aid] = fee(hero, aid);
             continue;
         }
@@ -537,15 +535,16 @@ inline void follow(bool age, const companion_shop::Wait& wait, const CompanionTo
     if (!carry.press || reason != Usable || opening::press(opening::kA)) carry = {};
 }
 
+// The panel Java last received: open, Java may still show it after a detach.
+inline CompanionSent<CompanionTownPanel> shown;
+
 inline void send(gba::GbaBus& bus, const companion_shop::Wait& wait, CompanionTownPanel panel, unsigned view) {
-    static CompanionTownPanel shown;
-    static unsigned shown_view = 0;
-    if (shown_view == view && shown == panel) return;
+    if (!shown.due(panel, view)) return;
     const auto words = panel;
     if (panel.snapshot) label(bus, wait, panel);
-    if (!android_set_town_panel(panel)) return;
-    shown = words;
-    shown_view = view;
+    if (!android_set_town_panel(panel, visit.turn)) return;
+    visit.turn = false;
+    shown.sent(words, view);
 }
 
 inline void close(gba::GbaBus& bus, unsigned view) {
@@ -559,27 +558,25 @@ inline void close(gba::GbaBus& bus, unsigned view) {
 // Age 0810A898).
 inline void frame(bool age, std::uint32_t anchor) {
     const unsigned view = android_companion_view();
-    static unsigned attached = 0;
+    static CompanionStamp attached; // the view and the state this hook last ran in
     static bool stale = false; // attached after a detach forgot the visit: Java may still show it
     static int quiet = 0;      // hooks since that attach without a shop page
     if (!view) {
         if (visit.shop) forget();
-        attached = 0;
+        attached.view = 0;
         return;
     }
     if (!radial::game || !radial::game->cure.menu_slot || !save_editor::state.game || !save_editor::state.game->items)
         return;
     auto& bus = *gbarecomp::active_bus();
-    if (attached != view) {
-        attached = view;
+    const auto now = CompanionStamp::now(view);
+    if (attached.view != now.view) {
         stale = true;
         quiet = 0;
     }
-    static unsigned long long epoch = 0;
-    if (epoch != g_runtime_state_epoch) {
-        epoch = g_runtime_state_epoch;
-        close(bus, view);
-    }
+    const bool loaded = attached.epoch != now.epoch;
+    attached = now;
+    if (loaded) close(bus, view);
     // The service module's object slot holds the shop, inn or Sanctum record from greeting to farewell.
     // The field menu uses it too, so a visit starts at the first recognised wait and ends when the slot changes.
     const auto shop = bus_read_u32(radial::game->cure.menu_slot);
@@ -606,13 +603,14 @@ inline void frame(bool age, std::uint32_t anchor) {
             }
             return;
         }
-        visit = {shop, visit.id % 0x7fffffff + 1};
+        visit = {shop, companion_next_id(visit.id)};
         visit.town = town;
         visit.age = age;
         visit.anchor = anchor;
         if (!town) visit.have = you_have(bus, age, anchor);
-        // Java selects Town a frame or more later; after a reattach it may still show this visit on another tab.
-        if (!stale) android_show_town();
+        // Java may still show this visit on another tab after a reattach: it turns to Town only when the
+        // last panel it received was closed (none yet, or a close sent since, as after a load).
+        visit.turn = !shown.last.snapshot;
         stale = false;
     }
     if (visit.town && wait.page != visit.page && wait.page != Page::None) {
@@ -639,24 +637,19 @@ inline void frame(bool age, std::uint32_t anchor) {
 
     CompanionTownPanel panel;
     build(bus, age, shop, wait, panel);
-    static int snapshot = 0;
-    static std::tuple<int, int, std::vector<int>, std::vector<int>, std::vector<int>, unsigned long long, unsigned> of{};
-    bool fresh = false; // a new snapshot id: Java drops its tapped row, so the aim goes too (a resume included)
+    static CompanionSnapshotId<std::tuple<int, int, std::vector<int>, std::vector<int>, std::vector<int>>> snapshot;
     auto header = panel.header;
     if (wait.page == Page::Quantity) header[Count] = header[Total] = 0;
-    if (std::tuple now{visit.id, panel.page, header, panel.rows, panel.cards, g_runtime_state_epoch, view};
-        !snapshot || now != of) {
-        of = std::move(now);
-        snapshot = snapshot % 0x7fffffff + 1;
-        fresh = true;
-    }
-    panel.snapshot = snapshot;
+    const int was = snapshot.id;
+    panel.snapshot = snapshot.of({visit.id, panel.page, header, panel.rows, panel.cards}, view);
+    // A new snapshot id: Java drops its tapped row, so the aim goes too (a resume included).
+    const bool fresh = panel.snapshot != was;
     if (wait.page != Page::None) {
         // A busy message is a Town wait: its Continue is taken without pressing A.
         opening::wait(wait.page == Page::Message && !wait.busy ? opening::Kind::Message : opening::Kind::Town, 0, wait.lr,
                       wait.back, true, CompanionRequest::Town);
         auto& open = opening::current;
-        open.answers = snapshot;
+        open.answers = panel.snapshot;
         if (open.cursor != wait.cursor || fresh) {
             open.cursor = wait.cursor;
             open.aimed = opening::kNoAim;

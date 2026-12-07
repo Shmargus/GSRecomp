@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 // Android only (android_display.cpp, built into gbarecomp_imgui on phones).
 
@@ -14,10 +15,53 @@ void android_set_frame_rate(double hz);
 // The companion view on screen: zero without one, and a new number for each
 // attachment. A publisher that has not served this number sends a full snapshot.
 unsigned android_companion_view();
-// The companion shows its Town tab (CompanionView.tab); false once it detaches.
-bool android_companion_town_shown();
-// A visit opened: Java turns to the Town tab then (GameActivity.setTownPanel), its later tabs still count.
-void android_show_town();
+extern "C" unsigned long long g_runtime_state_epoch; // runtime_arm.h: one more after each state load
+
+// The attachment and loaded state something was read or sent in.
+struct CompanionStamp {
+    unsigned view = 0;
+    unsigned long long epoch = 0;
+    static CompanionStamp now(unsigned view = android_companion_view()) { return {view, g_runtime_state_epoch}; }
+    bool current() const { return *this == now(); }
+    bool operator==(const CompanionStamp&) const = default;
+};
+
+// A publisher's last snapshot and the stamp it was sent under. A new view is sent everything again. Pass
+// the view the sample read: one attached during the send is then served again.
+template <class T = std::monostate>
+struct CompanionSent {
+    T last{};
+    CompanionStamp at;
+    bool served(unsigned view = android_companion_view()) const { return at.view == view; }
+    bool due(const T& next, unsigned view = android_companion_view()) const { return !served(view) || !(next == last); }
+    void sent(T next, unsigned view = android_companion_view()) {
+        last = std::move(next);
+        at = CompanionStamp::now(view);
+    }
+    void forget() { at.view = 0; } // sent again to this view
+};
+
+// Requests name the snapshot they were made on. The one wrap rule: ids run 1..0x7fffffff, never 0.
+inline int companion_next_id(int id) { return id % 0x7fffffff + 1; }
+// A new id for each new key, loaded state or view.
+template <class Key>
+struct CompanionSnapshotId {
+    int id = 0;
+    Key key{};
+    CompanionStamp at;
+    int of(Key next, unsigned view) {
+        if (const auto now = CompanionStamp::now(view); !id || !(next == key) || at != now) {
+            key = std::move(next);
+            at = now;
+            id = companion_next_id(id);
+        }
+        return id;
+    }
+};
+// What the companion shows (CompanionView.Selection.showing): its tab from 1 in the low byte, on Journal its page
+// from 1 above it; 0 once it detaches.
+enum CompanionShowing { kCompanionShowsTown = 5, kCompanionShowsTreasure = 3 | 2 << 8 };
+int android_companion_showing();
 union SDL_Event;
 bool android_read_view_event(const SDL_Event& event);
 
@@ -37,10 +81,19 @@ const CompanionScreens& android_companion_screens();
 bool android_read_screens_event(const SDL_Event& event);
 // Sends a row back to Java, which applies it only to the rows it last published.
 void android_choose_companion_screen(int row);
+// SDL messages to Java (SDLActivity.COMMAND_USER on): a chooser row (CompanionActivity), the stock menu's
+// state (android_menu.cpp to CompanionActivity) and the collection's companion request (LauncherActivity).
+enum CompanionMessage { kChooseCompanionScreen = 0x8000, kCompanionMenuShowing, kRequestCompanion };
+// Java keeps its own copies of the values these declarations name (surfaces, actions, settings, strides, flags,
+// targets, state positions, messages) and compares them at attach with the list android_display.cpp returns
+// (CompanionContract.java), refusing the companion on a difference.
 
-// The Treasure page is shown (CompanionJournalPanel); false once the companion detaches.
-bool android_browsing_treasure();
-// The battle panel (companion_battle_panel.h has the meaning of each value).
+// The battle panel (companion_battle_panel.h has the meaning of each value). `state` holds the words below
+// in this order; enemies, heroes and rows hold their words per entry.
+struct CompanionBattleState {
+    enum { Layout, Opening, Message, Back, Actor, Cursor, Aimed, ListKind, Words };
+    enum { EnemyWords = 12, HeroWords = 15, RowWords = 9 };
+};
 struct CompanionBattleRows {
     std::vector<std::string> names;
     std::vector<int> values;
@@ -142,7 +195,8 @@ struct CompanionTownPanel {
     std::vector<std::string> labels, names, descriptions;
     bool operator==(const CompanionTownPanel&) const = default;
 };
-bool android_set_town_panel(const CompanionTownPanel& panel);
+// open_town: the visit's first snapshot, turning the companion (and android_companion_showing) to Town.
+bool android_set_town_panel(const CompanionTownPanel& panel, bool open_town);
 // The Journal panel: the Djinn page and the Treasure page in one snapshot (companion_journal.h), from the
 // stock trackers and their settings. A new snapshot id comes with a new companion view or a changed flag,
 // never with a row or a found Djinni; anything else that differs is sent again under the same id.
@@ -196,13 +250,19 @@ bool android_set_journal_art(const CompanionBattleArt& djinn);
 // status, per hero in `names` order: its Status page word count, its name count, then the words
 // (companion_party::status_page); status_names holds each hero's names (status_names) in turn.
 struct CompanionPartyPanel {
+    enum { HeroWords = 15, RowWords = 21 };
+    // Request targets beside hero IDs (CompanionRequest).
+    enum { WholeParty = 8, Field = 9, ShortcutL = 11, ShortcutR = 12 };
+    // A Tap value's flag that only aims a hero to open its choices, and its aim token's place (1 to Tokens).
+    enum { ChoiceAim = 1 << 27, TokenShift = 28, Tokens = 7 };
     int snapshot = 0, field = 0;
     std::vector<std::string> names, labels, descriptions, notes, status_names, shortcuts;
     std::vector<int> heroes, rows, status;
 };
 bool android_set_party_panel(const CompanionPartyPanel& panel);
-// The outcome of a Party Aim, for the snapshot and request value it answers: the game's refusal
-// (refused, one line) or one card per hero the action changes (its name, then the changes).
+// The Party aim a Tap made, for the snapshot and request value it answers with its token << TokenShift:
+// the game's refusal (refused, one line) or one card per hero the action changes (its name, then the
+// changes); none for a Use or a hero's choices. Value -1 ends the aim after a confirming Tap.
 void android_set_party_preview(int snapshot, int value, bool refused, const std::vector<std::string>& lines);
 // One Map snapshot: the area and its chart, the party marker, the pins and the header.
 // The header offers destination pickers or ends guidance. A picker sends Back followed by its rows.
@@ -237,8 +297,10 @@ struct CompanionMapSnapshot {
 // `pixels` (width × height) is sent when the art is new; `pictures` when a picker's chambers change.
 bool android_set_map_panel(const CompanionMapSnapshot& map, const std::uint16_t* pixels,
                            const std::vector<std::uint16_t>* pictures);
+// The menu font for the companion's text. Java asks `translate` for each label's text by its English key
+// (GameActivity.translate) while it builds the skin.
 bool android_set_companion_skin(const std::uint8_t* tiles, const std::uint8_t* widths,
-                                const std::uint16_t* palette, const std::vector<std::string>& labels);
+                                const std::uint16_t* palette, const char* (*translate)(const char*));
 
 // Companion gestures travel on SDL's event queue to the owning game pump.
 // A touch on a companion surface, made on the snapshot `opening` names (zero is none).
@@ -247,9 +309,11 @@ bool android_set_companion_skin(const std::uint8_t* tiles, const std::uint8_t* w
 // to the party) and the published location as value.
 // Party: the Party panel snapshot, Accept, and row | target << 12 | extra << 16 as value (target
 // is a hero ID, 8 for the whole party, 9 for the field, 11 or 12 for a Shortcut row's L or R; an
-// Order row's target is the hero it exchanges places with). Give, Equip, Remove and Djinn rows take
-// Aim first, which previews; Accept then confirms the same value. extra: Give quantity | (bag slot
-// + 1) << 5 for an exchange; a Djinni trade's returned Djinni ID + 1.
+// Order row's target is the hero it exchanges places with). A row on one hero (Use, Give, Equip,
+// Remove, Djinn) takes Tap, which carries the token of the aim drawn when the press began
+// (CompanionPartyPanel TokenShift, 0 none): native aims (Give, Equip, Remove and Djinn preview), or
+// confirms the aim that token and value name. ChoiceAim only aims the hero. extra: Give quantity |
+// (bag slot + 1) << 5 for an exchange; a Djinni trade's returned Djinni ID + 1.
 // Town: the shop's Town panel snapshot (CompanionTownPanel), an action below and its value.
 // Journal: the Journal snapshot (CompanionJournal), Tap and a toggle.
 // Settings: opening 1 (the host's settings have no snapshot), a CompanionSetting and the wanted value.

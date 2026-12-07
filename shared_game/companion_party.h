@@ -16,6 +16,7 @@
 #include "random_weapons.h"
 #include "run_sheet.h"
 #include "tracker_text.h"
+#include "unit_record.h"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -204,15 +205,11 @@ inline void status_page(gba::GbaBus& bus, const companion_battle_art::Source& so
             }
         }
     }
-    const auto* sheet = run_sheet::state.game;
-    const auto* equipment = sheet ? sheet->equipment : nullptr;
     for (unsigned slot = 0; slot < random_weapons::kItemSlots; ++slot) {
         const auto word = random_weapons::item_slot(bus, record, slot);
         const unsigned item = word & random_weapons::kItemMask;
         if (!item) continue;
-        int icon = -1;
-        if (equipment && item <= equipment->last_item && source.item_icons)
-            icon = bus.read16(equipment->item_table + item * random_weapons::kRecordSize + 6);
+        const int icon = source.item_icons ? item_icon(bus, item) : -1;
         const int flags = (word & random_weapons::kEquipped ? 1 : 0) | (word & 0x400 ? 2 : 0);
         items.insert(items.end(), {int(word), icon, int(random_weapons::item_count(word)), flags});
     }
@@ -258,6 +255,7 @@ inline void party_panel(gba::GbaBus& bus, const Party& party, CompanionPartyPane
             if (party.members[j].field_targets & effect) mask |= 1 << party.members[j].id;
         return mask;
     };
+    static_assert(CompanionPartyPanel::HeroWords == 7 + std::tuple_size_v<companion_icons::Conditions>);
     for (unsigned i = 0; i < party.count; ++i) {
         const auto& member = party.members[i];
         panel.names.push_back(tracker_text::utf8(member.name.data()));
@@ -283,6 +281,7 @@ inline void party_panel(gba::GbaBus& bus, const Party& party, CompanionPartyPane
             } else {
                 state = !party.field ? 3 : (mask | second) ? 0 : 2;
             }
+            static_assert(CompanionPartyPanel::RowWords == 13 + std::tuple_size_v<std::decay_t<decltype(choices)>>);
             panel.rows.insert(panel.rows.end(), {int(i), row.kind, icon, cost, count, flags, row.target, group, state,
                                                  mask, second, note, row.slot});
             panel.rows.insert(panel.rows.end(), choices.begin(), choices.end());
@@ -318,7 +317,7 @@ inline void party_panel(gba::GbaBus& bus, const Party& party, CompanionPartyPane
             int icon = -1;
             std::string line;
             if (equipment && item <= equipment->last_item) {
-                icon = bus.read16(equipment->item_table + item * random_weapons::kRecordSize + 6);
+                icon = item_icon(bus, item);
                 line = item_description(bus, item);
             }
             const auto& held = member.bag.slots[slot];
@@ -411,7 +410,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number, const companion_b
     const auto now = Clock::now();
     const auto* game = party_window_fade::game;
     const unsigned view = android_companion_view();
-    static unsigned polled = 0, shown = 0;
+    static unsigned polled = 0;
     if (!game || !view || !companion_battle_list::menus_read(view)) return;
     if (djinn::moving || (now < next && view == polled)) return;
     polled = view;
@@ -431,13 +430,10 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number, const companion_b
         const unsigned id = bus.read8(game->order + i);
         if (id >= party.members.size() || !(joined & (1u << id))) continue;
         joined &= ~(1u << id);
-        const auto record = game->hero_records + id * game->hero_record_size;
+        const auto record = unit_record::record(id);
         auto& member = party.members[party.count++];
         member.id = id;
-        for (unsigned j = 0; j + 1 < member.name.size(); ++j) {
-            member.name[j] = static_cast<char>(bus.read8(record + j));
-            if (!member.name[j]) break;
-        }
+        unit_record::name(bus, id, member.name);
         read_status(bus, record, member);
         if (save_editor::state.game)
             for (unsigned e = 0; e < member.djinn.size(); ++e)
@@ -455,13 +451,13 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number, const companion_b
         if (source.status_labels) status_page(bus, source, id, companion_battle_rows::field_level(bus, id), member.page);
     }
 
-    static Party last;
-    static unsigned long long epoch = 0;
-    const bool same_save = epoch == g_runtime_state_epoch;
+    static CompanionSent<Party> published;
+    const auto& last = published.last;
+    const bool same_save = published.at.epoch == g_runtime_state_epoch;
     party.recent_slot = same_save ? last.recent_slot : -1;
     const bool same = same_save && party == last;
-    if (same && shown == view) return;
-    if (same_save && !same) party.recent_slot = recently_acquired(last, party, shown != view);
+    if (same && published.served(view)) return;
+    if (same_save && !same) party.recent_slot = recently_acquired(last, party, !published.served(view));
     // Requests name the snapshot they were made on: its rows, the state and the view.
     // HP, PP, conditions and the field session change what a row may do, not which row it is;
     // the Status page words are shown, never touched, so they are not part of it either.
@@ -475,18 +471,11 @@ inline void sample(gba::GbaBus& bus, std::uint32_t map_number, const companion_b
         panel.status.insert(panel.status.end(), {int(page.size()), int(panel.status_names.size() - named)});
         panel.status.insert(panel.status.end(), page.begin(), page.end());
     }
-    static int snapshot = 0;
-    static std::tuple<std::vector<PartyRow>, unsigned long long, unsigned> snapshot_of{};
-    if (std::tuple of{rows, g_runtime_state_epoch, view}; !snapshot || of != snapshot_of) {
-        snapshot_of = std::move(of);
-        snapshot = snapshot % 0x7fffffff + 1;
-    }
-    panel.snapshot = snapshot;
+    static CompanionSnapshotId<std::vector<PartyRow>> snapshot;
+    panel.snapshot = snapshot.of(rows, view);
     if (android_set_party_panel(panel)) {
-        publish_rows(snapshot, std::move(rows));
-        last = party;
-        shown = view;
-        epoch = g_runtime_state_epoch;
+        publish_rows(panel.snapshot, std::move(rows));
+        published.sent(party, view);
     }
 }
 } // namespace gsr::companion_party

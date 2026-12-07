@@ -567,9 +567,8 @@ struct Backend {
     int          persisted_volume = 100;
     bool         persisted_mute = false;
 #ifdef __ANDROID__
-    int          companion_volume = -1; // publish the loaded settings on the first pump
-    bool         companion_mute = false;
-    std::optional<CompanionDisplayState> companion_display;
+    CompanionSent<std::pair<int, bool>> companion_audio; // volume, mute
+    CompanionSent<CompanionDisplayState> companion_display;
 #endif
     // Readouts: actual SDL_RenderPresent calls/sec and guest emulation speed.
     // The latter advances from every guest frame, including Turbo frames that
@@ -2788,7 +2787,7 @@ void HostWindow::set_fixed_view_modes(bool on, const FixedViewMode* modes,
     if (!open_ || !impl_) return;
     auto* b = static_cast<Backend*>(impl_);
 #ifdef __ANDROID__
-    b->companion_display.reset(); // New labels may have the same number of choices.
+    b->companion_display.forget(); // New labels may have the same number of choices.
 #endif
     b->fixed_view_modes.clear();
     b->fixed_view_mode_labels.clear();
@@ -3659,8 +3658,6 @@ HostWindow::Events HostWindow::pump() {
             continue;
         }
         if (android_read_view_event(e)) {
-            b->companion_display.reset();
-            b->companion_volume = -1;
             finish_event();
             continue;
         }
@@ -3990,8 +3987,8 @@ HostWindow::Events HostWindow::pump() {
     if (ev.load_slot) android_drop_companion_input(); // made in the game being replaced
     if (const auto taken = android_take_settings(b->cfg); taken != CompanionSetting::None) {
         if (taken == CompanionSetting::Menu) config_ui_set_visible(true); // a request outlives no quit prompt
-        b->companion_display.reset(); // sent again even when refused or unchanged
-        b->companion_volume = -1;
+        b->companion_display.forget(); // sent again even when refused or unchanged
+        b->companion_audio.forget();
     }
     ev.keyinput = keys = android_battle_keys(keys);
     if (b->trace_controller && b->traced_keyinput != keys) {
@@ -4149,11 +4146,9 @@ HostWindow::Events HostWindow::pump() {
             persist_audio(b);
         }
 #ifdef __ANDROID__
-        if (android_companion_view() && (b->companion_volume != b->cfg.volume || b->companion_mute != b->cfg.mute) &&
-            android_set_companion_audio(b->cfg.volume, b->cfg.mute, ConfigUiState::max_volume)) {
-            b->companion_volume = b->cfg.volume;
-            b->companion_mute = b->cfg.mute;
-        }
+        if (const std::pair audio{b->cfg.volume, b->cfg.mute}; android_companion_view() && b->companion_audio.due(audio) &&
+            android_set_companion_audio(b->cfg.volume, b->cfg.mute, ConfigUiState::max_volume))
+            b->companion_audio.sent(audio);
 #endif
         // Turbo shape is read every pump (no change flag): the run loop
         // wants the current value, not an edge.
@@ -4231,21 +4226,23 @@ HostWindow::Events HostWindow::pump() {
             b->cfg.enhancements_changed = false;
         }
 #ifdef __ANDROID__
-        const CompanionDisplayState display{
-            b->fps_readout, b->integer_scale, b->cfg.sharp_pixels_locked(), b->vsync,
-            b->fixed_view_mode, b->cfg.display_mode_count(),
-            std::clamp(b->aspect, 0, b->cfg.display_aspect_count() - 1),
-            b->cfg.display_aspect_count(), b->cfg.can_change_aspect(),
-            game_option_get(kOptionFieldPuzzleHints, 0) != 0
-        };
-        if (android_companion_view() && b->companion_display != display) {
-            std::vector<std::string> modes, aspects;
-            for (int i = 0; i < display.mode_count; ++i)
-                modes.emplace_back(ui_text(b->cfg.fixed_view_mode_labels[i]));
-            for (int i = 0; i < display.aspect_count; ++i)
-                aspects.emplace_back(ui_text(kViewAspectLabels[i]));
-            if (android_set_companion_display(display, modes, aspects))
-                b->companion_display = display;
+        if (android_companion_view()) {
+            const CompanionDisplayState display{
+                b->fps_readout, b->integer_scale, b->cfg.sharp_pixels_locked(), b->vsync,
+                b->fixed_view_mode, b->cfg.display_mode_count(),
+                std::clamp(b->aspect, 0, b->cfg.display_aspect_count() - 1),
+                b->cfg.display_aspect_count(), b->cfg.can_change_aspect(),
+                game_option_get(kOptionFieldPuzzleHints, 0) != 0
+            };
+            if (b->companion_display.due(display)) {
+                std::vector<std::string> modes, aspects;
+                for (int i = 0; i < display.mode_count; ++i)
+                    modes.emplace_back(ui_text(b->cfg.fixed_view_mode_labels[i]));
+                for (int i = 0; i < display.aspect_count; ++i)
+                    aspects.emplace_back(ui_text(kViewAspectLabels[i]));
+                if (android_set_companion_display(display, modes, aspects))
+                    b->companion_display.sent(display);
+            }
         }
 #endif
         runtime_publish_view_mode(b->fixed_view_mode);

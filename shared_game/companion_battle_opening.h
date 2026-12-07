@@ -6,6 +6,7 @@
 
 #include "android_display.h"
 #include "gba_bus.h"
+#include "gba_ram.h"
 #include "runtime_arm.h"
 #include "runtime_bus_bridge.h"
 #include <cstdint>
@@ -70,8 +71,8 @@ inline void wait(Kind kind, std::uint32_t slot, std::uint32_t caller, bool back,
     const auto sp = g_cpu.R[13];
     if (!same || current.kind != kind || current.sp != sp || current.slot != slot || current.caller != caller ||
         current.surface != surface) {
-        static int next = 0;
-        next = next % 0x7fffffff + 1;
+        static int next = 0; // a wait's id, kept across a reattach
+        next = companion_next_id(next);
         current = {};
         current.id = current.answers = next;
         current.kind = kind;
@@ -126,8 +127,7 @@ inline void message_frame() {
         // During a round. Other states print or run an effect, where A would skip the next wait.
         constexpr unsigned kWaitingForKey = 5;
         const auto state = g_cpu.R[5];
-        if ((state & 3u) == 0 && ((state >= 0x02000000u && state < 0x02040000u) ||
-                                  (state >= 0x03000000u && state < 0x03008000u)) &&
+        if (ram_block(state, 4, 4, true) &&
             bus_read_u32(state) == kWaitingForKey)
             wait(Kind::Message, 0, lr, false);
     } else if (bus_read_u16(lr + 2) == 0x4033 && bus_read_u16(lr + 8) == 0x682b &&

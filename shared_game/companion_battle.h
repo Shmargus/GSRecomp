@@ -10,6 +10,7 @@
 #include "challenge_mode.h"
 #include "companion_party_actions.h"
 #include "enemy_hp_bar.h"
+#include "gba_ram.h"
 #include "tracker_text.h"
 #include <array>
 #include <chrono>
@@ -43,8 +44,9 @@ struct Battle {
     bool operator==(const Battle&) const = default;
 };
 
-inline bool battle_block(std::uint32_t address, unsigned bytes) {
-    return (address & 3u) == 0 && address >= 0x02000000u && address <= 0x02040000u - bytes;
+// Whether the battle context the game keeps in `context_slot` is open (sampler and panel).
+inline bool open(gba::GbaBus& bus, std::uint32_t context_slot) {
+    return ram_block(bus.read32(context_slot), battle_retarget::kEnemyList + 2 * battle_retarget::kListMax, 4);
 }
 
 // Units that can be chosen in the open pick. Bits count from the first unit ID
@@ -55,8 +57,7 @@ struct Gem {
     unsigned tile = 0;
     bool ally = false;
     std::uint32_t caller_slot = 0, caller = 0; // the picker's saved return address
-    unsigned view = 0; // the attachment and loaded state it was read in
-    unsigned long long epoch = 0;
+    CompanionStamp at; // the attachment and loaded state it was read in
 };
 inline Gem gem;
 using companion_battle_list::stock;
@@ -99,13 +100,13 @@ inline Preview read_preview(std::uint32_t sp, unsigned range, bool ally) {
     return result;
 }
 
+// The picker's single-target recovery reaches who would gain from it, by the Party's rule (field_targets).
 inline bool can_recover(unsigned id, Recovery recovery) {
     if (recovery == Recovery::None) return true;
-    if (!challenge::game || id >= static_cast<unsigned>(challenge::game->heroes)) return false;
-    const auto record = challenge::record(id);
-    const auto hp = bus_read_u16(record + challenge::game->hp_offset);
-    if (recovery == Recovery::Revive) return hp == 0 && !challenge::excluded(id);
-    return hp != 0 && bus_read_u8(record + companion_party::kPoisonOffset) != 0;
+    auto* bus = gbarecomp::active_bus();
+    if (!bus || !challenge::game || id >= static_cast<unsigned>(challenge::game->heroes)) return false;
+    const auto bit = recovery == Recovery::Revive ? companion_party::ReviveTarget : companion_party::PoisonTarget;
+    return (companion_party::field_targets(*bus, id, true) & bit) != 0;
 }
 
 inline void target_frame() {
@@ -123,7 +124,7 @@ inline void target_frame() {
     stock = {};
     const auto unit = hp::hovered(sp);
     gem = {bus_read_u16(sp + kGemAttributeSp) & 0x3ffu, unit < hp::kPartyUnits, sp + kCallerSp,
-           bus_read_u32(sp + kCallerSp), android_companion_view(), g_runtime_state_epoch};
+           bus_read_u32(sp + kCallerSp), CompanionStamp::now()};
     // Range 0xff (all targets) bypasses the game's directional-input handler.
     constexpr unsigned kRangeSp = 0x54, kFlagsSp = 0x38;
     const auto range = bus_read_u32(sp + kRangeSp);
@@ -145,7 +146,7 @@ inline void target_frame() {
             if (id < first || id > last || !can_recover(id, preview.recovery)) continue;
             if (!ally) {
                 const auto base = bus_read_u32(game.enemy_base_slot);
-                if (!battle_block(base, kSlots * hp::kUnitStride) ||
+                if (!ram_block(base, kSlots * hp::kUnitStride, 4) ||
                     !bus_read_u16(base + (id - first) * hp::kUnitStride + hp::kCurrentHpOffset)) continue;
             }
             candidates |= 1u << (id - first);
@@ -219,9 +220,9 @@ inline void frame(companion_battle_list::Layout layout, std::uint32_t spell_draw
 inline Battle read(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t enemy_slot) {
     Battle battle;
     const auto context = bus.read32(context_slot);
-    battle.active = battle_block(context, battle_retarget::kEnemyList + 2 * battle_retarget::kListMax);
+    battle.active = open(bus, context_slot);
     const auto base = battle.active ? bus.read32(enemy_slot) : 0;
-    if (battle_block(base, kSlots * hp::kUnitStride)) {
+    if (ram_block(base, kSlots * hp::kUnitStride, 4)) {
         const bool show_hp = gbarecomp::game_option_get(hp::kOptionKey, 0) != 0;
         const auto cursor = opening::current.kind == opening::Kind::Target ? opening::current.cursor : hp::kNoUnit;
         if (cursor != hp::kNoUnit) battle.opening = opening::current.id;

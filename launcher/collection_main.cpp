@@ -1269,8 +1269,6 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     // the window comes back, since Android gives it a new surface.
     bool frame_rate_asked = false;
     bool companion_requested = false;
-    const ImGuiStyle host_style = ImGui::GetStyle();
-    float last_density = 0, last_font_scale = 1;
     // When untouched, the screen draws 30 pictures a second instead of 60.
     // The glow is the only thing moving. Each picture costs mostly:
     //   - handing it to the screen (eglSwapBuffers, 43%), and
@@ -1750,26 +1748,19 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
 #ifdef __ANDROID__
         if (companion_requested != settings_open) {
             companion_requested = settings_open;
-            SDL_AndroidSendMessage(0x8002, companion_requested); // LauncherActivity requests placement.
+            SDL_AndroidSendMessage(kRequestCompanion, companion_requested); // LauncherActivity requests placement.
         }
         companion = android_menu::begin(settings_open, renderer);
         // Open the form where it will stay: never a frame on top, nor a layout switch under an open list.
         placing = request_settings && !companion && android_menu::placing();
         if (!settings_open) fit_adventure = false;
-        const float density = companion ? android_menu::density() : 0;
-        const float font_scale = companion ? android_menu::font_scale() : 1;
         fit_adventure |= companion;
-        gbarecomp::touch_ui::destination_density = density;
-        if (density != last_density || font_scale != last_font_scale) {
-            last_density = density;
-            last_font_scale = font_scale;
-            ImGui::GetStyle() = companion ? ImGuiStyle() : host_style;
-            // Sizes restart for the companion; colours (the TV focus cursor) stay the host's.
-            if (companion) std::memcpy(ImGui::GetStyle().Colors, host_style.Colors, sizeof host_style.Colors);
-            const float text = companion ? gbarecomp::touch_ui::kTextDp * density * font_scale : body->FontSize;
-            io.FontGlobalScale = text / body->FontSize;
-            if (companion) gbarecomp::touch_ui::apply_style(window, density, text);
-        }
+        // Sized as at start-up here, at the companion's density there with 16 dp text at its font scale; colours (the
+        // TV focus cursor) stay the collection's.
+        const float density = android_menu::density();
+        android_menu::restyle(window, ImGuiStyle(), companion ? density : g_touch_scale, body->FontSize,
+                              companion ? gbarecomp::touch_ui::kTextDp * density * android_menu::font_scale()
+                                        : body->FontSize);
 #endif
         ImGui::NewFrame();
         gbarecomp::touch_ui::drag_scroll(window);

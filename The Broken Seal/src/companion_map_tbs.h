@@ -31,9 +31,9 @@ inline bool load(const gba::GbaBus& bus, Chart& chart) {
 // it is searched from, the highest ground next to it below its top.
 inline void chest_actors(gba::GbaBus& bus, unsigned field, unsigned, std::vector<ChestActor>& out) {
     const unsigned grid_at = bus.read32(field_game_profile().layer_record_addr + 0x2c);
-    const auto* grid = ram_record(grid_at, 128 * 128 * 4) ? bus.ewram_ptr() + (grid_at - 0x02000000u) : nullptr;
+    const auto* grid = ram_block(grid_at, 128 * 128 * 4, 4) ? bus.ewram_ptr() + (grid_at - 0x02000000u) : nullptr;
     unsigned event = bus.read32(field + 0x10);
-    for (unsigned n = 0; n < 512 && ram_record(event, 12); ++n, event += 12) {
+    for (unsigned n = 0; n < 512 && ram_block(event, 12, 4); ++n, event += 12) {
         const unsigned type = bus.read32(event);
         if (type == 0xFFFFFFFFu) break;
         if ((type & 15) != 3) continue; // search interaction
@@ -45,7 +45,7 @@ inline void chest_actors(gba::GbaBus& bus, unsigned field, unsigned, std::vector
             const unsigned object = field + 0x11C + i * 8;
             if (bus.read8(object + 4) != id) continue;
             const unsigned actor = bus.read32(object);
-            if (!ram_record(actor, 0x14)) continue;
+            if (!ram_block(actor, 0x14, 4)) continue;
             spawned = true;
             if (std::none_of(out.begin(), out.end(), [=](ChestActor c) {
                     return c.actor == actor && c.flag == flag;

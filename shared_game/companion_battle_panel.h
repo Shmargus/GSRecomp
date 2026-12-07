@@ -6,6 +6,7 @@
 #include "companion_battle.h"
 #include "companion_battle_art.h"
 #include "companion_party.h"
+#include "unit_record.h"
 
 namespace gsr::companion_battle_panel {
 
@@ -16,16 +17,17 @@ namespace row_facts = companion_battle_rows;
 using opening::Kind;
 
 // Shared with CompanionBattlePanel.java. Every word sent, in order:
-// state: layout, opening, message, back, actor, cursor, aimed, list kind (opening::Kind, List layout only, else 0).
+// state (CompanionBattleState positions): layout, opening, message, back, actor, cursor, aimed, list kind
+//   (opening::Kind, List layout only, else 0).
 //   AllyTarget is a pick among the heroes; Reserve is The Lost Age's Switch
 //   reserve, actor the outgoing hero, cursor the waiting row. Status: actor the cursor hero, cursor its row.
-// enemy, kEnemyWords each: tap key (unit id, 0 when not a candidate), marks, HP,
+// enemy, CompanionBattleState::EnemyWords each: tap key (unit id, 0 when not a candidate), marks, HP,
 //   maximum HP (-1 when hidden), then kConditions condition icon ids (-1 after the last).
-// hero, kHeroWords each: character id, HP, maximum HP, PP, maximum PP, tap key
+// hero, CompanionBattleState::HeroWords each: character id, HP, maximum HP, PP, maximum PP, tap key
 //   (character id when a candidate of an AllyTarget pick, Status: the row; else -1:
 //   character 0 is a unit), marks, then kConditions condition icon ids (-1 after the last).
 //   The formation, or Status: the Status list's heroes in its order.
-// row (List and Reserve), kRowWords each, with a name and a description each:
+// row (List and Reserve), CompanionBattleState::RowWords each, with a name and a description each:
 //   id (List: ability id, item word, summon index or Djinni name line; Reserve: character id),
 //   icon key (-1 none; Psynergy and Summon: Psynergy icon; Item: item icon; Djinn: element 0..3
 //   for the font's orb tile 1 + element), value (-1 none; Psynergy PP cost, Item count, Djinn
@@ -165,15 +167,10 @@ inline std::string action_name(gba::GbaBus& bus, const Action& action) {
 }
 
 inline void read_hero(gba::GbaBus& bus, unsigned id, Hero& hero) {
-    const auto* game = party_window_fade::game;
-    const auto record = game->hero_records + id * game->hero_record_size;
+    const auto record = unit_record::record(id);
     hero.id = static_cast<int>(id);
-    for (unsigned j = 0; j + 1 < hero.name.size(); ++j) {
-        hero.name[j] = static_cast<char>(bus.read8(record + j));
-        if (!hero.name[j]) break;
-    }
-    hero.stats = {bus.read16(record + game->hp_offset), bus.read16(record + 0x34),
-                  static_cast<std::int16_t>(bus.read16(record + radial_psynergy::kPp)), bus.read16(record + 0x36)};
+    unit_record::name(bus, id, hero.name);
+    hero.stats = unit_record::read_stats(bus, record);
     hero.conditions = row_facts::conditions(bus, record);
 }
 
@@ -201,7 +198,7 @@ inline void status_heroes(gba::GbaBus& bus, Snapshot& snapshot) {
 }
 
 // The tap key and marks of each hero card in an ally pick, as the enemies have in theirs.
-inline void mark_heroes(Snapshot& snapshot) {
+inline void mark_heroes(gba::GbaBus& bus, Snapshot& snapshot) {
     if (snapshot.picker.layout != Layout::AllyTarget) return;
     const auto& open = opening::current;
     const auto& preview = battle::preview;
@@ -211,7 +208,7 @@ inline void mark_heroes(Snapshot& snapshot) {
         if (preview.group || (battle::candidates >> id & 1u)) hero.target = hero.id;
         if (open.cursor == hero.id) hero.marks |= Cursor;
         // Group healing marks the whole formation: underline only who would recover.
-        const bool heals = preview.healing ? hero.stats[0] > 0 && hero.stats[0] < hero.stats[1] : true;
+        const bool heals = !preview.healing || (companion_party::field_targets(bus, id) & companion_party::HealParty);
         if ((preview.group && !preview.healing) || ((preview.units >> id & 1u) && heals)) hero.marks |= Affected;
         if (open.aimed == hero.id || open.aimed == opening::kWholeGroup) hero.marks |= Aimed;
     }
@@ -265,8 +262,7 @@ inline void read_rows(gba::GbaBus& bus, const companion_battle_art::Source& sour
             // As the stock list: refused yellow, else broken red.
             if (row.flags & Refused) row.colour = (refusal != row_facts::kUnknown && refusal) ? Yellow : Red;
             if (equipment && item <= equipment->last_item) {
-                if (source.item_icons)
-                    row.icon = bus.read16(equipment->item_table + item * random_weapons::kRecordSize + 6);
+                if (source.item_icons) row.icon = companion_party::item_icon(bus, item);
                 row.text = line(equipment->description_text, item);
             }
             if (refusal == 2 && source.item_unusable) row.text = source.item_unusable;
@@ -301,9 +297,7 @@ inline void read_rows(gba::GbaBus& bus, const companion_battle_art::Source& sour
             break;
         }
         case Kind::SwitchReserve: {
-            const auto record = radial_psynergy::record(row.id);
-            row.extra = {bus.read16(record + 0x38), bus.read16(record + 0x34),
-                         static_cast<std::int16_t>(bus.read16(record + radial_psynergy::kPp)), bus.read16(record + 0x36)};
+            row.extra = unit_record::read_stats(bus, unit_record::record(row.id));
             break;
         }
         default: break;
@@ -348,16 +342,7 @@ inline std::string row_name(gba::GbaBus& bus, const Picker& picker, const Row& r
     case Kind::Djinn: return companion_party::ability_name(bus, row.id);
     case Kind::Summon:
         return companion_party::ability_name(bus, bus.read16(picker.summon_table + row.id * list::kSummonRecordSize));
-    case Kind::SwitchReserve: {
-        std::string name;
-        const auto record = radial_psynergy::record(row.id);
-        for (unsigned j = 0; j < 15; ++j) {
-            const char c = static_cast<char>(bus.read8(record + j));
-            if (!c) break;
-            name += c;
-        }
-        return tracker_text::utf8(name.c_str());
-    }
+    case Kind::SwitchReserve: return tracker_text::utf8(unit_record::name(bus, row.id));
     default: return {};
     }
 }
@@ -370,6 +355,9 @@ inline bool send(gba::GbaBus& bus, const Snapshot& now, const companion_battle_a
         commands.names.push_back(companion_party::command_name(bus, picker.lines[i]));
         commands.values.push_back(picker.icons[i]);
     }
+    static_assert(CompanionBattleState::EnemyWords == 4 + std::tuple_size_v<row_facts::Conditions> &&
+                  CompanionBattleState::HeroWords == 7 + std::tuple_size_v<row_facts::Conditions> &&
+                  CompanionBattleState::RowWords == 5 + std::tuple_size_v<decltype(Row::extra)>);
     // Per enemy: the target a touch asks for, the marks, HP and maximum (-1 when hidden).
     for (unsigned i = 0; i < now.enemy_count; ++i) {
         const auto& enemy = now.enemies[i];
@@ -401,9 +389,17 @@ inline bool send(gba::GbaBus& bus, const Snapshot& now, const companion_battle_a
     const bool reserve = picker.layout == Layout::Reserve && picker.actor >= 0;
     Row outgoing;
     outgoing.id = reserve ? static_cast<unsigned>(picker.actor) : 0u;
-    return android_set_battle_panel({int(now.active ? picker.layout : Layout::Closed), now.opening, now.message,
-                                     picker.back, picker.actor, picker.cursor, picker.aimed,
-                                     list ? int(picker.list_kind) : 0},
+    using Word = CompanionBattleState;
+    std::vector<int> state(Word::Words);
+    state[Word::Layout] = int(now.active ? picker.layout : Layout::Closed);
+    state[Word::Opening] = now.opening;
+    state[Word::Message] = now.message;
+    state[Word::Back] = picker.back;
+    state[Word::Actor] = picker.actor;
+    state[Word::Cursor] = picker.cursor;
+    state[Word::Aimed] = picker.aimed;
+    state[Word::ListKind] = list ? int(picker.list_kind) : 0;
+    return android_set_battle_panel(state,
                                     reserve ? row_name(bus, picker, outgoing) : action_name(bus, picker.action),
                                     commands, enemies, heroes, rows, texts, detail);
 }
@@ -412,8 +408,7 @@ inline bool send(gba::GbaBus& bus, const Snapshot& now, const companion_battle_a
 inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t enemy_slot,
                    const companion_battle_art::Source& source) {
     // Counted attached or not: a Map attached after the battle still tells its return from an arrival.
-    if (battle::battle_block(bus.read32(context_slot), battle_retarget::kEnemyList + 2 * battle_retarget::kListMax))
-        ++opening::battle_frames;
+    if (battle::open(bus, context_slot)) ++opening::battle_frames;
     if (companion_party::djinn::moving) return; // a Djinn comparison holds a toggled record
     const unsigned view = android_companion_view();
     if (!view || !party_window_fade::game || !radial_psynergy::game || !list::menus_read(view)) return;
@@ -423,23 +418,21 @@ inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t e
     list::status_labels = source.status_labels != 0; // else Status stays the stock page
     static Picker picker;
     static Action action;
-    static Snapshot last;
-    static unsigned read = 0, shown = 0;
-    static unsigned long long epoch = 0;
+    static CompanionSent<Snapshot> last;
+    static CompanionStamp read;
     static int owner = 0; // the opening the hero and action were last read in
-    if (read != view || epoch != g_runtime_state_epoch) {
+    if (const auto now = CompanionStamp::now(view); read != now) {
         // The game runs on without the panel. Only the opening still open since
         // the last read keeps its hero and action.
         const auto& open = opening::current;
-        const bool same = owner && epoch == g_runtime_state_epoch && open.epoch == epoch && open.id == owner;
+        const bool same = owner && read.epoch == now.epoch && open.epoch == read.epoch && open.id == owner;
         const int actor = same ? picker.actor : -1;
         if (!same) action = {};
         picker = {};
         picker.actor = actor;
     }
     owner = 0;
-    read = view;
-    epoch = g_runtime_state_epoch;
+    read = CompanionStamp::now(view);
 
     const bool held = battle_clear_top::hold(bus.read16(0x04000000u), bus.read16(0x04000008u), bus.vram_ptr()).choosing;
     const auto now = battle::read(bus, context_slot, enemy_slot);
@@ -456,7 +449,7 @@ inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t e
             else if (picker.layout == Layout::List || picker.layout == Layout::Reserve) read_rows(bus, source, picker);
             else if (picker.layout == Layout::Status) read_status(bus, source, picker);
             owner = snapshot.opening;
-        } else if (snapshot.message || (list::stock.view == view && list::stock.epoch == g_runtime_state_epoch) ||
+        } else if (snapshot.message || list::stock == CompanionStamp::now(view) ||
                    (!held && !opening_status(picker))) {
             picker = {};
         }
@@ -467,23 +460,20 @@ inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t e
         for (unsigned i = 0; i < now.count; ++i) {
             const auto unit = now.enemies[i].unit;
             snapshot.enemy_conditions[i].fill(-1);
-            if (unit && battle::battle_block(base, battle::kSlots * battle::hp::kUnitStride))
+            if (unit && ram_block(base, battle::kSlots * battle::hp::kUnitStride, 4))
                 snapshot.enemy_conditions[i] =
                     row_facts::conditions(bus, base + (unit - battle::hp::kFirstEnemy) * battle::hp::kUnitStride);
         }
         for (auto& enemy : snapshot.enemies) enemy.unit = enemy.target = 0; // the picker has them
         if (picker.layout == Layout::Status) status_heroes(bus, snapshot);
         else read_heroes(bus, bus.read32(context_slot), snapshot);
-        mark_heroes(snapshot);
+        mark_heroes(bus, snapshot);
     } else {
         picker = {};
         action = {};
     }
-    if (snapshot == last && shown == view) return;
-    if (send(bus, snapshot, source)) {
-        last = snapshot;
-        shown = view;
-    }
+    if (!last.due(snapshot, view)) return;
+    if (send(bus, snapshot, source)) last.sent(snapshot, view);
 }
 
 } // namespace gsr::companion_battle_panel

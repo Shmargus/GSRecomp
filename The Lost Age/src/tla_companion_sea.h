@@ -69,7 +69,7 @@ inline std::vector<SeaExit> routes(gba::GbaBus& bus, const SeaFloor& chart, Poin
     if (live) {
         const auto& profile = field_game_profile();
         const auto addr = bus.read32(profile.layer_record_addr + profile.layer_record_bytes + 0x30);
-        if (!ram_record(addr, 4 * (128 * ((rect.bottom - 1) / 16) + width))) return {};
+        if (!ram_block(addr, 4 * (128 * ((rect.bottom - 1) / 16) + width), 4)) return {};
         layer = bus.ewram_ptr() + (addr - 0x02000000u);
     }
     auto event = [&](int cell) {

@@ -15,6 +15,13 @@ inline std::string item_name(unsigned item) {
     return name ? name : "#" + std::to_string(item);
 }
 
+// An item's icon from the cartridge's item table, -1 without one (Party, battle rows, shop shelves).
+inline int item_icon(gba::GbaBus& bus, unsigned item) {
+    const auto* items = save_editor::state.game ? save_editor::state.game->items : nullptr;
+    return items && item && item <= items->last_item
+        ? bus.read16(items->item_table + item * random_weapons::kRecordSize + 6) : -1;
+}
+
 } // namespace gsr::companion_party
 
 namespace gsr::companion_party::give {

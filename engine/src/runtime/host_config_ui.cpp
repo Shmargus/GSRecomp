@@ -150,11 +150,9 @@ bool g_scroll_to_selected_tab = false;
 const char* g_context_help = nullptr;
 int g_help_page = -1;
 int g_video_section = 0;
-// The phone menu's unscaled style and the font size it was last fitted to
+// The phone menu's unscaled style
 // (fit_phone_menu).
 ImGuiStyle g_phone_base_style;
-float g_phone_font_px = 0.0f;
-float g_phone_destination_density = 0.0f, g_phone_font_scale = 1.0f;
 bool g_companion_navigation = false;
 bool g_setting_label_hovered = false;
 bool g_help_panel_visible = true;
@@ -270,10 +268,10 @@ void apply_menu_colors(ImVec4 deep, ImVec4 blue, ImVec4 light,
 
 #ifdef __ANDROID__
 bool g_companion_skin_loaded = false;
-unsigned g_companion_skin_view = 0; // the companion view that has this font and these labels
+CompanionSent<> g_companion_skin; // the companion view that has this font and these labels
 void publish_companion_skin() {
     const unsigned view = android_companion_view();
-    if (!g_companion_skin_loaded || !view || view == g_companion_skin_view) return;
+    if (!g_companion_skin_loaded || !view || g_companion_skin.served(view)) return;
     std::array<uint8_t, 256 * 32> tiles{};
     std::array<uint8_t, 224> widths{};
     std::array<uint16_t, 16> palette{};
@@ -283,37 +281,8 @@ void publish_companion_skin() {
         widths = g_menu_widths;
         palette = g_menu_palette;
     }
-    if (android_set_companion_skin(tiles.data(), widths.data(), palette.data(),
-            {ui_text("Map"), ui_text("Journal"), ui_text("Settings"), ui_text("Volume"), ui_text("Mute"),
-             ui_text("Party"), ui_text("HP"), ui_text("PP"), ui_text("No party members"),
-             ui_text("Settings Menu"), ui_text("Display"), ui_text("< Back"), ui_text("Companion screen"),
-             ui_text("Show FPS"), ui_text("Sharp pixels"), ui_text("V-Sync"), ui_text("View size"),
-             ui_text("Aspect ratio"), ui_text("Djinn"), ui_text("Treasure"),
-             std::string(ui_text("Items")) + "   [E] " + ui_text("equipped"),
-             ui_text("(none)"), ui_text("Psynergy"), ui_text("Use it on whom?"), ui_text("Cancel"),
-             ui_text("Monsters"), ui_text("Summon"), ui_text("Choose your hero."), ui_text("HP recovery"), ui_text("Revive"),
-             ui_text("Cure poison"), ui_text("Poisoned"), ui_text("Give"), ui_text("How many?"),
-             ui_text("Swap it for what?"), ui_text("Equip this item?"), ui_text("Yes"), ui_text("No"),
-             ui_text("Equip"), ui_text("Remove"), ui_text("Replaces %s"), ui_text("Locked"), ui_text("Locks when equipped"),
-             ui_text("Set"), ui_text("Standby"), ui_text("Recovering"),
-             ui_text("Venus"), ui_text("Mercury"), ui_text("Mars"), ui_text("Jupiter"), ui_text("Trade"),
-             ui_text("Change order"), ui_text("Choose two members to swap."), ui_text("Swap %s with whom?"),
-             ui_text("Front line"), ui_text("Reserves"), ui_text("Done"), ui_text("Psynergy shortcuts"), ui_text("Cast"),
-             ui_text("Recover"), ui_text("Wounded"), ui_text("Downed"), ui_text("PP recovery"),
-             ui_text("One ally"), ui_text("Use"), ui_text("No recovery available"),
-             ui_text("Live map"), ui_text("Browse doorways"), ui_text("Show all"),
-             ui_text("Equipment"), ui_text("Attack"), ui_text("Defense"), ui_text("Repair"), ui_text("Coins"),
-             ui_text("Field puzzle hints"), ui_text("Tap to continue"), ui_text("Tap again to confirm"),
-             ui_text("Agility"), ui_text("Luck"), ui_text("Broken"), ui_text("Give it to whom?"),
-             ui_text("Status"), ui_text("Town"), ui_text("Bag full"), ui_text("Not enough coins"),
-             ui_text("We don't buy those"), ui_text("Not damaged"), ui_text("Can't be repaired"), ui_text("Can't equip"),
-             ui_text("Can equip"), ui_text("Still want it?"), ui_text("Equip it now?"), ui_text("Sell for %s?"),
-             ui_text("Repair for %s?"), ui_text("Carried: %s"), ui_text("OK"),
-             ui_text("Nothing to repair"), ui_text("Can't carry more"), ui_text("Needs no healing"),
-             ui_text("Stay the night for %s?"), ui_text("%s for %s?"),
-             ui_text("Automatic"), ui_text("Single screen"), ui_text("Other screen"), ui_text("External display"),
-             ui_text("not available"), ui_text("Lv"), ui_text("Center on party"), ui_text("Zoom out"),
-             ui_text("Zoom in")})) g_companion_skin_view = view;
+    if (android_set_companion_skin(tiles.data(), widths.data(), palette.data(), ui_text))
+        g_companion_skin.sent({}, view);
 }
 #endif
 
@@ -331,7 +300,7 @@ void apply_pending_menu_art() {
     }
 #ifdef __ANDROID__
     g_companion_skin_loaded = true;
-    g_companion_skin_view = 0;
+    g_companion_skin.forget();
 #endif
     g_menu_art_ready = upload_menu_texture(tiles.data(), palette.data());
     auto palette_color = [&](int i) {
@@ -2242,30 +2211,22 @@ int g_phone_page = -1;  // -1: the home grid
 // pixels so it stays sharp, and 48 dp rows. Sized from the font actually in
 // use, which the game's menu art replaces after start-up. Sizes come from the
 // unscaled style each time; colours are kept as they are.
-void fit_phone_menu(float font_scale) {
+void fit_phone_menu() {
     if (!touch_ui::kEnabled) return;
     // The menu art's 8 px letters (FontSize) draw at Scale 2. The text is
     // a bit smaller than 16 dp so more fits: 12 dp, rounded to a whole number
     // of art pixels so the letters stay sharp. On a 360 dpi phone that is
     // 24 px, three times the art.
+#ifdef __ANDROID__
     constexpr float kMenuTextDp = 12.0f;
     const ImFont* font = ImGui::GetFont();
     const float px = font ? font->FontSize * font->Scale : 0.0f;
-    if (px <= 0.0f || (px == g_phone_font_px && g_phone_font_scale == font_scale &&
-        g_phone_destination_density == touch_ui::destination_density)) return;
-    g_phone_destination_density = touch_ui::destination_density;
-    g_phone_font_scale = font_scale;
-    g_phone_font_px = px;
+    if (px <= 0.0f) return;
     const float art = font->FontSize;
     const float multiple = std::max(1.0f,
-        std::round(kMenuTextDp * touch_ui::density(g_window) * font_scale / art));
-    const float s = multiple * art / px;
-    ImGuiStyle& style = ImGui::GetStyle();
-    ImGuiStyle sized = g_phone_base_style;
-    std::copy(std::begin(style.Colors), std::end(style.Colors), std::begin(sized.Colors));
-    style = sized;
-    ImGui::GetIO().FontGlobalScale = s;
-    touch_ui::apply_style(g_window, s, px * s);
+        std::round(kMenuTextDp * android_menu::density(g_window) * android_menu::font_scale() / art));
+    android_menu::restyle(g_window, g_phone_base_style, multiple * art / px, px, multiple * art);
+#endif
 }
 
 enum ConfigPage : int {
@@ -2504,20 +2465,15 @@ void config_ui_draw(ConfigUiState* st) {
         else           io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
     }
     ImGui_ImplSDL2_NewFrame();
-    float font_scale = 1.0f;
 #ifdef __ANDROID__
     const bool companion = android_menu::begin(g_visible && !st->controller_prompt,
                                                 g_use_opengl ? nullptr : g_renderer);
-    touch_ui::destination_density = companion ? android_menu::density() : 0.0f;
-    if (companion) {
-        g_companion_navigation = true;
-        font_scale = android_menu::font_scale();
-    }
+    if (companion) g_companion_navigation = true;
 #endif
     ImGui::NewFrame();
     if (g_capture_wait_release && !gamepad_button_held()) g_capture_wait_release = false;
     touch_ui::drag_scroll(g_window);
-    fit_phone_menu(font_scale);
+    fit_phone_menu();
 #if defined(__ANDROID__)
     {
         // Phone check: what sizes the menu (logged once per session).
@@ -2849,7 +2805,6 @@ void config_ui_draw(ConfigUiState* st) {
     }
 #ifdef __ANDROID__
     if (companion) android_menu::finish();
-    touch_ui::destination_density = 0.0f;
 #endif
 }
 
