@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "screen_filter.h"
+#include "view_config.h"
 
 struct SDL_Window;
 struct SDL_Renderer;
@@ -188,7 +189,8 @@ struct ConfigUiState {
     bool  controller_prompt = false;
 
     // --- audio --------------------------------------------------------------
-    int   volume = 100;             // 0..100
+    static constexpr int max_volume = 100;
+    int   volume = max_volume;
     bool  mute = false;
 
     // --- speed --------------------------------------------------------------
@@ -228,6 +230,29 @@ struct ConfigUiState {
     bool  hide_bg1 = false;
     bool  hide_bg2 = false;
     bool  hide_bg3 = false;
+
+    // Video > Display is available in the host menu and on the Android companion.
+    int display_mode_count() const {
+        return fixed_view_modes_available && fixed_view_mode_labels && fixed_view_mode_count > 1
+            ? fixed_view_mode_count : 0;
+    }
+    int display_aspect_count() const { return aspect_view_available ? kViewAspectCount : 2; }
+    bool can_change_aspect() const { return widescreen_available && widescreen; }
+    bool sharp_pixels_locked() const {
+        return aspect_view_available && widescreen && aspect == ViewAspectMinimalSharpPixels;
+    }
+    void select_display_mode(int mode) {
+        if (mode < 0 || mode >= display_mode_count()) return;
+        fixed_view_mode = mode;
+        widescreen = mode != 0;
+        enhancements_changed = true;
+    }
+    void select_display_aspect(int value) {
+        if (!can_change_aspect() || value < 0 || value >= display_aspect_count()) return;
+        aspect = value;
+        if (value == ViewAspectMinimalSharpPixels) integer_scale = true;
+        video_changed = true;
+    }
 
     // --- cheats (explicitly separate from optional enhancements) ------------
     // Gameplay-changing options are opt-in and default OFF.

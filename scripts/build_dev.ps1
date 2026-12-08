@@ -188,7 +188,7 @@ function Invoke-NativeLogged([string]$Executable, [string[]]$NativeArguments, [s
 $engineTests = @(
     'decoder_smoke', 'function_finder_tests', 'relocatable_image_tests',
     'selfheal_cluster_test', 'interpreter_smoke', 'ram_heal_tests',
-    'pool_ldm_probe_tests', 'bus_tests', 'dma_tests', 'ppu_smoke_tests',
+    'pool_ldm_probe_tests', 'bus_tests', 'save_trail_tests', 'dma_tests', 'ppu_smoke_tests',
     'view_config_tests', 'host_overlay_tests', 'presentation_layout_tests',
     'frame_interpolation_tests', 'frame_timing_tests', 'temporal_blend_tests',
     'audio_drc_tests', 'ram_overlay_registry_tests', 'ram_image_probe_tests',

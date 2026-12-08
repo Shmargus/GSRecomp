@@ -87,6 +87,18 @@ inline std::uint32_t location(const Game& g, const std::uint8_t* rom, std::size_
     return 0;
 }
 
+// Some entrances have a more specific place name than the room record.
+inline std::uint32_t entrance_location(const Game& g, const std::uint8_t* rom, std::size_t size,
+                                       unsigned room, unsigned entrance, bool* found = nullptr) {
+    for (const auto& e : g.entrance_names) {
+        if (room == e.room && entrance == e.entrance) {
+            if (found) *found = true;
+            return e.offset;
+        }
+    }
+    return location(g, rom, size, room, entrance, found);
+}
+
 // Emulation thread, once per frame.
 // planned_reward(flag): a field treasure's Random Treasure contents;
 // planned_gift(pack, item): a gift's; 0 when nothing is planned.
@@ -103,9 +115,7 @@ inline void sample(const std::uint8_t* ewram, const std::uint8_t* rom, std::size
     if (!rom) return;
     const std::uint8_t* at = ewram + g.current_room;
     const unsigned room = at[0] | (at[1] << 8), entrance = at[2] | (at[3] << 8);
-    auto name = location(g, rom, rom_size, room, entrance);
-    for (const auto& e : g.entrance_names)
-        if (room == e.room && entrance == e.entrance) name = e.offset;
+    const auto name = entrance_location(g, rom, rom_size, room, entrance);
     int place = -1;
     for (const auto& p : g.place_names)
         if (p.offset == name) place = int(p.place);
@@ -147,6 +157,35 @@ struct Counts {
 inline bool is_taken(std::size_t i) {
     return (taken[i / 32].load(std::memory_order_relaxed) >> (i % 32)) & 1u;
 }
+
+// The stock list and the Android Journal use the same filtered, sampled rows.
+inline bool listed(const Treasure& t, bool chests_only) { return !chests_only || t.sub == kChest; }
+struct Entry {
+    unsigned sub, reward;
+    bool taken;
+    bool operator==(const Entry&) const = default;
+};
+inline Entry entry(std::size_t i, bool contents) {
+    const auto& t = all[i];
+    unsigned reward = 0;
+    if (contents) {
+        reward = rewards[i].load(std::memory_order_relaxed);
+        if (!reward) reward = t.reward;
+    }
+    return {t.sub, reward, is_taken(i)};
+}
+inline std::string entry_description(const Game& g, const Entry& e, bool contents) {
+    std::string label = container(g, e.sub);
+    if (contents) {
+        label += ": ";
+        label += (e.reward & kCoins) ? tracker_text::coins(e.reward & ~kCoins)
+                                     : tracker_text::reward_name(e.reward, e.sub == kTablet);
+    }
+    return label;
+}
+inline std::string entry_label(const Game& g, const Entry& e, bool contents) {
+    return (e.taken ? "x " : "- ") + entry_description(g, e, contents);
+}
 inline Counts counts_now(const Game& g) {
     Counts c;
     const std::size_t places = g.places.size();
@@ -156,7 +195,7 @@ inline Counts counts_now(const Game& g) {
     c.done.assign(places, 0);
     for (std::size_t i = 0; i < all.size(); ++i) {
         const auto& t = all[i];
-        if (c.chests_only && t.sub != kChest) continue;
+        if (!listed(t, c.chests_only)) continue;
         ++c.count[t.place];
         ++c.total;
         if (is_taken(i)) { ++c.done[t.place]; ++c.total_done; }
@@ -180,7 +219,8 @@ inline void draw_contents(const Game& g, const Counts& c) {
     const std::size_t count_all = all.size(), places = g.places.size();
     bool value = c.chests_only;
     if (ImGui::Checkbox(gbarecomp::ui_text("Chests only###ChestsOnly"), &value)) gbarecomp::game_option_set(kChestsOnlyKey, value ? 1 : 0);
-    ImGui::SameLine();
+    gbarecomp::touch_ui::same_line_if_fits(ImGui::CalcTextSize(gbarecomp::ui_text("Contents###Contents"), nullptr, true).x +
+        ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x);
     value = c.contents;
     if (ImGui::Checkbox(gbarecomp::ui_text("Contents###Contents"), &value)) gbarecomp::game_option_set(kContentsKey, value ? 1 : 0);
     ImGui::BeginChild("##places");
@@ -198,15 +238,9 @@ inline void draw_contents(const Game& g, const Counts& c) {
         ImGui::Indent();
         for (std::size_t k = first; k < i; ++k) {
             const auto& t = all[k];
-            if (c.chests_only && t.sub != kChest) continue;
-            const bool got = is_taken(k);
-            if (c.contents) {
-                const unsigned value = rewards[k].load(std::memory_order_relaxed);
-                const unsigned reward = value ? value : t.reward;
-                const auto label = (reward & kCoins) ? tracker_text::coins(reward & ~kCoins)
-                                                   : tracker_text::reward_name(reward, t.sub == kTablet);
-                ImGui::TextColored(got ? dim : text, "%s %s: %s", got ? "x" : "-", container(g, t.sub), label.c_str());
-            } else ImGui::TextColored(got ? dim : text, "%s %s", got ? "x" : "-", container(g, t.sub));
+            if (!listed(t, c.chests_only)) continue;
+            const Entry e = entry(k, c.contents);
+            ImGui::TextColored(e.taken ? dim : text, "%s", entry_label(g, e, c.contents).c_str());
         }
         ImGui::Unindent();
     }

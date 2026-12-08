@@ -141,7 +141,6 @@ bool WorldMapSource::update(const std::uint8_t* ewram, std::size_t ewram_bytes,
     if ((directory >> 24) != 0x08u || directory - 0x08000000u >= rom_bytes)
         return false;
     const int grid_cells = layout_.grid_side * layout_.grid_side;
-    const int side_tiles = this->side_tiles();
     const std::size_t grid_bytes = static_cast<std::size_t>(grid_cells) * 2u;
     const std::uint8_t* grid = g.at(state + layout_.grid_offset, grid_bytes);
     const std::uint8_t* slots = g.at(state + layout_.slot_offset, 8 * 2);
@@ -170,10 +169,22 @@ bool WorldMapSource::update(const std::uint8_t* ewram, std::size_t ewram_bytes,
         }
     }
 
+    valid_ = unpack_grid(directory, {grid, grid_bytes}, {entries, 0x10000}, rom, rom_bytes);
+    return valid_;
+}
+
+bool WorldMapSource::unpack_grid(std::uint32_t directory, std::span<const std::uint8_t> grid,
+                                 std::span<const std::uint8_t> entries, const std::uint8_t* rom,
+                                 std::size_t rom_bytes) {
+    valid_ = false;
+    const int grid_cells = layout_.grid_side * layout_.grid_side;
+    const int side_tiles = this->side_tiles();
+    if (!rom || directory < 0x08000000u || directory - 0x08000000u >= rom_bytes ||
+        grid.size() != static_cast<std::size_t>(grid_cells) * 2) return false;
     std::uint64_t key = 0xCBF29CE484222325ull;
     key = fnv(key, reinterpret_cast<const std::uint8_t*>(&directory), 4);
-    key = fnv(key, grid, grid_bytes);
-    key = fnv(key, entries, 0x10000);
+    key = fnv(key, grid.data(), grid.size());
+    key = fnv(key, entries.data(), entries.size());
     if ((key == built_key_ || key == rejected_key_) && !tiles_.empty()) {
         valid_ = true;
         return true;
@@ -184,6 +195,7 @@ bool WorldMapSource::update(const std::uint8_t* ewram, std::size_t ewram_bytes,
     const int side_cells = side_tiles / 2;
     std::vector<std::uint8_t> attributes(
         static_cast<std::size_t>(side_cells) * side_cells, 0);
+    std::vector<std::uint8_t> events(keep_events_ ? attributes.size() : 0);
     for (int layer = 0; layer < 2; ++layer) {
         for (int gi = 0; gi < grid_cells; ++gi) {
             const unsigned id = (grid[gi * 2] | (grid[gi * 2 + 1] << 8)) +
@@ -195,28 +207,31 @@ bool WorldMapSource::update(const std::uint8_t* ewram, std::size_t ewram_bytes,
             for (int my = 0; my < 16; ++my) {
                 for (int mx = 0; mx < 16; ++mx) {
                     const std::uint8_t* cell = p->data() + my * 64 + mx * 4;
-                    const std::uint32_t entry_addr =
-                        layout_.entry_table_addr + (cell[0] | (cell[1] << 8)) * 4u;
-                    const std::uint8_t* e = g.at(entry_addr, 4);
-                    if (!e) return false;
+                    const unsigned entry = (cell[0] | (cell[1] << 8)) * 4u;
+                    if (entry + 4 > entries.size()) return false;
+                    const auto* e = entries.data() + entry;
                     const int tx = gx * 32 + mx * 2;
                     const int ty = layer * side_tiles + gy * 32 + my * 2;
                     std::uint8_t* row0 = &tiles[static_cast<std::size_t>(ty) * side_tiles];
                     std::uint8_t* row1 = row0 + side_tiles;
                     row0[tx] = e[0]; row0[tx + 1] = e[1];
                     row1[tx] = e[2]; row1[tx + 1] = e[3];
-                    if (layer == 0)
-                        attributes[static_cast<std::size_t>(ty / 2) * side_cells + tx / 2] =
-                            cell[3];
+                    if (layer == 0) {
+                        const auto at = static_cast<std::size_t>(ty / 2) * side_cells + tx / 2;
+                        if (keep_events_) events[at] = cell[2];
+                        attributes[at] = cell[3];
+                    }
                 }
             }
         }
     }
     previous_tiles_.swap(tiles_);
     previous_attributes_.swap(attributes_);
+    previous_events_.swap(events_);
     previous_key_ = built_key_;
     tiles_.swap(tiles);
     attributes_.swap(attributes);
+    events_.swap(events);
     built_key_ = key;
     ++generation_;
     valid_ = true;
@@ -227,8 +242,10 @@ bool WorldMapSource::restore_previous() {
     if (previous_tiles_.empty()) return false;
     tiles_.swap(previous_tiles_);
     attributes_.swap(previous_attributes_);
+    events_.swap(previous_events_);
     previous_tiles_.clear();
     previous_attributes_.clear();
+    previous_events_.clear();
     rejected_key_ = built_key_;
     built_key_ = previous_key_;
     ++generation_;

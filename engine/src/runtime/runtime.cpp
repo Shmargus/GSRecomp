@@ -1448,6 +1448,8 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             }
         }
     }
+    const std::filesystem::path trail_path = gba::save_trail_path(args.save_path);
+    if (!args.save_path.empty()) bus.save().trail().load(trail_path);
     // Battery extension (gba_save.h): a companion file beside the .sav.
     if (opts.save_extension_bytes > 0 && !args.save_path.empty()) {
         bus.save().configure_extension(opts.save_extension_bytes);
@@ -1503,6 +1505,14 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
     auto flush_save = [&]() -> bool {
         if (args.save_path.empty()) return true;
         bool all_ok = true;
+        // A stored party only names stored records. Both parts wait, dirty,
+        // until records made since the last save are in their file.
+        if ((bus.save().dirty() || bus.save().extension_dirty()) &&
+            !bus.save().trail().flush(trail_path, &err)) {
+            std::fprintf(stderr, "[gbarecomp:runtime] save_trail: %s\n", err.c_str());
+            g_save_write_failing.store(true);
+            return false;
+        }
         const bool has_save =
             bus.save().sram_enabled() || bus.save().eeprom_enabled() ||
             bus.save().flash_enabled();

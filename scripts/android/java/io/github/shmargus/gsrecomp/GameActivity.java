@@ -1,15 +1,21 @@
 package io.github.shmargus.gsrecomp;
 
+import android.content.Context;
+import android.os.Bundle;
 import android.util.Log;
 import android.view.InputDevice;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
 // Game window. Runs in its own process (see GsrActivity).
-public class GameActivity extends GsrActivity {
+public class GameActivity extends CompanionActivity<CompanionView> {
+    // The companion's panels, selection and Map pad browsing (native calls it: companionGame()).
+    private final CompanionGame companionGame =
+            new CompanionGame(this, super::dispatchKeyEvent, super::dispatchGenericMotionEvent);
     private static final int MAX_TRACE_BYTES = 512 * 1024;
 
     private volatile boolean traceController;
@@ -104,7 +110,14 @@ public class GameActivity extends GsrActivity {
                         " action=" + event.getAction() + " repeat=" + event.getRepeatCount());
             }
         }
+        if (companionGame.dispatchKey(event)) return true;
         return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (companionGame.dispatchMotion(event)) return true;
+        return super.dispatchGenericMotionEvent(event);
     }
 
     @Override
@@ -129,6 +142,35 @@ public class GameActivity extends GsrActivity {
 
     @Override
     protected String part() { return "game"; }
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        if (mBrokenLibraries) return;
+        requestCompanion(true);
+    }
+
+    public CompanionGame companionGame() { return companionGame; }
+
+    @Override
+    protected void companionAttached() { CompanionGame.notifyCompanion(true); }
+
+    @Override
+    protected void companionDetached() { CompanionGame.notifyCompanion(false); }
+
+    @Override
+    protected void companionScreensChanged(Screens rows) { companionGame.screensChanged(rows); }
+
+    @Override
+    protected CompanionView createCompanionContent(Context context, Attachment size) {
+        return companionGame.createContent(context);
+    }
+
+    @Override
+    protected void onPause() {
+        companionGame.pause();
+        super.onPause();
+    }
 
     @Override
     protected String[] getArguments() {

@@ -143,6 +143,8 @@ set(TLA_ENGINE_SOURCES
     # (src/tla_custom_battle.cpp holds this game's table).
     "${CMAKE_SOURCE_DIR}/../shared_game/custom_battle.cpp"
     "${CMAKE_SOURCE_DIR}/../shared_game/gs_text_encode.cpp"
+    "$<$<PLATFORM_ID:Android>:${CMAKE_SOURCE_DIR}/../shared_game/companion_party_actions.cpp>"
+    "$<$<PLATFORM_ID:Android>:${CMAKE_SOURCE_DIR}/src/tla_companion.cpp>"
     "${CMAKE_SOURCE_DIR}/../shared_game/enemy_hp_bar.cpp"
     # New Game's run code text box (shared_game/code_box.h).
     "${CMAKE_SOURCE_DIR}/../shared_game/code_box.cpp")

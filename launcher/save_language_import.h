@@ -2,6 +2,7 @@
 #include "collection_storage.h"
 #include "collection_popup_text.h"
 #include "../engine/src/gba/save_extension.h"
+#include "../engine/src/gba/save_trail.h"
 #include <optional>
 
 namespace gsr_collection {
@@ -48,6 +49,12 @@ inline bool finish_save_language_import(const SaveLanguageImport& offer, bool co
             // Never replace progress created while the question was open.
             if (storage_detail::path_present(offer.destination))
                 throw std::runtime_error("A save for this language already exists. It was left unchanged.");
+            // Its crossed doorways first, added to any this language has: a
+            // damaged trail leaves nothing of this save behind.
+            std::string trail_error;
+            if (!gba::SaveTrail::copy(gba::save_trail_path(offer.source),
+                                      gba::save_trail_path(offer.destination), &trail_error))
+                throw std::runtime_error(trail_error);
             // Save files 4..9 go with it when there are any.
             const fs::path more_source(gba::save_extension_path(offer.source));
             const fs::path more_destination(gba::save_extension_path(offer.destination));

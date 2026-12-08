@@ -21,7 +21,7 @@ inline void draw_page() {
     const float gap = style.ItemSpacing.x * 2;
     const ImVec2 djinn(wide ? (avail.x - gap) * 0.5f : avail.x, wide ? avail.y : (avail.y - gap) * 0.5f);
     ImGui::BeginChild("##DjinnPage", djinn, ImGuiChildFlags_None,
-                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+                      gbarecomp::touch_ui::destination_density ? 0 : ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     djinn_tracker::draw_page();
     ImGui::EndChild();
     if (wide) ImGui::SameLine(0, gap);
@@ -68,6 +68,8 @@ inline void sample(const std::uint8_t* ewram, const std::uint8_t* rom, std::size
                 tracker_text::add(decoder, treasure->places[i], text.names.places[i]);
             for (const auto& token : text.names.tokens)
                 tracker_text::add(decoder, token.english, token.ids);
+            for (const auto& line : text.lines)
+                tracker_text::add(decoder, line.english, line.text);
             for (unsigned item = 1; item < text.item_count; ++item)
                 tracker_text::add_reward(decoder, text.item_text + item);
             for (const auto& t : treasure->treasures)

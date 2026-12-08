@@ -757,6 +757,8 @@ if(GSR_BUILD_LOCAL_RUNNER)
         src/effect_sources.cpp
         "${GBARECOMP_ROOT}/src/field/effect_capture.cpp"
         "${CMAKE_SOURCE_DIR}/../shared_game/gs_text_encode.cpp"
+        "$<$<PLATFORM_ID:Android>:${CMAKE_SOURCE_DIR}/../shared_game/companion_party_actions.cpp>"
+        "$<$<PLATFORM_ID:Android>:${CMAKE_SOURCE_DIR}/src/tbs_companion.cpp>"
         "${CMAKE_SOURCE_DIR}/../shared_game/custom_battle.cpp"
         src/custom_battle_tbs.cpp
         "${CMAKE_SOURCE_DIR}/../shared_game/enemy_hp_bar.cpp"
@@ -1118,6 +1120,7 @@ if(GSR_BUILD_LOCAL_RUNNER)
             "${GSR_LAUNCHER_DIR}/collection_main.cpp"
             "${GSR_LAUNCHER_DIR}/collection_session.cpp"
             "${GBARECOMP_ROOT}/src/gba/sha1.cpp"
+            "${GBARECOMP_ROOT}/src/gba/save_trail.cpp"
             "${GBARECOMP_ROOT}/src/runtime/crash_handler.cpp"
             "${GBARECOMP_ROOT}/src/runtime/game_options.cpp"
             "${GBARECOMP_ROOT}/src/gba/file_replace.cpp")
@@ -1131,7 +1134,8 @@ if(GSR_BUILD_LOCAL_RUNNER)
             # runs the collection window, a game session or a game.
             add_library(GoldenSunCollection SHARED ${GSR_COLLECTION_SOURCES}
                 "${GSR_LAUNCHER_DIR}/android_main.cpp"
-                "${GSR_LAUNCHER_DIR}/android_host.cpp")
+                "${GSR_LAUNCHER_DIR}/android_host.cpp"
+                "${GSR_LAUNCHER_DIR}/collection_companion.cpp")
             set_target_properties(GoldenSunCollection PROPERTIES OUTPUT_NAME main)
             target_link_libraries(GoldenSunCollection PRIVATE android log)
         else()

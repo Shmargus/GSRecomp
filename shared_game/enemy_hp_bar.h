@@ -64,6 +64,8 @@ constexpr std::uint32_t kCandidateCountSp = 0x3Cu;
 constexpr std::uint32_t kCursorIndexSp = 0x44u;
 
 constexpr std::uint32_t kUnitStride = 0x14Cu;
+constexpr std::uint16_t kNoUnit = 0xffu;
+constexpr std::uint16_t kPartyUnits = 8;
 constexpr std::uint16_t kFirstEnemy = 0x80u;
 constexpr std::uint16_t kLastEnemy = 0x85u;
 constexpr std::uint32_t kMaxHpOffset = 0x34u;
@@ -87,6 +89,9 @@ void install(const Game& game);
 // Function entries, emulation thread. name_width: the drawn name's width in
 // pixels, from its u16 text at `name`.
 void on_entry(std::uint32_t pc, int (*name_width)(std::uint32_t name));
+const Game& game();
+// The unit under the cursor, read from the target-selection loop's own stack.
+std::uint16_t hovered(std::uint32_t sp);
 
 // Where the bar goes this frame and what it shows, native pixels; false when
 // none (switch off, not choosing an enemy).

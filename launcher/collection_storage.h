@@ -114,7 +114,8 @@ inline bool native_slot(const std::string& suffix) {
 }
 inline bool progress_suffix(const std::string& suffix) {
     // .sav4-9: save files 4..9 beside the battery save (engine gba/save_extension.h).
-    return suffix == ".sav" || suffix == ".sav4-9" || suffix == ".state" || suffix == ".sgm" || native_slot(suffix) ||
+    // .sav.trail: crossed doorways (engine gba/save_trail.h).
+    return suffix == ".sav" || suffix == ".sav4-9" || suffix == ".sav.trail" || suffix == ".state" || suffix == ".sgm" || native_slot(suffix) ||
         (suffix.size() == 4 && suffix.compare(0, 3, ".ss") == 0 && suffix[3] >= '0' && suffix[3] <= '9');
 }
 inline std::string associated_suffix(const fs::path& file, const fs::path& rom) {

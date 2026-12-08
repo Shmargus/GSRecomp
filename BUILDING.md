@@ -188,8 +188,8 @@ release it holds no game code: the player picks each ROM on the phone and the
 launcher builds the game there. `--check-games` also compiles this PC's
 generated code for both games the way the phone will and checks every guest
 jump became a host jump (Clang has no guarantee like GCC 15's; measured: none
-missed in The Lost Age's 211 files). `--package-only`
-repacks without compiling.
+missed in The Lost Age's 211 files). `--package-only` rebuilds the Java app
+and repackages the existing native outputs.
 
 How it maps onto the PC launcher (`launcher/android_host.h`): the collection
 window, a game session and the game are three activities in three processes
@@ -204,7 +204,9 @@ in RAM is compiled while playing by the app's own Clang and lld (engine
 `overlay_compile.cpp`), as the PC does with g++.
 
 Tools under `%LOCALAPPDATA%\Android`: NDK r29 (`Sdk/ndk/29.0.14206865`),
-build-tools 36.1.0, platform android-36, Temurin JDK 21 (`jdk-21`), the SDL
+build-tools 36.1.0, platform android-36, Temurin JDK 21 (`jdk-21`), Gradle
+8.13 (unzip the [binary distribution](https://services.gradle.org/distributions/gradle-8.13-bin.zip)
+beside `jdk-21` to get `gradle-8.13/bin/gradle.bat`), the SDL
 2.32.10 source (`SDL2-2.32.10`) and the LLVM 21.1.8 source (`llvm`: llvm,
 clang, lld). The first run builds LLVM's table generators with MinGW GCC and
 then Clang+lld for the phone (`llvm-build/`, about an hour). The APK is
@@ -214,6 +216,24 @@ For tools installed elsewhere, put the absolute Android folder path (the
 parent of `Sdk`, `jdk-21` and `llvm`) in `local/android/toolchain.txt`.
 Needs Android 9 and OpenGL ES 3.1. The app icon is made from
 `assets/launcher_logo.png` at build time (Pillow).
+
+The Python builder calls the Android Gradle plugin to compile the app and SDL
+Java sources and merge library manifests, resources and DEX into the base APK.
+The first build needs network access to Google Maven and Maven Central.
+`scripts/android/build.gradle` pins WindowManager and its Java adapter to
+1.5.1. The adjoining `gradle.lockfile` pins the compile and runtime dependencies,
+and `gradle/verification-metadata.xml` holds a SHA-256 for every artifact
+Gradle resolves for the APK, the Android Gradle plugin included, plus the
+Windows, Linux and macOS aapt2 jars. After changing a dependency or the plugin
+version, regenerate it with an empty `GRADLE_USER_HOME`: run the
+`packageRelease` call from `build_apk.py` with `--write-verification-metadata
+sha256`, once with `-PdebuggableApk=false` and once with `true` (release builds
+resolve lint artifacts the debug build does not), and in the first run also
+resolve `com.android.tools.build:aapt2:<version>` with the `windows`, `linux`
+and `osx` classifiers from a throwaway configuration.
+R8 shrinks the Java code; `proguard-rules.pro` keeps the classes and methods
+that native code calls by name.
+Python then adds the native tools, engines and payload and signs the sideload APK.
 
 ## Player releases
 

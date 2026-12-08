@@ -182,6 +182,7 @@ add_library(gbarecomp_gba STATIC
     src/gba/gba_rom_header.cpp
     src/gba/sha1.cpp
     src/gba/file_replace.cpp
+    src/gba/save_trail.cpp
 )
 target_include_directories(gbarecomp_gba PUBLIC src/gba)
 # src/debug for snapshot.h: the save-state SnapshotWriter/Reader are
@@ -247,11 +248,14 @@ if(GBARECOMP_SDL2_OK)
     if(ANDROID)
         # Phones have OpenGL ES 3, not desktop OpenGL.
         target_compile_definitions(gbarecomp_imgui PUBLIC IMGUI_IMPL_OPENGL_ES3)
-        target_link_libraries(gbarecomp_imgui PUBLIC GLESv3 EGL)
+        target_link_libraries(gbarecomp_imgui PUBLIC GLESv3 EGL android)
         # The backend asks SDL for the display DPI every frame, a Java call
         # on phones: send it to a per-display cache (android_display.cpp).
         target_sources(gbarecomp_imgui PRIVATE
-            ${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/android_display.cpp)
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/android_display.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/android_menu.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/android_companion.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/android_companion_pump.cpp)
         set_source_files_properties(
             ${GBARECOMP_IMGUI_DIR}/backends/imgui_impl_sdl2.cpp
             PROPERTIES COMPILE_DEFINITIONS "SDL_GetDisplayDPI=gsr_cached_display_dpi")
@@ -649,6 +653,13 @@ add_executable(bus_tests
 target_include_directories(bus_tests PRIVATE src/debug)
 target_link_gbarecomp_runtime_stack(bus_tests)
 add_test(NAME bus_tests COMMAND bus_tests)
+
+add_executable(save_trail_tests
+    tests/save_trail/test_main.cpp
+    tools/bios_smoke/dispatch_stub.cpp)
+target_include_directories(save_trail_tests PRIVATE src/debug ../shared_game)
+target_link_gbarecomp_runtime_stack(save_trail_tests)
+add_test(NAME save_trail_tests COMMAND save_trail_tests)
 
 add_executable(dma_tests
     tests/dma/test_main.cpp

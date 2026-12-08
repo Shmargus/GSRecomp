@@ -1,0 +1,28 @@
+# This is a Gradle generated file for dependency locking.
+# Manual edits can break the build and are not advised.
+# This file is expected to be part of source control.
+androidx.annotation:annotation-experimental:1.1.0=releaseCompileClasspath,releaseRuntimeClasspath
+androidx.annotation:annotation-jvm:1.9.1=releaseCompileClasspath,releaseRuntimeClasspath
+androidx.annotation:annotation:1.9.1=releaseCompileClasspath,releaseRuntimeClasspath
+androidx.arch.core:core-common:2.1.0=releaseCompileClasspath,releaseRuntimeClasspath
+androidx.arch.core:core-runtime:2.1.0=releaseRuntimeClasspath
+androidx.collection:collection-jvm:1.4.2=releaseCompileClasspath,releaseRuntimeClasspath
+androidx.collection:collection:1.4.2=releaseCompileClasspath,releaseRuntimeClasspath
+androidx.concurrent:concurrent-futures:1.0.0=releaseRuntimeClasspath
+androidx.core:core:1.8.0=releaseCompileClasspath,releaseRuntimeClasspath
+androidx.lifecycle:lifecycle-common:2.3.1=releaseCompileClasspath,releaseRuntimeClasspath
+androidx.lifecycle:lifecycle-runtime:2.3.1=releaseCompileClasspath,releaseRuntimeClasspath
+androidx.versionedparcelable:versionedparcelable:1.1.1=releaseCompileClasspath,releaseRuntimeClasspath
+androidx.window:window-core-android:1.5.1=releaseRuntimeClasspath
+androidx.window:window-core:1.5.1=releaseRuntimeClasspath
+androidx.window:window-java:1.5.1=releaseCompileClasspath,releaseRuntimeClasspath
+androidx.window:window:1.5.1=releaseCompileClasspath,releaseRuntimeClasspath
+com.google.guava:listenablefuture:1.0=releaseRuntimeClasspath
+org.jetbrains.kotlin:kotlin-stdlib:2.0.21=releaseCompileClasspath,releaseRuntimeClasspath
+org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1=releaseCompileClasspath,releaseRuntimeClasspath
+org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.8.1=releaseCompileClasspath,releaseRuntimeClasspath
+org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.8.1=releaseCompileClasspath,releaseRuntimeClasspath
+org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.1=releaseCompileClasspath,releaseRuntimeClasspath
+org.jetbrains:annotations:23.0.0=releaseCompileClasspath,releaseRuntimeClasspath
+org.jspecify:jspecify:1.0.0=releaseCompileClasspath,releaseRuntimeClasspath
+empty=

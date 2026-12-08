@@ -17,6 +17,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "save_trail.h"
+
 namespace gbarecomp::debug { class SnapshotWriter; class SnapshotReader; }
 
 namespace gba {
@@ -94,6 +96,9 @@ public:
     bool replace_extension_bytes(const std::vector<uint8_t>& expected,
                                  const std::vector<uint8_t>& replacement);
 
+    // Optional records in a companion file of their own (save_trail.h).
+    SaveTrail& trail() { return trail_; }
+
     // Save-state serialization (chip config + EEPROM bytes + in-flight
     // serial command/read state). See debug/snapshot.h.
     void serialize(gbarecomp::debug::SnapshotWriter& w) const;
@@ -147,6 +152,7 @@ private:
 
     std::vector<uint8_t> extension_data_;
     bool extension_dirty_ = false;
+    SaveTrail trail_;
 };
 
 }  // namespace gba

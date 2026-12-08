@@ -1,0 +1,208 @@
+// Android battle panel: what each picker row and unit shows beyond its name.
+// Facts that need the picker's stack or a game routine are read by the frame
+// hook (emulation thread) and kept here; the VBlank sampler only reads them.
+#pragma once
+
+#include "android_companion.h"
+#include "companion_battle_list.h"
+#include "companion_icons.h"
+#include "companion_party_djinn.h"
+#include "gba_bus.h"
+#include "gba_ram.h"
+#include "radial_psynergy.h"
+#include "random_weapons.h"
+#include "runtime.h"
+#include "save_editor.h"
+#include "unit_record.h"
+#include <array>
+#include <cstdint>
+
+namespace gsr::companion_battle_rows {
+
+namespace list = companion_battle_list;
+namespace radial = radial_psynergy;
+using companion_battle_opening::Kind;
+
+// --- conditions ---------------------------------------------------------------
+// The stock Status page's icons for a record (companion_icons.h, shared with Party).
+using companion_icons::kConditions;
+using companion_icons::Conditions;
+using companion_icons::conditions;
+
+// --- facts read in the frame hook ---------------------------------------------
+// The game's item check (Seal 0x08025180, Age 0x080499B4): 2 = not in battle,
+// another nonzero value refuses. Zero when the running language's is unknown.
+inline std::uint32_t item_refusal = 0;
+inline constexpr std::uint8_t kUnknown = 0xff;
+
+struct Facts {
+    int opening = 0, actor = -1;
+    Kind kind = Kind::Closed;
+    std::array<int, 4> counts{-1, -1, -1, -1}; // Summon: Djinn on standby per element, -1 unread
+    unsigned rows = 0;
+    std::array<std::uint32_t, list::kDjinnSlots> words{}; // Djinn entry words; Item bag words
+    std::array<bool, list::kDjinnSlots> queued{};          // Djinn already chosen this turn
+    std::array<std::uint8_t, random_weapons::kItemSlots> refusals{}; // the item check per row, kUnknown unread
+};
+inline Facts facts;
+
+// The Djinn picker's comparison for its cursor row: the class and HP, PP,
+// Attack, Defense, Agility and Luck before and after setting or unsetting it.
+struct Comparison {
+    int opening = 0, actor = -1;
+    std::uint32_t word = 0;
+    unsigned long long epoch = 0;
+    bool valid = false;
+    std::array<int, 2> classes{};
+    std::array<int, 6> before{}, after{};
+};
+inline Comparison comparison;
+
+inline std::array<int, 6> stats(gba::GbaBus& bus, std::uint32_t record) {
+    const auto [hp, max_hp, pp, max_pp] = unit_record::read_stats(bus, record);
+    const auto [attack, defense, agility, luck] = unit_record::read_combat(bus, record);
+    return {static_cast<std::int16_t>(hp), pp, attack, defense, agility, luck};
+}
+
+// The stock recipe, without the field menu's standby list (companion_party::djinn::trial).
+// Per opening (stats change between turns); a failed one is tried again.
+inline void compare(gba::GbaBus& bus, int opening, int actor, std::uint32_t word) {
+    if (comparison.valid && comparison.opening == opening && comparison.actor == actor && comparison.word == word &&
+        comparison.epoch == g_runtime_state_epoch) return;
+    comparison = {opening, actor, word, g_runtime_state_epoch};
+    const auto* g = save_editor::state.game;
+    const unsigned element = (word >> 8) & 0xf, index = word & 0xff;
+    if (!g || !g->items || !g->items->stats_pc || !g->djinni_unset_pc ||
+        !companion_party::profile || !companion_party::profile->djinn.set ||
+        element >= 4 || index >= g->djinn_per_element) return;
+    // The stock pickers show no comparison for a recovering Djinni.
+    if ((companion_party::djinn::recovering(bus)[element] >> index) & 1u) return;
+    const auto record = unit_record::record(static_cast<unsigned>(actor));
+    comparison.classes[0] = bus.read8(record + unit_record::kClass);
+    comparison.before = stats(bus, record);
+    const bool set = (bus.read32(record + g->djinn_owned + 16 + 4 * element) >> index) & 1u;
+    comparison.valid = companion_party::djinn::trial(bus, actor, element, index, !set, [&](std::uint32_t at) {
+        comparison.classes[1] = bus.read8(at + unit_record::kClass);
+        comparison.after = stats(bus, at);
+    });
+}
+
+// The element levels of the Status pages, from the game's routine (hero, element)
+// (Seal 0x0807987C, Age 0x080B0028, facts.md T3.c1), which only reads the record.
+// Zero when the running language's is unknown.
+inline std::uint32_t element_level = 0;
+
+// The levels per hero, read at the field poll (poll_field) for the joined heroes and in battle for
+// the Status cursor's, and kept with the loaded state and the hero record's bytes they were read
+// from: a changed record reads -1 (unread) until it is read again.
+struct FieldLevels {
+    unsigned long long epoch = 0;
+    std::array<std::uint8_t, radial_psynergy::kRecordSize> record{};
+    std::array<int, 4> values{-1, -1, -1, -1};
+    bool read = false;
+};
+inline std::array<FieldLevels, radial_psynergy::kCasters> field_levels;
+
+inline bool same_record(gba::GbaBus& bus, const FieldLevels& kept, unsigned hero) {
+    const auto at = radial_psynergy::record(hero);
+    for (unsigned i = 0; i < kept.record.size(); ++i)
+        if (kept.record[i] != bus.read8(at + i)) return false;
+    return kept.read && kept.epoch == g_runtime_state_epoch;
+}
+
+inline void read_field_level(gba::GbaBus& bus, unsigned hero) {
+    if (hero >= field_levels.size() || !radial_psynergy::game) return;
+    auto& kept = field_levels[hero];
+    if (same_record(bus, kept, hero)) return;
+    kept = {g_runtime_state_epoch};
+    const auto at = radial_psynergy::record(hero);
+    for (unsigned i = 0; i < kept.record.size(); ++i) kept.record[i] = bus.read8(at + i);
+    for (unsigned e = 0; e < 4; ++e) {
+        std::uint32_t level = 0;
+        if (gbarecomp::guest_call(element_level | 1u, hero, e, 0, 0, &level)) kept.values[e] = static_cast<int>(level);
+    }
+    kept.read = true;
+}
+
+inline void read_field_levels(gba::GbaBus& bus) {
+    const auto* game = radial_psynergy::game;
+    if (!element_level || !game) return;
+    const unsigned joined = bus.read8(game->joined);
+    for (unsigned hero = 0; hero < field_levels.size(); ++hero)
+        if (joined >> hero & 1u) read_field_level(bus, hero);
+}
+
+inline std::array<int, 4> field_level(gba::GbaBus& bus, unsigned hero) {
+    if (hero >= field_levels.size() || !same_record(bus, field_levels[hero], hero)) return {-1, -1, -1, -1};
+    return field_levels[hero].values;
+}
+
+// After the list frame, with the picker's stack still in sp.
+inline void frame() {
+    const auto& open = list::current;
+    if (open.opening && open.list.kind == Kind::Status && open.cursor >= 0 && element_level && android_companion_view())
+        if (auto* bus = gbarecomp::active_bus()) read_field_level(*bus, open.list.ids[open.cursor]);
+    if (!open.opening || open.list.actor < 0 || open.list.actor >= int(radial::kCasters)) {
+        facts = {};
+        return;
+    }
+    // Other waits of the same picker (teardown, a target pick) have another stack.
+    static unsigned seen = 0;
+    if (list::served == seen) return;
+    seen = list::served;
+    auto* bus = gbarecomp::active_bus();
+    if (!bus) return;
+    const auto sp = g_cpu.R[13];
+    Facts next;
+    next.opening = open.opening;
+    next.actor = open.list.actor;
+    next.kind = open.list.kind;
+    const bool same = facts.opening == next.opening && facts.kind == next.kind && facts.actor == next.actor;
+    switch (next.kind) {
+    case Kind::Summon: {
+        const auto counts = bus->read32(sp + 0x54);
+        if (ram_block(counts, 4, 1))
+            for (unsigned e = 0; e < 4; ++e) next.counts[e] = bus->read8(counts + e);
+        break;
+    }
+    case Kind::Djinn: {
+        const auto entries = bus->read32(sp + 0x38);
+        next.rows = std::min<unsigned>(open.list.count, list::kDjinnSlots);
+        if (!ram_block(entries, 4 * next.rows, 4)) {
+            next.rows = 0;
+            break;
+        }
+        const auto slot = list::scripted_slot;
+        const auto block = slot ? bus->read32(slot) : 0;
+        const bool chosen = ram_block(block, 0x104, 1);
+        for (unsigned i = 0; i < next.rows; ++i) {
+            next.words[i] = bus->read32(entries + 4 * i);
+            for (unsigned n = 0; chosen && n < 8 && !next.queued[i]; ++n)
+                next.queued[i] = bus->read32(block + 0xe4 + 4 * n) == next.words[i];
+        }
+        // A Djinni chosen this turn has no comparison, as in the stock picker.
+        if (android_companion_view() && open.cursor >= 0 && unsigned(open.cursor) < next.rows &&
+            !next.queued[open.cursor])
+            compare(*bus, next.opening, next.actor, next.words[open.cursor]);
+        break;
+    }
+    case Kind::Item: {
+        next.rows = std::min<unsigned>(open.list.count, random_weapons::kItemSlots);
+        next.refusals.fill(kUnknown);
+        for (unsigned i = 0; i < next.rows; ++i) {
+            next.words[i] = open.list.ids[i];
+            // One call per row while the bag is unchanged.
+            if (same && i < facts.rows && facts.words[i] == next.words[i]) next.refusals[i] = facts.refusals[i];
+            std::uint32_t result = 0;
+            if (next.refusals[i] == kUnknown && item_refusal && android_companion_view() &&
+                gbarecomp::guest_call(item_refusal | 1u, next.actor, next.words[i], 0, 0, &result))
+                next.refusals[i] = static_cast<std::uint8_t>(std::min<std::uint32_t>(result, kUnknown - 1));
+        }
+        break;
+    }
+    default: break;
+    }
+    facts = next;
+}
+
+} // namespace gsr::companion_battle_rows

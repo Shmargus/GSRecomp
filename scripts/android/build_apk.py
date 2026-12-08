@@ -13,10 +13,10 @@ the APK, so it can be shared like the PC release.
   --check-games   also compile both games' already-generated code (from this
                   PC's ROM) for the phone, as the phone will, and check every
                   guest jump became a host jump. Nothing of it is packed.
-  --package-only  repack without compiling.
+  --package-only  rebuild Java and repack using the existing native outputs.
 
-Tools (BUILDING.md "Android"): NDK r29, build-tools, platform, JDK 21, the
-SDL 2.32.10 and LLVM 21.1.8 sources under %LOCALAPPDATA%\\Android.
+Tools (BUILDING.md "Android"): NDK r29, build-tools, platform, JDK 21, Gradle 8.13,
+the SDL 2.32.10 and LLVM 21.1.8 sources under %LOCALAPPDATA%\\Android.
 """
 
 from __future__ import annotations
@@ -45,8 +45,10 @@ NDK = SDK / "ndk" / "29.0.14206865"
 ANDROID_TOOLCHAIN = NDK / "build" / "cmake" / "android.toolchain.cmake"
 NDK_LLVM = NDK / "toolchains" / "llvm" / "prebuilt" / "windows-x86_64"
 BUILD_TOOLS = SDK / "build-tools" / "36.1.0"
-ANDROID_JAR = SDK / "platforms" / "android-36" / "android.jar"
+COMPILE_SDK = 36
+ANDROID_JAR = SDK / "platforms" / f"android-{COMPILE_SDK}" / "android.jar"
 JDK = ANDROID_DIR / "jdk-21"
+GRADLE = ANDROID_DIR / "gradle-8.13" / "bin" / ("gradle.bat" if os.name == "nt" else "gradle")
 SDL2_SOURCE = ANDROID_DIR / "SDL2-2.32.10"
 LLVM_SOURCE = ANDROID_DIR / "llvm"            # llvm-project 21.1.8 (llvm, clang, lld)
 LLVM_BUILD = ANDROID_DIR / "llvm-build"
@@ -91,7 +93,7 @@ def fail(message: str) -> None:
 
 def missing_tools() -> list[Path]:
     return [
-        path for path in (NDK, BUILD_TOOLS, ANDROID_JAR, JDK, SDL2_SOURCE, LLVM_SOURCE / "llvm")
+        path for path in (NDK, BUILD_TOOLS, ANDROID_JAR, JDK, GRADLE, SDL2_SOURCE, LLVM_SOURCE / "llvm")
         if not path.exists()
     ]
 
@@ -365,6 +367,7 @@ def payload(path: Path, llvm_build: Path) -> None:
     add(LLVM_SOURCE / "llvm" / "LICENSE.TXT", "licenses/LLVM_LICENSE.txt")
     add(SDL2_SOURCE / "LICENSE.txt", "licenses/SDL2_LICENSE.txt")
     add(NDK / "NOTICE", "licenses/ANDROID_NDK_NOTICE.txt")
+    add(HERE / "licenses" / "APACHE_LICENSE-2.0.txt", "licenses/APACHE_LICENSE-2.0.txt")
     add(ROOT / "scripts" / "release" / "README.txt", "README.txt")
     add(ROOT / "scripts" / "release" / "MUSIC_README.txt", "Music/README.txt")
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
@@ -436,37 +439,22 @@ def package(llvm: Path, *, mali_test: bool = False) -> Path:
     output = MALI_TEST_OUTPUT if mali_test else OUTPUT
     if stage.exists():
         shutil.rmtree(stage)
-    (stage / "java").mkdir(parents=True)
+    stage.mkdir(parents=True)
     env = tool_env()
     print("Packing the APK ...")
 
-    sources = [*sorted((HERE / "java").rglob("*.java")),
-               *sorted((SDL2_SOURCE / "android-project" / "app" / "src" / "main" / "java").rglob("*.java"))]
-    run([JDK / "bin" / "javac.exe", "-source", "8", "-target", "8", "-nowarn",
-         "-Xlint:-options", "-encoding", "UTF-8", "-bootclasspath",
-         os.pathsep.join([str(ANDROID_JAR), str(BUILD_TOOLS / "core-lambda-stubs.jar")]),
-         "-d", stage / "java", *sources], env=env)
-    classes = stage / "classes.jar"
-    with zipfile.ZipFile(classes, "w") as jar:  # one jar: d8.bat's command line is short
-        for cls in sorted((stage / "java").rglob("*.class")):
-            jar.write(cls, cls.relative_to(stage / "java").as_posix())
-    run([BUILD_TOOLS / "d8.bat", "--release", "--min-api", str(MIN_SDK),
-         "--lib", ANDROID_JAR, "--output", stage, classes], env=env)
-
-    manifest = (HERE / "AndroidManifest.xml.in").read_text(encoding="utf-8")
-    (stage / "AndroidManifest.xml").write_text(
-        manifest.replace("@PACKAGE@", package_name).replace("@LABEL@", label)
-        .replace("@DEBUGGABLE@", "true" if DEBUGGABLE else "false"), encoding="utf-8")
-    res = stage / "res"
-    app_icon(res)
-    compiled = stage / "res.zip"
-    run([BUILD_TOOLS / "aapt2.exe", "compile", "--dir", res, "-o", compiled])
-    base = stage / "base.apk"
-    run([BUILD_TOOLS / "aapt2.exe", "link", "-o", base, "-I", ANDROID_JAR,
-         "--manifest", stage / "AndroidManifest.xml",
-         "--min-sdk-version", str(MIN_SDK), "--target-sdk-version", str(TARGET_SDK),
-         "--version-code", str(int(time.time() // 60)),  # newer builds install over older
-         "--version-name", APP_VERSION or time.strftime("%Y-%m-%d %H:%M"), compiled])
+    app_icon(stage / "res")
+    # AGP merges the libraries' manifests, resources and Java service descriptors
+    # into the base APK alongside the app and SDL classes.
+    env["ANDROID_HOME"] = str(SDK)
+    run([GRADLE, "--no-daemon", "--project-dir", HERE, "--project-cache-dir", stage / ".gradle",
+         f"-PstageDir={stage}", f"-PsdlSource={SDL2_SOURCE}", f"-PappId={package_name}", f"-PappLabel={label}",
+         f"-PbuildTools={BUILD_TOOLS.name}", f"-PcompileApi={COMPILE_SDK}",
+         f"-PminApi={MIN_SDK}", f"-PtargetApi={TARGET_SDK}", f"-PdebuggableApk={str(DEBUGGABLE).lower()}",
+         f"-PappVersionCode={int(time.time() // 60)}",
+         f"-PappVersionName={APP_VERSION or time.strftime('%Y-%m-%d %H:%M')}",
+         "packageRelease"], env=env)
+    base = stage / "build" / "outputs" / "apk" / "release" / "gsrecomp-release-unsigned.apk"
 
     libs = stage / "lib"
     libs.mkdir()
@@ -490,7 +478,6 @@ def package(llvm: Path, *, mali_test: bool = False) -> Path:
     unsigned = stage / "unsigned.apk"
     shutil.copy(base, unsigned)
     with zipfile.ZipFile(unsigned, "a", zipfile.ZIP_DEFLATED) as apk:
-        apk.write(stage / "classes.dex", "classes.dex")
         apk.write(stage / "payload.zip", "assets/payload.zip", zipfile.ZIP_STORED)
         for lib in sorted(libs.iterdir()):
             apk.write(lib, f"lib/{ABI}/{lib.name}")

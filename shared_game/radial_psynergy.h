@@ -21,6 +21,9 @@
 #include <mutex>
 #include <string>
 #include <vector>
+#ifdef __ANDROID__
+#include "companion_party_actions.h"
+#endif
 #include "auto_field_psynergy_labels.h"
 #include "flag_bank.h"
 #include "gba_bus.h"
@@ -163,8 +166,12 @@ inline std::atomic<unsigned> hotkey_down{0}, hotkey_held{0};
 // same 0x278 bytes at 0x08038B18): LSB-first bits, a 16-entry move-to-front
 // history (two words of nibbles), 256 pixel indices. Checked equal to the
 // original routine for all 160 / 260 Psynergy icons and 371 The Lost Age item icons.
-inline bool decode_icon(gba::GbaBus& b, std::uint32_t src, std::array<std::uint8_t, 256>& out) {
+// With `end`, a code that reads a word past it fails.
+template<std::size_t Pixels>
+inline bool decode_icon(gba::GbaBus& b, std::uint32_t src, std::array<std::uint8_t, Pixels>& out,
+                        std::uint32_t end = 0xFFFFFFFFu) {
     std::uint32_t ip = 1, at = src;
+    bool past = false;
     if (src & 3u) {
         const std::uint32_t w = b.read32(src & ~3u);
         at = (src & ~3u) + 4u;
@@ -174,7 +181,8 @@ inline bool decode_icon(gba::GbaBus& b, std::uint32_t src, std::array<std::uint8
         bool c = ip & 1u;
         ip >>= 1;
         if (!ip) {
-            const std::uint32_t w = b.read32(at);
+            past |= at > end || end - at < 4u;
+            const std::uint32_t w = past ? 0 : b.read32(at);
             at += 4u;
             c = w & 1u;
             ip = 0x80000000u | (w >> 1);
@@ -196,7 +204,7 @@ inline bool decode_icon(gba::GbaBus& b, std::uint32_t src, std::array<std::uint8
         rest = k < 7u ? ror((high >> (4u * k + 4u)) | (high << (32u - 4u * k)), 28u - 4u * k)
                       : high << 4;
     };
-    for (int guard = 0; guard < 4096; ++guard) {
+    for (int guard = 0; guard < 4096 && !past; ++guard) {
         // One code: 0 repeats the current value; 1 then a choice of history slot.
         bool front_from_high = false;
         if (!bit()) {
@@ -223,7 +231,7 @@ inline bool decode_icon(gba::GbaBus& b, std::uint32_t src, std::array<std::uint8
             else if (!bit()) { if (!bit()) from_high(2); else from_high(3); }
             else if (!bit()) from_high(4);
             else if (!bit()) { if (!bit()) from_high(5); else from_high(6); }
-            else if (bit()) return n == out.size();
+            else if (bit()) return !past && n == out.size();
             else from_high(7);
         }
         if (front_from_high) {
@@ -240,9 +248,13 @@ inline bool decode_icon(gba::GbaBus& b, std::uint32_t src, std::array<std::uint8
 inline std::uint32_t record(unsigned who) { return game->records + who * kRecordSize; }
 inline std::uint32_t ability(unsigned id) { return game->abilities + id * game->ability_size; }
 
+inline std::uint16_t learned_id(gba::GbaBus& b, std::uint32_t character, unsigned slot) {
+    return b.read16(character + kAbilities + slot * 4u) & kIdMask;
+}
+
 inline bool knows(gba::GbaBus& b, unsigned who, unsigned id) {
     for (unsigned i = 0; i < kAbilitySlots; ++i)
-        if ((b.read16(record(who) + kAbilities + i * 4u) & kIdMask) == id) return true;
+        if (learned_id(b, record(who), i) == id) return true;
     return false;
 }
 
@@ -294,7 +306,7 @@ inline std::vector<unsigned> castable(gba::GbaBus& b) {
     std::vector<unsigned> ids;
     for (const unsigned who : party(b))
         for (unsigned i = 0; i < kAbilitySlots; ++i) {
-            const unsigned id = b.read16(record(who) + kAbilities + i * 4u) & kIdMask;
+            const unsigned id = learned_id(b, record(who), i);
             if (field_psynergy(b, id) && caster(b, id) >= 0) ids.push_back(id);
         }
     std::sort(ids.begin(), ids.end());
@@ -370,6 +382,9 @@ inline bool a_only_opens_menu(gba::GbaBus& b) {
 // --- hooks ------------------------------------------------------------------
 inline void reset() {
     std::lock_guard<std::mutex> guard(lock);
+#ifdef __ANDROID__
+    companion_party::reset_field();
+#endif
     open = swallowing = false;
     entries.clear();
     cursor = 0; held = 0; requests = 0; spin_from = 0;
@@ -471,7 +486,12 @@ inline bool on_entry(std::uint32_t pc) {
     if (!b) return false;
     // Only where the poll itself would read the shortcut buttons.
     const std::uint32_t field = b->read32(game->field);
-    if (!field || (game->special && b->read8(field + game->special))) return false;
+    if (!field || (game->special && b->read8(field + game->special))) {
+#ifdef __ANDROID__
+        companion_party::reset_field();
+#endif
+        return false;
+    }
     std::vector<unsigned> play_now;
     unsigned cast = 0, set_l = 0, set_r = 0, asked = 0;
     bool was_open = false;
@@ -493,6 +513,9 @@ inline bool on_entry(std::uint32_t pc) {
     if (set_l) if (const auto w = word(*b, set_l)) b->write16(game->shortcut_l, static_cast<std::uint16_t>(w));
     if (set_r) if (const auto w = word(*b, set_r)) b->write16(game->shortcut_r, static_cast<std::uint16_t>(w));
     std::uint32_t w = cast ? word(*b, cast) : 0u;
+#ifdef __ANDROID__
+    asked |= companion_party::poll_field(*b, field, !was_open && !asked && !cast && !set_l && !set_r && retreat_travel::game, w);
+#endif
     if (!cast && !was_open && (asked & kMenu)) {
         auto built = build(*b);
         const bool any = !built.empty();

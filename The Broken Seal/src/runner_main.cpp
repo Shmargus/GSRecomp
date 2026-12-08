@@ -46,6 +46,11 @@
 #include "tile_ring_redraw.h"
 #include "cheat_menu.h"
 #include "trackers_tbs.h"
+#ifdef __ANDROID__
+#include "tbs_companion.h"
+#include "../../shared_game/companion_text.h"
+#include "../../shared_game/battle_clear_top_companion.h"
+#endif
 #include "hard_mode.h"
 #include "../../shared_game/custom_battle.h"
 #include "../../shared_game/custom_battle_panel.h"
@@ -7365,6 +7370,9 @@ void gpu_field_capture_hook() {
             return gsr::treasure::tbs::state.tracker_gift(static_cast<std::uint16_t>(pack),
                                                          static_cast<std::uint16_t>(item));
         });
+#ifdef __ANDROID__
+    if (auto* bus = gbarecomp::active_bus()) tbs_companion_sample(*bus);
+#endif
     if (!gpu_field_enabled()) return;
     gba::GbaBus* bus = gbarecomp::active_bus();
     gba::GbaPpu* ppu = gbarecomp::active_ppu();
@@ -7430,6 +7438,9 @@ void gpu_field_capture_hook() {
     // The latest completed effect copy, including fading history.
     capture->effects = gsr::effect_capture_take();
     capture->scene = scene;
+#ifdef __ANDROID__
+    capture->clear_top = gsr::battle_clear_top::sample(scene, bus->vram_ptr());
+#endif
     capture->vram.assign(bus->vram_ptr(), bus->vram_ptr() +
         gba::GbaBus::kNativeVram + (bus->obj_extra() ? gba::GbaBus::kObjExtraVram : 0));
     build_room_vram(capture->vram, scene.palette,
@@ -7627,6 +7638,13 @@ bool draw_gpu_field_capture(gsr::FieldSceneRenderer& renderer,
         drawn = renderer.draw_world_margin(capture.scene);
     } else {
         renderer.set_world_compose(compose);
+#ifdef __ANDROID__
+        if (capture.clear_top) {
+            gsr::FieldScene scene = capture.scene;
+            gsr::battle_clear_top::apply(scene, capture.clear_top);
+            drawn = renderer.draw(scene);
+        } else
+#endif
         drawn = renderer.draw(capture.scene);
         renderer.set_world_compose({});
     }
@@ -7792,6 +7810,12 @@ bool message_speed_is_instant() {
 }
 
 }  // namespace
+
+#ifdef __ANDROID__
+// game_window_open() for the companion Map (companion_map_tbs.h).
+bool tbs_window_open(gba::GbaBus&) { return game_window_open(); }
+#endif
+
 namespace gsr_runner {
 // ---- Enemy HP bar (shared_game/enemy_hp_bar.h) ------------------------------
 // The drawn name's width in the menu font, from its u16 text.
@@ -9053,8 +9077,16 @@ int main(int argc, char** argv) {
             {U'ó', 0xF3}, {U'ś', 0xE4}, {U'ź', 0xE2}, {U'ż', 0xEB},
             {U'Ą', 0xC4}, {U'Ć', 0xC7}, {U'Ę', 0xC9}, {U'Ł', 0xD4}, {U'Ń', 0xD1},
             {U'Ó', 0xD3}, {U'Ś', 0xCA}, {U'Ź', 0xC5}, {U'Ż', 0xD6}};
+#ifdef __ANDROID__
+        gsr::polish_menu::install(kLetters,
+            gsr::companion_text::column(gsr::companion_text::Language::Polish));
+#else
         gsr::polish_menu::install(kLetters);
+#endif
     }
+#ifdef __ANDROID__
+    tbs_companion_install_text();
+#endif
     options.launcher_region = gs::rom_version_name();
     options.launcher_game_config = "game.toml";
     options.launcher_expose_widescreen = true;

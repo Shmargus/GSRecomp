@@ -1,0 +1,98 @@
+// Called on the game thread with the current area's stock tracker sample.
+#pragma once
+#include "android_companion.h"
+#include "companion_junctions.h"
+#include "treasure_tracker.h"
+#include <tuple>
+
+namespace gsr::companion_treasure {
+// A chest's one key on the Map (pin, Chests row) and the Journal: above the live Map's 16-bit
+// doorways and below its service and place actions. `number` is 1-based in treasure_tracker::all.
+inline int key(int number) { return (2 << 16) + number; }
+inline int number(int key) {
+    const int n = key - (2 << 16);
+    return n > 0 && std::size_t(n) <= treasure_tracker::all.size() ? n : 0;
+}
+inline std::string label(int number, bool contents) {
+    namespace tt = treasure_tracker;
+    return tt::entry_description(*tt::game, tt::entry(number - 1, contents), contents);
+}
+
+struct Row {
+    treasure_tracker::Entry entry;
+    int key, ordinal;
+    int picture = -1, distance = 0, junction = 0;
+    bool operator==(const Row&) const = default;
+};
+
+// The Journal's Treasure page (companion_journal.h publishes it with the Djinn page).
+inline void page(CompanionJournal& out, bool located, int location,
+                 std::span<const companion_map::RouteDestination> destinations,
+                 const companion_map::RouteDestination& selected, bool chests) {
+    namespace tt = treasure_tracker;
+    const auto& game = *tt::game;
+    const int place = located ? tt::current_place.load(std::memory_order_relaxed) : -1;
+    const bool contents = gbarecomp::game_option_get(tt::kContentsKey, 0) != 0;
+
+    std::vector<Row> rows;
+    if (place >= 0) {
+        for (std::size_t i = 0; i < tt::all.size(); ++i) {
+            const auto& t = tt::all[i];
+            if (t.place != unsigned(place) || !tt::listed(t, chests)) continue;
+            const int number = int(i + 1);
+            Row row{tt::entry(i, contents), -key(number), number == selected.number ? selected.ordinal : 0};
+            for (const auto& dest : destinations) {
+                if (dest.number != number || row.entry.taken) continue;
+                row.key = key(number);
+                row.ordinal = dest.ordinal;
+                row.picture = dest.picture;
+                row.distance = dest.distance;
+                row.junction = dest.junction;
+                break;
+            }
+            rows.push_back(row);
+        }
+    }
+    const std::string name = place >= 0 ? tracker_text::name(game.places[place])
+                                        : gbarecomp::ui_text("No tracked treasure here");
+    // Pin the chosen entry (and its chamber) first. Keep other mapped
+    // chests in pin order, then the passive entries in stock tracker order.
+    const int chosen = selected.number ? key(selected.number) : 0;
+    int chosen_room = -1;
+    std::set<int> rooms;
+    for (const auto& row : rows) {
+        if (row.picture >= 0) rooms.insert(row.picture);
+        if (row.key == chosen) chosen_room = row.picture;
+    }
+    auto order = [&](const Row& row) {
+        const bool picked = std::abs(row.key) == chosen;
+        return std::tuple{row.key < 0 && !picked, row.picture == chosen_room ? -1 : row.picture, !picked, row.ordinal};
+    };
+    auto ordered = rows;
+    std::stable_sort(ordered.begin(), ordered.end(), [&](const Row& a, const Row& b) { return order(a) < order(b); });
+    auto& labels = out.rows;
+    auto& keys = out.keys;
+    labels.clear();
+    keys.clear();
+    int done = 0, previous_room = -1;
+    for (const auto& row : ordered) {
+        if (rooms.size() > 1 && row.picture >= 0 && row.picture != previous_room) {
+            std::string heading;
+            if (row.junction) heading = tracker_text::format("%s %d, ", gbarecomp::ui_text("Junction"), row.junction);
+            labels.push_back(heading + tracker_text::format("%s %d", gbarecomp::ui_text("Doorways left"), row.distance));
+            keys.push_back(0);
+            previous_room = row.picture;
+        }
+        std::string label = row.entry.taken ? "✓ " : "";
+        if (row.ordinal) label += std::to_string(row.ordinal) + ". ";
+        labels.push_back(label + tt::entry_description(game, row.entry, contents));
+        keys.push_back(row.key);
+        if (row.entry.taken) ++done;
+    }
+    out.progress = place >= 0 ? tracker_text::format("%s  %d/%zu",
+        gbarecomp::ui_text(chests ? "Chests" : "Treasures"), done, rows.size()) : "";
+    out.location = location;
+    out.area = name;
+    out.selected = chosen;
+}
+} // namespace gsr::companion_treasure

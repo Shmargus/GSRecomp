@@ -89,9 +89,13 @@
 #include "runtime.h"
 #include "runtime_arm.h"
 #include "runtime_bus_bridge.h"
+#ifdef __ANDROID__
+#include "tla_companion.h"
+#endif
 #include "tla.h"
 #include "../../shared_game/autosave.h"
 #include "../../shared_game/challenge_mode.h"
+#include "../../shared_game/companion_door_reference.h"
 #include "../../shared_game/new_game_flow_paint.h"
 #include "../../shared_game/random_djinn.h"
 #include "../../shared_game/random_psynergy.h"
@@ -994,6 +998,9 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
         if (gsr::treasure::tla::on_entry(pc, lr, g_cpu.R[9], &r0)) g_cpu.R[0] = r0;
     }
     if (pc == TLA_ROM(0x08013560u)) {
+#ifdef __ANDROID__
+        tla_companion_frame();
+#endif
         hold_frame_entry();
         gsr::random_djinn::frame(rd_game());
         gsr::name_scroll::frame(scroll_game());
@@ -1003,6 +1010,7 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
         gsr::save_editor::frame();  // F1 > Cheats > Save editor
     } else if (pc == TLA_ROM(0x080D2AA4u) && (g_cpu.R[14] == TLA_OVL("title", 0x020086A5u) ||
                                               (g_hold == Hold::Resuming && g_hold_pc == pc))) {
+        if (gba::GbaBus* b = bus()) gsr::companion_map::door_reference::forget(*b);
         hold_entry(pc);
     } else if (pc == TLA_ROM(0x080382F8u)) {
         // The naming routine: "Name the other characters?" before the second.

@@ -11,6 +11,7 @@
 // written in UTF-8; install() maps each letter to the loaded game's slot.
 
 #include <cstddef>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -1084,15 +1085,17 @@ struct Letter {
 // The converted text is kept for the life of the program (the menu keeps
 // pointers into it). Other characters pass through; a non-ASCII character
 // not in `letters` becomes '?', so a missing slot shows instead of a wrong
-// letter.
+// letter. `more` rows (kept outside kTable) follow kTable's, converted alike.
 template <std::size_t N>
-void install(const Letter (&letters)[N]) {
+void install(const Letter (&letters)[N], std::span<const gbarecomp::UiTranslation> more = {}) {
     static std::vector<std::string> texts;
     static std::vector<gbarecomp::UiTranslation> table;
     texts.clear();
     table.clear();
-    texts.reserve(std::size(kTable));
-    for (const auto& row : kTable) {
+    std::vector<gbarecomp::UiTranslation> rows(std::begin(kTable), std::end(kTable));
+    rows.insert(rows.end(), more.begin(), more.end());
+    texts.reserve(rows.size());
+    for (const auto& row : rows) {
         std::string out;
         const auto* s = reinterpret_cast<const unsigned char*>(row.text);
         while (*s) {
@@ -1115,8 +1118,8 @@ void install(const Letter (&letters)[N]) {
         }
         texts.push_back(std::move(out));
     }
-    for (std::size_t i = 0; i < std::size(kTable); ++i)
-        table.push_back({kTable[i].english, texts[i].c_str()});
+    for (std::size_t i = 0; i < rows.size(); ++i)
+        table.push_back({rows[i].english, texts[i].c_str()});
     gbarecomp::config_ui_set_translations(table.data(), static_cast<int>(table.size()));
 }
 

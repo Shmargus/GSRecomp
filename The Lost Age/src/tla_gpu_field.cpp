@@ -54,6 +54,9 @@
 #include "temporal_blend.h"
 #include "tla.h"
 #include "../../shared_game/quality_of_life.h"
+#ifdef __ANDROID__
+#include "../../shared_game/battle_clear_top_companion.h"
+#endif
 #include "../../shared_game/world_margin_live.h"
 #include "../../shared_game/gpu_field_context.h"
 #include "tla_world_map.h"
@@ -90,6 +93,10 @@ struct Capture {
     std::vector<std::uint8_t> room_vram;
     std::vector<std::uint16_t> room_palette;
     bool window_open = false;
+#ifdef __ANDROID__
+    // Set while the top screen hides the battle menus (battle_clear_top.h).
+    std::optional<gsr::battle_clear_top::Cut> clear_top;
+#endif
     gsr::party_window_fade::Fade fade;  // fallen heroes' menu columns
     gsr::save_files::RedRows red_rows;  // red save files (save_files.h)
     unsigned ripple_phase = 0;
@@ -422,6 +429,9 @@ void capture() {
     // capture: every field is set again below.
     const std::shared_ptr<Capture> capture = g_capture_pool.take();
     capture->scene = scene;
+#ifdef __ANDROID__
+    capture->clear_top = gsr::battle_clear_top::sample(scene, bus->vram_ptr());
+#endif
     capture->ripple_phase = bus->read8(0x0300122Cu);
     static int iris_k = -1;
     capture->iris = iris_window(bus, &iris_k);
@@ -614,6 +624,9 @@ bool draw_capture(const std::shared_ptr<const Capture>& owned, std::uint8_t* rgb
                   bool direct = false) {
     const Capture& capture = *owned;
     gsr::FieldScene scene = capture.scene;
+#ifdef __ANDROID__
+    gsr::battle_clear_top::apply(scene, capture.clear_top);
+#endif
     gsr::SceneMargins margins;  // margin data lives outside the scene
     margins.iris = capture.iris;
     // Extra: what the renderer has been handed (TlaFieldDrawState).
@@ -716,6 +729,15 @@ bool draw_capture(const std::shared_ptr<const Capture>& owned, std::uint8_t* rgb
 std::shared_ptr<const Capture> snapshot_capture(const gbarecomp::SceneSnapshot* snapshot);
 
 }  // namespace
+
+#ifdef __ANDROID__
+// game_window_open() now, for the companion Map (tla_companion_map.h).
+bool tla_window_open(gba::GbaBus& bus) {
+    static std::vector<std::uint8_t> dispcnt(2); // the test reads DISPCNT only
+    std::copy_n(bus.io().raw(), 2, dispcnt.begin());
+    return game_window_open(&bus, dispcnt);
+}
+#endif
 
 // The present hook calls this first (tla_rewind.cpp). True means `rgb`
 // contains the rendered frame or the refusal colour. `held`: an earlier

@@ -18,6 +18,7 @@
 
 #ifdef GBARECOMP_HAVE_IMGUI
 #include "imgui.h"
+#include "touch_ui.h"
 #endif
 #include <SDL.h>
 #include <algorithm>
@@ -612,6 +613,8 @@ void draw_update_dialog() {
     if (!viewport) viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowViewport(viewport->ID);
     ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    const bool companion = gbarecomp::touch_ui::destination_density > 0;
+    if (companion) ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), viewport->WorkSize);
     if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
     if (menu.stage == UpdateStage::File) {
         switch (poll_picker(menu.source, menu.error)) {
@@ -633,6 +636,7 @@ void draw_update_dialog() {
             break;
         }
     }
+    if (companion) ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + viewport->WorkSize.x - 2 * ImGui::GetStyle().WindowPadding.x);
     if (menu.stage == UpdateStage::File) {
         ImGui::TextUnformatted(gbarecomp::ui_text("Choose your TBS .sav file in the file browser."));
     } else if (menu.stage == UpdateStage::Slots) {
@@ -642,10 +646,10 @@ void draw_update_dialog() {
             const auto& s = menu.source.slots[i];
             const auto label = std::string(gbarecomp::ui_text("TBS Slot ")) + std::to_string(s.slot) + ": " +
                                s.name + gbarecomp::ui_text("  Lv.") + std::to_string(s.level);
-            if (ImGui::Selectable(label.c_str(), menu.source.row == i)) menu.source.row = i;
+            if (gbarecomp::touch_ui::selectable(label.c_str(), menu.source.row == i)) menu.source.row = i;
         }
         if (ImGui::Button(gbarecomp::ui_text("Next: choose TLA slot"))) read_destinations();
-        ImGui::SameLine();
+        gbarecomp::touch_ui::same_line_if_fits(ImGui::CalcTextSize(gbarecomp::ui_text("Other save file...")).x + 2 * ImGui::GetStyle().FramePadding.x);
         if (ImGui::Button(gbarecomp::ui_text("Other save file..."))) {
             menu.stage = UpdateStage::File;
             const auto window_id = static_cast<Uint32>(reinterpret_cast<std::uintptr_t>(viewport->PlatformHandle));
@@ -658,7 +662,7 @@ void draw_update_dialog() {
                 gbarecomp::ui_text("  Lv.") + std::to_string(s.level) + (s.post_reunion ? gbarecomp::ui_text(" (Post-Reunion Data)") : "") +
                 (s.locked ? gbarecomp::ui_text(" (Challenge/Random)") : "");
             ImGui::BeginDisabled(s.post_reunion || s.locked);
-            if (ImGui::Selectable(label.c_str())) {
+            if (gbarecomp::touch_ui::selectable(label.c_str())) {
                 menu.destination = s.slot;
                 menu.stage = UpdateStage::Confirm;
             }
@@ -690,6 +694,7 @@ void draw_update_dialog() {
     }
     if (menu.stage != UpdateStage::File && ImGui::Button(
             gbarecomp::ui_text(menu.stage == UpdateStage::Updated || menu.stage == UpdateStage::Error ? "Close" : "Cancel"))) close_update();
+    if (companion) ImGui::PopTextWrapPos();
     ImGui::EndPopup();
 }
 #endif

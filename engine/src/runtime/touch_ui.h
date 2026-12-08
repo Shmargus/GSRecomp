@@ -30,8 +30,45 @@ inline constexpr float kTextDp = 16.0f;
 inline constexpr float kTouchTargetDp = 48.0f;
 inline constexpr float kTouchSlopDp = 8.0f;
 
+// Nonzero while laying out the native menu on an Android companion.
+inline float destination_density = 0.0f;
+
+inline float companion_target() { return std::ceil(kTouchTargetDp * destination_density); }
+
+// A list as tall as its rows up to the screen's height (on the companion, the whole rows a popup has inside the
+// screen's safe-area padding), no narrower than min_width (capped at the width a popup has inside that padding).
+inline void size_list(float min_width = 0) {
+    const ImVec2 screen = ImGui::GetMainViewport()->WorkSize, safe = GImGui->Style.DisplaySafeAreaPadding;
+    const float gap = GImGui->Style.ItemSpacing.y, tall = screen.y - 2 * safe.y, rim = 2 * GImGui->Style.WindowPadding.y;
+    ImGui::SetNextWindowSizeConstraints(ImVec2(std::min(min_width, screen.x - 2 * safe.x), 0), ImVec2(FLT_MAX,
+        destination_density > 0 ? tall - std::fmod(tall - rim + gap, companion_target() + gap) : screen.y));
+}
+
+// Before a BeginCombo. ImGui caps a combo's list at 8 font-height rows, which on the companion's finger-tall rows
+// cuts a row and scrolls with the pane to spare; there the list grows instead. A caller's own constraint stands.
+inline void fit_list() {
+    if (destination_density > 0 && !(GImGui->NextWindowData.HasFlags & ImGuiNextWindowDataFlags_HasSizeConstraint))
+        size_list();
+}
+
+// Stock compact widgets used by game-owned menu pages.
+inline bool selectable(const char* label, bool selected = false) {
+    return ImGui::Selectable(label, selected, 0, ImVec2(0, companion_target()));
+}
+
+inline bool small_button(const char* label) {
+    return destination_density ? ImGui::Button(label) : ImGui::SmallButton(label);
+}
+
+inline void same_line_if_fits(float width) {
+    if (!destination_density || ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + width <=
+            ImGui::GetWindowPos().x + ImGui::GetContentRegionMax().x)
+        ImGui::SameLine();
+}
+
 // Pixels per dp on the window's display (1 where the display reports none).
 inline float density(SDL_Window* window) {
+    if (destination_density > 0) return destination_density;
     float dpi = 0.0f;
     const int display = window ? SDL_GetWindowDisplayIndex(window) : 0;
     if (display >= 0 && SDL_GetDisplayDPI(display, &dpi, nullptr, nullptr) == 0 &&
@@ -51,7 +88,7 @@ inline float scale(SDL_Window* window, float font_px, bool whole = false) {
 
 // The smallest tappable size in pixels (0 on desktop: no minimum).
 inline float min_target(SDL_Window* window) {
-    return kEnabled ? kTouchTargetDp * density(window) : 0.0f;
+    return kEnabled ? (destination_density > 0 ? companion_target() : kTouchTargetDp * density(window)) : 0.0f;
 }
 
 // Scale spacing by `s` and pad rows to 48 dp. `font_px` is the scaled

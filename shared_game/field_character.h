@@ -12,6 +12,7 @@
 
 #ifdef GBARECOMP_HAVE_IMGUI
 #include "imgui.h"
+#include "touch_ui.h"
 #endif
 
 namespace gsr::field_character {
@@ -63,9 +64,10 @@ inline void draw() {
         if (current == kFirstHero + static_cast<int>(hero.id)) preview = hero.name;
     ImGui::TextUnformatted(gbarecomp::ui_text("Walking character"));
     ImGui::SetNextItemWidth(-1);
+    gbarecomp::touch_ui::fit_list();
     if (ImGui::BeginCombo("##WalkingCharacter", gbarecomp::ui_text(preview))) {
         const auto choice = [current](const char* label, int value) {
-            if (ImGui::Selectable(gbarecomp::ui_text(label), value == current))
+            if (gbarecomp::touch_ui::selectable(gbarecomp::ui_text(label), value == current))
                 gbarecomp::game_option_set(kOption, value);
             if (value == current) ImGui::SetItemDefaultFocus();
         };

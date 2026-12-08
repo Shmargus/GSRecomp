@@ -14,6 +14,8 @@
 namespace gsr::tracker_text {
 struct Ids { std::array<std::uint16_t, 5> language; };
 struct Token { const char* english; Ids ids; };
+// A name read from one text line of the running cartridge (an item or enemy name).
+struct Line { const char* english; unsigned text; };
 struct Names {
     std::span<const Ids> djinn, places;
     std::span<const Token> tokens;
@@ -23,6 +25,7 @@ struct Config {
     std::size_t text_table, tree_table;
     unsigned language, item_text, item_count;
     unsigned ability_text = 0;
+    std::span<const Line> lines = {};
 };
 inline const Config* config = nullptr;
 inline std::unordered_map<std::string, std::string> names;
@@ -49,8 +52,7 @@ inline std::string utf8(const std::string& latin1) {
 }
 
 // Called only while the initial name cache is private to the game thread.
-inline void add(mods::TextEncoder& decoder, const char* english, const Ids& ids) {
-    const unsigned id = ids.language[config->language];
+inline void add(mods::TextEncoder& decoder, const char* english, unsigned id) {
     if (!id) return;
     std::string value;
     if (!decoder.decode(id, &value) || utf8(value).empty()) {
@@ -58,6 +60,9 @@ inline void add(mods::TextEncoder& decoder, const char* english, const Ids& ids)
         return;
     }
     names.insert_or_assign(english, utf8(value));
+}
+inline void add(mods::TextEncoder& decoder, const char* english, const Ids& ids) {
+    add(decoder, english, unsigned(ids.language[config->language]));
 }
 
 inline std::string name(const char* english) {
@@ -92,13 +97,18 @@ inline void add_reward(mods::TextEncoder& decoder, unsigned id) {
     }
 }
 
-inline const char* reward_name(unsigned value, bool summon) {
+inline const char* decoded_reward_name(unsigned value, bool summon) {
     if (ready.load(std::memory_order_acquire)) {
         const unsigned base = summon ? config->ability_text : config->item_text;
         const auto found = reward_names.find(base + value);
         if (found != reward_names.end()) return found->second.c_str();
     }
-    return gbarecomp::ui_text(summon ? "Summon" : "Treasure");
+    return nullptr;
+}
+
+inline const char* reward_name(unsigned value, bool summon) {
+    const auto* name = decoded_reward_name(value, summon);
+    return name ? name : gbarecomp::ui_text(summon ? "Summon" : "Treasure");
 }
 
 inline std::string coins(unsigned amount) {

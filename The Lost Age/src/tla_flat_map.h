@@ -76,6 +76,24 @@ inline bool past_table(const std::uint8_t* rom, std::size_t rom_bytes, unsigned 
     return true;
 }
 
+// Keep decoding independent of the renderer's cache. The Android companion
+// can first request the chart on the emulation thread while the GPU is drawing.
+inline std::vector<std::uint8_t> unpack_rows(const std::uint8_t* rom, std::size_t rom_bytes) {
+    std::size_t at = 0;
+    if (!tla_rom::asset_offset(rom, rom_bytes, kFile, &at)) return {};
+    std::vector<std::uint8_t> out(std::size_t(kRows) * kRowBytes), row;
+    for (int r = 0; r < kRows; ++r) {
+        std::uint32_t piece = 0;
+        if (!tla_rom::word(rom, rom_bytes, std::uint32_t(0x08000000u + at + 4u + r * 4u), &piece) ||
+            piece >= rom_bytes - at ||
+            !gsr::rom_unpack(rom + at + piece, rom_bytes - at - piece, &row, kRowBytes) ||
+            row.size() != kRowBytes)
+            return {};
+        std::copy(row.begin(), row.end(), out.begin() + std::size_t(r) * kRowBytes);
+    }
+    return out;
+}
+
 // File 0x24's 48 rows, unpacked once per ROM; empty when any row fails.
 inline const std::vector<std::uint8_t>& map_rows(const std::uint8_t* rom,
                                                  std::size_t rom_bytes,
@@ -87,27 +105,8 @@ inline const std::vector<std::uint8_t>& map_rows(const std::uint8_t* rom,
     if (rom != for_rom || rom_bytes != for_bytes) {
         for_rom = rom;
         for_bytes = rom_bytes;
-        rows.clear();
-        std::size_t at = 0;
-        if (tla_rom::asset_offset(rom, rom_bytes, kFile, &at)) {
-            std::vector<std::uint8_t> out(std::size_t(kRows) * kRowBytes), row;
-            bool ok = true;
-            for (int r = 0; r < kRows; ++r) {
-                std::uint32_t piece = 0;
-                if (!tla_rom::word(rom, rom_bytes, std::uint32_t(0x08000000u + at + 4u + r * 4u), &piece) ||
-                    piece >= rom_bytes - at ||
-                    !gsr::rom_unpack(rom + at + piece, rom_bytes - at - piece, &row, kRowBytes) ||
-                    row.size() != kRowBytes) {
-                    ok = false;
-                    break;
-                }
-                std::copy(row.begin(), row.end(), out.begin() + std::size_t(r) * kRowBytes);
-            }
-            if (ok) {
-                rows = std::move(out);
-                ++generation;
-            }
-        }
+        rows = unpack_rows(rom, rom_bytes);
+        if (!rows.empty()) ++generation;
     }
     if (out_generation) *out_generation = rows.empty() ? 0u : generation;
     return rows;

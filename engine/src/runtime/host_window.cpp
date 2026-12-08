@@ -67,6 +67,7 @@
 #endif
 #if defined(__ANDROID__)
 #include "android_display.h"
+#include "android_companion.h"
 #endif
 #include "gl_platform.h"
 #include "touch_controls.h"
@@ -576,6 +577,10 @@ struct Backend {
     bool         hide_touch_menu = false;
     bool         touch_fast_forward = true;  // the >> button ([Video] TouchFastForward)
     bool         controller_asked = false;
+#ifdef __ANDROID__
+    bool         companion_hid_buttons = false; // for this session only: TouchButtons stays as saved
+    bool         companion_skipped_question = false; // for this session: ControllerAsked stays as saved
+#endif
     std::string  title;                 // base window title (readout restores it)
     Uint64       fps_window_start = 0;
     uint64_t     fps_presents = 0;
@@ -2781,6 +2786,9 @@ void HostWindow::set_fixed_view_modes(bool on, const FixedViewMode* modes,
                                       int count, int active_mode) {
     if (!open_ || !impl_) return;
     auto* b = static_cast<Backend*>(impl_);
+#ifdef __ANDROID__
+    android_forget_companion_display(); // New labels may have the same number of choices.
+#endif
     b->fixed_view_modes.clear();
     b->fixed_view_mode_labels.clear();
     if (modes && count > 0) {
@@ -3133,6 +3141,16 @@ bool write_video_ini(const Backend* b) {
         b->touch_fast_forward ? "true" : "false",
         b->hide_touch_menu ? "true" : "false"
     };
+#ifdef __ANDROID__
+    // Keep what controller_connected changed without asking.
+    for (const auto& [key, kept] : {std::pair{"TouchButtons", b->companion_hid_buttons},
+                                    std::pair{"ControllerAsked", b->companion_skipped_question}}) {
+        if (!kept) continue;
+        const auto at = std::find_if(names.begin(), names.end(), [&](const char* n) { return std::strcmp(n, key) == 0; });
+        values.erase(values.begin() + (at - names.begin()));
+        names.erase(at);
+    }
+#endif
     for (int i = 0; i < kScreenFilterParamCount; ++i) {
         char text[32];
         std::snprintf(text, sizeof(text), "%g", b->screen_filter_params[i]);
@@ -3194,6 +3212,16 @@ void controller_connected(Backend* b) {
 #endif
     if (!touch_controls_enabled() || b->controller_asked) return;
     b->controller_asked = true;
+#ifdef __ANDROID__
+    if (android_companion_view()) {
+        // The companion screen takes touch: hide the buttons for this session
+        // without asking or saving. Controls can show them again.
+        b->cfg.touch_buttons = b->touch_buttons = false;
+        touch_controls_set_buttons_shown(false);
+        b->companion_hid_buttons = b->companion_skipped_question = true;
+        return;
+    }
+#endif
     persist_video(b);
     b->cfg.controller_prompt = true;
     config_ui_set_visible(true);
@@ -3633,6 +3661,11 @@ HostWindow::Events HostWindow::pump() {
             SDL_GetWindowSize(b->window, &w, &h);
             touch_controls_menu_gesture(e.tfinger, w, h, quit_modal || config_ui_visible());
         }
+        if (const int c = android_read_companion_event(e, quit_modal)) {
+            if (c == kCompanionOpenMenu) config_ui_set_visible(true);
+            finish_event();
+            continue;
+        }
 #endif
         // Going to the background (Android Home, recents): stop the sound at
         // once. SDL pauses the device itself only a pump later, and the game
@@ -3782,6 +3815,13 @@ HostWindow::Events HostWindow::pump() {
             // the rebind menu.
             SDL_Keycode sym = e.key.keysym.sym;
             Uint16 mods = e.key.keysym.mod;
+#ifdef __ANDROID__
+            // The stock menu and its modals already had first refusal above.
+            if (sym == SDLK_AC_BACK && android_companion_back(e.key.timestamp)) {
+                finish_event();
+                continue;
+            }
+#endif
             // Android's Back button is the phone's Escape.
             if (sym == SDLK_ESCAPE || sym == SDLK_AC_BACK) {
                 ev.quit = true;
@@ -3945,6 +3985,8 @@ HostWindow::Events HostWindow::pump() {
     }
     ev.keyinput = keys;
 #ifdef __ANDROID__
+    ev.keyinput = keys = android_pump_input(keys, quit_owns_input || menu_was_visible || config_ui_visible() ||
+                                            extra_wants_keyboard, ev.load_slot != 0, b->cfg);
     if (b->trace_controller && b->traced_keyinput != keys) {
         b->traced_keyinput = keys;
         log_controller_trace("GSRController GBA pressed=0x%03x B=%d Select=%d",
@@ -4016,6 +4058,9 @@ HostWindow::Events HostWindow::pump() {
             apply_vsync(b, b->cfg.vsync);
             b->hide_touch_menu = b->cfg.hide_touch_menu;
             touch_controls_set_menu_hidden(b->hide_touch_menu);
+#ifdef __ANDROID__
+            if (b->cfg.touch_buttons != b->touch_buttons) b->companion_hid_buttons = false; // the player's choice is saved
+#endif
             b->touch_buttons = b->cfg.touch_buttons;
             touch_controls_set_buttons_shown(b->touch_buttons);
             // Hiding >> also stops a fast forward it started, so the
@@ -4098,6 +4143,9 @@ HostWindow::Events HostWindow::pump() {
             b->cfg.audio_changed = false;
             persist_audio(b);
         }
+#ifdef __ANDROID__
+        android_publish_companion_audio(b->cfg.volume, b->cfg.mute);
+#endif
         // Turbo shape is read every pump (no change flag): the run loop
         // wants the current value, not an edge.
         b->turbo_multiplier = b->cfg.turbo_multiplier;
@@ -4173,6 +4221,19 @@ HostWindow::Events HostWindow::pump() {
             b->widescreen_config_present = true;
             b->cfg.enhancements_changed = false;
         }
+#ifdef __ANDROID__
+        if (android_companion_view()) {
+            const CompanionDisplayState display{
+                b->fps_readout, b->integer_scale || b->cfg.sharp_pixels_locked(), b->cfg.sharp_pixels_locked(), b->vsync,
+                b->fixed_view_mode, b->cfg.display_mode_count(),
+                std::clamp(b->aspect, 0, b->cfg.display_aspect_count() - 1),
+                b->cfg.display_aspect_count(), b->cfg.can_change_aspect(),
+                game_option_get(kOptionFieldPuzzleHints, 0) != 0
+            };
+            android_publish_companion_display(display, b->cfg.fixed_view_mode_labels);
+            android_publish_companion_skin();
+        }
+#endif
         runtime_publish_view_mode(b->fixed_view_mode);
         publish_view_aspect(b->aspect, aspect_choice_count(b));
         runtime_publish_no_slowdown(

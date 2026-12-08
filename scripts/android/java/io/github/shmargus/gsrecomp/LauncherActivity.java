@@ -1,10 +1,13 @@
 package io.github.shmargus.gsrecomp;
 
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.View;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -16,9 +19,31 @@ import java.security.MessageDigest;
 import javax.net.ssl.HttpsURLConnection;
 
 // Collection window. Runs in its own process (see GsrActivity).
-public class LauncherActivity extends GsrActivity {
+public class LauncherActivity extends CompanionActivity<View> {
     @Override
     protected String part() { return "launcher"; }
+
+    @Override
+    protected boolean canUsePane(Rect bounds, Attachment size) {
+        return settingsFit(bounds.width(), bounds.height(), size.density, size.fontScale);
+    }
+
+    // Whether the collection's Settings form fits a pane this size (collection_main.cpp).
+    private static native boolean settingsFit(int widthPx, int heightPx, float density, float fontScale);
+
+    @Override
+    protected View createCompanionContent(Context context, Attachment size) { return new View(context); }
+
+    @Override
+    protected boolean onUnhandledMessage(int command, Object param) {
+        if (command == REQUEST_COMPANION) {
+            boolean requested = (Integer)param != 0;
+            requestCompanion(requested);
+            if (requested && !hasCompanion()) CompanionMenu.refuse(); // The form opens on this screen now.
+            return true;
+        }
+        return super.onUnhandledMessage(command, param);
+    }
 
     @Override
     protected void onCreate(Bundle state) {

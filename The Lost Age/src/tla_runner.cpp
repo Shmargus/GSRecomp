@@ -39,6 +39,10 @@
 #include "../../shared_game/french_menu.h"
 #include "../../shared_game/portuguese_menu.h"
 #include "../../shared_game/polish_menu.h"
+#ifdef __ANDROID__
+#include "tla_companion.h"
+#include "../../shared_game/companion_text.h"
+#endif
 #include "../../shared_game/gs_text_encode.h"
 #include "../../shared_game/german_menu.h"
 
@@ -132,9 +136,17 @@ int main(int argc, char** argv) {
             {U'ó', 0xF3}, {U'ś', 0xEB}, {U'ź', 0xFA}, {U'ż', 0xFC},
             {U'Ą', 'A'}, {U'Ć', 0xC7}, {U'Ę', 'E'}, {U'Ł', 0xD6}, {U'Ń', 'N'},
             {U'Ó', 0xD3}, {U'Ś', 0xCB}, {U'Ź', 0xDA}, {U'Ż', 0xDC}};
+#ifdef __ANDROID__
+        gsr::polish_menu::install(kLetters,
+            gsr::companion_text::column(gsr::companion_text::Language::Polish));
+#else
         gsr::polish_menu::install(kLetters);
+#endif
     }
     else gbarecomp::config_ui_set_translations(nullptr,0);
+#ifdef __ANDROID__
+    tla_companion_install_text();
+#endif
     // Feature text reads (trackers, Custom Battle, area names) follow the
     // ROM's own text format.
     if (std::uint32_t offsets = 0, base = 0; tla_rom::plain_text(&offsets, &base))

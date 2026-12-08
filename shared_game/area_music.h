@@ -350,10 +350,14 @@ private:
     }
 #ifdef GBARECOMP_HAVE_IMGUI
     static bool begin_choices(const char* id) {
-        if (!ImGui::BeginTable(id, 4, ImGuiTableFlags_SizingStretchSame |
+        const bool stacked = gbarecomp::touch_ui::destination_density &&
+            ImGui::GetContentRegionAvail().x < 2 * ImGui::CalcTextSize(gbarecomp::ui_text("Default (game music)")).x +
+                ImGui::GetFrameHeight() + ImGui::CalcTextSize(gbarecomp::ui_text("Reset")).x;
+        if (!ImGui::BeginTable(id, stacked ? 2 : 4, ImGuiTableFlags_SizingStretchSame |
             ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_NoSavedSettings)) return false;
         ImGui::TableSetupColumn("Area", ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableSetupColumn("Track", ImGuiTableColumnFlags_WidthStretch);
+        if (stacked) return true;
         ImGui::TableSetupColumn("Randomize", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
         const float reset_width = ImGui::CalcTextSize(gbarecomp::ui_text("Reset")).x +
             ImGui::GetStyle().FramePadding.x * 2;
@@ -378,11 +382,12 @@ private:
         ImGui::TextWrapped("%s", label);
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(-1);
+        gbarecomp::touch_ui::fit_list();
         if (ImGui::BeginCombo("##Track", preview)) {
-            if (ImGui::Selectable(default_name, !target && !shuffle)) save(0);
+            if (gbarecomp::touch_ui::selectable(default_name, !target && !shuffle)) save(0);
             track_choices([&](const Recording& song) {
                 if (original && original->track == song.track) return;
-                if (ImGui::Selectable(song.title, target && target->track == song.track)) save(int(song.track));
+                if (gbarecomp::touch_ui::selectable(song.title, target && target->track == song.track)) save(int(song.track));
             });
             ImGui::EndCombo();
         }

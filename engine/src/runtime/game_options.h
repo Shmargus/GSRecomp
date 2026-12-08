@@ -13,6 +13,7 @@ namespace gbarecomp {
 // The keys both games use, so their files read the same.
 inline constexpr const char* kOptionEncounterRate = "EncounterRate";
 inline constexpr const char* kOptionBattleSpeed = "BattleSpeed";
+inline constexpr const char* kOptionFieldPuzzleHints = "FieldPuzzleHints";
 inline constexpr const char* kOptionFieldPsynergy = "FieldPsynergy";
 inline constexpr const char* kOptionExpMultiplier = "ExpMultiplier";
 inline constexpr const char* kOptionCoinMultiplier = "CoinMultiplier";
@@ -24,6 +25,8 @@ inline constexpr const char* kOptionDebugRooms = "DebugRoomsInRetreat";
 inline constexpr const char* kOptionMusicMod = "MusicMod";
 inline constexpr const char* kOptionAreaMusic = "AreaMusic";
 inline constexpr const char* kOptionConfirmQuit = "ConfirmQuit";
+// Android: hide the battle menus on the top screen while the companion shows them.
+inline constexpr const char* kOptionClearTopInBattle = "ClearTopInBattle";
 
 void game_options_load(const std::string& path);
 int game_option_get(const char* key, int fallback);
