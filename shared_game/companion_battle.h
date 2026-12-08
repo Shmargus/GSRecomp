@@ -1,7 +1,7 @@
 // Android battle companion. Read the formation used by the move resolver so
 // the rows stay in battle order even between commands or when a monster flees.
 #pragma once
-#include "android_display.h"
+#include "android_companion.h"
 #include "gba_bus.h"
 #include "battle_retarget.h"
 #include "companion_battle_list.h"

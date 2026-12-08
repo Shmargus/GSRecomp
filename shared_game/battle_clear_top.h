@@ -30,7 +30,7 @@ inline std::atomic<bool> menus_cut{false};
 } // namespace gsr::battle_clear_top
 
 #ifdef __ANDROID__
-#include "android_display.h"
+#include "android_companion.h"
 #include "battle_view.h"
 #include "companion_battle.h"
 #include "companion_town.h"

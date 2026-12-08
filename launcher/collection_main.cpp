@@ -37,6 +37,7 @@
 #include <SDL_system.h>
 #include "../engine/src/runtime/android_menu.h"
 #include "../engine/src/runtime/android_display.h"
+#include "../engine/src/runtime/android_companion.h"
 #endif
 #include "../engine/src/runtime/touch_ui.h"
 

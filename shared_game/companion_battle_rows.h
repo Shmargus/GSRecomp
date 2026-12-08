@@ -3,7 +3,7 @@
 // hook (emulation thread) and kept here; the VBlank sampler only reads them.
 #pragma once
 
-#include "android_display.h"
+#include "android_companion.h"
 #include "companion_battle_list.h"
 #include "companion_icons.h"
 #include "companion_party_djinn.h"

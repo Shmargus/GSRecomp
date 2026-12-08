@@ -1,9 +1,9 @@
-// The companion's Journal: the Djinn page and the Treasure page in one snapshot (android_display.h
+// The companion's Journal: the Djinn page and the Treasure page in one snapshot (android_companion.h
 // CompanionJournal), published by companion_map's sample on the game thread with its area's chests.
 // Both pages read the stock trackers (djinn_tracker.h, treasure_tracker.h) and their settings; the
 // Journal's toggles set those same settings, so the stock Trackers page shows the same choice.
 #pragma once
-#include "android_display.h"
+#include "android_companion.h"
 #include "companion_treasure.h"
 #include "djinn_tracker.h"
 #include "game_options.h"

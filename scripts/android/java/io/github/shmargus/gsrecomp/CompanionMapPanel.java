@@ -840,7 +840,7 @@ final class CompanionMapPanel extends LinearLayout {
             moveChoice(direction, vertical);
         }
         axisDirection = held;
-        // Browsing owns the stick and D-pad: GameActivity passes the game a centred copy (D6).
+        // Browsing owns the stick and D-pad: CompanionGame passes the game a centred copy (D6).
         return true; // was direction != 0: a 40% push walked the party while browsing
     }
 

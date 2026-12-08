@@ -67,7 +67,7 @@
 #endif
 #if defined(__ANDROID__)
 #include "android_display.h"
-#include <optional>
+#include "android_companion.h"
 #endif
 #include "gl_platform.h"
 #include "touch_controls.h"
@@ -566,10 +566,6 @@ struct Backend {
     // the Volume Up/Down hotkeys is written once, not every frame.
     int          persisted_volume = 100;
     bool         persisted_mute = false;
-#ifdef __ANDROID__
-    CompanionSent<std::pair<int, bool>> companion_audio; // volume, mute
-    CompanionSent<CompanionDisplayState> companion_display;
-#endif
     // Readouts: actual SDL_RenderPresent calls/sec and guest emulation speed.
     // The latter advances from every guest frame, including Turbo frames that
     // the presentation decimator skips.
@@ -581,6 +577,10 @@ struct Backend {
     bool         hide_touch_menu = false;
     bool         touch_fast_forward = true;  // the >> button ([Video] TouchFastForward)
     bool         controller_asked = false;
+#ifdef __ANDROID__
+    bool         companion_hid_buttons = false; // for this session only: TouchButtons stays as saved
+    bool         companion_skipped_question = false; // for this session: ControllerAsked stays as saved
+#endif
     std::string  title;                 // base window title (readout restores it)
     Uint64       fps_window_start = 0;
     uint64_t     fps_presents = 0;
@@ -2559,7 +2559,7 @@ void HostWindow::load_input_config(const char* dir) {
     ini_scan_section((base + "config.ini").c_str(), "Audio",
                      [b](const char* key, const char* val) {
         if (SDL_strcasecmp(key, "Volume") == 0)
-            b->cfg.volume = std::clamp(std::atoi(val), 0, ConfigUiState::max_volume);
+            b->cfg.volume = std::clamp(std::atoi(val), 0, 100);
         else if (SDL_strcasecmp(key, "Mute") == 0)
             b->cfg.mute = SDL_strcasecmp(val, "true") == 0 ||
                           std::strcmp(val, "1") == 0;
@@ -2787,7 +2787,7 @@ void HostWindow::set_fixed_view_modes(bool on, const FixedViewMode* modes,
     if (!open_ || !impl_) return;
     auto* b = static_cast<Backend*>(impl_);
 #ifdef __ANDROID__
-    b->companion_display.forget(); // New labels may have the same number of choices.
+    android_forget_companion_display(); // New labels may have the same number of choices.
 #endif
     b->fixed_view_modes.clear();
     b->fixed_view_mode_labels.clear();
@@ -3141,6 +3141,16 @@ bool write_video_ini(const Backend* b) {
         b->touch_fast_forward ? "true" : "false",
         b->hide_touch_menu ? "true" : "false"
     };
+#ifdef __ANDROID__
+    // Keep what controller_connected changed without asking.
+    for (const auto& [key, kept] : {std::pair{"TouchButtons", b->companion_hid_buttons},
+                                    std::pair{"ControllerAsked", b->companion_skipped_question}}) {
+        if (!kept) continue;
+        const auto at = std::find_if(names.begin(), names.end(), [&](const char* n) { return std::strcmp(n, key) == 0; });
+        values.erase(values.begin() + (at - names.begin()));
+        names.erase(at);
+    }
+#endif
     for (int i = 0; i < kScreenFilterParamCount; ++i) {
         char text[32];
         std::snprintf(text, sizeof(text), "%g", b->screen_filter_params[i]);
@@ -3204,11 +3214,11 @@ void controller_connected(Backend* b) {
     b->controller_asked = true;
 #ifdef __ANDROID__
     if (android_companion_view()) {
-        // The companion screen takes touch: hide the buttons without asking.
-        // Controls can show them again.
+        // The companion screen takes touch: hide the buttons for this session
+        // without asking or saving. Controls can show them again.
         b->cfg.touch_buttons = b->touch_buttons = false;
         touch_controls_set_buttons_shown(false);
-        persist_video(b);
+        b->companion_hid_buttons = b->companion_skipped_question = true;
         return;
     }
 #endif
@@ -3651,13 +3661,8 @@ HostWindow::Events HostWindow::pump() {
             SDL_GetWindowSize(b->window, &w, &h);
             touch_controls_menu_gesture(e.tfinger, w, h, quit_modal || config_ui_visible());
         }
-        if (android_read_request_event(e) || android_read_map_event(e)) {
-            // Open as dequeued, so the events after it find the menu open.
-            if (!quit_modal && android_take_menu_request()) config_ui_set_visible(true);
-            finish_event();
-            continue;
-        }
-        if (android_read_view_event(e)) {
+        if (const int c = android_read_companion_event(e, quit_modal)) {
+            if (c == kCompanionOpenMenu) config_ui_set_visible(true);
             finish_event();
             continue;
         }
@@ -3975,22 +3980,13 @@ HostWindow::Events HostWindow::pump() {
     if (quit_owns_input || menu_was_visible || config_ui_visible() || extra_wants_keyboard) {
         b->menu_held_keys |= held;
         keys = 0x03FFu;
-#ifdef __ANDROID__
-        android_drop_companion_input();
-#endif
     } else {
         keys |= b->menu_held_keys;
     }
     ev.keyinput = keys;
 #ifdef __ANDROID__
-    android_set_host_input(quit_owns_input || menu_was_visible || config_ui_visible() || extra_wants_keyboard);
-    if (ev.load_slot) android_drop_companion_input(); // made in the game being replaced
-    if (const auto taken = android_take_settings(b->cfg); taken != CompanionSetting::None) {
-        if (taken == CompanionSetting::Menu) config_ui_set_visible(true); // a request outlives no quit prompt
-        b->companion_display.forget(); // sent again even when refused or unchanged
-        b->companion_audio.forget();
-    }
-    ev.keyinput = keys = android_battle_keys(keys);
+    ev.keyinput = keys = android_pump_input(keys, quit_owns_input || menu_was_visible || config_ui_visible() ||
+                                            extra_wants_keyboard, ev.load_slot != 0, b->cfg);
     if (b->trace_controller && b->traced_keyinput != keys) {
         b->traced_keyinput = keys;
         log_controller_trace("GSRController GBA pressed=0x%03x B=%d Select=%d",
@@ -4062,6 +4058,9 @@ HostWindow::Events HostWindow::pump() {
             apply_vsync(b, b->cfg.vsync);
             b->hide_touch_menu = b->cfg.hide_touch_menu;
             touch_controls_set_menu_hidden(b->hide_touch_menu);
+#ifdef __ANDROID__
+            if (b->cfg.touch_buttons != b->touch_buttons) b->companion_hid_buttons = false; // the player's choice is saved
+#endif
             b->touch_buttons = b->cfg.touch_buttons;
             touch_controls_set_buttons_shown(b->touch_buttons);
             // Hiding >> also stops a fast forward it started, so the
@@ -4140,15 +4139,12 @@ HostWindow::Events HostWindow::pump() {
             b->cfg.video_changed = false;
         }
         if (b->cfg.audio_changed) {
-            b->cfg.volume = std::clamp(b->cfg.volume, 0, ConfigUiState::max_volume);
             set_volume(b->cfg.mute ? 0 : b->cfg.volume);
             b->cfg.audio_changed = false;
             persist_audio(b);
         }
 #ifdef __ANDROID__
-        if (const std::pair audio{b->cfg.volume, b->cfg.mute}; android_companion_view() && b->companion_audio.due(audio) &&
-            android_set_companion_audio(b->cfg.volume, b->cfg.mute, ConfigUiState::max_volume))
-            b->companion_audio.sent(audio);
+        android_publish_companion_audio(b->cfg.volume, b->cfg.mute);
 #endif
         // Turbo shape is read every pump (no change flag): the run loop
         // wants the current value, not an edge.
@@ -4234,15 +4230,7 @@ HostWindow::Events HostWindow::pump() {
                 b->cfg.display_aspect_count(), b->cfg.can_change_aspect(),
                 game_option_get(kOptionFieldPuzzleHints, 0) != 0
             };
-            if (b->companion_display.due(display)) {
-                std::vector<std::string> modes, aspects;
-                for (int i = 0; i < display.mode_count; ++i)
-                    modes.emplace_back(ui_text(b->cfg.fixed_view_mode_labels[i]));
-                for (int i = 0; i < display.aspect_count; ++i)
-                    aspects.emplace_back(ui_text(kViewAspectLabels[i]));
-                if (android_set_companion_display(display, modes, aspects))
-                    b->companion_display.sent(display);
-            }
+            android_publish_companion_display(display, b->cfg.fixed_view_mode_labels);
         }
 #endif
         runtime_publish_view_mode(b->fixed_view_mode);

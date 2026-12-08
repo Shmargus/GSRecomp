@@ -1,5 +1,5 @@
 // The Town panel: one snapshot per stock shop, inn or Sanctum wait during a visit, and the touches
-// made on it (android_display.h CompanionTownPanel). The merchant, innkeeper and priest perform every
+// made on it (android_companion.h CompanionTownPanel). The merchant, innkeeper and priest perform every
 // sale, repair, rest, treatment and payment: a touch only moves the stock cursor or quantity
 // (companion_shop.h, companion_town.h) and presses A or B through the battle openings' key owner, so a
 // key lands once (C0012).

@@ -1,6 +1,6 @@
 // Called on the game thread with the current area's stock tracker sample.
 #pragma once
-#include "android_display.h"
+#include "android_companion.h"
 #include "companion_junctions.h"
 #include "treasure_tracker.h"
 #include <tuple>

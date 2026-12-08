@@ -20,11 +20,11 @@ import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 
 // The Settings panel: the host's volume, Mute, Field puzzle hints and display settings on the battle kit, with
-// the stock Settings menu a row away. The host owns every value (CompanionRequest Settings in android_display.h);
+// the stock Settings menu a row away. The host owns every value (CompanionRequest Settings in android_companion.h);
 // this view draws the last values it sent and asks for the wanted one. A finger-down marks a control only; its
 // lift on the same control acts, and a scroll never does. The volume bar previews while dragged and asks on lift.
 final class CompanionSettingsPanel extends LinearLayout {
-    // The request's action, CompanionSetting in android_display.h.
+    // The request's action, CompanionSetting in android_companion.h.
     static final int VOLUME = 1, MUTE = 2, FPS = 3, SHARP = 4, VSYNC = 5, MODE = 6, ASPECT = 7,
             PUZZLE_HINTS = 8, MENU = 9;
 
@@ -59,7 +59,7 @@ final class CompanionSettingsPanel extends LinearLayout {
     private static final String TAG = "GSRSettings";
     private final CompanionSkin skin;
     private final CompanionKit.Tabs tabs;
-    private final CompanionView.Selection selection; // the page shown (GameActivity keeps it)
+    private final CompanionView.Selection selection; // the page shown (CompanionGame keeps it)
     private final IntConsumer chooseScreen; // CompanionActivity.chooseCompanionScreen
     private DisplayState state;
     private CompanionActivity.Screens screens;
@@ -348,7 +348,7 @@ final class CompanionSettingsPanel extends LinearLayout {
         View[] cells = new View[rows.kinds.length];
         for (int i = 0; i < cells.length; i++) {
             int index = i;
-            String label = GameActivity.screenLabel(rows.kinds[i], rows.numbers[i], rows.away[i]);
+            String label = CompanionGame.screenLabel(rows.kinds[i], rows.numbers[i], rows.away[i]);
             TextView choice = row(label, () -> 1, seen -> {
                 selection.select(Page.Display); // first: a choice can detach this panel
                 chooseScreen.accept(rows.code(index));

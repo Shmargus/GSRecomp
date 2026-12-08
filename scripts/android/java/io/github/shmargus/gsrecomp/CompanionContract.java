@@ -2,8 +2,8 @@ package io.github.shmargus.gsrecomp;
 
 import android.util.Log;
 
-// The values Java mirrors from android_display.h, compared once per process with the ones native returns
-// (android_display.cpp, CompanionContract_values, in this order). A difference is logged by name and refuses
+// The values Java mirrors from android_companion.h, compared once per process with the ones native returns
+// (android_companion.cpp, CompanionContract_values, in this order). A difference is logged by name and refuses
 // the companion (CompanionActivity), so a shifted value never retargets a request.
 final class CompanionContract {
     private CompanionContract() {}

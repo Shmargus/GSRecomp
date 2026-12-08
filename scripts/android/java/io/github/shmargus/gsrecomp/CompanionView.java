@@ -8,13 +8,13 @@ import android.widget.LinearLayout;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
-// Placement and selection belong to GameActivity. A new attachment (another display, density or font scale,
-// CompanionActivity) builds a new view from the activity's last complete snapshot.
+// Placement belongs to CompanionActivity, selection to CompanionGame. A new attachment (another display,
+// density or font scale, CompanionActivity) builds a new view from the game's last complete snapshot.
 final class CompanionView extends LinearLayout {
     enum Tab { Map, Party, Journal, Settings, Town }
 
-    // The tab and pages the player sees, held by GameActivity across attachments and read by this view and its
-    // panels. Every change goes through a select, which tells the one listener (GameActivity) the part it changed.
+    // The tab and pages the player sees, held by CompanionGame across attachments and read by this view and its
+    // panels. Every change goes through a select, which tells the one listener (CompanionGame) the part it changed.
     static final class Selection {
         enum Part { Tab, Settings, Journal, Djinni, Party }
         private final Consumer<Part> changed;
@@ -84,7 +84,7 @@ final class CompanionView extends LinearLayout {
             changed.accept(Part.Party);
         }
 
-        // android_companion_showing's word (android_display.h CompanionShowing): the tab from 1, and on Journal
+        // android_companion_showing's word (android_companion.h CompanionShowing): the tab from 1, and on Journal
         // its page above it.
         int showing() { return tab.ordinal() + 1 | (tab == Tab.Journal ? journal.ordinal() + 1 << 8 : 0); }
     }
@@ -166,7 +166,7 @@ final class CompanionView extends LinearLayout {
         settings.setVisibility(selected == Tab.Settings ? VISIBLE : GONE);
     }
 
-    // Surfaces and battle actions from CompanionRequest in android_display.h.
+    // Surfaces and battle actions from CompanionRequest in android_companion.h.
     static final int SURFACE_BATTLE = 0, SURFACE_MAP = 1, SURFACE_PARTY = 2, SURFACE_TOWN = 3, SURFACE_JOURNAL = 4,
             SURFACE_SETTINGS = 5;
     static final int BATTLE_AIM = 1, BATTLE_ACCEPT = 2, BATTLE_TAP = 3, BATTLE_BACK = 4, BATTLE_CONTINUE = 5;

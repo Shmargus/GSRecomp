@@ -1,47 +1,21 @@
 package io.github.shmargus.gsrecomp;
 
 import android.content.Context;
-import android.content.pm.ApplicationInfo;
-import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.util.Log;
-import android.util.SparseArray;
-import android.util.SparseBooleanArray;
-import android.view.Display;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
-import android.view.View;
-
-import org.libsdl.app.SDLSurface;
-
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.function.Consumer;
 
 // Game window. Runs in its own process (see GsrActivity).
 public class GameActivity extends CompanionActivity<CompanionView> {
-    private CompanionSkin menuSkin;
-    private CompanionMapPanel.Snapshot map = CompanionMapPanel.Snapshot.NONE;
-    private final SparseBooleanArray heldMapKeys = new SparseBooleanArray();
-    // D-pad keys the game holds down (last key-down passed to SDL), released when Map browsing takes the pad.
-    private final SparseArray<KeyEvent> gameDpadDown = new SparseArray<>();
-    private final CompanionMapPanel.Viewport mapViewport = new CompanionMapPanel.Viewport();
-    private CompanionBattlePanel.State battlePanel = CompanionBattlePanel.State.CLOSED;
-    private CompanionBattlePanel.Art battleArt;
-    private CompanionPartyPanel.State partyPanel = CompanionPartyPanel.State.EMPTY;
-    private int lastPicker;
-    // The companion's tab and pages, kept across attachments; selected() shows each change.
-    private final CompanionView.Selection selection = new CompanionView.Selection(this::selected);
-    private CompanionSettingsPanel.DisplayState displayState;
-    private int volume = -1, maxVolume;
-    private boolean mute;
-    private CompanionTownPanel.State townPanel = CompanionTownPanel.State.CLOSED;
-    private CompanionJournalPanel.State journal = CompanionJournalPanel.State.EMPTY;
-    private SparseArray<Bitmap> journalArt; // the Djinn pictures by element
-
+    // The companion's panels, selection and Map pad browsing (native calls it: companionGame()).
+    private final CompanionGame companionGame =
+            new CompanionGame(this, super::dispatchKeyEvent, super::dispatchGenericMotionEvent);
     private static final int MAX_TRACE_BYTES = 512 * 1024;
 
     private volatile boolean traceController;
@@ -122,6 +96,31 @@ public class GameActivity extends CompanionActivity<CompanionView> {
     }
 
     @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (traceController) {
+            InputDevice device = event.getDevice();
+            int key = event.getKeyCode();
+            if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_ESCAPE ||
+                    KeyEvent.isGamepadButton(key) || event.isFromSource(InputDevice.SOURCE_DPAD)) {
+                traceLog("android time=" + event.getEventTime() +
+                        " device=" + event.getDeviceId() + " name=" +
+                        (device == null ? "unknown" : device.getName()) +
+                        " source=0x" + Integer.toHexString(event.getSource()) +
+                        " scan=" + event.getScanCode() + " key=" + KeyEvent.keyCodeToString(key) +
+                        " action=" + event.getAction() + " repeat=" + event.getRepeatCount());
+            }
+        }
+        if (companionGame.dispatchKey(event)) return true;
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (companionGame.dispatchMotion(event)) return true;
+        return super.dispatchGenericMotionEvent(event);
+    }
+
+    @Override
     public void onBackPressed() {
         if (traceController) traceLog("android back navigation");
         super.onBackPressed();
@@ -151,358 +150,26 @@ public class GameActivity extends CompanionActivity<CompanionView> {
         requestCompanion(true);
     }
 
-    // The running title samples and sends only for an attached companion.
-    private static native void notifyCompanion(boolean attached);
-    public boolean isCompanionAttached() { return hasCompanion(); }
+    public CompanionGame companionGame() { return companionGame; }
 
     @Override
-    protected void companionAttached() {
-        notifyCompanion(true);
-    }
+    protected void companionAttached() { CompanionGame.notifyCompanion(true); }
 
     @Override
-    protected void companionDetached() {
-        notifyCompanion(false);
-    }
-
-    // A game owns its snapshot and selection while displays come and go.
-    // One Journal snapshot from native android_set_journal (android_display.h CompanionJournal), in the same text
-    // as Menu > Trackers. openMap: a Journal chest route just started, so the Treasure page turns to Map.
-    public void setJournal(int snapshot, int flags, int perElement, int[] djinn, String[] elements, String[] names,
-                           String[] labels, String[] locations, int location, int selected, String area, String progress,
-                           String[] rows, int[] keys, String chestsOnly, boolean openMap) {
-        runOnUiThread(() -> {
-            journal = new CompanionJournalPanel.State(snapshot, flags, perElement, djinn, elements, names, labels,
-                    locations, location, selected, area, progress, rows, keys, chestsOnly);
-            companion(view -> view.journal(journal));
-            if (openMap && selection.tab() == CompanionView.Tab.Journal
-                    && selection.journal() == CompanionJournalPanel.Page.Treasure)
-                selection.select(CompanionView.Tab.Map);
-        });
-    }
-
-    // The four Djinn pictures stock draws, 32 x 32 by element, once per companion view.
-    public void setJournalArt(int[] ids, short[] pixels) {
-        runOnUiThread(() -> {
-            journalArt = CompanionBattlePanel.Art.cut(ids, pixels, CompanionBattlePanel.Art.PORTRAIT);
-            companion(view -> view.journalArt(journalArt));
-        });
-    }
-
-    // The menu text of an English key in the cartridge's language (ui_text). Native registers it before it
-    // first calls setCompanionSkin (android_set_companion_skin); CompanionSkin asks it for each label.
-    static native String translate(String english);
-    // A companion screen chooser row's label in those words (CompanionScreens::compose), registered with translate.
-    static native String screenLabel(int kind, int number, boolean away);
-
-    public void setCompanionSkin(byte[] tiles, byte[] widths, short[] palette) {
-        runOnUiThread(() -> {
-            menuSkin = new CompanionSkin(tiles, widths, palette);
-            companion(this::restore);
-        });
-    }
-
-    // One Map snapshot from native android_set_map_panel. Art and chamber pictures come only when they change.
-    public void setMapPanel(String name, int location, int snapshot, int x, int y, int facing, int width, int height,
-                            short[] pixels, int[] pins, int[] tags, String[] labels, String caption, String step, int bearing, int[] actions,
-                            String[] actionLabels, String[] chambers, int[] destinations, short[] pictures, int[] walk) {
-        runOnUiThread(() -> {
-            CompanionView.mapSnapshot = snapshot;
-            // The terrain can be cropped or repainted as the camera moves within a room.
-            if (width > 0) mapViewport.enter(location);
-            Bitmap chart = width == 0 ? null : pixels == null ? map.art
-                    : Bitmap.createBitmap(CompanionSkin.colors(pixels), width, height, Bitmap.Config.ARGB_8888);
-            map = new CompanionMapPanel.Snapshot(name, location, chart, x, y, facing, pins, tags, labels, caption, step, bearing,
-                    actions, actionLabels, chambers, destinations,
-                    pictures == null && CompanionMapPanel.isPicker(actions) ? map.pictures : pictures, walk);
-            companion(view -> view.map(map));
-        });
-    }
-
-    // The panel takes the Map's place in battle. It comes back for each new picker.
-    public void setBattlePanel(int[] state, String action, String[] commands, int[] icons,
-                               String[] enemies, int[] enemyValues, String[] heroes, int[] heroValues,
-                               String[] rows, int[] rowValues, String[] texts, String[] detailNames, int[] detail) {
-        runOnUiThread(() -> {
-            boolean was = battlePanel.active();
-            battlePanel = new CompanionBattlePanel.State(state, action, commands, icons, enemies, enemyValues, heroes, heroValues,
-                    rows, rowValues, texts, detailNames, detail);
-            boolean active = battlePanel.active(), picker = battlePanel.picker() && battlePanel.opening() != lastPicker;
-            if (picker) lastPicker = battlePanel.opening();
-            companion(view -> view.battlePanel(battlePanel));
-            // Battle shows its panel in Map's place, from its start and for each new picker; its end returns to
-            // the tab it turned from.
-            if (active && !was) selection.turn(CompanionView.Tab.Map);
-            else if (active && picker) selection.select(CompanionView.Tab.Map);
-            else if (was && !active) selection.back(true);
-        });
-    }
-
-    public void setBattleArt(int[] heroes, short[] portraits, int[] commands, short[] icons, int[] itemIds, short[] items,
-                             int[] psynergyIds, short[] psynergy, int[] conditionIds, short[] conditions, short[] orbColours) {
-        runOnUiThread(() -> {
-            battleArt = new CompanionBattlePanel.Art(heroes, portraits, commands, icons, itemIds, items,
-                    psynergyIds, psynergy, conditionIds, conditions, orbColours);
-            companion(view -> view.battleArt(battleArt));
-        });
-    }
-
-    // The Town panel snapshot of a shop, inn or Sanctum (android_display.h CompanionTownPanel). openTown: the
-    // visit's first snapshot (companion_town_panel.h decides), which turns to Town; the visit's end returns to
-    // the tab it turned from only while Town is still shown. A tab picked during the visit stays.
-    public void setTownPanel(int snapshot, int page, int cursor, String title, String item, int[] header, int[] rows,
-                             int[] cards, String[] labels, String[] names, String[] descriptions, boolean openTown) {
-        runOnUiThread(() -> {
-            boolean was = townPanel.open();
-            townPanel = new CompanionTownPanel.State(snapshot, page, cursor, title, item, header, rows, cards, labels, names,
-                    descriptions);
-            companion(view -> view.townPanel(townPanel));
-            if (openTown && townPanel.open()) selection.turn(CompanionView.Tab.Town);
-            else if (!townPanel.open() && was && selection.tab() == CompanionView.Tab.Town) selection.back(false);
-        });
-    }
-
-    public void setPartyPanel(int snapshot, int field, String[] names, int[] heroes, String[] labels,
-                              String[] descriptions, int[] rows, String[] notes, int[] status, String[] statusNames,
-                              String[] shortcuts) {
-        runOnUiThread(() -> {
-            partyPanel = new CompanionPartyPanel.State(snapshot, field, names, heroes, labels, descriptions, rows, notes,
-                    status, statusNames, shortcuts);
-            companion(view -> view.partyPanel(partyPanel));
-        });
-    }
-
-    public void setPartyPreview(int snapshot, int value, boolean refused, String[] lines) {
-        runOnUiThread(() -> {
-            companion(view -> view.partyPreview(snapshot, value, refused, lines));
-        });
-    }
-
-    public void setCompanionAudio(int level, boolean muted, int maximum) {
-        runOnUiThread(() -> {
-            volume = level;
-            mute = muted;
-            maxVolume = maximum;
-            companion(view -> view.audio(volume, mute, maxVolume));
-        });
-    }
-
-    public void setCompanionDisplay(boolean fps, boolean sharp, boolean sharpLocked, boolean vsync,
-                                    int mode, int aspect, boolean aspectEnabled, boolean puzzleHints,
-                                    String[] modes, String[] aspects) {
-        runOnUiThread(() -> {
-            displayState = new CompanionSettingsPanel.DisplayState(fps, sharp, sharpLocked, vsync,
-                    mode, aspect, aspectEnabled, puzzleHints, modes, aspects);
-            companion(view -> view.display(displayState));
-        });
-    }
-
-    private boolean companionHasBack() {
-        return hasCompanion() && selection.tab() == CompanionView.Tab.Settings
-                && selection.settings() != CompanionSettingsPanel.Page.Root;
-    }
-
-    public boolean backFromCompanionSettings() {
-        if (!companionHasBack()) return false;
-        runOnUiThread(() -> {
-            if (companionHasBack()) selection.select(selection.settings().parent());
-        });
-        return true;
-    }
-
-    private void restore(CompanionView view) {
-        view.skin(menuSkin);
-        view.battleArt(battleArt);
-        view.battlePanel(battlePanel);
-        view.partyPanel(partyPanel);
-        view.townPanel(townPanel);
-        view.selected(CompanionView.Selection.Part.Tab);
-        view.audio(volume, mute, maxVolume);
-        view.display(displayState);
-        view.screens(companionScreens());
-        view.selected(CompanionView.Selection.Part.Settings);
-        view.journalArt(journalArt);
-        view.journal(journal);
-        view.selected(CompanionView.Selection.Part.Djinni);
-        view.selected(CompanionView.Selection.Part.Journal);
-        view.map(map);
-        companionShowing(selection.showing());
-    }
+    protected void companionDetached() { CompanionGame.notifyCompanion(false); }
 
     @Override
-    protected void companionScreensChanged(Screens rows) {
-        companion(view -> view.screens(rows));
-    }
-
-    // What the attached companion shows, for native (android_companion_showing): the one sender. A detach
-    // clears it there; restore sends it again.
-    private static native void companionShowing(int word);
-
-    // The Selection's one listener: the attached view shows the change, and native hears a new tab or page.
-    private void selected(CompanionView.Selection.Part part) {
-        if (part == CompanionView.Selection.Part.Tab) Log.d(TAG, "Companion selected " + selection.tab());
-        companion(view -> {
-            view.selected(part);
-            if (part == CompanionView.Selection.Part.Tab || part == CompanionView.Selection.Part.Journal)
-                companionShowing(selection.showing());
-        });
-    }
-
-    // Hands the attached companion's view an update; none while detached (restore brings it up to date).
-    private void companion(Consumer<CompanionView> update) {
-        CompanionView view = companionContent();
-        if (view != null) update.accept(view);
-    }
+    protected void companionScreensChanged(Screens rows) { companionGame.screensChanged(rows); }
 
     @Override
     protected CompanionView createCompanionContent(Context context, Attachment size) {
-        CompanionView view = new CompanionView(context, mapViewport, selection, this::chooseCompanionScreen);
-        restore(view);
-        return view;
-    }
-
-    // The game pump says when the quit prompt or the Settings menu owns input.
-    // Map pad browsing ends and every key and motion reaches the game.
-    private boolean hostOwnsInput;
-
-    public void setHostOwnsInput(boolean owned) {
-        runOnUiThread(() -> {
-            hostOwnsInput = owned;
-            CompanionTouch.hostOwnsInput(owned);
-            if (owned) companion(CompanionView::endMapBrowsing);
-        });
+        return companionGame.createContent(context);
     }
 
     @Override
     protected void onPause() {
-        heldMapKeys.clear();
-        gameDpadDown.clear();
+        companionGame.pause();
         super.onPause();
-    }
-
-    @Override
-    public boolean dispatchKeyEvent(KeyEvent event) {
-        if (traceController) {
-            InputDevice device = event.getDevice();
-            int key = event.getKeyCode();
-            if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_ESCAPE ||
-                    KeyEvent.isGamepadButton(key) || event.isFromSource(InputDevice.SOURCE_DPAD)) {
-                traceLog("android time=" + event.getEventTime() +
-                        " device=" + event.getDeviceId() + " name=" +
-                        (device == null ? "unknown" : device.getName()) +
-                        " source=0x" + Integer.toHexString(event.getSource()) +
-                        " scan=" + event.getScanCode() + " key=" + KeyEvent.keyCodeToString(key) +
-                        " action=" + event.getAction() + " repeat=" + event.getRepeatCount());
-            }
-        }
-        if (event.isFromSource(InputDevice.SOURCE_GAMEPAD) || event.isFromSource(InputDevice.SOURCE_DPAD)
-                || event.isFromSource(InputDevice.SOURCE_JOYSTICK)) {
-            int key = event.getKeyCode(), slot = keySlot(event);
-            if (heldMapKeys.get(slot)) {
-                if (event.getAction() == KeyEvent.ACTION_UP) heldMapKeys.delete(slot);
-                return true;
-            }
-            CompanionView view = companionContent();
-            if (!hostOwnsInput && view != null && event.getAction() == KeyEvent.ACTION_DOWN
-                    && event.getRepeatCount() == 0 && view.mapKey(key)) {
-                heldMapKeys.put(slot, true);
-                // Browsing takes the stick and D-pad: a walk held through R3 stops now, not at the next
-                // motion event or key-up; the held D-pad key's repeats and real key-up are consumed.
-                if (view.mapBrowsing()) {
-                    for (int i = 0; i < lastMotion.size(); i++) { // every controller's stick
-                        MotionEvent centred = centred(lastMotion.valueAt(i));
-                        super.dispatchGenericMotionEvent(centred);
-                        centred.recycle();
-                    }
-                    for (int i = 0; i < gameDpadDown.size(); i++) {
-                        super.dispatchKeyEvent(KeyEvent.changeAction(gameDpadDown.valueAt(i), KeyEvent.ACTION_UP));
-                        heldMapKeys.put(gameDpadDown.keyAt(i), true);
-                    }
-                    gameDpadDown.clear();
-                }
-                return true;
-            }
-            if (isDpadKey(key)) {
-                if (event.getAction() == KeyEvent.ACTION_DOWN) gameDpadDown.put(slot, event);
-                else if (event.getAction() == KeyEvent.ACTION_UP) gameDpadDown.remove(slot);
-            }
-        }
-        return super.dispatchKeyEvent(event);
-    }
-
-    @Override
-    public boolean dispatchGenericMotionEvent(MotionEvent event) {
-        if (event.isFromSource(InputDevice.SOURCE_JOYSTICK)) {
-            MotionEvent last = lastMotion.get(event.getDeviceId());
-            if (last != null) last.recycle();
-            // Each controller's stick state, for centring it when browsing starts.
-            lastMotion.put(event.getDeviceId(), MotionEvent.obtain(event));
-        }
-        CompanionView view = companionContent();
-        if (!hostOwnsInput && event.isFromSource(InputDevice.SOURCE_JOYSTICK) && view != null
-                && view.mapMotion(event)) {
-            // Map browsing owns the stick and D-pad: the game sees them centred, which also releases
-            // a walk SDL received before R3. Other axes pass as they are.
-            MotionEvent centred = centred(event);
-            super.dispatchGenericMotionEvent(centred);
-            centred.recycle();
-            return true;
-        }
-        return super.dispatchGenericMotionEvent(event);
-    }
-
-    private final SparseArray<MotionEvent> lastMotion = new SparseArray<>();
-
-    // One controller's key: two pads holding the same direction each get their own release.
-    private static int keySlot(KeyEvent event) {
-        return event.getDeviceId() << 10 | (event.getKeyCode() & 0x3ff);
-    }
-
-    private static boolean isDpadKey(int key) {
-        switch (key) {
-            case KeyEvent.KEYCODE_DPAD_UP: case KeyEvent.KEYCODE_DPAD_DOWN:
-            case KeyEvent.KEYCODE_DPAD_LEFT: case KeyEvent.KEYCODE_DPAD_RIGHT:
-            case KeyEvent.KEYCODE_DPAD_UP_LEFT: case KeyEvent.KEYCODE_DPAD_UP_RIGHT:
-            case KeyEvent.KEYCODE_DPAD_DOWN_LEFT: case KeyEvent.KEYCODE_DPAD_DOWN_RIGHT:
-                return true;
-            default:
-                return false;
-        }
-    }
-
-    private static MotionEvent centred(MotionEvent event) {
-        MotionEvent.PointerProperties[] properties = {new MotionEvent.PointerProperties()};
-        MotionEvent.PointerCoords[] coords = {new MotionEvent.PointerCoords()};
-        event.getPointerProperties(0, properties[0]);
-        event.getPointerCoords(0, coords[0]);
-        for (int axis : new int[]{MotionEvent.AXIS_X, MotionEvent.AXIS_Y, MotionEvent.AXIS_HAT_X, MotionEvent.AXIS_HAT_Y})
-            coords[0].setAxisValue(axis, 0);
-        return MotionEvent.obtain(event.getDownTime(), event.getEventTime(), event.getAction(), 1, properties, coords,
-                event.getMetaState(), event.getButtonState(), event.getXPrecision(), event.getYPrecision(),
-                event.getDeviceId(), event.getEdgeFlags(), event.getSource(), event.getFlags());
-    }
-
-    @Override
-    protected SDLSurface createSDLSurface(Context context) {
-        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0) {
-            return super.createSDLSurface(context);
-        }
-        return new SDLSurface(context) {
-            @Override
-            public boolean onTouch(View view, MotionEvent event) {
-                traceTouch("SDL surface", getDisplay(), event);
-                return super.onTouch(view, event);
-            }
-        };
-    }
-
-    private static void traceTouch(String receiver, Display display, MotionEvent event) {
-        int action = event.getActionMasked();
-        if (action == MotionEvent.ACTION_MOVE) return;
-        int index = event.getActionIndex();
-        Log.d(TAG, receiver + " touch " + MotionEvent.actionToString(event.getAction())
-                + " display=" + (display == null ? "detached" : display.getDisplayId())
-                + " x=" + event.getX(index) + " y=" + event.getY(index));
     }
 
     @Override

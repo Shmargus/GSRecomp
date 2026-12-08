@@ -222,6 +222,8 @@ Java sources and merge library manifests, resources and DEX into the base APK.
 The first build needs network access to Google Maven and Maven Central.
 `scripts/android/build.gradle` pins WindowManager and its Java adapter to
 1.5.1. The adjoining `gradle.lockfile` pins the compile and runtime dependencies.
+R8 shrinks the Java code; `proguard-rules.pro` keeps the classes and methods
+that native code calls by name.
 Python then adds the native tools, engines and payload and signs the sideload APK.
 
 ## Player releases

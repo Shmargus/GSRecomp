@@ -1,6 +1,6 @@
 // Read the same joined flags, display order and character records as the field menu.
 #pragma once
-#include "android_display.h"
+#include "android_companion.h"
 #include "challenge_mode.h"
 #include "companion_battle_art.h"
 #include "companion_battle_rows.h"
@@ -252,7 +252,7 @@ inline void status_names(gba::GbaBus& bus, const companion_battle_art::Source& s
     for (int i = 0; i < items; ++i, at += 4) names.push_back(item_name(*at & random_weapons::kItemMask));
 }
 
-// The Party panel's heroes and rows (android_display.h), with each row's identity for requests.
+// The Party panel's heroes and rows (android_companion.h), with each row's identity for requests.
 inline void party_panel(gba::GbaBus& bus, const Party& party, CompanionPartyPanel& panel, std::vector<PartyRow>& ids) {
     const auto* sheet = run_sheet::state.game;
     const auto* equipment = sheet ? sheet->equipment : nullptr;

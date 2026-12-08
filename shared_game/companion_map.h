@@ -1,7 +1,7 @@
 // Android Map companion. Sample on the emulation thread, before the
 // optional GPU field capture. Never run the guest map menu to obtain a chart.
 #pragma once
-#include "android_display.h"
+#include "android_companion.h"
 #include "companion_battle_opening.h"
 #include "companion_journal.h"
 #include "companion_treasure.h"

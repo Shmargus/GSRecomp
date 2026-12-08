@@ -253,7 +253,9 @@ if(GBARECOMP_SDL2_OK)
         # on phones: send it to a per-display cache (android_display.cpp).
         target_sources(gbarecomp_imgui PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/android_display.cpp
-            ${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/android_menu.cpp)
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/android_menu.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/android_companion.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/android_companion_pump.cpp)
         set_source_files_properties(
             ${GBARECOMP_IMGUI_DIR}/backends/imgui_impl_sdl2.cpp
             PROPERTIES COMPILE_DEFINITIONS "SDL_GetDisplayDPI=gsr_cached_display_dpi")

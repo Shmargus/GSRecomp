@@ -15,14 +15,14 @@ import java.util.ArrayList;
 import java.util.function.IntSupplier;
 
 // The Town panel: the shop's, inn's or Sanctum's stock menu on the lower screen during a visit. Native
-// reads every page, price, fee, reason and comparison (android_display.h CompanionTownPanel); this view
+// reads every page, price, fee, reason and comparison (android_companion.h CompanionTownPanel); this view
 // draws the last snapshot on the battle and Party kit and sends Town requests that move the stock cursor
 // or press A or B. The merchant, innkeeper and priest perform every sale, repair, rest, treatment and payment. A row's finger-down holds it and shows
 // its description, as Party's rows, so a scroll never moves the game's cursor; finger-up on the same
 // row aims the stock cursor there and presses A. A hero card is aimed by its first tap and taken by
 // the second, as the stock picker.
 final class CompanionTownPanel extends LinearLayout {
-    // One snapshot from companion_town_panel.h; the layout is CompanionTownPanel in android_display.h.
+    // One snapshot from companion_town_panel.h; the layout is CompanionTownPanel in android_companion.h.
     static final class State {
         static final int HEADER = 13, ROW = 8, CARD = 10;
         static final int NONE = 0, SERVICES = 1, SHELF = 2, RECIPIENT = 3, QUANTITY = 4, HEROES = 5, BAG = 6, CONFIRM = 7,

@@ -4,7 +4,7 @@
 // the running language does not give.
 #pragma once
 
-#include "android_display.h"
+#include "android_companion.h"
 #include "gba_bus.h"
 #include "radial_psynergy.h"
 #include "world_map_source.h"

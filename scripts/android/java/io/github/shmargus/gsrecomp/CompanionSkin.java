@@ -63,7 +63,7 @@ final class CompanionSkin {
     }
 
     // A label's text: native's translation of the English key for the cartridge's language, or the key.
-    private static String text(String english) { return GameActivity.translate(english); }
+    private static String text(String english) { return CompanionGame.translate(english); }
 
     CompanionSkin(byte[] tiles, byte[] widths, short[] raw) {
         map = text("Map");

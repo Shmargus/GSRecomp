@@ -1,7 +1,7 @@
 // Stock Give and full-bag exchanges. The Party sampler and field poll use the
 // same choices, so a changed bag is checked again before touching either record.
 #pragma once
-#include "android_display.h"
+#include "android_companion.h"
 #include "companion_party_djinn.h"
 #include "radial_psynergy.h"
 #include "save_editor.h"

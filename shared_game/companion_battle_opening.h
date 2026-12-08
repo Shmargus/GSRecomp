@@ -4,7 +4,7 @@
 // through the same opening, inside the battle frame hook's begin/end bracket.
 #pragma once
 
-#include "android_display.h"
+#include "android_companion.h"
 #include "gba_bus.h"
 #include "gba_ram.h"
 #include "runtime_arm.h"

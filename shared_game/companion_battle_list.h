@@ -1,7 +1,7 @@
 // Android Party controls for the stock battle action lists.
 #pragma once
 
-#include "android_display.h"
+#include "android_companion.h"
 #include "companion_battle_opening.h"
 #include "gba_ram.h"
 #include "radial_psynergy.h"

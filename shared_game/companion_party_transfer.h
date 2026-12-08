@@ -1,6 +1,6 @@
 // The field Djinn menu gives once or gives in both directions, then rebuilds both heroes.
 #pragma once
-#include "android_display.h"
+#include "android_companion.h"
 #include "challenge_mode.h"
 #include "companion_party_djinn.h"
 #include "companion_party_status.h"

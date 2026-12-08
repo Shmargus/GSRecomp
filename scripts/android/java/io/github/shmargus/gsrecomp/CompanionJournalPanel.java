@@ -17,14 +17,14 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-// The Journal panel: the stock trackers' Djinn and Treasure pages on the battle kit (android_display.h
+// The Journal panel: the stock trackers' Djinn and Treasure pages on the battle kit (android_companion.h
 // CompanionJournal). Native reads every count, name, place and chest; this view draws the last snapshot in
 // the game font and sends Journal toggles (Show all, Chests only, the stock trackers' own settings) and the
 // Map request a chest row starts. A finger-down marks a target only; its lift on the same target acts.
 final class CompanionJournalPanel extends LinearLayout {
     enum Page { Djinn, Treasure }
 
-    // One snapshot from companion_journal.h; the layout is CompanionJournal in android_display.h.
+    // One snapshot from companion_journal.h; the layout is CompanionJournal in android_companion.h.
     static final class State {
         static final int SHOW_ALL = 1, CHESTS_ONLY = 2, WANTED = 0x100;
         // A Djinni's word: the element of the picture stock draws, found, named (found or Show all).
@@ -87,13 +87,13 @@ final class CompanionJournalPanel extends LinearLayout {
     private static final String TAG = "GSRJournal";
     private final CompanionSkin skin;
     private final CompanionKit.Tabs tabs;
-    private final CompanionView.Selection selection; // the page and the Djinni chosen (GameActivity keeps it)
+    private final CompanionView.Selection selection; // the page and the Djinni chosen (CompanionGame keeps it)
     private CompanionBattlePanel.Art art; // the font's orb colours
     private SparseArray<Bitmap> given; // the element pictures as setJournalArt sent them
     // The Djinn pictures by element, as stock draws found and unfound, cut to their opaque pixels.
     private SparseArray<Bitmap> bright, dim;
     private State now = State.EMPTY;
-    private int slot; // the chosen Djinni, element-major (GameActivity keeps it)
+    private int slot; // the chosen Djinni, element-major (CompanionGame keeps it)
     private int scale, small, touch, bar, paneWidth, paneHeight;
     // The body's text and cell scale: the panel's, less one per step while the page would scroll (not below 3).
     private int step, ladderRoom;
@@ -199,7 +199,7 @@ final class CompanionJournalPanel extends LinearLayout {
 
     private Page page() { return selection.journal(); }
 
-    // The Djinni GameActivity keeps: a new element page rebuilds the body, a Djinni of the same one moves the mark.
+    // The Djinni CompanionGame keeps: a new element page rebuilds the body, a Djinni of the same one moves the mark.
     void djinni(int chosen) {
         boolean element = now.perElement == 0 || chosen / now.perElement != slot / now.perElement;
         slot = chosen >= 0 && chosen < Math.max(1, now.slots()) ? chosen : 0;

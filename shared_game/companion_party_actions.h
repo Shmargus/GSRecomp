@@ -1,6 +1,6 @@
 // Android Party actions run at the field button poll on the emulation thread.
 #pragma once
-#include "android_display.h"
+#include "android_companion.h"
 
 #include <cstdint>
 #include <vector>
@@ -50,7 +50,7 @@ int field_item_target(gba::GbaBus& bus, unsigned word);
 // the battle ally picker (`battle`: as the stock Cure Poison pick, a downed hero is no poison target).
 int field_targets(gba::GbaBus& bus, unsigned id, bool battle = false);
 
-// Party panel row kinds (android_display.h CompanionPartyPanel). Give to Djinni Give or Trade
+// Party panel row kinds (android_companion.h CompanionPartyPanel). Give to Djinni Give or Trade
 // preview on a Tap and confirm on a Tap of the aim drawn; a Use on one hero aims and confirms the
 // same way. Order (exchange places with the target hero) and Shortcut (put the spell on L or R) take
 // Accept only.

@@ -1,5 +1,6 @@
 package io.github.shmargus.gsrecomp;
 
+import android.app.ActivityOptions;
 import android.app.Presentation;
 import android.content.Context;
 import android.content.Intent;
@@ -125,6 +126,10 @@ abstract class CompanionActivity<V extends View> extends GsrActivity implements 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (state != null) {
+            returnDisplay = state.getInt("returnDisplay", Display.INVALID_DISPLAY);
+            returnRequest = state.getInt("returnRequest");
+        }
         if (mBrokenLibraries) return;
 
         displays = getSystemService(DisplayManager.class);
@@ -184,7 +189,7 @@ abstract class CompanionActivity<V extends View> extends GsrActivity implements 
         return on;
     }
 
-    // SDL messages from native (android_display.h CompanionMessage), delivered on the UI thread.
+    // SDL messages from native (android_companion.h CompanionMessage), delivered on the UI thread.
     static final int CHOOSE_SCREEN = COMMAND_USER, MENU_SHOWING = COMMAND_USER + 1, REQUEST_COMPANION = COMMAND_USER + 2;
     @Override
     protected boolean onUnhandledMessage(int command, Object param) {
@@ -205,7 +210,7 @@ abstract class CompanionActivity<V extends View> extends GsrActivity implements 
 
     // The screen chooser's rows, one owner for every place that draws them: the Settings panel's Screen page, the
     // stock menu and the collection's form (android_menu::screen_choice, which pulls them with getCompanionScreens).
-    // A row's label is native's CompanionScreens::compose, for the panel through GameActivity.screenLabel.
+    // A row's label is native's CompanionScreens::compose, for the panel through CompanionGame.screenLabel.
     static final class Screens {
         static final int AUTOMATIC = 0, SINGLE = 1, OTHER = 2, EXTERNAL = 3;
         final int generation, checked;
@@ -232,7 +237,7 @@ abstract class CompanionActivity<V extends View> extends GsrActivity implements 
         int code(int row) { return generation << 8 | row; }
     }
 
-    // Java's rows changed: native pulls them again (android_display.cpp).
+    // Java's rows changed: native pulls them again (android_companion.cpp).
     private static native void notifyScreens(int generation);
 
     // Called by native on its own thread: generation, offered, checked, then kind, number and away per row.
@@ -338,6 +343,49 @@ abstract class CompanionActivity<V extends View> extends GsrActivity implements 
     static final String PLAY_DISPLAY = "companionPlayDisplay";
     static void carryPlayDisplay(Intent from, Intent to) {
         if (from.hasExtra(PLAY_DISPLAY)) to.putExtra(PLAY_DISPLAY, from.getIntExtra(PLAY_DISPLAY, Display.INVALID_DISPLAY));
+    }
+
+    // A game started from the collection (LauncherActivity) opens where the companion choice puts it (playDisplay): moved to the
+    // main screen, it carries the screen the collection was on, where Automatic puts the companion.
+    // Play starts the session (game setup and build), which starts the game on its own display.
+    @Override
+    public void startActivityForResult(Intent intent, int requestCode, Bundle options) {
+        Display here = getWindow().getDecorView().getDisplay();
+        String target = intent.getComponent() == null ? "" : intent.getComponent().getClassName();
+        int display = Display.INVALID_DISPLAY;
+        if (options == null && (target.equals(SessionActivity.class.getName()) || target.equals(GameActivity.class.getName()))
+                && here != null && (display = playDisplay(here)) != Display.INVALID_DISPLAY) {
+            options = ActivityOptions.makeBasic().setLaunchDisplayId(display).toBundle();
+            intent.putExtra(PLAY_DISPLAY, here.getDisplayId());
+            Log.i(TAG, part() + " starts the game on display " + display + " from " + here.getDisplayId());
+            returnDisplay = here.getDisplayId();
+            returnRequest = requestCode;
+        }
+        super.startActivityForResult(intent, requestCode, options);
+    }
+
+    // The launch display moved this whole task with the game; when the game ends the collection goes back
+    // to the screen it was opened on, if that screen is still there.
+    private int returnDisplay = Display.INVALID_DISPLAY, returnRequest;
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (returnDisplay == Display.INVALID_DISPLAY || request != returnRequest) return;
+        Display back = getSystemService(DisplayManager.class).getDisplay(returnDisplay);
+        returnDisplay = Display.INVALID_DISPLAY;
+        if (back == null || !back.isValid()) return;
+        Log.i(TAG, part() + " returns to display " + back.getDisplayId());
+        startActivity(new Intent(this, getClass()).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+                ActivityOptions.makeBasic().setLaunchDisplayId(back.getDisplayId()).toBundle());
+    }
+
+    // Android can recreate the collection while the game plays; the way back survives it.
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putInt("returnDisplay", returnDisplay);
+        out.putInt("returnRequest", returnRequest);
     }
 
     private void setChoice(CompanionChoice next) {

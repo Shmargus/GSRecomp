@@ -3,7 +3,7 @@
 #include "companion_party_give.h"
 #include "companion_party_transfer.h"
 #include "companion_party_status.h"
-#include "android_display.h"
+#include "android_companion.h"
 #include "challenge_mode.h"
 #include "radial_psynergy.h"
 #include "save_editor.h"

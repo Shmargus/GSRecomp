@@ -22,7 +22,7 @@ import java.util.function.IntConsumer;
 // a preview) or confirms it, and this view draws the aim native publishes. Change order
 // exchanges two heroes' places by their Order rows; L and R take a Shortcut row.
 final class CompanionPartyPanel extends LinearLayout {
-    // One snapshot from companion_party.h; the layout is CompanionPartyPanel in android_display.h.
+    // One snapshot from companion_party.h; the layout is CompanionPartyPanel in android_companion.h.
     static final class State {
         static final int CONDITIONS = 8, HERO_WORDS = 7 + CONDITIONS, ROW_WORDS = 21;
         // Row kinds, flags, targets, groups and states.
@@ -34,7 +34,7 @@ final class CompanionPartyPanel extends LinearLayout {
         static final int USABLE = 0, LOW_PP = 1, NOBODY = 2, FIELD_CLOSED = 3;
         // Request targets beside hero IDs.
         static final int TARGET_PARTY = 8, TARGET_FIELD = 9, TARGET_L = 11, TARGET_R = 12;
-        // A Tap value's choices-only flag and its aim token's place (CompanionPartyPanel in android_display.h).
+        // A Tap value's choices-only flag and its aim token's place (CompanionPartyPanel in android_companion.h).
         static final int CHOICE_AIM = 1 << 27, TOKEN_SHIFT = 28, TOKENS = 7;
         static final State EMPTY = new State(0, 0, new String[0], new int[0], new String[0], new String[0], new int[0],
                 new String[0], new int[0], new String[0], new String[0]);

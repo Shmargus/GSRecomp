@@ -1,7 +1,7 @@
 
 #include "host_config_ui.h"
 #ifdef __ANDROID__
-#include "android_display.h"
+#include "android_companion.h"
 #endif
 #include "game_options.h"
 #include "host_window.h"

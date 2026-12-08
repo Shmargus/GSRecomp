@@ -30,7 +30,7 @@ final class CompanionBattlePanel extends LinearLayout {
                 ALLY_TARGET = 7, RESERVE = 8;
         static final int CURSOR = 1, AFFECTED = 2, AIMED = 4;
         static final int CONDITIONS = 8, ENEMY_WORDS = 4 + CONDITIONS, HERO_WORDS = 7 + CONDITIONS, ROW_WORDS = 9;
-        // The state words' positions (android_display.h CompanionBattleState).
+        // The state words' positions (android_companion.h CompanionBattleState).
         static final int LAYOUT_WORD = 0, OPENING_WORD = 1, MESSAGE_WORD = 2, BACK_WORD = 3, ACTOR_WORD = 4, CURSOR_WORD = 5,
                 AIMED_WORD = 6, LIST_KIND_WORD = 7, STATE_WORDS = 8;
         // List kinds (state word 7), companion_battle_opening.h Kind.

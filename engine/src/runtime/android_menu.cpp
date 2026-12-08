@@ -1,5 +1,5 @@
 #include "android_menu.h"
-#include "android_display.h"
+#include "android_companion.h"
 #include <SDL_system.h>
 #include <EGL/egl.h>
 #include <android/native_window_jni.h>

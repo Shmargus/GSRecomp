@@ -3,13 +3,13 @@
 // the Town panel (companion_town_panel.h) publishes it and presses A or B. The common field icon
 // picker below serves the shop too.
 #pragma once
-#include "android_display.h"
+#include "android_companion.h"
 #include "companion_battle_list.h"
 #include "party_window_fade.h"
 #include <atomic>
 
 namespace gsr::companion_town {
-// The Town panel's pages (android_display.h CompanionTownPanel).
+// The Town panel's pages (android_companion.h CompanionTownPanel).
 enum class Page { None, Services, Shelf, Recipient, Quantity, Heroes, Bag, Confirm, Message, Patients };
 // The Town panel's visit has shown a choice, held through the keeper's messages after it; false
 // without a visit or after an unrecognised wait (companion_town_panel.h). The top screen leaves
