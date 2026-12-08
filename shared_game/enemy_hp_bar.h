@@ -92,8 +92,6 @@ void on_entry(std::uint32_t pc, int (*name_width)(std::uint32_t name));
 const Game& game();
 // The unit under the cursor, read from the target-selection loop's own stack.
 std::uint16_t hovered(std::uint32_t sp);
-// Unit selected this frame, or kNoUnit outside the picker. Party IDs start at zero.
-std::uint16_t cursor_unit();
 
 // Where the bar goes this frame and what it shows, native pixels; false when
 // none (switch off, not choosing an enemy).

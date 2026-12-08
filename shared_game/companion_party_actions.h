@@ -11,14 +11,17 @@ namespace gsr::companion_party {
 // Both games' Cure Poison target checks read this byte of the character record.
 constexpr unsigned kPoisonOffset = 0x131;
 
-// A validated shortcut word when Party requests an exploration spell, else zero.
-// The poll's own A rules still read the physical pad.
-std::uint32_t poll_field(gba::GbaBus& bus, std::uint32_t field, bool available);
+// A Party request acted this poll (beside radial_psynergy's Hotkey bits 1, 2, 4): the field
+// poll's auto-cast and Select checks skip it.
+constexpr unsigned kPartyActed = 8;
+// kPartyActed when a Party request acted, else zero. A requested exploration spell's
+// validated shortcut word goes to `word`. The poll's own A rules still read the physical pad.
+unsigned poll_field(gba::GbaBus& bus, std::uint32_t field, bool available, std::uint32_t& word);
 void reset_field();
 int field_session();
 bool can_assign_shortcut(gba::GbaBus& bus, unsigned id);
 int field_spell_cost(gba::GbaBus& bus, unsigned id); // -1 for inspection-only abilities
-constexpr unsigned kAura = 87, kWish = 96, kPureWish = 98, kCurePoison = 99, kRevive = 101;
+constexpr unsigned kAura = 87, kCure = 90, kWish = 96, kPureWish = 98, kCurePoison = 99, kRevive = 101;
 int field_recovery_cost(gba::GbaBus& bus, unsigned id);
 
 // One Party action, decoded from a Party request (party_row) for give, transfer and the field actions.

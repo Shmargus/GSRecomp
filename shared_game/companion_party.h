@@ -355,7 +355,7 @@ inline void party_panel(gba::GbaBus& bus, const Party& party, CompanionPartyPane
                     if (options.quantity || options.swaps) {
                         mask |= 1 << to.id;
                         choices[j] = options.quantity | (options.swaps << 5);
-                    } else if (radial_psynergy::game->give.refused_text) refused |= 1 << to.id;
+                    } else if (profile->give.refused_text) refused |= 1 << to.id;
                 }
                 add(row(RowGive), icon, -1, count, flags, item_name(item), line, mask, refused, -1, choices);
             }

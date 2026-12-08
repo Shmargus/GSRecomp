@@ -74,22 +74,18 @@
 #include "../../shared_game/settings_help.h"
 #include "battle_speed.h"
 #ifdef __ANDROID__
-#include "../../shared_game/companion_battle.h"
-#include "../../shared_game/companion_town_panel.h"
+#include "tbs_companion.h"
 #endif
 #include "../../shared_game/enemy_hp_bar.h"
 #include "../../shared_game/battle_retarget.h"
 #include "../../shared_game/field_character.h"
 #include "../../shared_game/challenge_mode.h"
-#include "../../shared_game/companion_door_trail.h"
+#include "../../shared_game/companion_door_reference.h"
 #include "../../shared_game/menu_text.h"
 #include "obj_placements.h"
 #include "runtime.h"
 #include "memory_snapshot.h"
 #include "runtime_bus_bridge.h"
-#ifdef __ANDROID__
-#include "companion_map_tbs.h"
-#endif
 #include "runtime_arm.h"
 #include "arm_cpu_bridge.h"
 #include "arm_decode.h"
@@ -2081,7 +2077,7 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
     } else if (entry_pc == gsr::hard_mode::kSettingsTeardownEntryPc) {
         hard_mode_settings_teardown();
     } else if (entry_pc == gsr::hard_mode::kNewGameEntryPc) {
-        if (auto* bus = gbarecomp::active_bus()) gsr::companion_map::DoorTrail::forget(*bus);
+        if (auto* bus = gbarecomp::active_bus()) gsr::companion_map::door_reference::forget(*bus);
         question_hold_new_game_entry();
     } else if (entry_pc == GS_ROM(0x08020BD8u)) {
         question_hold_naming_entry();
@@ -2095,10 +2091,7 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
     gsr::battle_retarget::on_entry(entry_pc);
     if (entry_pc == GS_ROM(0x080030F8u)) {  // Func_30f8, the frame routine
 #ifdef __ANDROID__
-        gsr::companion_battle::frame(gsr::companion_battle_list::Layout::Seal,
-            GS_ROM(0x08025B2Au), GS_ROM(0x0802773Au), gs::ram(0x03001AE8u), [] {
-                gsr::companion_town_panel::frame(false, GS_ROM(0x080B27B0u));
-            });
+        tbs_companion_frame();
 #endif
         if (!g_menu_sounds.empty()) play_menu_sounds();
         gsr::random_djinn::tbs::frame();
@@ -2766,8 +2759,7 @@ void verified_ram_dispatch_return_hook(std::uint32_t return_pc,
                                        std::uint32_t call_stack_depth) {
 #ifdef __ANDROID__
     if (return_pc == GS_ROM(0x0808D896u) && g_cpu.R[0]) {
-        if (auto* bus = gbarecomp::active_bus())
-            gsr::companion_map::door_history.departing(*bus, gsr::companion_map::tbs::profile(), g_cpu.R[0]);
+        if (auto* bus = gbarecomp::active_bus()) tbs_companion_departing(*bus, g_cpu.R[0]);
     }
 #endif
     gsr::unpacker_guard_note_return(return_pc);

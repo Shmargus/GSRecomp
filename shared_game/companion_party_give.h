@@ -3,6 +3,7 @@
 #pragma once
 #include "android_companion.h"
 #include "companion_party_djinn.h"
+#include "companion_party_profile.h"
 #include "radial_psynergy.h"
 #include "save_editor.h"
 #include "tracker_text.h"
@@ -56,7 +57,7 @@ struct Bag {
 // Seal shops interpret the price halfword as signed, Age shops as unsigned.
 inline int shop_price(gba::GbaBus& bus, std::uint32_t row) {
     const auto price = bus.read16(row);
-    return radial::game->give.class_items ? int(price) : int(std::int16_t(price));
+    return companion_party::profile->give.class_items ? int(price) : int(std::int16_t(price));
 }
 
 // Item `id`'s shop price, 0 for none.
@@ -107,7 +108,7 @@ inline Bag read_bag(gba::GbaBus& bus, unsigned member) {
     Bag bag;
     const auto record = radial::record(member);
     // These are the character identity fields used by the stock Equip check.
-    bag.wearer = radial::game->give.class_items ? bus.read16(record + 0x14A) : bus.read8(record + 0x128);
+    bag.wearer = companion_party::profile->give.class_items ? bus.read16(record + 0x14A) : bus.read8(record + 0x128);
     for (unsigned i = 0; i < kItemSlots; ++i)
         bag.slots[i] = read_item(bus, random_weapons::item_slot(bus, record, i));
     return bag;
@@ -140,7 +141,7 @@ inline unsigned wallet(gba::GbaBus& bus) {
 inline int category(const Item& item) {
     switch (item.type) {
     case 1: return 1;
-    case 7: case 10: return radial::game->give.class_items ? 1 : 0;
+    case 7: case 10: return companion_party::profile->give.class_items ? 1 : 0;
     case 2: case 3: case 4: case 5: case 9: return 2;
     default: return 0;
     }
@@ -148,7 +149,7 @@ inline int category(const Item& item) {
 
 inline int replacement_slot(const Bag& bag, const Item& item) {
     // Ability-granting items and Age's equipped quest items can coexist.
-    if (item.type == 6 || (radial::game->give.class_items && item.type == 11)) return -1;
+    if (item.type == 6 || (companion_party::profile->give.class_items && item.type == 11)) return -1;
     for (int i = 0; i < int(kItemSlots); ++i) {
         const auto& held = bag.slots[i];
         if (held.equipped() && held.type == item.type) return i;
@@ -299,9 +300,9 @@ inline Options options(const Bag& from, int slot, const Bag& to) {
 
 // Stock finishes inventory changes in a different order in each game.
 inline bool refresh(int who) {
-    const auto& game = *radial::game;
-    auto first = save_editor::state.game->items->stats_pc, second = game.give.rebuild_abilities;
-    if (game.give.class_items) std::swap(first, second);
+    const auto& give = companion_party::profile->give;
+    auto first = save_editor::state.game->items->stats_pc, second = give.rebuild_abilities;
+    if (give.class_items) std::swap(first, second);
     return gbarecomp::guest_call(first | 1u, who, 0, 0, 0, nullptr) &&
            gbarecomp::guest_call(second | 1u, who, 0, 0, 0, nullptr);
 }
@@ -359,7 +360,7 @@ inline bool apply(gba::GbaBus& bus, const Action& request) {
         for (int i = 0; ok && i < back.count(); ++i) ok = add(sender, back) >= 0;
     }
     ok = ok && refresh(sender) && refresh(recipient);
-    if (ok && request.equip) ok = call(radial::game->give.equip, recipient, received) == 0;
+    if (ok && request.equip) ok = call(companion_party::profile->give.equip, recipient, received) == 0;
     if (!ok) {
         std::copy(before_from.begin(), before_from.end(), record_bytes(sender));
         std::copy(before_to.begin(), before_to.end(), record_bytes(recipient));

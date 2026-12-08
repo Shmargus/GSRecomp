@@ -72,7 +72,8 @@ inline void compare(gba::GbaBus& bus, int opening, int actor, std::uint32_t word
     comparison = {opening, actor, word, g_runtime_state_epoch};
     const auto* g = save_editor::state.game;
     const unsigned element = (word >> 8) & 0xf, index = word & 0xff;
-    if (!g || !g->items || !g->items->stats_pc || !g->djinni_unset_pc || !radial::game->djinn.set ||
+    if (!g || !g->items || !g->items->stats_pc || !g->djinni_unset_pc ||
+        !companion_party::profile || !companion_party::profile->djinn.set ||
         element >= 4 || index >= g->djinn_per_element) return;
     // The stock pickers show no comparison for a recovering Djinni.
     if ((companion_party::djinn::recovering(bus)[element] >> index) & 1u) return;

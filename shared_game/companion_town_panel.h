@@ -520,7 +520,8 @@ inline void frame(bool age, std::uint32_t anchor) {
         attached.view = 0;
         return;
     }
-    if (!radial::game || !radial::game->cure.menu_slot || !save_editor::state.game || !save_editor::state.game->items)
+    if (!radial::game || !companion_party::profile || !companion_party::profile->cure.menu_slot ||
+        !save_editor::state.game || !save_editor::state.game->items)
         return;
     auto& bus = *gbarecomp::active_bus();
     const auto now = CompanionStamp::now(view);
@@ -533,7 +534,7 @@ inline void frame(bool age, std::uint32_t anchor) {
     if (loaded) close(bus, view);
     // The service module's object slot holds the shop, inn or Sanctum record from greeting to farewell.
     // The field menu uses it too, so a visit starts at the first recognised wait and ends when the slot changes.
-    const auto shop = bus_read_u32(radial::game->cure.menu_slot);
+    const auto shop = bus_read_u32(companion_party::profile->cure.menu_slot);
     if (visit.shop && shop != visit.shop) close(bus, view);
     if (!shop) {
         // A shop left while detached sends no close: the empty slot sends it, and a visit still open reopens.

@@ -1,5 +1,6 @@
 // The field Djinn menu updates the hero's set bits and the shared summon/recovery list.
 #pragma once
+#include "companion_party_profile.h"
 #include "radial_psynergy.h"
 #include "save_editor.h"
 #include <array>
@@ -14,7 +15,7 @@ using Masks = std::array<std::uint32_t, kElements>;
 
 inline Masks recovering(gba::GbaBus& bus) {
     Masks masks{};
-    const auto end = radial::game->djinn.list_count;
+    const auto end = companion_party::profile->djinn.list_count;
     const auto count = std::min(bus.read32(end), (end - kStandbyList) / 4);
     for (unsigned n = 0; n < count; ++n) {
         const auto entry = kStandbyList + 4 * n;
@@ -45,7 +46,7 @@ inline Element read(gba::GbaBus& bus, std::uint32_t record, unsigned element, co
 inline bool toggle(unsigned who, unsigned element, unsigned index, bool set, bool roster) {
     const auto* g = save_editor::state.game;
     std::uint32_t changed = 0;
-    return gbarecomp::guest_call((set ? radial::game->djinn.set : g->djinni_unset_pc) | 1u, who, element, index, 0,
+    return gbarecomp::guest_call((set ? companion_party::profile->djinn.set : g->djinni_unset_pc) | 1u, who, element, index, 0,
                                  &changed) && changed &&
            (!roster || gbarecomp::guest_call((set ? g->djinni_leave_pc : g->djinni_join_pc) | 1u,
                                              who, element, index, 0, nullptr)) &&
@@ -73,7 +74,7 @@ inline bool change(gba::GbaBus& bus, unsigned who, unsigned id, bool set) {
     const unsigned element = id / kNameStride, index = id % kNameStride;
     if (!g || element >= kElements || index >= g->djinn_per_element) return false;
     const auto record = radial::record(who);
-    const auto& profile = radial::game->djinn;
+    const auto& profile = companion_party::profile->djinn;
     const auto count = bus.read32(profile.list_count);
     const auto capacity = (profile.list_count - kStandbyList) / 4;
     if (count > capacity || (!set && count == capacity)) return false;

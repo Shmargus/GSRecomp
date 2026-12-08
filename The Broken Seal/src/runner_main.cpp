@@ -47,9 +47,8 @@
 #include "cheat_menu.h"
 #include "trackers_tbs.h"
 #ifdef __ANDROID__
-#include "companion_map_tbs.h"
-#include "../../shared_game/companion_party.h"
-#include "../../shared_game/companion_battle_panel.h"
+#include "tbs_companion.h"
+#include "../../shared_game/battle_clear_top_companion.h"
 #endif
 #include "hard_mode.h"
 #include "../../shared_game/custom_battle.h"
@@ -7372,19 +7371,7 @@ void gpu_field_capture_hook() {
                                                          static_cast<std::uint16_t>(item));
         });
 #ifdef __ANDROID__
-    if (auto* bus = gbarecomp::active_bus()) {
-        gsr::companion_map::tbs::update(*bus);
-        // Icon tables, the item check and these message lines are measured in the USA ROM only.
-        static const gsr::companion_battle_art::Source art = [] {
-            const bool usa = gs::usa_europe_rom();
-            return gsr::companion_battle_art::Source{GS_ROM(0x08320000u), GS_ROM(0x0800779Cu), 0xF0u, 0xF1u,
-                usa ? 0x08029EE4u : 0u, 255u, usa ? 0x080308A0u : 0u, usa ? 0x08025180u : 0u,
-                gs::text(0x741u), usa ? 0x899u : 0u, usa ? 0x8EFu : 0u, usa ? 0x8EEu : 0u,
-                usa ? 0x0807987Cu : 0u, usa ? 0x8B0u : 0u, false, true};
-        }();
-        gsr::companion_party::sample(*bus, kGoldenSunMapNumber, art);
-        gsr::companion_battle_panel::sample(*bus, gs::ram(0x03001E74u), gs::ram(0x03001F28u), art);
-    }
+    if (auto* bus = gbarecomp::active_bus()) tbs_companion_sample(*bus);
 #endif
     if (!gpu_field_enabled()) return;
     gba::GbaBus* bus = gbarecomp::active_bus();
@@ -7824,8 +7811,10 @@ bool message_speed_is_instant() {
 
 }  // namespace
 
+#ifdef __ANDROID__
 // game_window_open() for the companion Map (companion_map_tbs.h).
 bool tbs_window_open(gba::GbaBus&) { return game_window_open(); }
+#endif
 
 namespace gsr_runner {
 // ---- Enemy HP bar (shared_game/enemy_hp_bar.h) ------------------------------
@@ -8995,7 +8984,6 @@ int main(int argc, char** argv) {
             0x02000028u, 0x02000040u, 0x02000438u, 0x02000500u, 0x14Cu, 0x38u, 0x14u,
             kGoldenSunActorContextPtr, gs::ram(0x03001E74u), kChallengeHeroes, 4,
             0u, false, 0x34u,  // max HP at +0x34 in hero records
-            true,              // Djinn gifts keep the picks' totals within one
         };
         gsr::challenge::install(challenge);
     }

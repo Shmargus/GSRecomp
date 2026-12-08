@@ -64,14 +64,6 @@ inline std::uint32_t guest(std::uint32_t pc, std::uint32_t r0 = 0, std::uint32_t
 
 // A game's measured places (The Broken Seal: runner_main.cpp, The Lost Age:
 // tla_radial_psynergy.cpp).
-struct PartyCure {
-    std::uint32_t effect, adjust_pp; // same guest calls as the stock target menu
-    std::uint32_t menu_slot;
-    unsigned roster_offset, count_offset;
-    std::uint32_t item_event; // stock Item menu check for a scripted use at the player's position
-    unsigned item_request, item_slot; // field halfwords written when Item returns to exploration
-};
-
 struct Game {
     std::uint32_t poll;            // field button poll entry; returns nonzero when it acted
     std::uint32_t field;           // the field state pointer the poll checks first (0: it returns)
@@ -105,17 +97,6 @@ struct Game {
     // (field + request), as the game's Psynergy menu does there. 0: no such
     // branch.
     unsigned world_state = 0, world_state_size = 0, request = 0;
-    PartyCure cure{};
-    struct {
-        std::uint32_t equip, rebuild_abilities;
-        bool class_items; // Age rebuilds class before stats and supports additional equipment types.
-        // Stock Give's refusal, "Can't trade it!", then "Can't hold more!" on the next line.
-        // Zero where the text table is not the measured English one.
-        unsigned refused_text;
-    } give{};
-    struct {
-        std::uint32_t set, transfer, list_count; // field Djinn routines and standby list length word
-    } djinn{};
 };
 
 // Measured in both games:
@@ -125,7 +106,6 @@ struct Game {
 //     field menu casts on a party member, not here), icon +4, PP cost +9.
 constexpr unsigned kRecordSize = 0x14C, kPp = 0x3A;
 constexpr unsigned kAbilities = 0x58, kAbilitySlots = 32;
-constexpr unsigned kCure = 90; // same learned ability ID in both games
 constexpr unsigned kTargetAlly = 2, kIconOffset = 4, kCostOffset = 9;
 constexpr std::uint32_t kIdMask = 0x3FFFu;
 // A shortcut / dispatcher word: id | caster << 10.
@@ -528,15 +508,14 @@ inline bool on_entry(std::uint32_t pc) {
     const auto sound = [&](unsigned id) {
         gbarecomp::guest_call(game->sound | 1u, id, 0, 0, 0, nullptr);
     };
-    std::uint32_t w = 0;
-#ifdef __ANDROID__
-    w = companion_party::poll_field(*b, field, !was_open && !asked && !cast && !set_l && !set_r && retreat_travel::game);
-#endif
     for (const unsigned s : play_now) sound(s);
     // L and R: the game's own shortcut words, the caster chosen now.
     if (set_l) if (const auto w = word(*b, set_l)) b->write16(game->shortcut_l, static_cast<std::uint16_t>(w));
     if (set_r) if (const auto w = word(*b, set_r)) b->write16(game->shortcut_r, static_cast<std::uint16_t>(w));
-    if (cast) w = word(*b, cast);
+    std::uint32_t w = cast ? word(*b, cast) : 0u;
+#ifdef __ANDROID__
+    asked |= companion_party::poll_field(*b, field, !was_open && !asked && !cast && !set_l && !set_r && retreat_travel::game, w);
+#endif
     if (!cast && !was_open && (asked & kMenu)) {
         auto built = build(*b);
         const bool any = !built.empty();
@@ -564,7 +543,7 @@ inline bool on_entry(std::uint32_t pc) {
             w = word(*b, id);
             if (!w) sound(retreat_travel::kBack);
         }
-    } else if (!w && !cast && !was_open && !asked && game->auto_cast &&
+    } else if (!cast && !was_open && !asked && game->auto_cast &&
                gbarecomp::game_option_get(auto_field_psynergy::kOptionKey, 0)) {
         w = auto_word(*b, field);
     }

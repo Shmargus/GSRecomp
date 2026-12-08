@@ -43,9 +43,6 @@ struct Game {
     // first four fight, the rest wait behind). False: only the leader moves.
     bool picks_lead = false;
     std::uint32_t max_hp_offset = 0;  // max HP, u16 (revive_first_pick); 0 = unknown
-    // The Djinn menu's give check keeps the picks' totals within one (TBS; djinn_give_balanced).
-    // False: left-out heroes may give or take freely, otherwise the game's own rule (TLA).
-    bool balanced_djinn_give = false;
 };
 
 inline const Game* game = nullptr;

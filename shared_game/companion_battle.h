@@ -12,6 +12,7 @@
 #include "companion_party_actions.h"
 #include "enemy_hp_bar.h"
 #include "gba_ram.h"
+#include "runtime_bus_bridge.h"
 #include "tracker_text.h"
 #include <array>
 #include <chrono>
@@ -116,10 +117,23 @@ inline bool can_recover(unsigned id, Recovery recovery) {
     return (companion_party::field_targets(*bus, id, true) & bit) != 0;
 }
 
+// The unit under the pick's cursor (hp::hovered, kNoUnit for none) and the frame it was read in.
+inline std::uint16_t hovered_unit = hp::kNoUnit;
+inline unsigned long long cursor_frame = 0;
+
+// The unit under the cursor this frame or the one before, else kNoUnit (the HP bar's timing).
+inline std::uint16_t cursor_unit() {
+    const unsigned long long now = runtime_current_frame();
+    return cursor_frame != 0 && now >= cursor_frame && now - cursor_frame <= 1u ? hovered_unit : hp::kNoUnit;
+}
+
 inline void target_frame() {
     const auto& game = hp::game();
     const auto lr = g_cpu.R[14] & ~1u, sp = g_cpu.R[13];
     if (!game.target_loop_return || lr != game.target_loop_return) return;
+    const auto unit = hp::hovered(sp);
+    hovered_unit = unit;
+    cursor_frame = runtime_current_frame();
     constexpr unsigned kGemAttributeSp = 0xf4, kCallerSp = 0x160;
     // A scripted picker keeps the stock top screen and Back.
     if (companion_battle_list::refuse_scripted()) {
@@ -129,7 +143,6 @@ inline void target_frame() {
         return;
     }
     stock = {};
-    const auto unit = hp::hovered(sp);
     gem = {bus_read_u16(sp + kGemAttributeSp) & 0x3ffu, unit < hp::kPartyUnits, sp + kCallerSp,
            bus_read_u32(sp + kCallerSp), CompanionStamp::now()};
     // Range 0xff (all targets) bypasses the game's directional-input handler.

@@ -29,7 +29,7 @@ inline int owned_count(gba::GbaBus& bus, unsigned who) {
 inline bool gives_one_way(gba::GbaBus& bus, unsigned from, unsigned to) {
     const auto* rules = challenge::game;
     if (rules && challenge::current().size) {
-        if (rules->balanced_djinn_give) {
+        if (companion_party::profile->balanced_djinn_give) {
             unsigned ids[8];
             int totals[8], n = 0, giver = -1, taker = -1;
             for (unsigned id = 0; id < unsigned(rules->heroes) && n < 8; ++id) {
@@ -93,7 +93,7 @@ inline std::string changes(gba::GbaBus& bus, const Status& before, const Status&
 inline bool transfer(gba::GbaBus& bus, const Action& r) {
     const auto* g = save_editor::state.game;
     if (!g || !run_sheet::state.game || r.member == r.target) return false;
-    const auto& profile = radial::game->djinn;
+    const auto& profile = companion_party::profile->djinn;
     const auto capacity = (profile.list_count - kStandbyList) / 4;
     if (bus.read32(profile.list_count) > capacity) return false;
     const auto recovery = recovering(bus);

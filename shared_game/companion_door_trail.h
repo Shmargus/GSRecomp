@@ -3,6 +3,7 @@
 // and the chests seen there. Copies and branches share older marks without
 // changing each other's trail.
 #pragma once
+#include "companion_door_reference.h"
 #include "gba_bus.h"
 #include <algorithm>
 #include <array>
@@ -25,10 +26,9 @@ struct ChestMark {
 };
 
 class DoorTrail {
-    // Padding after all eight hero records (Seal 0x500, Age 0x520, stride
-    // 0x14c), inside the checksummed first payload in both games.
-    static constexpr unsigned offset = 0xf80;
-    static constexpr std::array<std::uint8_t, 4> tag{'D', 'T', 'R', '1'};
+    // The party's reference in save padding (companion_door_reference.h).
+    static constexpr unsigned offset = door_reference::offset;
+    static constexpr auto tag = door_reference::tag;
     using Digest = gba::SaveTrail::Id;
     static constexpr Digest root{};
     // `apart` is a trail whose records were missing when the party marked a
@@ -37,7 +37,7 @@ class DoorTrail {
         Digest tip{}, apart{};
         bool operator==(const Reference&) const = default;
     };
-    static constexpr unsigned reference_bytes = tag.size() + 2 * sizeof(Digest);
+    static constexpr unsigned reference_bytes = door_reference::reference_bytes;
     Reference held{};
     Digest tip{}; // the record that the marks below end with
     // Discovery order gives each chamber a stable number across save/load.
@@ -48,9 +48,7 @@ class DoorTrail {
 
     static unsigned half(const std::uint8_t* p) { return p[0] | unsigned(p[1]) << 8; }
 
-    static bool tagged(gba::GbaBus& bus) {
-        return std::equal(tag.begin(), tag.end(), bus.ewram_ptr() + offset);
-    }
+    static bool tagged(gba::GbaBus& bus) { return door_reference::tagged(bus); }
 
     static Reference read(gba::GbaBus& bus) {
         Reference ref;
@@ -122,9 +120,7 @@ public:
     bool contains(Threshold door) const { return crossed.contains(door); }
 
     // A new game clears the party but not this padding.
-    static void forget(gba::GbaBus& bus) {
-        if (tagged(bus)) std::fill_n(bus.ewram_ptr() + offset, reference_bytes, std::uint8_t(0));
-    }
+    static void forget(gba::GbaBus& bus) { door_reference::forget(bus); }
 
     bool restore(gba::GbaBus& bus, bool force) {
         const Reference ref = read(bus);

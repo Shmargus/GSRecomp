@@ -15,7 +15,7 @@ Game g_game{};
 bool g_installed = false;
 
 // Both taken in the target-selection loop (emulation thread): the hovered
-// unit at its call to the frame routine, the name's place when it draws the
+// enemy at its call to the frame routine, the name's place when it draws the
 // name. Read at present time.
 std::atomic<unsigned long long> g_seen_frame{0};
 std::atomic<std::uint32_t> g_unit{0};
@@ -24,6 +24,8 @@ std::atomic<std::int32_t> g_name_centre{0};
 
 }  // namespace
 
+// The party member or enemy under the cursor, read from the loop's own stack;
+// kNoUnit if none. sp must be the loop's.
 std::uint16_t hovered(std::uint32_t sp) {
     const auto count = static_cast<std::int32_t>(bus_read_u32(sp + kCandidateCountSp));
     const auto index = static_cast<std::int32_t>(bus_read_u32(sp + kCursorIndexSp));
@@ -45,6 +47,7 @@ void on_entry(std::uint32_t pc, int (*name_width)(std::uint32_t name)) {
     const std::uint32_t lr = g_cpu.R[14] & ~1u;
     if (pc == g_game.frame_routine_pc && lr == g_game.target_loop_return) {
         const std::uint16_t unit = hovered(g_cpu.R[13]);
+        if (unit < kFirstEnemy || unit > kLastEnemy) return;
         g_unit.store(unit);
         g_seen_frame.store(runtime_current_frame());
     } else if (pc == g_game.name_draw_pc && lr == g_game.name_draw_return) {
@@ -58,19 +61,15 @@ void on_entry(std::uint32_t pc, int (*name_width)(std::uint32_t name)) {
     }
 }
 
-std::uint16_t cursor_unit() {
+bool bar(Bar* out) {
     const unsigned long long now = runtime_current_frame();
     const unsigned long long seen = g_seen_frame.load();
-    return seen != 0 && now >= seen && now - seen <= 1u ? g_unit.load() : kNoUnit;
-}
-
-bool bar(Bar* out) {
-    const auto unit = cursor_unit();
-    if (!g_installed || unit < kFirstEnemy || unit > kLastEnemy || g_name_unit.load() != unit ||
+    if (!g_installed || seen == 0 || now < seen || now > seen + 1u ||
+        g_name_unit.load() != g_unit.load() ||
         gbarecomp::game_option_get(kOptionKey, 0) == 0 || battle_clear_top::menus_cut)
         return false;
     const std::uint32_t record = bus_read_u32(g_game.enemy_base_slot) +
-        (unit - kFirstEnemy) * kUnitStride;
+        (g_unit.load() - kFirstEnemy) * kUnitStride;
     out->max_hp = bus_read_u16(record + kMaxHpOffset);
     if (out->max_hp <= 0) return false;
     out->hp = std::min<int>(bus_read_u16(record + kCurrentHpOffset), out->max_hp);

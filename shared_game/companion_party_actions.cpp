@@ -1,4 +1,5 @@
 #include "companion_party_actions.h"
+#include "companion_party_profile.h"
 #include "companion_battle_rows.h"
 #include "companion_party_give.h"
 #include "companion_party_transfer.h"
@@ -42,12 +43,13 @@ void sample_item_events(gba::GbaBus& bus, std::uint32_t field) {
     // rooms have no item interaction, so walking there needs no guest calls.
     auto event = bus.read32(field + 0x10);
     if (!event) return;
-    for (;; event += 12) {
+    // A list without its end mark is not walked past this many events.
+    for (unsigned n = 0;; event += 12) {
         const auto word = bus.read32(event);
-        if (word == 0xFFFFFFFFu) return;
+        if (word == 0xFFFFFFFFu || ++n > 512) return;
         if ((word & 0xF) == 4) break;
     }
-    const auto check = radial::game->cure.item_event;
+    const auto check = profile->cure.item_event;
     // Zero asks whether *any* item event is in reach. Only then query the
     // actual held items, so overlapping events and Age's wildcard use stock rules.
     if (!radial::guest(check, 0)) return;
@@ -131,7 +133,7 @@ bool change_gear(gba::GbaBus& bus, const Action& request) {
         bus.write16(record + random_weapons::kItems + 2 * slot, request.item_word & ~random_weapons::kEquipped);
     } else {
         std::uint32_t result;
-        if (!gbarecomp::guest_call(radial::game->give.equip | 1u, who, slot, 0, 0, &result) || result != 0) {
+        if (!gbarecomp::guest_call(profile->give.equip | 1u, who, slot, 0, 0, &result) || result != 0) {
             std::copy(before.begin(), before.end(), bytes);
             return false;
         }
@@ -186,7 +188,7 @@ bool apply_action(gba::GbaBus& bus, const Action& request) {
         if (slot >= random_weapons::kItemSlots ||
             random_weapons::item_slot(bus, record, slot) != request.item_word) return false;
         const unsigned item_id = request.item_word & random_weapons::kItemMask;
-        const auto& c = radial::game->cure;
+        const auto& c = profile->cure;
         field_item = read_item(bus, request.item_word, radial::guest(c.item_event, item_id) != 0);
         if (!field_item.target ||
             (field_item.target == HealParty) != (request.target == Action::WholeParty) ||
@@ -209,7 +211,7 @@ bool apply_action(gba::GbaBus& bus, const Action& request) {
 
     // Both stock menus supply the roster and a halfword for the result message
     // (Seal +0x25A, Age +0x25E). Give the effect a balanced guest stack frame.
-    const auto& c = radial::game->cure;
+    const auto& c = profile->cure;
     const auto* items = save_editor::state.game ? save_editor::state.game->items : nullptr;
     if (!items || !items->stats_pc) return false; // the stat rebuild both stock menus finish with
     const auto sp = g_cpu.R[13];
@@ -406,7 +408,7 @@ void publish_aim(Aim next, bool refused, const std::vector<std::string>& lines) 
 
 std::vector<std::uint8_t> save(gba::GbaBus& bus, const std::vector<unsigned>& heroes) {
     auto* ram = bus.ewram_ptr();
-    const auto end = radial::game->djinn.list_count + 4; // the list and its count word
+    const auto end = profile->djinn.list_count + 4; // the list and its count word
     std::vector<std::uint8_t> bytes(ram + (djinn::kStandbyList - 0x02000000u), ram + (end - 0x02000000u));
     for (const auto who : heroes) {
         const auto* record = ram + (radial::record(who) - 0x02000000u);
@@ -417,7 +419,7 @@ std::vector<std::uint8_t> save(gba::GbaBus& bus, const std::vector<unsigned>& he
 
 void restore(gba::GbaBus& bus, const std::vector<unsigned>& heroes, const std::vector<std::uint8_t>& bytes) {
     auto* ram = bus.ewram_ptr();
-    const auto list = radial::game->djinn.list_count + 4 - djinn::kStandbyList;
+    const auto list = profile->djinn.list_count + 4 - djinn::kStandbyList;
     std::copy_n(bytes.begin(), list, ram + (djinn::kStandbyList - 0x02000000u));
     for (std::size_t i = 0; i < heroes.size(); ++i)
         std::copy_n(bytes.begin() + list + i * radial::kRecordSize, radial::kRecordSize,
@@ -447,7 +449,7 @@ std::string item_changes(const give::Bag& before, const give::Bag& after) {
 
 // The stock Give message for a recipient the item cannot go to, or "".
 std::string give_refusal(gba::GbaBus& bus, const Action& request) {
-    const unsigned text = radial::game->give.refused_text;
+    const unsigned text = profile->give.refused_text;
     const auto from = give::read_bag(bus, request.member), to = give::read_bag(bus, request.target);
     const auto& item = from.slots[request.item_slot];
     const auto choices = give::options(from, request.item_slot, to);
@@ -525,8 +527,8 @@ int field_item_target(gba::GbaBus& bus, unsigned word) {
 }
 
 int recovery_target(unsigned id) {
-    if (id >= radial::kCure && id < kWish) return HealTarget;
-    if ((id >= kAura && id < radial::kCure) || (id >= kWish && id <= kPureWish)) return HealParty;
+    if (id >= kCure && id < kWish) return HealTarget;
+    if ((id >= kAura && id < kCure) || (id >= kWish && id <= kPureWish)) return HealParty;
     if (id == kCurePoison) return PoisonTarget;
     if (id == kRevive) return ReviveTarget;
     return 0;
@@ -568,10 +570,9 @@ void reset_field() {
     last_field = 0;
 }
 
-std::uint32_t poll_field(gba::GbaBus& bus, std::uint32_t field, bool available) {
-    const auto& c = radial::game->cure;
+unsigned poll_field(gba::GbaBus& bus, std::uint32_t field, bool available, std::uint32_t& word) {
     // Taps wait here, unexpired, while the ring, a hotkey or a cast has this poll.
-    if (!available || !c.effect || bus.read32(c.menu_slot) ||
+    if (!available || !profile || !profile->cure.effect || bus.read32(profile->cure.menu_slot) ||
         read_flag(bus.ewram_ptr(), radial::kCastRefusedFlag) || read_flag(bus.ewram_ptr(), 0x150)) {
         android_peek_request(CompanionRequest::Party);
         last_field = 0;
@@ -615,8 +616,10 @@ std::uint32_t poll_field(gba::GbaBus& bus, std::uint32_t field, bool available) 
         const auto members = radial::party(bus);
         if (cost >= 0 && who < radial::kCasters && (bus.read8(radial::game->joined) & (1u << who)) &&
             std::find(members.begin(), members.end(), who) != members.end() && radial::knows(bus, who, id) &&
-            static_cast<std::int16_t>(bus.read16(radial::record(who) + radial::kPp)) >= cost)
-            return id | (who << 10);
+            static_cast<std::int16_t>(bus.read16(radial::record(who) + radial::kPp)) >= cost) {
+            word = id | (who << 10);
+            return kPartyActed;
+        }
         radial::guest(radial::game->sound, 0x72);
         return 0;
     }
@@ -641,6 +644,6 @@ std::uint32_t poll_field(gba::GbaBus& bus, std::uint32_t field, bool available) 
         success_sound = retreat_travel::kSelect;
     if (!applied || request.target != Action::Field)
         radial::guest(radial::game->sound, applied ? success_sound : 0x72);
-    return 0;
+    return applied ? kPartyActed : 0;
 }
 } // namespace gsr::companion_party

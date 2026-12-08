@@ -8,7 +8,9 @@
 #include "effect_capture.h"
 #include "field_scene.h"
 #include "frame_history.h"
+#ifdef __ANDROID__
 #include "../../shared_game/battle_clear_top.h"
+#endif
 #include "../../shared_game/party_window_fade.h"
 #include "../../shared_game/save_files.h"
 
@@ -60,8 +62,10 @@ struct GpuFieldCapture : gbarecomp::SceneSnapshot {
     std::vector<std::uint8_t> pal;    // bus->pal_ptr(), 1024 bytes
     // game_window_open() at this frame's capture (world-map margin hold).
     bool window_open = false;
+#ifdef __ANDROID__
     // Set while the top screen hides the battle menus (battle_clear_top.h).
     std::optional<gsr::battle_clear_top::Cut> clear_top;
+#endif
     // Fallen heroes' menu columns at this frame (party_window_fade.h).
     gsr::party_window_fade::Fade fade;
     // Red save-file rows at this frame (save_files.h RedRows).

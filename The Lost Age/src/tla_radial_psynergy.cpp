@@ -84,13 +84,6 @@ void tla_install_radial_psynergy(gbarecomp::RunOptions& options) {
         // 0x08026DFA..E08: byte field + 0x18A == 3 takes the world-map
         // branch; otherwise the word goes to field + 0x166 (0x08026E4C).
         0x18Au, 1u, 0x166u,
-        {TLA_ROM(0x081007F8u), TLA_ROM(0x080AD0C8u),
-         0x030000DCu, 0x204u, 0x215u, TLA_ROM(0x080C8510u), 0x168u, 0x182u},
-        // Give's refusals: 0x080F9FC6 (an exchange failed), 0x080F9D6A (the add failed).
-        {TLA_ROM(0x080AEF34u), TLA_ROM(0x080B0298u), true,
-         tla_rom::version() == tla_rom::Version::English && !tla_rom::romhack() && !tla_rom::portuguese() &&
-         !tla_rom::polish() ? 0x10B5u : 0u},
-        {TLA_ROM(0x080AD158u), TLA_ROM(0x080AD178u), 0x02000374u},
     };
     radial::install(profile);
     next_keys = options.keyinput_filter;

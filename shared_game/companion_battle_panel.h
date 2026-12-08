@@ -2,7 +2,7 @@
 // is published when it changes. The panel only draws it and sends the touches.
 #pragma once
 
-#include "battle_clear_top.h"
+#include "battle_clear_top_companion.h"
 #include "companion_battle.h"
 #include "companion_battle_art.h"
 #include "companion_party.h"
@@ -403,7 +403,8 @@ inline void sample(gba::GbaBus& bus, std::uint32_t context_slot, std::uint32_t e
     if (battle::open(bus, context_slot)) ++opening::battle_frames;
     if (companion_party::djinn::moving) return; // a Djinn comparison holds a toggled record
     const unsigned view = android_companion_view();
-    if (!view || !party_window_fade::game || !radial_psynergy::game || !list::menus_read(view)) return;
+    if (!view || !party_window_fade::game || !radial_psynergy::game || !companion_party::profile ||
+        !list::menus_read(view)) return;
     companion_battle_art::publish(bus, source);
     row_facts::item_refusal = source.item_refusal; // for the frame hook
     row_facts::element_level = source.element_level;

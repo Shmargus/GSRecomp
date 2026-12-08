@@ -46,7 +46,7 @@
 #include "runtime_arm.h"
 #include "runtime_bus_bridge.h"
 #ifdef __ANDROID__
-#include "tla_companion_map.h"
+#include "tla_companion.h"
 #endif
 #include "tla.h"
 // One copy for both games (TLA's CMakeLists.txt): the data unpacker's
@@ -590,8 +590,7 @@ RuntimeGuestFn tla_ram_dispatch(uint32_t pc, int thumb) {
 void unpacker_watch_return(uint32_t return_pc, uint32_t) {
 #ifdef __ANDROID__
     if (return_pc == TLA_ROM(0x080CD61Cu) && g_cpu.R[0]) {
-        if (auto* bus = gbarecomp::active_bus())
-            gsr::companion_map::door_history.departing(*bus, gsr::companion_map::tla::profile(), g_cpu.R[0]);
+        if (auto* bus = gbarecomp::active_bus()) tla_companion_departing(*bus, g_cpu.R[0]);
     }
 #endif
     gsr::unpacker_guard_note_return(return_pc);
