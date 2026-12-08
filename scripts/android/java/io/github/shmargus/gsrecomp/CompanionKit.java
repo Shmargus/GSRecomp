@@ -35,8 +35,9 @@ final class CompanionKit {
     // A panel's integer scale: as many grids as fit the pane, at least one.
     static int fit(int width, int height) { return Math.max(1, Math.min(width / GRID_WIDTH, height / GRID_HEIGHT)); }
 
-    // Caption buttons and hints: a step below the panel's scale.
-    static int small(int scale) { return Math.max(1, scale - 1); }
+    // Caption buttons and hints: a step below the panel's scale, never the font's smallest text (1) where the
+    // panel has room for 2.
+    static int small(int scale) { return Math.max(Math.min(scale, 2), scale - 1); } // was Math.max(1, scale - 1)
 
     // A control's touch height: a finger's, or the panel's 12 game pixels.
     static int touch(Context c, int scale) { return Math.max(CompanionSkin.dp(c, 48), 12 * scale); }
@@ -58,6 +59,12 @@ final class CompanionKit {
     // click (no finger-down) acts on the state shown now, and hears the toggle as checkable, on or off. `seen` is
     // the panel's token for a press (0: none; none either while not `ready`), handed to `act` with the wanted state.
     static void toggle(View view, Press press, IntSupplier seen, BooleanSupplier on, BooleanSupplier ready, Toggled act) {
+        toggle(view, press, seen, on, ready, () -> ready.getAsBoolean() && on.getAsBoolean(), act);
+    }
+
+    // As above, read out as `checked` (a locked toggle shows the value the host fixes).
+    static void toggle(View view, Press press, IntSupplier seen, BooleanSupplier on, BooleanSupplier ready,
+            BooleanSupplier checked, Toggled act) {
         boolean[] down = {false, false}; // a finger-down's: whether there was one, and the state it saw
         press.bind(view, () -> ready.getAsBoolean() ? seen.getAsInt() : 0, token -> {
             down[0] = true;
@@ -71,13 +78,17 @@ final class CompanionKit {
             @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
                 super.onInitializeAccessibilityNodeInfo(host, info);
                 info.setCheckable(true);
-                info.setChecked(ready.getAsBoolean() && on.getAsBoolean());
+                info.setChecked(checked.getAsBoolean()); // was ready && on: a locked Sharp pixels read unchecked
             }
         });
     }
 
     // A caption fit's side paddings per text pixel, widest first (less than 3 lets text touch the frame).
     static int[] sides(int small) { return new int[] {6 * small, 4 * small, 3 * small, small}; }
+
+    // The caption ladder clear of the bevel (Journal, Settings): 6, then 5 per text pixel keep the text a text pixel
+    // or more off a cell's 4-pixel bevel line (4 puts it on the line); the smaller sides only where neither fits.
+    static int[] clear(int small) { return new int[] {6 * small, 5 * small, 4 * small, 3 * small, small}; }
 
     static void pad(View view, int side) {
         if (view.getPaddingLeft() != side) view.setPadding(side, view.getPaddingTop(), side, view.getPaddingBottom());
@@ -150,15 +161,19 @@ final class CompanionKit {
         }
 
         // The other tabs' buttons at the end of `caption`, each `button` made as the panel draws its controls,
-        // `touch` high. `free` (nonzero: may press) adds a panel's own wait. Returns them in order.
+        // `touch` high. `free` (nonzero: may press) adds a panel's own wait. Returns them in order. The caption's
+        // right padding is the tabs' inset (inset(scale), the panel's `scale`), the same on every panel so no tab
+        // moves between them.
         List<TextView> add(LinearLayout caption, CompanionView.Tab own, CompanionSkin art, Supplier<TextView> button,
-                           int touch, IntSupplier free) {
+                           int touch, IntSupplier free, int scale) {
             skin = art;
             List<TextView> added = new ArrayList<>();
             TextView[] kept = new TextView[2];
             for (CompanionView.Tab tab : ORDER) {
                 if (tab == own) continue;
                 TextView view = button.get();
+                if (added.isEmpty()) caption.setPadding(caption.getPaddingLeft(), caption.getPaddingTop(),
+                        inset(scale), caption.getPaddingBottom());
                 say(skin, view, label(tab), false);
                 CompanionTouch.hostPress(view, () -> CompanionKit.free() == 0 ? 0 : free.getAsInt(), null, seen -> select.accept(tab), null);
                 if (tab == CompanionView.Tab.Town) {
@@ -171,6 +186,10 @@ final class CompanionKit {
             shown.put(own, kept);
             return added;
         }
+
+        // The tabs' inset from the pane's right edge at the panel's `scale`: the Settings body cells' frame edge (its
+        // list's 4 and the cells' margin of 1 per scale).
+        static int inset(int scale) { return 5 * scale; }
 
         private String label(CompanionView.Tab tab) {
             switch (tab) {

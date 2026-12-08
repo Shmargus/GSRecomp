@@ -13,7 +13,9 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.Space;
 import android.widget.TextView;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 // The Journal panel: the stock trackers' Djinn and Treasure pages on the battle kit (android_display.h
 // CompanionJournal). Native reads every count, name, place and chest; this view draws the last snapshot in
@@ -256,29 +258,37 @@ final class CompanionJournalPanel extends LinearLayout {
         return scroll.getMeasuredHeight() + (strip.getVisibility() == VISIBLE ? strip.getMeasuredHeight() : 0);
     }
 
-    // Six buttons while a visit is open, with the Djinn page's Show all, can be wider than the pane: their side
-    // padding steps down (6, 4, 3 per text pixel; less lets text touch the frame) until the row fits; then Show
-    // all takes the tab line's right and the steps run for the rest, with 1 last so a narrow pane keeps
-    // Settings on it. The text and the touch height stay. Views move only when the fit changes.
+    // Six buttons while a visit is open, with the Djinn page's Show all, can be wider than the pane. The ladder,
+    // first that fits, on the kit's sides clear of the bevel (CompanionKit.clear: 6, 5, then 4, 3, 1): side 6 with
+    // Show all beside; side 6, then 5, with Show all at the tab line's right; side 5 with the Djinn switch's word
+    // alone (no found/total). Only past that (narrow panes) the smaller sides, the last taken anyway so Settings
+    // stays on the pane. The text and the touch height stay. Views move only when the fit changes.
     private void fitCaption(int width) {
-        int[] sides = CompanionKit.sides(small);
-        for (int pass = show == null ? 1 : 0; pass < 2; pass++) {
-            boolean beside = pass == 0; // Show all in the caption
-            for (int i = 0; i < sides.length - (beside ? 1 : 0); i++) {
-                pad(sides[i], beside);
-                int need = captionWidth(beside);
-                if (need > width && (pass == 0 || i < sides.length - 1)) continue;
-                if (show != null && aside == beside) place(!beside);
-                else if (show != null && !beside) CompanionKit.pad(show, tabSide); // the beside pass measured it with its own
-                int fit = (tabs.townOpen() ? 1000 : 0) + page().ordinal() * 100 + pass * 10 + i;
-                if (fit != captionFit) {
-                    captionFit = fit;
-                    Log.d(TAG, "caption " + page() + (tabs.townOpen() ? " with Town" : "") + ": " + (show == null ? "" :
-                            aside ? "Show all aside, " : "Show all beside, ") + "side " + sides[i] / small +
-                            ", width " + need + " of " + width);
-                }
-                return;
+        boolean djinn = page() == Page.Djinn;
+        int[] sides = CompanionKit.clear(small);
+        List<int[]> ladder = new ArrayList<>(); // {side, Show all beside, the switch's word alone}
+        if (show != null) ladder.add(new int[] {sides[0], 1, 0});
+        ladder.add(new int[] {sides[0], 0, 0});
+        ladder.add(new int[] {sides[1], 0, 0});
+        if (djinn) ladder.add(new int[] {sides[1], 0, 1});
+        for (int k = 2; k < sides.length; k++) ladder.add(new int[] {sides[k], 0, djinn ? 1 : 0});
+        for (int i = 0; i < ladder.size(); i++) {
+            int[] rung = ladder.get(i);
+            boolean beside = rung[1] == 1, bare = rung[2] == 1; // beside: Show all in the caption
+            if (djinn) set(djinnButton, bare ? skin.djinn : djinnLabel(), true);
+            pad(rung[0], beside);
+            int need = captionWidth(beside);
+            if (need > width && i < ladder.size() - 1) continue;
+            if (show != null && aside == beside) place(!beside);
+            else if (show != null && !beside) CompanionKit.pad(show, tabSide); // the beside pass measured it with its own
+            int fit = (tabs.townOpen() ? 1000 : 0) + page().ordinal() * 100 + (show == null ? 50 : 0) + i;
+            if (fit != captionFit) {
+                captionFit = fit;
+                Log.d(TAG, "caption " + page() + (tabs.townOpen() ? " with Town" : "") + ": " + (show == null ? "" :
+                        aside ? "Show all aside, " : "Show all beside, ") + "side " + rung[0] / small +
+                        (bare ? ", Djinn alone" : "") + ", width " + need + " of " + width);
             }
+            return;
         }
     }
 
@@ -338,13 +348,15 @@ final class CompanionJournalPanel extends LinearLayout {
         CompanionTouch.hostPress(treasureButton, this::free, null, seen -> selection.select(Page.Treasure), null);
         caption.addView(treasureButton, new LayoutParams(-2, touch));
         caption.addView(new Space(c), new LayoutParams(0, 1, 1));
-        tabs.add(caption, CompanionView.Tab.Journal, skin, () -> text(true, small), touch, () -> 1);
+        tabs.add(caption, CompanionView.Tab.Journal, skin, () -> text(true, small), touch, () -> 1, scale);
+        caption.setPadding(caption.getPaddingRight(), 0, caption.getPaddingRight(), 0); // the switch: the tabs' inset
         head = line();
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setPadding(2 * scale, scale, 2 * scale, scale);
+        int edge = caption.getPaddingRight(); // the tabs' inset: head and tab line frames in line with the caption's
+        head.setPadding(edge, scale, edge, scale); // was 2 * scale at the sides
         addView(head, new LayoutParams(-1, bar));
         tabRow = line();
-        tabRow.setPadding(2 * scale, 0, 2 * scale, scale);
+        tabRow.setPadding(edge, 0, edge, scale); // was 2 * scale at the sides
         tabRow.setMinimumHeight(touch);
         addView(tabRow, -1, -2);
         scroll = new CompanionScrollView(c);
@@ -420,11 +432,11 @@ final class CompanionJournalPanel extends LinearLayout {
         place(aside);
     }
 
-    // Four element tabs on one touch-high line: the font's orb, the element's name and found count (the switch
-    // carries the page's found/total), the chosen one gold. Their side padding steps down (6, 4, 3 per text
-    // pixel) until the line fits, each tab the widest one's width, else its own plus a share of the rest; a
-    // narrower pane stacks name over count (side 1 last, so no name is cut). Show all aside takes the tabs'
-    // padding.
+    // Four element tabs on one line, at least touch-high: the font's orb, the element's name and found/total, the
+    // chosen one gold. Their side padding steps down (6, 5 per text pixel: a text pixel clear of the bevel) until
+    // the line fits, each tab the widest one's width, else its own plus a share of the rest; a pane where name
+    // and found/total cannot share a line at those stacks name over found/total (then sides 4, 3, 1, so no name
+    // is cut). Show all aside takes the tabs' padding.
     private void djinnTabs() {
         tabRow.removeAllViews();
         if (page() != Page.Djinn) return;
@@ -434,7 +446,7 @@ final class CompanionJournalPanel extends LinearLayout {
         String fit = "";
         search:
         for (boolean stacked : new boolean[] {false, true})
-            for (int side : stacked ? new int[] {6, 4, 3, 1} : new int[] {6, 4, 3})
+            for (int side : stacked ? new int[] {6, 5, 4, 3, 1} : new int[] {6, 5}) // one line was 6, 4, 3
                 for (boolean each : new boolean[] {false, true}) {
                     row = elementTabs(stacked, side * small);
                     own = each;
@@ -450,7 +462,7 @@ final class CompanionJournalPanel extends LinearLayout {
         Log.d(TAG, "tabs: " + fit + (away ? ", Show all aside" : ""));
         for (View tab : row) {
             LayoutParams weight = new LayoutParams(own ? -2 : 0, -1, 1);
-            weight.rightMargin = scale;
+            weight.rightMargin = tab != row[row.length - 1] || away ? scale : 0; // the last frame at the inset
             tabRow.addView(tab, weight);
         }
         if (away) tabRow.addView(show, new LayoutParams(-2, -1));
@@ -464,7 +476,10 @@ final class CompanionJournalPanel extends LinearLayout {
             LinearLayout button = line();
             button.setGravity(Gravity.CENTER);
             button.setBackground(skin.new Cell(8 * small, true));
-            button.setPadding(side, small, side, small); // 6 per text pixel, then 4, 3: clear of the frame
+            // 6 per text pixel, then 5: clear of the frame; above and below 5, the bevel's 4 and one clear (was small),
+            // so the tab line grows to fit stacked labels. Stacked, 6 above and 3 below: the two lines' ink sits 3
+            // text pixels high in their boxes, so this centres it 2 clear of each bevel (5 and 5 left 1 and 4).
+            button.setPadding(side, (stacked ? 6 : 5) * small, side, (stacked ? 3 : 5) * small);
             ((CompanionSkin.Cell) button.getBackground()).mark(e == chosen, false, false);
             button.setSelected(e == chosen);
             ImageView orb = picture();
@@ -472,7 +487,7 @@ final class CompanionJournalPanel extends LinearLayout {
             LayoutParams size = centred(8, small);
             size.rightMargin = 2 * small;
             button.addView(orb, size);
-            String count = String.valueOf(now.found(e));
+            String count = now.found(e) + "/" + now.perElement; // was the found count alone
             if (stacked) {
                 LinearLayout words = column();
                 TextView label = text(false, small);
@@ -487,7 +502,7 @@ final class CompanionJournalPanel extends LinearLayout {
                 say(label, now.element(e) + " " + count, e == chosen);
                 button.addView(label, -2, -2);
             }
-            button.setContentDescription(now.element(e) + " " + count + "/" + now.perElement);
+            button.setContentDescription(now.element(e) + " " + count);
             CompanionTouch.hostPress(button, this::free, null, seen -> {
                 if (now.perElement > 0 && slot / now.perElement != element) selection.selectDjinni(element * now.perElement);
             }, null);
@@ -513,7 +528,8 @@ final class CompanionJournalPanel extends LinearLayout {
     private void treasureHead() {
         LinearLayout names = column();
         names.setGravity(Gravity.CENTER_VERTICAL);
-        names.setPadding(4 * scale, 0, 4 * scale, 0); // with the head's, Town's heading inset
+        // with the head's, Town's heading inset (6 * scale; was 4 * scale after the head's 2 * scale)
+        names.setPadding(6 * scale - head.getPaddingLeft(), 0, 4 * scale, 0);
         TextView area = areaText = text(false, scale);
         area.setAccessibilityHeading(true);
         say(area, now.area, true);
@@ -598,33 +614,37 @@ final class CompanionJournalPanel extends LinearLayout {
         return new int[] {w * times, h * times};
     }
 
-    // The strip's height for this element page: its longest name and place at the strip's width and the body's
-    // text scale (C0039).
+    // The strip's height for the title: the longest name and place over every element page at the strip's width
+    // and the body's text scale (C0039), so switching element never moves the strip (was this element's own).
     private void fitStrip(int at) {
-        int e = slot / now.perElement;
         if (nameLines.length != now.elementCount() || stripAt != at) {
             stripAt = at;
             nameLines = new int[now.elementCount()];
             placeLines = new int[now.elementCount()];
         }
-        if (nameLines[e] == 0) {
-            int width = Math.max(1, paneWidth - strip.getPaddingLeft() - strip.getPaddingRight());
-            TextView probe = text(false, at);
-            for (int i = 0; i < now.perElement; i++) {
-                int s = e * now.perElement + i;
-                skin.row(probe, now.name(s), false);
-                nameLines[e] = Math.max(nameLines[e], lines(probe, width));
-                skin.text(probe, now.location(s), false);
-                placeLines[e] = Math.max(placeLines[e], lines(probe, width));
+        int names = 1, places = 1;
+        for (int e = 0; e < nameLines.length; e++) {
+            if (nameLines[e] == 0) {
+                int width = Math.max(1, paneWidth - strip.getPaddingLeft() - strip.getPaddingRight());
+                TextView probe = text(false, at);
+                for (int i = 0; i < now.perElement; i++) {
+                    int s = e * now.perElement + i;
+                    skin.row(probe, now.name(s), false);
+                    nameLines[e] = Math.max(nameLines[e], lines(probe, width));
+                    skin.text(probe, now.location(s), false);
+                    placeLines[e] = Math.max(placeLines[e], lines(probe, width));
+                }
             }
+            names = Math.max(names, nameLines[e]);
+            places = Math.max(places, placeLines[e]);
         }
         for (TextView line : new TextView[] {name, where}) {
             if (line.getTextSize() == 8 * at) continue;
             line.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8 * at);
             line.setText(""); // the glyphs are drawn at the size they were set at: refresh() sets them again
         }
-        name.getLayoutParams().height = Math.max(1, nameLines[e]) * 9 * at;
-        where.getLayoutParams().height = Math.max(1, placeLines[e]) * 9 * at;
+        name.getLayoutParams().height = names * 9 * at;
+        where.getLayoutParams().height = places * 9 * at;
         name.requestLayout();
     }
 

@@ -212,7 +212,7 @@ final class CompanionTownPanel extends LinearLayout {
         names.addView(title, -1, -2);
         wallet = text(false, small);
         names.addView(wallet, -1, -2);
-        tabs.add(caption, CompanionView.Tab.Town, skin, () -> text(true, small), touch, () -> 1);
+        tabs.add(caption, CompanionView.Tab.Town, skin, () -> text(true, small), touch, () -> 1, scale);
         scroll = new CompanionScrollView(c);
         scroll.setFocusable(false);
         scroll.setFillViewport(true); // a message's tap area fills the page

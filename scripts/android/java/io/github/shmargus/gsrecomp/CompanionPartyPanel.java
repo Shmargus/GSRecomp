@@ -448,7 +448,7 @@ final class CompanionPartyPanel extends LinearLayout {
             refresh(false);
         }, null);
         caption.addView(order, new LayoutParams(-2, touch));
-        tabs.add(caption, CompanionView.Tab.Party, skin, () -> text(true, small), touch, () -> 1);
+        tabs.add(caption, CompanionView.Tab.Party, skin, () -> text(true, small), touch, () -> 1, scale);
         scroll = new CompanionScrollView(c);
         scroll.setFocusable(false);
         LinearLayout content = column(), top = rosterScrolls ? content : this;
@@ -465,7 +465,8 @@ final class CompanionPartyPanel extends LinearLayout {
         for (int i = 0; i < names.length; i++) names[i] = pageName(i);
         int wanted = 0;
         for (String name : names) wanted += width(name) + 8;
-        int size = wanted * scale <= paneWidth ? scale : small;
+        // A step down where the names do not fit (was `small`, which no longer steps at scale 2: names clipped)
+        int size = wanted * scale <= paneWidth ? scale : Math.max(1, scale - 1);
         for (int i = 0; i < names.length; i++) {
             int index = i;
             TextView button = text(true, size);

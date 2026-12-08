@@ -169,19 +169,21 @@ final class CompanionMapPanel extends LinearLayout {
         super.onMeasure(widthSpec, heightSpec);
     }
 
-    // The place's whole name, as Journal's caption: the buttons' side padding steps down (6, 4, 3 per text pixel;
-    // less lets text touch the frame) until the place fits its column on one line; a longer name then takes two
-    // lines at the same size, broken at a word, and the caption keeps room for the step line under them so a
+    // The place's whole name, as Journal's caption: the buttons' side padding steps down the kit's clear ladder (6, 5
+    // per text pixel keep text off the frame's bevel) until the place fits its column on one line; a longer name then
+    // takes two lines at the same size, broken at a word, and the caption keeps room for the step line under them so a
     // held row's name still moves nothing. The text and the touch height stay.
     // Two lines step the padding again from 6, so they keep the widest padding whose column holds both lines and
     // every word (a word never breaks inside). On a pane too narrow for that (below about 260 px with Town) the last
     // step takes the lines the name needs, so no word is hidden.
     private void fitCaption(int width) {
         if (caption == null) return;
-        int[] sides = Arrays.copyOf(CompanionKit.sides(small), 3);
-        int i = 0, column = 0, need = 0, lines = 1;
-        for (; i < 2 * sides.length; i++) {
-            int side = sides[i % sides.length];
+        int[] sides = Arrays.copyOf(CompanionKit.clear(small), 4); // was sides(small), 3: no 5, a long name fell to 4
+        // One line only at the clear sides (6, 5); a longer name takes two lines from 6 (was one line down to 3:
+        // Road to Babi Lighthouse put the tab text on the bevel).
+        int one = 2, i = 0, column = 0, need = 0, lines = 1;
+        for (; i < one + sides.length; i++) {
+            int side = sides[i < one ? i : i - one];
             for (int c = 0; c < caption.getChildCount(); c++) {
                 View child = caption.getChildAt(c);
                 if (child instanceof TextView) CompanionKit.pad(child, side);
@@ -192,11 +194,11 @@ final class CompanionMapPanel extends LinearLayout {
                 if (child instanceof TextView && child.getVisibility() != GONE) column -= natural(child);
             }
             int room = column - place.getPaddingLeft() - place.getPaddingRight();
-            if (i < sides.length) {
+            if (i < one) {
                 // From the text: a TextView measured unbounded reports its last layout's width, the old place's.
                 need = (int) Math.ceil(Layout.getDesiredWidth(place.getText(), place.getPaint()));
                 if (need <= room) break;
-            } else if ((lines = lines(Math.max(1, room))) <= 2 || i == 2 * sides.length - 1) break;
+            } else if ((lines = lines(Math.max(1, room))) <= 2 || i == one + sides.length - 1) break;
         }
         int base = Math.max(touch, 18 * scale);
         if (place.getMaxLines() != lines) place.setMaxLines(lines);
@@ -210,7 +212,7 @@ final class CompanionMapPanel extends LinearLayout {
         int fit = (tabs.townOpen() ? 1000 : 0) + Math.min(lines, 99) * 10 + i;
         if (fit != captionFit) {
             captionFit = fit;
-            Log.d("GSRMap", "caption" + (tabs.townOpen() ? " with Town" : "") + ": side " + sides[i % sides.length] / small +
+            Log.d("GSRMap", "caption" + (tabs.townOpen() ? " with Town" : "") + ": side " + sides[i < one ? i : i - one] / small +
                     ", place " + need + " of " + column + " less its inset, lines " + lines);
         }
     }
@@ -266,7 +268,7 @@ final class CompanionMapPanel extends LinearLayout {
             TextView button = text(true, small);
             button.setMinimumWidth(0); // the Button style's 88dp floor (C0050): the caption fits by its padding
             return button;
-        }, touch, () -> 1);
+        }, touch, () -> 1, scale);
 
         LinearLayout body = line();
         addView(body, new LayoutParams(-1, 0, 1));

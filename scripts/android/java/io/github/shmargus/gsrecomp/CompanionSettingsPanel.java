@@ -66,8 +66,11 @@ final class CompanionSettingsPanel extends LinearLayout {
     private int volume = -1, maxVolume = 100;
     private boolean muted;
     private int scale, small, touch, paneWidth, paneHeight;
-    // The body's text and row scale: the panel's, less one per step while the page would scroll (not below 3).
-    private int step, ladderRoom, captionFit = -1;
+    // The body's text and row scale on every page: the panel's, less one per step while Root would scroll (not
+    // below 3), chosen for the body's room `ladderRoom` (-1: choose again).
+    private int step, ladderRoom = -1, captionFit = -1;
+    // Root's group openers (Field puzzle hints, Display, View size), which share its spare height above them.
+    private final List<View> groups = new ArrayList<>();
     private LinearLayout caption, list;
     private TextView title, back, level;
     private final List<TextView> tabButtons = new ArrayList<>(); // inert while the Screen page's rows are open
@@ -90,8 +93,7 @@ final class CompanionSettingsPanel extends LinearLayout {
 
     // The Selection's page changed.
     void pageChanged() {
-        step = 0;
-        if (scale != 0) render();
+        if (scale != 0) render(); // Root's step stays (was step = 0: each page its own)
     }
 
     private Page page() { return selection.settings(); }
@@ -102,6 +104,7 @@ final class CompanionSettingsPanel extends LinearLayout {
                 (!Arrays.equals(value.modes, state.modes) || !Arrays.equals(value.aspects, state.aspects));
         state = value;
         if (scale == 0) return;
+        if (rows) ladderRoom = -1; // Root's rows changed: its step is chosen again
         if (rows) renderBody();
         else refresh();
     }
@@ -135,35 +138,66 @@ final class CompanionSettingsPanel extends LinearLayout {
             paneWidth = width;
             paneHeight = height;
             step = 0;
+            ladderRoom = -1;
             build();
         }
         fitCaption(width);
         super.onMeasure(widthSpec, heightSpec);
-        // Journal's ladder: while the page would scroll, the body's text and rows step down a scale; what fits no
-        // step scrolls. A pass with more room than the steps were taken in starts the ladder again.
-        if (step > 0 && scroll.getMeasuredHeight() > ladderRoom) {
+        // One body step for every page: Journal's ladder on Root (while it would scroll, the body's text and rows
+        // step down a scale; what fits no step scrolls), chosen again only in another room (C0044), so Display,
+        // Aspect ratio and Companion screen take Root's row height and text size (was each page its own ladder).
+        int room = scroll.getMeasuredHeight();
+        if (room != ladderRoom) {
+            ladderRoom = room;
             step = 0;
-            renderBody();
+            renderBody(Page.Root);
+            super.onMeasure(widthSpec, heightSpec);
+            while (list.getMeasuredHeight() > room && body() > CompanionKit.floor(scale)) {
+                Log.d(TAG, "fit Root step " + step + ": body " + list.getMeasuredHeight() + " > room " + room +
+                        " at scale " + body());
+                step++;
+                renderBody(Page.Root);
+                super.onMeasure(widthSpec, heightSpec);
+            }
+            Log.d(TAG, "fit: body scale " + body() + ", row " + rowHeight() + " in room " + room + " on " + page());
+            if (page() != Page.Root) renderBody();
+            fitCaption(width); // the title's inset follows the body's
             super.onMeasure(widthSpec, heightSpec);
         }
-        while (list.getMeasuredHeight() > scroll.getMeasuredHeight() && body() > CompanionKit.floor(scale)) {
-            Log.d(TAG, "fit " + page() + " step " + step + ": body " + list.getMeasuredHeight() + " > room " +
-                    scroll.getMeasuredHeight() + " at scale " + body());
-            ladderRoom = scroll.getMeasuredHeight();
-            step++;
-            renderBody();
+        if (page() == Page.Root && groups.size() > 0) {
+            spread(0);
             super.onMeasure(widthSpec, heightSpec);
+            int spare = room - list.getMeasuredHeight();
+            if (spare > 0) {
+                spread(spare);
+                super.onMeasure(widthSpec, heightSpec);
+            }
         }
     }
 
-    // Journal's fit: the caption buttons' side padding steps down (6, 4, 3, 1 per text pixel) until the row fits.
-    // The text and the touch height stay.
+    // Root's spare height, given out evenly above its groups after the first (no band at the foot; C0044).
+    private void spread(int spare) {
+        for (int i = 0; i < groups.size(); i++) {
+            LayoutParams params = (LayoutParams) groups.get(i).getLayoutParams();
+            params.topMargin = spare / groups.size() + (i < spare % groups.size() ? 1 : 0);
+        }
+    }
+
+    // Journal's fit: the caption buttons' side padding steps down the kit's ladder clear of the bevel (6, 5, then
+    // 4, 3, 1 per text pixel) until the row fits. The text and the touch height stay.
     private void fitCaption(int width) {
-        int[] sides = CompanionKit.sides(small);
+        int[] sides = CompanionKit.clear(small); // was sides(small): 6, 4, 3, 1
         for (int i = 0; i < sides.length; i++) {
             for (int k = 0; k < caption.getChildCount(); k++) {
                 View child = caption.getChildAt(k);
                 if (child instanceof TextView && child != title) CompanionKit.pad(child, sides[i]);
+            }
+            // After Back, the title's gap steps down with the sides (4 and 2 per panel pixel, then 2 and 0), so a
+            // long title with Town shown keeps side 5 rather than putting text on the bevel; Root's stays at the
+            // body labels' x.
+            if (page() != Page.Root) {
+                int left = (i == 0 ? 4 : 2) * scale, right = i == 0 ? 2 * scale : 0;
+                if (title.getPaddingLeft() != left || title.getPaddingRight() != right) title.setPadding(left, 0, right, 0);
             }
             int need = caption.getPaddingLeft() + caption.getPaddingRight();
             for (int k = 0; k < caption.getChildCount(); k++)
@@ -207,7 +241,8 @@ final class CompanionSettingsPanel extends LinearLayout {
         title.setSingleLine(true);
         caption.addView(title, new LayoutParams(0, -2, 1));
         tabButtons.clear();
-        tabButtons.addAll(tabs.add(caption, CompanionView.Tab.Settings, skin, () -> text(true, small), touch, this::tabFree));
+        tabButtons.addAll(tabs.add(caption, CompanionView.Tab.Settings, skin, () -> text(true, small), touch, this::tabFree, scale));
+        caption.setPadding(caption.getPaddingRight(), 0, caption.getPaddingRight(), 0); // Back: the cells' frame edge
         scroll = new CompanionScrollView(c);
         scroll.setFocusable(false);
         addView(scroll, new LayoutParams(-1, 0, 1));
@@ -238,15 +273,22 @@ final class CompanionSettingsPanel extends LinearLayout {
         scroll.scrollTo(0, 0);
     }
 
-    private void renderBody() {
+    private void renderBody() { renderBody(page()); }
+
+    // `shown`'s body (Root's while its step is chosen on another page).
+    private void renderBody(Page shown) {
         scroll.cancelTap();
         bar.end();
         marks.clear();
+        groups.clear();
         list.removeAllViews();
         level = null;
-        if (page() == Page.Root) rootBody();
-        else if (page() == Page.Display) displayBody();
-        else if (page() == Page.Screen) screenBody();
+        // Root's title at the body labels' x (was 4 * scale from the caption's edge); after Back, its inset.
+        title.setPadding(page() == Page.Root ? list.getPaddingLeft() + inset() - caption.getPaddingLeft() : 4 * scale,
+                0, 2 * scale, 0);
+        if (shown == Page.Root) rootBody();
+        else if (shown == Page.Display) displayBody();
+        else if (shown == Page.Screen) screenBody();
         else aspectBody();
         refresh();
     }
@@ -268,10 +310,12 @@ final class CompanionSettingsPanel extends LinearLayout {
         slider.setMargins(scale, 0, scale, 0); // its frame in line with the cells'
         list.addView(bar, slider);
         bar.setBackground(skin.new Cell(8 * body(), true));
-        grid(new View[] {toggle(skin.fieldPuzzleHints, PUZZLE_HINTS, () -> state.puzzleHints, () -> state != null)}, 1);
-        grid(new View[] {row(skin.display, () -> 1, seen -> selection.select(Page.Display)),
-                row(skin.settingsMenu, () -> 1, seen -> request(MENU, 1))}, 2);
+        groups.add(grid(new View[] {toggle(skin.fieldPuzzleHints, PUZZLE_HINTS, () -> state.puzzleHints, () -> state != null)}, 1));
+        groups.add(grid(new View[] {row(skin.display, () -> 1, seen -> selection.select(Page.Display)),
+                row(skin.settingsMenu, () -> 1, seen -> request(MENU, 1))}, 2));
+        int sized = list.getChildCount();
         sizes();
+        if (list.getChildCount() > sized) groups.add(list.getChildAt(sized));
     }
 
     private void displayBody() {
@@ -285,7 +329,9 @@ final class CompanionSettingsPanel extends LinearLayout {
         if (screens != null && screens.offered)
             grid(new View[] {row(skin.companionScreen, () -> 1, seen -> selection.select(Page.Screen))}, 1);
         grid(new View[] {toggle(skin.showFps, FPS, () -> state.fps, () -> state != null),
-                toggle(skin.sharpPixels, SHARP, () -> state.sharp, () -> state != null && !state.sharpLocked),
+                // Locked (wide, Pixel-perfect fit): its effective value greyed, as the stock menu's disabled box
+                toggle(skin.sharpPixels, SHARP, () -> state.sharp, () -> state != null && !state.sharpLocked,
+                        () -> state != null && state.sharp),
                 toggle(skin.vsync, VSYNC, () -> state.vsync, () -> state != null)}, 3);
         sizes();
     }
@@ -349,7 +395,7 @@ final class CompanionSettingsPanel extends LinearLayout {
     }
 
     // Cells as many to a line as the widest one allows (at most `most`), of equal width, a scale apart.
-    private void grid(View[] cells, int most) {
+    private View grid(View[] cells, int most) {
         int widest = 0;
         for (View cell : cells) widest = Math.max(widest, natural(cell) + 2 * scale);
         int room = paneWidth - list.getPaddingLeft() - list.getPaddingRight();
@@ -362,6 +408,7 @@ final class CompanionSettingsPanel extends LinearLayout {
                 ((LayoutParams) line.getChildAt(i).getLayoutParams()).setMargins(scale, scale, scale, scale);
         }
         list.addView(group, -1, -2);
+        return group;
     }
 
     private TextView control() {
@@ -380,10 +427,16 @@ final class CompanionSettingsPanel extends LinearLayout {
 
     // A kit toggle (C0037) on the body's scroll-aware press; it asks for the wanted state, 1 on or 0 off.
     private TextView toggle(String label, int control, BooleanSupplier on, BooleanSupplier ready) {
+        return toggle(label, control, on, ready, () -> ready.getAsBoolean() && on.getAsBoolean());
+    }
+
+    // As above, marked by `shown` (on while not ready, where the host fixes the value).
+    private TextView toggle(String label, int control, BooleanSupplier on, BooleanSupplier ready, BooleanSupplier shown) {
         TextView view = control();
         say(view, label, false);
-        CompanionKit.toggle(view, scroll::hostTap, () -> 1, on, ready, (seen, wanted) -> request(control, wanted ? 1 : 0));
-        marks.add(() -> chosen(view, label, ready.getAsBoolean() && on.getAsBoolean(), ready.getAsBoolean()));
+        CompanionKit.toggle(view, scroll::hostTap, () -> 1, on, ready, shown,
+                (seen, wanted) -> request(control, wanted ? 1 : 0));
+        marks.add(() -> chosen(view, label, shown.getAsBoolean(), ready.getAsBoolean()));
         return view;
     }
 
