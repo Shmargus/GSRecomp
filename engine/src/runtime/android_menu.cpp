@@ -6,8 +6,11 @@
 #include <android/input.h>
 #include <algorithm>
 #include <cfloat>
+#include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <iterator>
+#include <vector>
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "imgui_impl_sdlrenderer2.h"
@@ -137,6 +140,63 @@ void leave_screen() {
         if (queue[i].Source == ImGuiInputSource_Mouse) queue.erase(queue.Data + i);
     cancel_pointer();
 }
+
+// The arrows the last frame drew here: a touch that starts on one scrolls its list a row (the next row's hit box
+// reaches into the band, so a tap there would choose a row the list does not show) and stays off the rows.
+struct ListArrow {
+    ImGuiID list;
+    ImRect band;
+    float row; // signed: up scrolls back
+};
+std::vector<ListArrow> arrows;
+bool arrow_held;
+
+bool scroll_list(float x, float y) {
+    for (const ListArrow& arrow : arrows) {
+        ImGuiWindow* list = ImGui::FindWindowByID(arrow.list);
+        if (!list || !list->Active || !arrow.band.Contains(ImVec2(x, y))) continue;
+        // A tap still queued for ImGui (it trickles one button change a frame) would land after the scroll, on
+        // the next row: that press only stops at the arrow.
+        for (const ImGuiInputEvent& queued : ImGui::GetCurrentContext()->InputEventsQueue)
+            if (queued.Type == ImGuiInputEventType_MousePos || queued.Type == ImGuiInputEventType_MouseButton)
+                return true;
+        const float pitch = std::fabs(arrow.row), rows = list->Scroll.y / pitch; // whole rows from any drag offset
+        ImGui::SetScrollY(list, (arrow.row > 0 ? std::floor(rows) : std::ceil(rows)) * pitch + arrow.row);
+        return true;
+    }
+    return false;
+}
+
+// A list drawn here with rows past an edge marks it as the DS does, a small arrow in the band between its whole
+// rows (touch_ui::size_list) and that edge. Before Render, so over the rows a scroll brings into the band.
+void list_arrows(ImGuiContext* ui, ImGuiContextHook*) {
+    arrows.clear();
+    if (gbarecomp::touch_ui::destination_density <= 0) return;
+    const float row = gbarecomp::touch_ui::companion_target() + ui->Style.ItemSpacing.y;
+    const ImU32 ink = ImGui::ColorConvertFloat4ToU32(ui->Style.Colors[ImGuiCol_Text]);
+    for (ImGuiWindow* list : ui->Windows) {
+        if (!(list->Flags & ImGuiWindowFlags_Popup) || !list->Active || list->Hidden ||
+            std::strncmp(list->Name, "##Combo_", 8) != 0)
+            continue;
+        // Half the band tall, twice as wide, its middle on the band's; only while a row reaches past the window's
+        // edge (pad input scrolls the last row to that edge, into the band, and nothing is left beyond it).
+        const float band = list->WindowPadding.y, tall = std::floor(band * 0.5f);
+        const float inset = std::floor((band - tall) * 0.5f), x = std::floor(list->InnerRect.GetCenter().x);
+        const ImVec2 lo = list->Pos, hi(lo.x + list->Size.x, lo.y + list->Size.y), size(tall, tall);
+        const float edge = list->InnerRect.Max.x; // the scroll bar beside the band keeps its drag
+        ImDrawList* draw = list->DrawList;
+        draw->PushClipRect(lo, hi);
+        if (list->Scroll.y > band + 0.5f) {
+            ImGui::RenderArrowPointingAt(draw, ImVec2(x, lo.y + inset), size, ImGuiDir_Up, ink);
+            arrows.push_back({list->ID, ImRect(lo.x, lo.y, edge, lo.y + band), -row});
+        }
+        if (list->Scroll.y < list->ScrollMax.y - band - 0.5f) {
+            ImGui::RenderArrowPointingAt(draw, ImVec2(x, hi.y - inset), size, ImGuiDir_Down, ink);
+            arrows.push_back({list->ID, ImRect(lo.x, hi.y - band, edge, hi.y), row});
+        }
+        draw->PopClipRect();
+    }
+}
 } // namespace
 
 bool handle_event(const SDL_Event& e) {
@@ -152,6 +212,13 @@ bool handle_event(const SDL_Event& e) {
         if (showing > 0) leave_screen();
         changed = true;
     } else if (showing > 0 && !changed && e.user.windowID == static_cast<Uint32>(showing)) {
+        if (action == AMOTION_EVENT_ACTION_DOWN)
+            arrow_held = scroll_list(static_cast<float>(reinterpret_cast<intptr_t>(e.user.data1)),
+                                     static_cast<float>(reinterpret_cast<intptr_t>(e.user.data2)));
+        if (arrow_held) {
+            arrow_held = action != AMOTION_EVENT_ACTION_UP && action != AMOTION_EVENT_ACTION_CANCEL;
+            return true;
+        }
         auto& io = ImGui::GetIO();
         io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
         if (action == AMOTION_EVENT_ACTION_CANCEL) cancel_pointer();
@@ -209,6 +276,14 @@ bool begin(bool requested, SDL_Renderer* software_renderer, bool request_placeme
     io.DisplaySize = ImVec2(static_cast<float>(width), static_cast<float>(height));
     io.DisplayFramebufferScale = ImVec2(1, 1);
     if (showing != generation) leave_screen();
+    ImGuiContext& ui = *ImGui::GetCurrentContext();
+    const auto arrows = [](const ImGuiContextHook& hook) { return hook.Callback == list_arrows; };
+    if (std::none_of(ui.Hooks.begin(), ui.Hooks.end(), arrows)) { // once per context
+        ImGuiContextHook hook;
+        hook.Type = ImGuiContextHookType_RenderPre;
+        hook.Callback = list_arrows;
+        ImGui::AddContextHook(&ui, &hook);
+    }
     gbarecomp::touch_ui::destination_density = dpi;
     return true;
 }

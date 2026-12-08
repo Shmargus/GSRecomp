@@ -35,19 +35,19 @@ inline float destination_density = 0.0f;
 
 inline float companion_target() { return std::ceil(kTouchTargetDp * destination_density); }
 
-// A list as tall as its rows up to the screen's height, no narrower than min_width (capped at the width a popup
-// has inside the screen's safe-area padding).
+// A list as tall as its rows up to the screen's height (on the companion, the whole rows a popup has inside the
+// screen's safe-area padding), no narrower than min_width (capped at the width a popup has inside that padding).
 inline void size_list(float min_width = 0) {
-    const ImVec2 screen = ImGui::GetMainViewport()->WorkSize;
-    const float usable = screen.x - 2 * ImGui::GetStyle().DisplaySafeAreaPadding.x;
-    ImGui::SetNextWindowSizeConstraints(ImVec2(std::min(min_width, usable), 0), ImVec2(FLT_MAX, screen.y));
+    const ImVec2 screen = ImGui::GetMainViewport()->WorkSize, safe = GImGui->Style.DisplaySafeAreaPadding;
+    const float gap = GImGui->Style.ItemSpacing.y, tall = screen.y - 2 * safe.y, rim = 2 * GImGui->Style.WindowPadding.y;
+    ImGui::SetNextWindowSizeConstraints(ImVec2(std::min(min_width, screen.x - 2 * safe.x), 0), ImVec2(FLT_MAX,
+        destination_density > 0 ? tall - std::fmod(tall - rim + gap, companion_target() + gap) : screen.y));
 }
 
 // Before a BeginCombo. ImGui caps a combo's list at 8 font-height rows, which on the companion's finger-tall rows
 // cuts a row and scrolls with the pane to spare; there the list grows instead. A caller's own constraint stands.
 inline void fit_list() {
-    if (destination_density > 0 && !(ImGui::GetCurrentContext()->NextWindowData.HasFlags &
-                                     ImGuiNextWindowDataFlags_HasSizeConstraint))
+    if (destination_density > 0 && !(GImGui->NextWindowData.HasFlags & ImGuiNextWindowDataFlags_HasSizeConstraint))
         size_list();
 }
 

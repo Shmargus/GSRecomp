@@ -135,6 +135,8 @@ final class CompanionMapPanel extends LinearLayout {
     private CompanionScrollView scroll;
     private LinearLayout caption, list, zoomRow, routeLine;
     private int captionFit = -1; // the caption's fit (logged when it changes): button side and place lines
+    private int stepLines = 1, stepTall; // the route step's lines and their height, kept while a row is held
+    private String stepFit; // the route step they were counted for
     private TextView live;
     private Mark locate, zoomOut, zoomIn;
     private boolean pressing; // a row is held: its name stands on the caption line
@@ -202,10 +204,29 @@ final class CompanionMapPanel extends LinearLayout {
         if (place.getMaxLines() != lines) place.setMaxLines(lines);
         int any = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
         place.measure(MeasureSpec.makeMeasureSpec(Math.max(0, column), MeasureSpec.EXACTLY), any); // its lines there
+        // The route step breaks at a word as the place does, at its width beside the arrow; a held row's name keeps
+        // those lines, so a press moves nothing.
+        int stepWidth = Math.max(0, column - (bearing.getVisibility() == GONE ? 0 : 9 * scale));
+        if (!pressing) {
+            stepFit = menu.step;
+            stepLines = menu.step.isEmpty() ? 1
+                    : layout(step, Math.max(1, stepWidth - step.getPaddingLeft() - step.getPaddingRight())).getLineCount();
+        }
+        if (!pressing || stepLines == 1) {
+            if (step.getMinLines() != stepLines || step.getMaxLines() != stepLines) step.setLines(stepLines);
+        } else if (step.getMinHeight() != stepTall || step.getMaxHeight() != stepTall) {
+            step.setHeight(stepTall); // a shorter held name's empty line is the system font's, taller than the game's
+        }
+        int route = 9 * scale;
+        if (stepLines > 1) {
+            step.measure(MeasureSpec.makeMeasureSpec(stepWidth, MeasureSpec.EXACTLY), any);
+            if (!pressing) stepTall = step.getMeasuredHeight();
+            route = Math.max(route, stepTall);
+        }
         // The route line under the place is its arrow's height, as a line of the game font (an empty step measures
-        // taller), and a scale above and below keeps the top line off the panel's edge; one line on a low-density
-        // pane can need more than the base too.
-        int tall = Math.max(base, place.getMeasuredHeight() + 9 * scale + 2 * scale);
+        // taller), or the step's lines when it wraps, and a scale above and below keeps the top line off the panel's
+        // edge; one line on a low-density pane can need more than the base too.
+        int tall = Math.max(base, place.getMeasuredHeight() + route + 2 * scale);
         if (caption.getMinimumHeight() != tall) caption.setMinimumHeight(tall);
         int fit = (tabs.townOpen() ? 1000 : 0) + Math.min(lines, 99) * 10 + i;
         if (fit != captionFit) {
@@ -218,12 +239,17 @@ final class CompanionMapPanel extends LinearLayout {
     // The lines of the place broken as its TextView breaks it (at least two), or more than any pane offers when a
     // word is wider than the room.
     private int lines(int room) {
-        CharSequence text = place.getText();
-        StaticLayout layout = StaticLayout.Builder.obtain(text, 0, text.length(), place.getPaint(), room)
-                .setIncludePad(place.getIncludeFontPadding()).setBreakStrategy(place.getBreakStrategy())
-                .setHyphenationFrequency(place.getHyphenationFrequency()).build();
+        StaticLayout layout = layout(place, room);
         for (int line = 0; line < layout.getLineCount(); line++) if (layout.getLineMax(line) > room) return 99; // without a trailing space
         return Math.max(2, layout.getLineCount());
+    }
+
+    // A view's text broken as the view breaks it at `room`.
+    private static StaticLayout layout(TextView view, int room) {
+        CharSequence text = view.getText();
+        return StaticLayout.Builder.obtain(text, 0, text.length(), view.getPaint(), room)
+                .setIncludePad(view.getIncludeFontPadding()).setBreakStrategy(view.getBreakStrategy())
+                .setHyphenationFrequency(view.getHyphenationFrequency()).build();
     }
 
     private static int natural(View view) { return CompanionKit.natural(view); }
@@ -260,7 +286,7 @@ final class CompanionMapPanel extends LinearLayout {
         routeLine.addView(bearing, new LayoutParams(9 * scale, 9 * scale));
         step = text(false, scale);
         step.setPadding(scale, 0, 2 * scale, 0);
-        step.setMaxLines(1);
+        step.setMaxLines(1); // fitCaption gives a step too long for one line the lines it needs
         routeLine.addView(step, new LayoutParams(0, -2, 1));
         tabs.add(caption, CompanionView.Tab.Map, skin, () -> text(true, small), touch, () -> 1, scale); // Tabs.add clears the 88dp floor
 
@@ -408,6 +434,7 @@ final class CompanionMapPanel extends LinearLayout {
     private void showStep() {
         if (pressing) return;
         say(step, menu.step, true); // the route, in the cursor's gold
+        if (!menu.step.equals(stepFit) || step.getMaxLines() != stepLines) requestLayout(); // fitCaption counts its lines
         routeLine.setVisibility(menu.step.isEmpty() ? GONE : VISIBLE);
         bearing.setVisibility(!menu.step.isEmpty() && menu.bearing >= 0 ? VISIBLE : GONE);
         bearing.point(menu.bearing);
