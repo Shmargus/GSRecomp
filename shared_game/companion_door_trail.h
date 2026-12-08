@@ -165,7 +165,9 @@ public:
         auto& marks = sightings[anchor];
         for (const auto& mark : marks) if (mark.flag == chest.flag) return;
         marks.push_back(chest);
-        append(bus, {chest_tag | chest.flag, unsigned(anchor), unsigned(chest.y * 256 + chest.x)});
+        // The cell packs each coordinate in one byte (restore_record).
+        const unsigned x = std::clamp(chest.x, 0, 255), y = std::clamp(chest.y, 0, 255);
+        append(bus, {chest_tag | chest.flag, unsigned(anchor), y * 256 + x});
     }
 };
 } // namespace gsr::companion_map

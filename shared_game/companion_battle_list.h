@@ -256,7 +256,8 @@ inline void command_frame(Layout layout, std::uint32_t sp, std::uint32_t lr) {
     }
     const auto count = bus_read_u32(menu + 0x1b0);
     const auto cursor = bus_read_u32(menu + 0x1c0);
-    static const auto text_base = command_text_base(lr);
+    static std::uint32_t text_base = 0; // cached once found; a miss is retried next frame
+    if (!text_base) text_base = command_text_base(lr);
     if (count > 6 || cursor >= count || !text_base || text_base > 0xff00) {
         current = {};
         return;

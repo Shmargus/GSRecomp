@@ -40,6 +40,32 @@ inline Element read(gba::GbaBus& bus, std::uint32_t record, unsigned element, co
     return {owned, owned & bus.read32(at + 16), owned & recovery[element]};
 }
 
+// One Djinni's state, as the stock Djinn screen decides it: recovering first, then set.
+// The values are the low bits of the Party Djinni row word.
+enum class State : unsigned { Standby = 0, Set = 1, Recovering = 2 };
+
+inline State state(const Element& group, unsigned index) {
+    const auto bit = 1u << index;
+    return group.recovering & bit ? State::Recovering : group.set & bit ? State::Set : State::Standby;
+}
+
+// The Djinn screen's per-element counts on a hero record: owned (+0x118) and set (+0x11c).
+inline unsigned owned_count(gba::GbaBus& bus, std::uint32_t record, unsigned element) {
+    return bus.read8(record + 0x118 + element);
+}
+inline unsigned set_count(gba::GbaBus& bus, std::uint32_t record, unsigned element) {
+    return bus.read8(record + 0x11c + element);
+}
+
+// Owned Djinn summed over the heroes in `joined`; the stock status page draws its Djinn row
+// only when this is nonzero (0x08077290(-1) / 0x080AD250).
+inline unsigned party_count(gba::GbaBus& bus, unsigned joined) {
+    unsigned total = 0;
+    for (unsigned id = 0; id < radial::kCasters; ++id)
+        for (unsigned e = 0; (joined >> id & 1u) && e < kElements; ++e) total += owned_count(bus, radial::record(id), e);
+    return total;
+}
+
 // The stock Set or Unset of one Djinni on hero `who`'s live record, then the stat rebuild. `roster`
 // also moves it onto or off the standby list, as the field menu does; the battle pickers' comparison
 // (trial) toggles only the record. Nothing is put back here.

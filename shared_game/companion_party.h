@@ -185,19 +185,15 @@ inline void status_page(gba::GbaBus& bus, const companion_battle_art::Source& so
     const unsigned exp = source.exp_cap ? std::min(bus.read32(record + 0x124), 9999999u) : bus.read32(record + 0x124);
     words = {source.class_names ? int(bus.read8(record + 0x129)) : -1, bus.read8(record + 0x0f), static_cast<int>(exp),
              bus.read16(record + 0x3c), bus.read16(record + 0x3e), bus.read16(record + 0x40), bus.read8(record + 0x42)};
-    // The Djinn row is drawn when 0x08077290(-1) / 0x080AD250 is nonzero: it sums the
-    // Djinn totals (+0x118..) over the party.
+    // The Djinn row is drawn when the party holds any Djinn (djinn::party_count).
     const auto* game = party_window_fade::game;
-    const unsigned joined = bus.read8(game->joined);
-    unsigned party_djinn = 0;
-    for (unsigned id = 0; id < radial_psynergy::kCasters; ++id)
-        for (unsigned e = 0; (joined >> id & 1u) && e < 4; ++e) party_djinn += bus.read8(radial_psynergy::record(id) + 0x118 + e);
+    const unsigned party_djinn = djinn::party_count(bus, bus.read8(game->joined));
     for (unsigned e = 0; e < 4; ++e)
         words.insert(words.end(), {levels[e],
                                    static_cast<std::int16_t>(bus.read16(record + 0x48 + 4 * e)),
                                    static_cast<std::int16_t>(bus.read16(record + 0x4a + 4 * e)),
-                                   party_djinn ? int(bus.read8(record + 0x11c + e)) : -1,
-                                   party_djinn ? int(bus.read8(record + 0x118 + e)) : -1});
+                                   party_djinn ? int(djinn::set_count(bus, record, e)) : -1,
+                                   party_djinn ? int(djinn::owned_count(bus, record, e)) : -1});
     if (!source.pages) {
         words.insert(words.end(), {-1, -1, -1});
         return;
@@ -216,9 +212,10 @@ inline void status_page(gba::GbaBus& bus, const companion_battle_art::Source& so
         for (unsigned e = 0; e < djinn::kElements; ++e) {
             const auto group = djinn::read(bus, record, e, recovery);
             for (auto bits = group.owned; bits; bits &= bits - 1) {
-                const unsigned index = std::countr_zero(bits), bit = 1u << index;
-                const int state = group.recovering & bit ? DjinniRecovering : group.set & bit ? DjinniSet : DjinniStandby;
-                djinn_rows.insert(djinn_rows.end(), {int(e * djinn::kNameStride + index), state});
+                const unsigned index = std::countr_zero(bits);
+                const auto state = djinn::state(group, index);
+                djinn_rows.insert(djinn_rows.end(), {int(e * djinn::kNameStride + index),
+                    state == djinn::State::Recovering ? DjinniRecovering : state == djinn::State::Set ? DjinniSet : DjinniStandby});
             }
         }
     }
@@ -399,11 +396,13 @@ inline void party_panel(gba::GbaBus& bus, const Party& party, CompanionPartyPane
             const auto& group = member.djinn[e];
             for (auto bits = group.owned; bits; bits &= bits - 1) {
                 const unsigned index = std::countr_zero(bits);
-                const unsigned id = e * djinn::kNameStride + index, bit = 1u << index;
-                const bool recovering = group.recovering & bit, set = group.set & bit;
-                const unsigned word = (id << 2) | (recovering ? 2 : set ? 1 : 0);
+                const unsigned id = e * djinn::kNameStride + index;
+                const auto state = djinn::state(group, index);
+                const bool recovering = state == djinn::State::Recovering;
+                const unsigned word = (id << 2) | unsigned(state);
                 const auto& name = ability_name(bus, 300 + id);
-                const int flags = (set ? 8 : 0) | (recovering ? 16 : 0);
+                // Flag 8 is the record's set bit itself, also while the Djinni is recovering.
+                const int flags = (group.set >> index & 1u ? 8 : 0) | (recovering ? 16 : 0);
                 add({member.id, RowDjinni, int(id), word, 0, 0}, int(e), -1, 0, flags, name, "");
                 if (recovering) continue;
                 add({member.id, RowDjinniSet, int(id), word, 1, 0}, int(e), -1, 0, flags, name, "", 1 << member.id);
