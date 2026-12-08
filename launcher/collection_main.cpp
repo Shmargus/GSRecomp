@@ -1669,11 +1669,12 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         if (!settings_open) fit_adventure = false;
         fit_adventure |= companion;
         // Sized as at start-up here, at the companion's density there with 16 dp text at its font scale; colours (the
-        // TV focus cursor) stay the collection's.
-        const float density = android_menu::density();
-        android_menu::restyle(window, ImGuiStyle(), companion ? density : g_touch_scale, body->FontSize,
+        // TV focus cursor) stay the collection's. Off it, pad from the size start-up asks (ImGui truncates FontSize).
+        const float density = android_menu::density(), start_px = 20.0f * g_touch_scale;
+        android_menu::restyle(window, ImGuiStyle(), companion ? density : g_touch_scale,
+                              companion ? body->FontSize : start_px,
                               companion ? gbarecomp::touch_ui::kTextDp * density * android_menu::font_scale()
-                                        : body->FontSize);
+                                        : start_px);
 #endif
         ImGui::NewFrame();
         gbarecomp::touch_ui::drag_scroll(window);
