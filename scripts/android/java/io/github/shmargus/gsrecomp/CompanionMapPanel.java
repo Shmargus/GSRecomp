@@ -50,7 +50,7 @@ final class CompanionMapPanel extends LinearLayout {
 
     // The native CompanionMapSnapshot: the area, its chart and the party marker, the pins and their
     // labels, the hint, the route step and its bearing, the actions (a picker sends Back followed by
-    // its rows), chamber pickers and the remaining walk.
+    // its rows), chamber pickers and the remaining walk with the point where the current leg ends.
     static final class Snapshot {
         final String area;
         final int location, x, y, facing;
@@ -62,11 +62,12 @@ final class CompanionMapPanel extends LinearLayout {
         final int[] actions;
         final String[] labels, chambers;
         final int[] destinations, walk;
+        final int stop; // the walk point the end dot marks; -1 for the last
         final short[] pictures;
 
         Snapshot(String area, int location, Bitmap art, int x, int y, int facing, int[] pins, int[] pinTags, String[] pinLabels,
                  String hint, String step, int bearing, int[] actions, String[] labels, String[] chambers,
-                 int[] destinations, short[] pictures, int[] walk) {
+                 int[] destinations, short[] pictures, int[] walk, int stop) {
             this.area = area;
             this.location = location;
             this.art = art;
@@ -85,10 +86,11 @@ final class CompanionMapPanel extends LinearLayout {
             this.destinations = destinations;
             this.pictures = pictures;
             this.walk = walk;
+            this.stop = stop;
         }
 
         static final Snapshot NONE = new Snapshot("", 0, null, -1, -1, -1, new int[0], new int[0], new String[0], "", "", -1,
-                new int[0], new String[0], new String[0], new int[0], null, new int[0]);
+                new int[0], new String[0], new String[0], new int[0], null, new int[0], -1);
     }
 
     private static final int CHEST = 0, ENTRANCE = 2, CROSSED = 3, CROSSED_ENTRANCE = 4, WORLD_ENTRANCE = 5;
@@ -1332,7 +1334,9 @@ final class CompanionMapPanel extends LinearLayout {
             canvas.drawBitmap(image, null, bounds, paint);
             int[] walk = menu.walk;
             if (walk.length >= 2 && (guidePin < 0 || guidePin >= pinLabels.length || (kind(guidePin) & GUIDED_EXIT) == 0)) {
-                float x = chartX(walk[walk.length - 2]), y = chartY(walk[walk.length - 1]);
+                // The current leg's end (a landing or takeoff) when later legs follow, else the walk's end.
+                int end = menu.stop >= 0 && 2 * menu.stop + 1 < walk.length ? 2 * menu.stop : walk.length - 2;
+                float x = chartX(walk[end]), y = chartY(walk[end + 1]);
                 paint.setColor(0xff402218);
                 canvas.drawCircle(x, y, CompanionSkin.dp(getContext(), 6), paint);
                 paint.setColor(0xffffc15a);

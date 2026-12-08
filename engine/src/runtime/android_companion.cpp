@@ -206,7 +206,7 @@ void android_set_party_preview(int snapshot, int value, bool refused, const std:
 
 bool android_set_map_panel(const CompanionMapSnapshot& map, const std::uint16_t* pixels,
                            const std::vector<std::uint16_t>* pictures) {
-    return companion_call("setMapPanel", "(Ljava/lang/String;IIIIIII[S[I[I[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I[I[Ljava/lang/String;[Ljava/lang/String;[I[S[I)V",
+    return companion_call("setMapPanel", "(Ljava/lang/String;IIIIIII[S[I[I[Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I[I[Ljava/lang/String;[Ljava/lang/String;[I[S[II)V",
         [&](JNIEnv* env, jobject activity, jmethodID method) {
             auto label = env->NewStringUTF(map.area.c_str());
             if (!label) return;
@@ -227,7 +227,7 @@ bool android_set_map_panel(const CompanionMapSnapshot& map, const std::uint16_t*
             auto walk = chamber_pins ? integers(env, map.walk) : nullptr;
             if (walk) env->CallVoidMethod(activity, method, label, map.location, map.snapshot, map.x, map.y, map.facing,
                                               map.width, map.height, art, pins, tags, labels, caption, step, map.bearing, keys,
-                                              choices, chambers, chamber_pins, tiles, walk);
+                                              choices, chambers, chamber_pins, tiles, walk, map.stop);
         });
 }
 

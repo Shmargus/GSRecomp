@@ -97,6 +97,7 @@ struct DestinationRouter {
     Point last_walk_party{-1, -1};
     int last_bearing = -1;
     int last_walk_range = 0; bool last_walk_flies = false; // its route's flight and the PP range then
+    int last_walk_stop = -1; // its current leg's end point
     std::vector<WorldSearch::Start> field_starts;
     const PuzzlePassage* searching_passage = nullptr;
     // Seal replaces its world foot masks with local floor heights on entry.
@@ -434,6 +435,7 @@ struct DestinationRouter {
             NoCrossedRoute, // a dungeon goal the finished search does not reach
             NoLanding,      // sailing, no landing reaches the goal
             NoChart,        // the world chart did not decode
+            NoRoute,        // on foot, the finished world search reaches no goal
         } state = Idle;
         std::string step;
         unsigned offered = 0;
@@ -448,11 +450,14 @@ struct DestinationRouter {
         using P = Progress;
         const auto state = progress.state;
         auto& caption = pins.caption;
-        const char* line = state == P::Stuck ? "No route yet" : state == P::FindingRoad ? "Finding route..." :
+        // Stuck: the goal is on the party's floor and no walk on it reaches it.
+        const char* line = state == P::Stuck ? "No path from here reaches it" : state == P::FindingRoad ? "Finding route..." :
             state == P::FindingFloors ? (goal.dest.number ? pickers[int(goal.kind)].finding : "Finding doorways...") :
             state == P::Explore ? "Explore this floor" : state == P::NoCrossedRoute ? "No crossed route" :
-            state == P::NoLanding ? "No reachable landing" : state == P::NoChart ? "Map unavailable" : nullptr;
+            state == P::NoLanding ? "No reachable landing" : state == P::NoChart ? "Map unavailable" :
+            state == P::NoRoute ? "No route yet" : nullptr;
         if (line) caption = gbarecomp::ui_text(line);
+        if (state == P::Stuck) caption += "\n" + std::string(gbarecomp::ui_text("Look for another way in"));
         mark(progress, pins);
         if (state > P::Reached) {
             pins.add(Stop, gbarecomp::ui_text("End route"));
@@ -1402,6 +1407,7 @@ struct DestinationRouter {
                     if (ready || turn || toward.x < 0) toward = hull;
                     cue_line(ready ? "Press A to board" : turn ? "Face the ship" : "Walk to the ship");
                 }
+                std::size_t join = 0; // the next leg's point the landing walks to
                 if (sailing && next) {
                     const Point stop = leg.path.back();
                     const bool at_stop = Arrival::reached(mode, party, stop);
@@ -1414,8 +1420,8 @@ struct DestinationRouter {
                         const WorldFootpath ground{map, game.foot_masks(bus), true, game.mask_set};
                         const WorldMovement ship{ground, bus.rom_ptr() + game.sailing_sine};
                         const Point actual = ship.landing(fixed, heading);
-                        const bool ready = next->can_join_on_foot(ship, actual);
-                        const bool turn = !ready && next->can_join_on_foot(ship, ship.landing(fixed, leg.landing_angle));
+                        const bool ready = next->can_join_on_foot(ship, actual, &join);
+                        const bool turn = !ready && next->can_join_on_foot(ship, ship.landing(fixed, leg.landing_angle), &join);
                         if (ready || turn) {
                             toward = ready ? actual : ship.ahead(fixed, leg.landing_angle, 24);
                             pins.walk.clear();
@@ -1427,6 +1433,11 @@ struct DestinationRouter {
                     if (toward.x < 0) toward = stop;
                     cue_line(cue);
                 }
+                // The line runs on through the later legs to the goal; the cues, bearing and end dot stay with this leg.
+                if (next && !pins.walk.empty()) pins.stop = int(pins.walk.size() / 2) - 1;
+                for (std::size_t l = 1; l < road.legs.size(); ++l)
+                    for (std::size_t i = l == 1 ? join : 0; i < road.legs[l].path.size(); ++i)
+                        append_walk_point(pins.walk, game.project(road.legs[l].path[i].x, road.legs[l].path[i].y));
                 if (sailing && !next && road.through < 0)
                     cue_line("Sail into the marked entrance");
                 if (!next && road.through >= 0) {
@@ -1463,17 +1474,23 @@ struct DestinationRouter {
             last_walk_party = party;
             last_walk_range = travel.range;
             last_walk_flies = std::any_of(road.legs.begin(), road.legs.end(), [](const auto& l) { return l.mode == Travel::Fly; });
+            last_walk_stop = pins.stop;
         } else if (searching && last_walk_target == goal.target && !last_walk.empty() &&
                    std::max(std::abs(party.x - last_walk_party.x), std::abs(party.y - last_walk_party.y)) <= 48 &&
                    // Airborne, or with PP spent since, the PP left may no longer carry its flight.
                    !(travel.aboard && travel.helm == 8) && !(last_walk_flies && travel.range < last_walk_range)) {
             pins.walk = last_walk;
+            pins.stop = last_walk_stop;
             pins.bearing = last_bearing;
             held = true;
+            // A held walk to the ship keeps its stop dot: the ring belongs to the mooring, as when drawn.
+            if (!sailing && pins.stop >= 0)
+                for (std::size_t i = 2; i < pins.markers.size(); i += 4)
+                    pins.markers[i] &= ~(MapPins::Guide | MapPins::GuidedExit);
         }
         if (pins.walk.empty() && !held) {
             using P = Progress;
-            present({!terrain ? P::NoChart : searching ? P::FindingRoad : sailing ? P::NoLanding : P::Stuck,
+            present({!terrain ? P::NoChart : searching ? P::FindingRoad : sailing ? P::NoLanding : P::NoRoute,
                      label(goal.target)}, pins);
             return;
         }

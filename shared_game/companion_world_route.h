@@ -52,12 +52,15 @@ struct WorldSearch {
         int landing_angle = -1;
 
         // Turning moves the bow. Accept a jump along the same bank when
-        // Felix can walk from the actual landing to this leg.
-        bool can_join_on_foot(const WorldMovement& movement, Point land) const {
+        // Felix can walk from the actual landing to this leg; `joined`, if given, gets the point he walks to.
+        bool can_join_on_foot(const WorldMovement& movement, Point land, std::size_t* joined = nullptr) const {
             if (land.x < 0 || std::hypot(land.x - path.front().x, land.y - path.front().y) > 48) return false;
-            return std::any_of(path.begin(), path.end(), [&](Point p) {
+            const auto at = std::find_if(path.begin(), path.end(), [&](Point p) {
                 return std::max(std::abs(p.x - land.x), std::abs(p.y - land.y)) <= 32 && movement.walk_line(land, p);
             });
+            if (at == path.end()) return false;
+            if (joined) *joined = std::size_t(at - path.begin());
+            return true;
         }
     };
     std::priority_queue<Node, std::vector<Node>, Nearer> frontier;

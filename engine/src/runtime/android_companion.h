@@ -292,6 +292,7 @@ struct CompanionMapSnapshot {
     std::vector<std::string> chambers;
     std::vector<int> chamber_pins;
     std::vector<int> walk; // remaining street or aisle, in pairs of chart coordinates
+    int stop = -1;         // the walk point (pair index) where the current leg ends; -1: the last point
     bool operator==(const CompanionMapSnapshot&) const = default;
     void add(int id, std::string label) {
         actions.push_back(id);

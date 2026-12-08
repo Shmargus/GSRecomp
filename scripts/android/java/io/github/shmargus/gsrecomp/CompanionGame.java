@@ -90,7 +90,7 @@ final class CompanionGame {
     // One Map snapshot from native android_set_map_panel. Art and chamber pictures come only when they change.
     public void setMapPanel(String name, int location, int snapshot, int x, int y, int facing, int width, int height,
                             short[] pixels, int[] pins, int[] tags, String[] labels, String caption, String step, int bearing, int[] actions,
-                            String[] actionLabels, String[] chambers, int[] destinations, short[] pictures, int[] walk) {
+                            String[] actionLabels, String[] chambers, int[] destinations, short[] pictures, int[] walk, int stop) {
         activity.runOnUiThread(() -> {
             CompanionView.mapSnapshot = snapshot;
             // The terrain can be cropped or repainted as the camera moves within a room.
@@ -99,7 +99,7 @@ final class CompanionGame {
                     : Bitmap.createBitmap(CompanionSkin.colors(pixels), width, height, Bitmap.Config.ARGB_8888);
             map = new CompanionMapPanel.Snapshot(name, location, chart, x, y, facing, pins, tags, labels, caption, step, bearing,
                     actions, actionLabels, chambers, destinations,
-                    pictures == null && CompanionMapPanel.isPicker(actions) ? map.pictures : pictures, walk);
+                    pictures == null && CompanionMapPanel.isPicker(actions) ? map.pictures : pictures, walk, stop);
             companion(view -> view.map(map));
         });
     }
