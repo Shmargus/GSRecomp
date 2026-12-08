@@ -88,7 +88,7 @@ inline float scale(SDL_Window* window, float font_px, bool whole = false) {
 
 // The smallest tappable size in pixels (0 on desktop: no minimum).
 inline float min_target(SDL_Window* window) {
-    return kEnabled ? std::ceil(kTouchTargetDp * density(window)) : 0.0f;
+    return kEnabled ? (destination_density > 0 ? companion_target() : kTouchTargetDp * density(window)) : 0.0f;
 }
 
 // Scale spacing by `s` and pad rows to 48 dp. `font_px` is the scaled

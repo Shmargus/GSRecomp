@@ -10,3 +10,5 @@ void tla_companion_sample(gba::GbaBus& bus);
 void tla_companion_frame();
 // The walk-on dispatcher returned to 0x080CD61C with `entrance` (R0, nonzero): a door is taken.
 void tla_companion_departing(gba::GbaBus& bus, std::uint32_t entrance);
+// After the menu's language table (tla_runner.cpp main): the companion's rows in the ROM's language.
+void tla_companion_install_text();

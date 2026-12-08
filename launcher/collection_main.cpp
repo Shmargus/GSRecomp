@@ -33,11 +33,9 @@
 #include "../engine/src/runtime/soft_reset.h"
 #ifdef __ANDROID__
 #include "android_host.h"
-#include <jni.h>
-#include <SDL_system.h>
-#include "../engine/src/runtime/android_menu.h"
 #include "../engine/src/runtime/android_display.h"
-#include "../engine/src/runtime/android_companion.h"
+#include "../engine/src/runtime/android_menu.h"
+#include "collection_companion.h"
 #endif
 #include "../engine/src/runtime/touch_ui.h"
 
@@ -894,112 +892,6 @@ bool capture_frame(SDL_Renderer* renderer, const fs::path& path) {
     return saved;
 }
 
-// ImGui uses one item ID for a checkbox and its caption. Keep that ID stable
-// when the companion gets narrower and the caption needs another line.
-std::string wrap_setting(const char* label, float width) {
-    ImFont* font = ImGui::GetFont();
-    const float scale = ImGui::GetFontSize() / font->FontSize;
-    const char* end = label + std::strlen(label);
-    std::string result;
-    for (const char* line = label; line < end;) {
-        const char* next = font->CalcWordWrapPositionA(scale, line, end, std::max(1.0f, width));
-        result.append(line, next);
-        while (next < end && *next == ' ') ++next;
-        if (next < end) result += '\n';
-        line = next;
-    }
-    return result + "###" + label;
-}
-
-bool adventure_checkbox(const char* label, bool* value, bool fit) {
-    if (!fit) return ImGui::Checkbox(label, value);
-    const float width = ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() -
-                        ImGui::GetStyle().ItemInnerSpacing.x;
-    return ImGui::Checkbox(wrap_setting(label, width).c_str(), value);
-}
-
-// The fitted list the form last came to rest for (adventure_open) and the frame it was last submitted open in;
-// while that is this frame, the form ends with room to rest it.
-static ImGuiID adventure_landed = 0;
-static int adventure_listed = -1;
-
-// A choice begun as BeginCombo (rows: adventure_row); fitted, its label above it and full width.
-bool adventure_open(const char* label, const char* value, bool fit) {
-    // One ID in both layouts, so an open list survives the companion's arrival.
-    const std::string id = std::string("###") + label;
-    if (!fit) return ImGui::BeginCombo((label + id).c_str(), value);
-    ImGuiWindow* child = ImGui::GetCurrentWindow();
-    const float head = ImGui::GetCursorScreenPos().y;
-    ImGui::TextUnformatted(label);
-    ImGui::SetNextItemWidth(-FLT_MIN);
-    // If a resize puts this open choice outside the child's clip rectangle, keep
-    // submitting it (else ImGui drops the list) and bring its anchor back into view.
-    const float top = ImGui::GetCursorScreenPos().y;
-    const ImGuiID list = ImHashStr("##ComboPopup", 0, ImGui::GetID(id.c_str()));
-    const bool listed = ImGui::IsPopupOpen(list, 0);
-    ImGuiContext& ui = *ImGui::GetCurrentContext();
-    ui.ItemUnclipByLog = listed;
-    gbarecomp::touch_ui::fit_list();
-    const bool open = ImGui::BeginCombo(id.c_str(), value);
-    ui.ItemUnclipByLog = false;
-    // An opened (or displaced) list rests the form on whole lines: from its start when the
-    // whole choice shows there, else with the choice's label line at the top.
-    const ImRect& view = child->InnerClipRect;
-    if (listed) adventure_listed = ImGui::GetFrameCount();
-    if (!listed) {
-        if (adventure_landed == list) adventure_landed = 0;
-    } else if (adventure_landed != list || head < view.Min.y || top + ImGui::GetFrameHeight() > view.Max.y) {
-        const float from_start = top + ImGui::GetFrameHeight() - view.Min.y + child->Scroll.y;
-        ImGui::SetScrollY(child, from_start <= view.GetHeight() ? 0.0f : child->Scroll.y + head - view.Min.y);
-        adventure_landed = list;
-    }
-    return open;
-}
-bool adventure_row(const char* label, bool chosen, float height) {
-    ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, {ImGui::GetStyle().SelectableTextAlign.x, 0.5f});
-    const bool picked = ImGui::Selectable(label, chosen, 0, {0, height});
-    ImGui::PopStyleVar();
-    return picked;
-}
-
-bool adventure_combo(const char* label, int* value, const char* const choices[], int count,
-                     bool fit, float target) {
-    if (!adventure_open(label, choices[*value], fit)) return false;
-    bool changed = false;
-    for (int i = 0; i < count; ++i) {
-        ImGui::PushID(i); // Row IDs as ImGui::Combo's, so a highlighted row survives the switch.
-        const bool selected = *value == i;
-        if (adventure_row(choices[i], selected, fit ? target : 0) && !selected) { // as ImGui::Combo: a change only
-            *value = i;
-            changed = true;
-        }
-        if (selected) ImGui::SetItemDefaultFocus();
-        ImGui::PopID();
-    }
-    ImGui::EndCombo();
-    return changed;
-}
-
-#ifdef __ANDROID__
-// The collection art is one host-sized draw list. The same live popup and
-// its child/choice windows render into the companion's SDL render target.
-void render_adventure(SDL_Renderer* renderer, ImDrawList* collection, ImVec2 host_size) {
-    ImDrawData menu, host;
-    menu.DisplaySize = ImGui::GetDrawData()->DisplaySize;
-    host.DisplaySize = host_size;
-    menu.FramebufferScale = host.FramebufferScale = {1, 1};
-    for (auto* list : ImGui::GetDrawData()->CmdLists)
-        (list == collection ? host : menu).AddDrawList(list);
-    SDL_SetRenderDrawColor(renderer, 10, 22, 32, 255);
-    SDL_RenderClear(renderer);
-    ImGui_ImplSDLRenderer2_RenderDrawData(&menu, renderer);
-    android_menu::finish();
-    SDL_SetRenderDrawColor(renderer, 10, 22, 32, 255);
-    SDL_RenderClear(renderer);
-    ImGui_ImplSDLRenderer2_RenderDrawData(&host, renderer);
-}
-#endif
-
 int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const fs::path& preview,
         int preview_choice = 0, float preview_insertion = -1, int preview_settings = -1) {
     if (preview.empty()) {
@@ -1297,7 +1189,6 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     // the cartridge screen (Pixel 9 Pro). The request is repeated whenever
     // the window comes back, since Android gives it a new surface.
     bool frame_rate_asked = false;
-    bool companion_requested = false;
     // When untouched, the screen draws 30 pictures a second instead of 60.
     // The glow is the only thing moving. Each picture costs mostly:
     //   - handing it to the screen (eglSwapBuffers, 43%), and
@@ -1431,8 +1322,6 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
 #ifdef __ANDROID__
             last_input = SDL_GetPerformanceCounter();
             if (android_menu::handle_event(event)) continue;
-            if (android_menu::active() && (event.type == SDL_MOUSEMOTION || event.type == SDL_MOUSEWHEEL ||
-                event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP)) continue;
             gbarecomp::touch_ui::normalize_android_nav_key(event);
             if (event.type == SDL_APP_DIDENTERFOREGROUND ||
                 (event.type == SDL_WINDOWEVENT &&
@@ -1522,8 +1411,8 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 import_pick = true; play_choice = -1; continue;
             }
             if (settings_open) {
-                // The ImGui navigation backend closes the innermost combo.
-                if (!gbarecomp::touch_ui::kEnabled || ImGui::GetCurrentContext()->OpenPopupStack.Size <= 1)
+                // Fitted, the ImGui navigation backend closes the innermost combo.
+                if (!fit_adventure || ImGui::GetCurrentContext()->OpenPopupStack.Size <= 1)
                     back_from_popup(settings_open, request_settings);
                 continue;
             }
@@ -1770,16 +1659,11 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             window_opacity = opacity;
         }
         if (pending_choice >= 0) selected = pending_choice;
-        ImGui_ImplSDLRenderer2_NewFrame();
-        ImGui_ImplSDL2_NewFrame();
+        ImGui_ImplSDLRenderer2_NewFrame(); ImGui_ImplSDL2_NewFrame();
         const ImVec2 host_size = io.DisplaySize;
         bool companion = false, placing = false;
 #ifdef __ANDROID__
-        if (companion_requested != settings_open) {
-            companion_requested = settings_open;
-            SDL_AndroidSendMessage(kRequestCompanion, companion_requested); // LauncherActivity requests placement.
-        }
-        companion = android_menu::begin(settings_open, renderer);
+        companion = android_menu::begin(settings_open, renderer, true); // LauncherActivity requests placement.
         // Open the form where it will stay: never a frame on top, nor a layout switch under an open list.
         placing = request_settings && !companion && android_menu::placing();
         if (!settings_open) fit_adventure = false;
@@ -2176,6 +2060,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             }
             ImGui::TextColored({0.95f, 0.76f, 0.31f, 1}, "Adventure settings");
             const float target = gbarecomp::touch_ui::min_target(window);
+            // Room for the button row under the options (taller on phones).
             const float reserved = phone_settings
                 ? ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y * 3
                 : 48 * scale;
@@ -2185,18 +2070,21 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 if (opening_settings) ImGui::SetNextWindowScroll({0, 0});
                 ImGui::BeginChild("Settings options", {0, -reserved}, ImGuiChildFlags_NavFlattened);
             }
-            const float tab_width = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
+#ifdef __ANDROID__
+            if (fit_adventure) {
+                const char* const titles[] = {gsr_launcher::kGames[0].stem, gsr_launcher::kGames[1].stem};
+                const int tab = collection_companion::adventure_tabs(titles, settings_game, std::max(28 * scale, target));
+                if (tab >= 0) settings_game = selected = tab;
+            } else
+#endif
             for (int game = 0; game < 2; ++game) {
                 if (game) ImGui::SameLine();
-                const char* title = gsr_launcher::kGames[game].stem;
-                const std::string label = fit_adventure ? wrap_setting(title, tab_width) : title;
-                if (ImGui::Selectable(label.c_str(), settings_game == game, ImGuiSelectableFlags_DontClosePopups,
-                                      {tab_width, std::max({28 * scale, target, ImGui::CalcTextSize(label.c_str(), nullptr, true).y})}))
-                    settings_game = selected = game;
+                if (ImGui::Selectable(gsr_launcher::kGames[game].stem, settings_game == game, ImGuiSelectableFlags_DontClosePopups,
+                                      {ImGui::GetContentRegionAvail().x / (game ? 1 : 2) - (game ? 0 : 8),
+                                       std::max(28 * scale, gbarecomp::touch_ui::min_target(window))})) settings_game = selected = game;
             }
             ImGui::Separator();
             if (!fit_adventure) {
-                if (phone_settings && opening_settings) ImGui::SetNextWindowScroll({0, 0});
                 ImGui::BeginChild("Settings options", {0, -reserved},
                                   tv_navigation ? ImGuiChildFlags_NavFlattened : ImGuiChildFlags_None);
             }
@@ -2206,9 +2094,19 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchSame);
             const bool two_columns = table && columns == 2;
             if (table) ImGui::TableNextColumn();
+#ifdef __ANDROID__
             auto checkbox = [&](const char* label, bool* value) {
-                return adventure_checkbox(label, value, fit_adventure);
+                return collection_companion::adventure_checkbox(label, value, fit_adventure);
             };
+            auto combo = [&](const char* label, int* value, const char* const choices[], int count) {
+                return collection_companion::adventure_combo(label, value, choices, count, fit_adventure, target);
+            };
+#else
+            auto checkbox = [](const char* label, bool* value) { return ImGui::Checkbox(label, value); };
+            auto combo = [](const char* label, int* value, const char* const choices[], int count) {
+                return ImGui::Combo(label, value, choices, count);
+            };
+#endif
             auto& game = settings[settings_game];
             if (settings_game == 0) {
                 // Seamless mode lives in The Broken Seal's own game_options.ini,
@@ -2294,11 +2192,11 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             ImGui::TextWrapped("Use the track choices saved under F1 > Music for each area. Works with original music and the Music Mod. Off keeps your choices for later.");
             ImGui::Separator();
             auto& view = view_settings[settings_game];
-            bool view_changed = adventure_combo("View", &view.mode,
-                gbarecomp::kViewModeLabels, gbarecomp::kViewModeCount, fit_adventure, target);
+            bool view_changed = combo("View", &view.mode,
+                gbarecomp::kViewModeLabels, gbarecomp::kViewModeCount);
             ImGui::BeginDisabled(view.mode == 0);
-            view_changed |= adventure_combo("Aspect ratio", &view.aspect,
-                gbarecomp::kViewAspectLabels, gbarecomp::kViewAspectCount, fit_adventure, target);
+            view_changed |= combo("Aspect ratio", &view.aspect,
+                gbarecomp::kViewAspectLabels, gbarecomp::kViewAspectCount);
             ImGui::EndDisabled();
             if (view.mode != 0 && view.aspect == gbarecomp::ViewAspectMinimalSharpPixels) view.sharp_pixels = true;
             ImGui::BeginDisabled(view.mode != 0 && view.aspect == gbarecomp::ViewAspectMinimalSharpPixels);
@@ -2393,8 +2291,12 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
 #endif
 #ifdef __ANDROID__
             android_menu::screen_choice("Companion screen", [](const char* english) { return english; },
-                [&](const char* label, const char* value) { return adventure_open(label, value, fit_adventure); },
-                [&](const char* label, bool chosen) { return adventure_row(label, chosen, target); }); // finger rows as before
+                [&](const char* label, const char* value) {
+                    return collection_companion::adventure_open(label, value, fit_adventure);
+                },
+                [&](const char* label, bool chosen) {
+                    return collection_companion::adventure_row(label, chosen, target); // finger rows as before
+                });
 #endif
             if (!fit_adventure) ImGui::EndChild();
             ImGui::Separator();
@@ -2419,12 +2321,8 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                     settings_open = false; ImGui::CloseCurrentPopup();
                 }
             }
+            collection_companion::adventure_tail(fit_adventure);
 #endif
-            // Room past the end while a list is open, so even the last choice's label can rest at the top
-            // (none once the chooser is gone, e.g. its display left with the list open).
-            if (adventure_listed != ImGui::GetFrameCount()) adventure_landed = 0;
-            if (fit_adventure && adventure_landed)
-                ImGui::Dummy({0, ImGui::GetCurrentWindow()->InnerClipRect.GetHeight()});
             if (fit_adventure) ImGui::EndChild();
             else ImGui::SameLine();
             if (ImGui::Button("Done", {fit_adventure ? -FLT_MIN : 90 * scale, 0})) { settings_open = false; ImGui::CloseCurrentPopup(); }
@@ -2647,7 +2545,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         ImGui::PopFont(); ImGui::PopStyleColor(10);
         ImGui::Render();
 #ifdef __ANDROID__
-        if (companion) render_adventure(renderer, draw, host_size);
+        if (companion) android_menu::render_split(renderer, draw, host_size, {10, 22, 32, 255});
         else
 #endif
         {
@@ -2685,22 +2583,6 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     return result;
 }
 } // namespace
-
-#ifdef __ANDROID__
-// Whether the Settings form (run, "Settings") fits a companion pane of this size: two title tabs across; down, its
-// heading, a scrollable row and Done, each a touch target or a line of its text at the pane's font scale.
-extern "C" JNIEXPORT jboolean JNICALL
-Java_io_github_shmargus_gsrecomp_LauncherActivity_settingsFit(JNIEnv*, jclass, jint width_px, jint height_px,
-                                                              jfloat density, jfloat font_scale) {
-    using gbarecomp::touch_ui::kTextDp, gbarecomp::touch_ui::kTouchTargetDp;
-    constexpr float kChromeDp = 64;  // the modal's margins (a quarter target each side), padding and spacing
-    const float text = kTextDp * font_scale;
-    const float row = std::max(kTouchTargetDp, text + 2 * ImGuiStyle().FramePadding.y);
-    // Thresholds scaled to pixels, not pixels to dp: the order Java used, so a pane on the boundary decides the same.
-    return width_px >= (2 * kTouchTargetDp + kChromeDp) * density &&
-           height_px >= (text + 2 * row + kChromeDp) * density;
-}
-#endif
 
 int main(int argc, char** argv) {
     SDL_SetMainReady();

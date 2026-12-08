@@ -390,3 +390,8 @@ std::uint16_t android_pump_input(std::uint16_t keys, bool owned, bool load_slot,
 void android_publish_companion_audio(int volume, bool mute);
 void android_publish_companion_display(const CompanionDisplayState& display, const char* const* mode_labels);
 void android_forget_companion_display();
+// The title's menu font and the menu's words (config_ui_set_menu_art, any thread): kept here and sent to each
+// view by the pump's publish; new art is sent again.
+void android_set_companion_skin_art(const std::uint8_t* tiles, const std::uint8_t* widths,
+                                    const std::uint16_t* palette, const char* (*translate)(const char*));
+void android_publish_companion_skin();

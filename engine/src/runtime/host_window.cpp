@@ -4224,13 +4224,14 @@ HostWindow::Events HostWindow::pump() {
 #ifdef __ANDROID__
         if (android_companion_view()) {
             const CompanionDisplayState display{
-                b->fps_readout, b->integer_scale, b->cfg.sharp_pixels_locked(), b->vsync,
+                b->fps_readout, b->integer_scale || b->cfg.sharp_pixels_locked(), b->cfg.sharp_pixels_locked(), b->vsync,
                 b->fixed_view_mode, b->cfg.display_mode_count(),
                 std::clamp(b->aspect, 0, b->cfg.display_aspect_count() - 1),
                 b->cfg.display_aspect_count(), b->cfg.can_change_aspect(),
                 game_option_get(kOptionFieldPuzzleHints, 0) != 0
             };
             android_publish_companion_display(display, b->cfg.fixed_view_mode_labels);
+            android_publish_companion_skin();
         }
 #endif
         runtime_publish_view_mode(b->fixed_view_mode);

@@ -1134,7 +1134,8 @@ if(GSR_BUILD_LOCAL_RUNNER)
             # runs the collection window, a game session or a game.
             add_library(GoldenSunCollection SHARED ${GSR_COLLECTION_SOURCES}
                 "${GSR_LAUNCHER_DIR}/android_main.cpp"
-                "${GSR_LAUNCHER_DIR}/android_host.cpp")
+                "${GSR_LAUNCHER_DIR}/android_host.cpp"
+                "${GSR_LAUNCHER_DIR}/collection_companion.cpp")
             set_target_properties(GoldenSunCollection PROPERTIES OUTPUT_NAME main)
             target_link_libraries(GoldenSunCollection PRIVATE android log)
         else()

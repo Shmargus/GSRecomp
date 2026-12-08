@@ -17,6 +17,7 @@ namespace gsr::companion_party {
 // An item's name from the cartridge, as the Party lists, battle rows and Give previews show it.
 inline std::string item_name(unsigned item) {
     const char* name = tracker_text::decoded_reward_name(item, false);
+    if (name && item >= tracker_text::config->item_count) name = nullptr; // past the items: other text
     return name ? name : "#" + std::to_string(item);
 }
 

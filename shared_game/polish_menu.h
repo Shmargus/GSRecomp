@@ -1085,15 +1085,15 @@ struct Letter {
 // The converted text is kept for the life of the program (the menu keeps
 // pointers into it). Other characters pass through; a non-ASCII character
 // not in `letters` becomes '?', so a missing slot shows instead of a wrong
-// letter. `extra` rows (kept outside kTable) follow kTable's, converted alike.
+// letter. `more` rows (kept outside kTable) follow kTable's, converted alike.
 template <std::size_t N>
-void install(const Letter (&letters)[N], std::span<const gbarecomp::UiTranslation> extra = {}) {
+void install(const Letter (&letters)[N], std::span<const gbarecomp::UiTranslation> more = {}) {
     static std::vector<std::string> texts;
     static std::vector<gbarecomp::UiTranslation> table;
     texts.clear();
     table.clear();
     std::vector<gbarecomp::UiTranslation> rows(std::begin(kTable), std::end(kTable));
-    rows.insert(rows.end(), extra.begin(), extra.end());
+    rows.insert(rows.end(), more.begin(), more.end());
     texts.reserve(rows.size());
     for (const auto& row : rows) {
         std::string out;

@@ -135,6 +135,11 @@ inline void sample(const std::uint8_t* ewram, const std::uint8_t* rom, std::size
     }
 }
 
+#ifdef GBARECOMP_HAVE_IMGUI
+inline tracker_window::Window window{"TreasureTracker", 360.0f};
+inline std::vector<bool> open;
+inline int shown_place = -2;  // the place `open` last followed
+
 inline const char* container(const Game& g, unsigned sub) {
     if (sub == kGift) return gbarecomp::ui_text("Gift");
     for (const auto& c : g.containers)
@@ -142,6 +147,13 @@ inline const char* container(const Game& g, unsigned sub) {
     return gbarecomp::ui_text("Treasure");
 }
 
+// The counts the title and headers show, and whether the party just
+// arrived somewhere (that place then opens and the rest fold).
+struct Counts {
+    bool chests_only = false, contents = false, arrived = false;
+    int here = -1, total = 0, total_done = 0;
+    std::vector<int> count, done;
+};
 inline bool is_taken(std::size_t i) {
     return (taken[i / 32].load(std::memory_order_relaxed) >> (i % 32)) & 1u;
 }
@@ -174,19 +186,6 @@ inline std::string entry_description(const Game& g, const Entry& e, bool content
 inline std::string entry_label(const Game& g, const Entry& e, bool contents) {
     return (e.taken ? "x " : "- ") + entry_description(g, e, contents);
 }
-
-#ifdef GBARECOMP_HAVE_IMGUI
-inline tracker_window::Window window{"TreasureTracker", 360.0f};
-inline std::vector<bool> open;
-inline int shown_place = -2;  // the place `open` last followed
-
-// The counts the title and headers show, and whether the party just
-// arrived somewhere (that place then opens and the rest fold).
-struct Counts {
-    bool chests_only = false, contents = false, arrived = false;
-    int here = -1, total = 0, total_done = 0;
-    std::vector<int> count, done;
-};
 inline Counts counts_now(const Game& g) {
     Counts c;
     const std::size_t places = g.places.size();

@@ -246,10 +246,6 @@ struct ConfigUiState {
         fixed_view_mode = mode;
         widescreen = mode != 0;
         enhancements_changed = true;
-        if (sharp_pixels_locked() && !integer_scale) {
-            integer_scale = true;
-            video_changed = true;
-        }
     }
     void select_display_aspect(int value) {
         if (!can_change_aspect() || value < 0 || value >= display_aspect_count()) return;

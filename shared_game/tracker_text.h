@@ -99,7 +99,6 @@ inline void add_reward(mods::TextEncoder& decoder, unsigned id) {
 
 inline const char* decoded_reward_name(unsigned value, bool summon) {
     if (ready.load(std::memory_order_acquire)) {
-        if (!summon && value >= config->item_count) return nullptr;
         const unsigned base = summon ? config->ability_text : config->item_text;
         const auto found = reward_names.find(base + value);
         if (found != reward_names.end()) return found->second.c_str();

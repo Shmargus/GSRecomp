@@ -10,6 +10,7 @@
 #include <iterator>
 #include "imgui.h"
 #include "imgui_internal.h"
+#include "imgui_impl_sdlrenderer2.h"
 #include "touch_ui.h"
 
 namespace android_menu {
@@ -20,6 +21,7 @@ float dpi, font;
 bool changed = true;
 int showing; // Java's CompanionMenu.showMenu: 0 closed, -1 open with no frame below yet.
 Uint64 asked; // When begin was first requested, while it is.
+bool placement_requested; // Last request_placement sent to the activity.
 bool refused; // Java attached no pane for this request.
 EGLDisplay display = EGL_NO_DISPLAY;
 EGLSurface surface = EGL_NO_SURFACE;
@@ -139,6 +141,8 @@ void leave_screen() {
 
 bool handle_event(const SDL_Event& e) {
     if (android_read_screens_event(e)) return true;
+    if (active() && (e.type == SDL_MOUSEMOTION || e.type == SDL_MOUSEWHEEL ||
+        e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP)) return true;
     if (e.type != SDL_USEREVENT || e.user.code < kSurfaceEvent ||
         e.user.code > kSurfaceEvent + 1 + AMOTION_EVENT_ACTION_CANCEL) return false;
     const int action = e.user.code - kSurfaceEvent - 1;
@@ -165,7 +169,11 @@ bool handle_event(const SDL_Event& e) {
     return true;
 }
 
-bool begin(bool requested, SDL_Renderer* software_renderer) {
+bool begin(bool requested, SDL_Renderer* software_renderer, bool request_placement) {
+    if (request_placement && placement_requested != requested) {
+        placement_requested = requested;
+        SDL_AndroidSendMessage(kRequestCompanion, requested);
+    }
     gbarecomp::touch_ui::destination_density = 0;
     if (!requested) {
         close();
@@ -234,6 +242,24 @@ void finish() {
     }
     show(posted ? generation : 0);
     gbarecomp::touch_ui::destination_density = 0;
+}
+
+// The host's art is one host-sized draw list. The same live menu and its
+// child/choice windows render into the companion's SDL render target.
+void render_split(SDL_Renderer* renderer, ImDrawList* host_list, const ImVec2& host_size, SDL_Color clear) {
+    ImDrawData menu, host;
+    menu.DisplaySize = ImGui::GetDrawData()->DisplaySize;
+    host.DisplaySize = host_size;
+    menu.FramebufferScale = host.FramebufferScale = {1, 1};
+    for (auto* list : ImGui::GetDrawData()->CmdLists)
+        (list == host_list ? host : menu).AddDrawList(list);
+    SDL_SetRenderDrawColor(renderer, clear.r, clear.g, clear.b, clear.a);
+    SDL_RenderClear(renderer);
+    ImGui_ImplSDLRenderer2_RenderDrawData(&menu, renderer);
+    finish();
+    SDL_SetRenderDrawColor(renderer, clear.r, clear.g, clear.b, clear.a);
+    SDL_RenderClear(renderer);
+    ImGui_ImplSDLRenderer2_RenderDrawData(&host, renderer);
 }
 
 void close() {

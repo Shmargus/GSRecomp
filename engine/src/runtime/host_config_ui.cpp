@@ -80,6 +80,9 @@ void config_ui_set_menu_art(const uint8_t* tiles, const uint8_t* widths,
     std::memcpy(g_menu_widths.data(), widths, g_menu_widths.size());
     std::memcpy(g_menu_palette.data(), palette, sizeof(g_menu_palette));
     g_menu_art_pending = true;
+#ifdef __ANDROID__
+    android_set_companion_skin_art(tiles, widths, palette, ui_text);
+#endif
 }
 void config_ui_open_cheats() {
     std::lock_guard<std::mutex> lock(g_menu_art_mutex);
@@ -92,7 +95,6 @@ void config_ui_open_cheats() {
 
 #include <SDL.h>
 #ifdef __ANDROID__
-#include <SDL_system.h>
 #include "android_menu.h"
 #endif
 #include "gl_platform.h"
@@ -266,26 +268,6 @@ void apply_menu_colors(ImVec4 deep, ImVec4 blue, ImVec4 light,
     c[ImGuiCol_TableRowBgAlt] = ImVec4(text.x, text.y, text.z, 0.04f);
 }
 
-#ifdef __ANDROID__
-bool g_companion_skin_loaded = false;
-CompanionSent<> g_companion_skin; // the companion view that has this font and these labels
-void publish_companion_skin() {
-    const unsigned view = android_companion_view();
-    if (!g_companion_skin_loaded || !view || g_companion_skin.served(view)) return;
-    std::array<uint8_t, 256 * 32> tiles{};
-    std::array<uint8_t, 224> widths{};
-    std::array<uint16_t, 16> palette{};
-    {
-        std::lock_guard<std::mutex> lock(g_menu_art_mutex);
-        tiles = g_menu_tiles;
-        widths = g_menu_widths;
-        palette = g_menu_palette;
-    }
-    if (android_set_companion_skin(tiles.data(), widths.data(), palette.data(), ui_text))
-        g_companion_skin.sent({}, view);
-}
-#endif
-
 void apply_pending_menu_art() {
     std::array<uint8_t, 256 * 32> tiles{};
     std::array<uint8_t, 224> widths{};
@@ -298,10 +280,6 @@ void apply_pending_menu_art() {
         palette = g_menu_palette;
         g_menu_art_pending = false;
     }
-#ifdef __ANDROID__
-    g_companion_skin_loaded = true;
-    g_companion_skin.forget();
-#endif
     g_menu_art_ready = upload_menu_texture(tiles.data(), palette.data());
     auto palette_color = [&](int i) {
         const unsigned c = palette[i];
@@ -1566,10 +1544,12 @@ void draw_game_page() {
     if (setting_checkbox("Confirm before quitting", &confirm_quit))
         game_option_set(kOptionConfirmQuit, confirm_quit ? 1 : 0);
 #ifdef __ANDROID__
-    bool clear_top = game_option_get(kOptionClearTopInBattle, 1) != 0;
-    if (setting_checkbox("Clear top screen in battle and shops", &clear_top))
-        game_option_set(kOptionClearTopInBattle, clear_top ? 1 : 0);
-    caption("With the second screen in use, hide the battle menus while you choose and the party's HP and PP on the top screen, and the shop, inn and Sanctum menus while the second screen shows them.");
+    if (android_companion_view()) {
+        bool clear_top = game_option_get(kOptionClearTopInBattle, 1) != 0;
+        if (setting_checkbox("Clear top screen in battle and shops", &clear_top))
+            game_option_set(kOptionClearTopInBattle, clear_top ? 1 : 0);
+        caption("With the second screen in use, hide the battle menus while you choose and the party's HP and PP on the top screen, and the shop, inn and Sanctum menus while the second screen shows them.");
+    }
 #endif
     for (int i = 0; i < g_game_switch_count; ++i) {
         const GameOptionSwitch& s = g_game_switches[i];
@@ -2082,9 +2062,6 @@ bool config_ui_handle_event(const SDL_Event* e, bool quit_modal) {
 
 #ifdef __ANDROID__
     if (android_menu::handle_event(*e)) return true;
-    if (android_menu::active() && (e->type == SDL_MOUSEMOTION ||
-        e->type == SDL_MOUSEBUTTONDOWN || e->type == SDL_MOUSEBUTTONUP || e->type == SDL_MOUSEWHEEL))
-        return true; // Host coordinates cannot activate controls on the other panel.
 #endif
     // A live capture outranks everything: the very next key or pad press is
     // the binding and must not reach ImGui (which would treat it as UI input)
@@ -2415,7 +2392,7 @@ void draw_phone_menu(ConfigUiState* st, bool popup_was_open, bool editing_was_ac
         if (st->quit_confirmation != ConfigUiState::QuitConfirmation::Open &&
             !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId) &&
             !config_ui_text_input_active() &&
-            !popup_was_open && (!g_companion_navigation || (!editing_was_active && g_capture == Capture::None)) &&
+            (!g_companion_navigation || (!popup_was_open && !editing_was_active && g_capture == Capture::None)) &&
             (ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
                 (g_companion_navigation && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)))) {
             if (g_phone_page >= 0) g_phone_page = -1;
@@ -2453,9 +2430,6 @@ void config_ui_draw(ConfigUiState* st) {
     // Initialize backend device objects before installing the bitmap atlas;
     // first-frame font creation would otherwise replace its nearest filtering.
     apply_pending_menu_art();
-#ifdef __ANDROID__
-    publish_companion_skin();
-#endif
     // ImGui reads the controller every frame, menu open or not. Holding its
     // menu button (X, the west face button) opens its own window switcher:
     // an empty F1-style box during play when X is bound to Auto-repeat A.

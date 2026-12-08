@@ -5,12 +5,50 @@
 #include "host_config_ui.h"
 #include "view_config.h"
 
+#include <array>
+#include <cstring>
+#include <mutex>
 #include <utility>
 
 namespace {
 // What the companion was last sent of the host's settings, per view.
 CompanionSent<std::pair<int, bool>> companion_audio; // volume, mute
 CompanionSent<CompanionDisplayState> companion_display;
+CompanionSent<> companion_skin; // the view that has this font and these labels
+// The title's menu art and translation, copied on its thread; `fresh` until the pump next looks.
+struct CompanionSkinArt {
+    std::array<std::uint8_t, 256 * 32> tiles{};
+    std::array<std::uint8_t, 224> widths{};
+    std::array<std::uint16_t, 16> palette{};
+    const char* (*translate)(const char*) = nullptr;
+    bool fresh = false;
+};
+std::mutex skin_mutex;
+CompanionSkinArt skin_art; // under skin_mutex
+}
+
+void android_set_companion_skin_art(const std::uint8_t* tiles, const std::uint8_t* widths,
+                                    const std::uint16_t* palette, const char* (*translate)(const char*)) {
+    std::lock_guard<std::mutex> lock(skin_mutex);
+    std::memcpy(skin_art.tiles.data(), tiles, skin_art.tiles.size());
+    std::memcpy(skin_art.widths.data(), widths, skin_art.widths.size());
+    std::memcpy(skin_art.palette.data(), palette, sizeof(skin_art.palette));
+    skin_art.translate = translate;
+    skin_art.fresh = true;
+}
+
+void android_publish_companion_skin() {
+    const unsigned view = android_companion_view();
+    CompanionSkinArt art;
+    {
+        std::lock_guard<std::mutex> lock(skin_mutex);
+        if (skin_art.fresh) companion_skin.forget();
+        skin_art.fresh = false;
+        if (!skin_art.translate || !view || companion_skin.served(view)) return;
+        art = skin_art;
+    }
+    if (android_set_companion_skin(art.tiles.data(), art.widths.data(), art.palette.data(), art.translate))
+        companion_skin.sent({}, view);
 }
 
 void android_forget_companion_display() { companion_display.forget(); }

@@ -8,7 +8,13 @@
 #include "../../shared_game/companion_battle_panel.h"
 #include "../../shared_game/companion_party.h"
 #include "../../shared_game/companion_party_profile.h"
+#include "../../shared_game/companion_text.h"
 #include "../../shared_game/companion_town_panel.h"
+#include "../../shared_game/french_menu.h"
+#include "../../shared_game/german_menu.h"
+#include "../../shared_game/italian_menu.h"
+#include "../../shared_game/portuguese_menu.h"
+#include "../../shared_game/spanish_menu.h"
 
 namespace {
 // The Party actions' places, installed once from the first companion hook.
@@ -57,4 +63,19 @@ void tla_companion_frame() {
 
 void tla_companion_departing(gba::GbaBus& bus, std::uint32_t entrance) {
     gsr::companion_map::door_history.departing(bus, gsr::companion_map::tla::profile(), entrance);
+}
+
+void tla_companion_install_text() {
+    using gsr::companion_text::Language;
+    using gsr::companion_text::install;
+    if (tla_rom::spanish())
+        install(Language::Spanish, gsr::spanish_menu::kTable, std::size(gsr::spanish_menu::kTable));
+    else if (tla_rom::version() == tla_rom::Version::Italian)
+        install(Language::Italian, gsr::italian_menu::kTable, std::size(gsr::italian_menu::kTable));
+    else if (tla_rom::version() == tla_rom::Version::French)
+        install(Language::French, gsr::french_menu::kTable, std::size(gsr::french_menu::kTable));
+    else if (tla_rom::version() == tla_rom::Version::German)
+        install(Language::German, gsr::german_menu::kTlaTable.data(), gsr::german_menu::kTlaTable.size());
+    else if (tla_rom::portuguese())
+        install(Language::Portuguese, gsr::portuguese_menu::kTable, std::size(gsr::portuguese_menu::kTable));
 }

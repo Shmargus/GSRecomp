@@ -39,7 +39,10 @@
 #include "../../shared_game/french_menu.h"
 #include "../../shared_game/portuguese_menu.h"
 #include "../../shared_game/polish_menu.h"
+#ifdef __ANDROID__
+#include "tla_companion.h"
 #include "../../shared_game/companion_text.h"
+#endif
 #include "../../shared_game/gs_text_encode.h"
 #include "../../shared_game/german_menu.h"
 
@@ -110,20 +113,20 @@ int main(int argc, char** argv) {
     }
 
     if (tla_rom::spanish())
-        gsr::companion_text::install(gsr::companion_text::Language::Spanish,
-            gsr::spanish_menu::kTable, std::size(gsr::spanish_menu::kTable));
+        gbarecomp::config_ui_set_translations(gsr::spanish_menu::kTable,
+            static_cast<int>(std::size(gsr::spanish_menu::kTable)));
     else if (tla_rom::version()==tla_rom::Version::Italian)
-        gsr::companion_text::install(gsr::companion_text::Language::Italian,
-            gsr::italian_menu::kTable, std::size(gsr::italian_menu::kTable));
+        gbarecomp::config_ui_set_translations(gsr::italian_menu::kTable,
+            static_cast<int>(std::size(gsr::italian_menu::kTable)));
     else if (tla_rom::version()==tla_rom::Version::French)
-        gsr::companion_text::install(gsr::companion_text::Language::French,
-            gsr::french_menu::kTable, std::size(gsr::french_menu::kTable));
+        gbarecomp::config_ui_set_translations(gsr::french_menu::kTable,
+            static_cast<int>(std::size(gsr::french_menu::kTable)));
     else if (tla_rom::version()==tla_rom::Version::German)
-        gsr::companion_text::install(gsr::companion_text::Language::German,
-            gsr::german_menu::kTlaTable.data(), gsr::german_menu::kTlaTable.size());
+        gbarecomp::config_ui_set_translations(gsr::german_menu::kTlaTable.data(),
+            static_cast<int>(gsr::german_menu::kTlaTable.size()));
     else if (tla_rom::portuguese())
-        gsr::companion_text::install(gsr::companion_text::Language::Portuguese,
-            gsr::portuguese_menu::kTable, std::size(gsr::portuguese_menu::kTable));
+        gbarecomp::config_ui_set_translations(gsr::portuguese_menu::kTable,
+            static_cast<int>(std::size(gsr::portuguese_menu::kTable)));
     else if (tla_rom::polish()) {
         // Menu font Polish letter slots (asset 0x13 in the Polish patches).
         // The font has no capital A-ogonek, E-ogonek or N-acute, so plain
@@ -133,10 +136,17 @@ int main(int argc, char** argv) {
             {U'ó', 0xF3}, {U'ś', 0xEB}, {U'ź', 0xFA}, {U'ż', 0xFC},
             {U'Ą', 'A'}, {U'Ć', 0xC7}, {U'Ę', 'E'}, {U'Ł', 0xD6}, {U'Ń', 'N'},
             {U'Ó', 0xD3}, {U'Ś', 0xCB}, {U'Ź', 0xDA}, {U'Ż', 0xDC}};
+#ifdef __ANDROID__
         gsr::polish_menu::install(kLetters,
             gsr::companion_text::column(gsr::companion_text::Language::Polish));
+#else
+        gsr::polish_menu::install(kLetters);
+#endif
     }
     else gbarecomp::config_ui_set_translations(nullptr,0);
+#ifdef __ANDROID__
+    tla_companion_install_text();
+#endif
     // Feature text reads (trackers, Custom Battle, area names) follow the
     // ROM's own text format.
     if (std::uint32_t offsets = 0, base = 0; tla_rom::plain_text(&offsets, &base))

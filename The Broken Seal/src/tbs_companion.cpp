@@ -7,7 +7,13 @@
 #include "../../shared_game/companion_battle_panel.h"
 #include "../../shared_game/companion_party.h"
 #include "../../shared_game/companion_party_profile.h"
+#include "../../shared_game/companion_text.h"
 #include "../../shared_game/companion_town_panel.h"
+#include "../../shared_game/french_menu.h"
+#include "../../shared_game/german_menu.h"
+#include "../../shared_game/italian_menu.h"
+#include "../../shared_game/portuguese_menu.h"
+#include "../../shared_game/spanish_menu.h"
 
 namespace {
 constexpr std::uint32_t kGoldenSunMapNumber = 0x02000408u; // as runner_main.cpp
@@ -55,4 +61,19 @@ void tbs_companion_frame() {
 
 void tbs_companion_departing(gba::GbaBus& bus, std::uint32_t entrance) {
     gsr::companion_map::door_history.departing(bus, gsr::companion_map::tbs::profile(), entrance);
+}
+
+void tbs_companion_install_text() {
+    using gsr::companion_text::Language;
+    using gsr::companion_text::install;
+    if (gs::rom_version() == gs::RomVersion::Spain)
+        install(Language::Spanish, gsr::spanish_menu::kTable, std::size(gsr::spanish_menu::kTable));
+    else if (gs::rom_version() == gs::RomVersion::Italy)
+        install(Language::Italian, gsr::italian_menu::kTable, std::size(gsr::italian_menu::kTable));
+    else if (gs::rom_version() == gs::RomVersion::France)
+        install(Language::French, gsr::french_menu::kTable, std::size(gsr::french_menu::kTable));
+    else if (gs::rom_version() == gs::RomVersion::Germany)
+        install(Language::German, gsr::german_menu::kTable, std::size(gsr::german_menu::kTable));
+    else if (gs::portuguese())
+        install(Language::Portuguese, gsr::portuguese_menu::kTable, std::size(gsr::portuguese_menu::kTable));
 }

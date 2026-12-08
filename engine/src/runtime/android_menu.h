@@ -5,14 +5,22 @@
 #include <functional>
 
 struct ImGuiStyle;
+struct ImDrawList;
+struct ImVec2;
 
 namespace android_menu {
 inline constexpr int kSurfaceEvent = 0x47534d00;
+// Consumes the companion's events, and host mouse events while the menu shows there (host coordinates
+// cannot activate controls on the other panel).
 bool handle_event(const SDL_Event& event);
 // begin publishes the companion's density (touch_ui::destination_density) for the frame it draws there and
-// finish clears it; outside that frame it is 0.
-bool begin(bool requested, SDL_Renderer* software_renderer);
+// finish clears it; outside that frame it is 0. `request_placement`: on each change of `requested`, also ask
+// the activity to place a pane (kRequestCompanion; only an activity that handles it passes true).
+bool begin(bool requested, SDL_Renderer* software_renderer, bool request_placement = false);
 void finish();
+// For a menu drawn with SDL_Renderer: submits the frame's draw lists to the companion, all but `host`, then
+// finishes it, and `host` (a host_size draw list) to the host; each target first cleared to `clear`.
+void render_split(SDL_Renderer* renderer, ImDrawList* host, const ImVec2& host_size, SDL_Color clear);
 void close();
 // The companion's, while begin's frame is drawn there; else 0 and 1.
 float density();
