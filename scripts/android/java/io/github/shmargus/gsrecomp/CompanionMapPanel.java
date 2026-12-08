@@ -20,7 +20,6 @@ import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -131,7 +130,7 @@ final class CompanionMapPanel extends LinearLayout {
     private TextView place, step, hint;
     private Mark bearing;
     private Chart chart;
-    private ScrollView scroll;
+    private CompanionScrollView scroll;
     private LinearLayout caption, list, zoomRow, routeLine;
     private int captionFit = -1; // the caption's fit (logged when it changes): button side and place lines
     private TextView live;
@@ -184,10 +183,7 @@ final class CompanionMapPanel extends LinearLayout {
         int one = 2, i = 0, column = 0, need = 0, lines = 1;
         for (; i < one + sides.length; i++) {
             int side = sides[i < one ? i : i - one];
-            for (int c = 0; c < caption.getChildCount(); c++) {
-                View child = caption.getChildAt(c);
-                if (child instanceof TextView) CompanionKit.pad(child, side);
-            }
+            CompanionKit.padControls(caption, side, null);
             column = width - caption.getPaddingLeft() - caption.getPaddingRight();
             for (int c = 0; c < caption.getChildCount(); c++) {
                 View child = caption.getChildAt(c);
@@ -264,11 +260,7 @@ final class CompanionMapPanel extends LinearLayout {
         step.setPadding(scale, 0, 2 * scale, 0);
         step.setMaxLines(1);
         routeLine.addView(step, new LayoutParams(0, -2, 1));
-        tabs.add(caption, CompanionView.Tab.Map, skin, () -> {
-            TextView button = text(true, small);
-            button.setMinimumWidth(0); // the Button style's 88dp floor (C0050): the caption fits by its padding
-            return button;
-        }, touch, () -> 1, scale);
+        tabs.add(caption, CompanionView.Tab.Map, skin, () -> text(true, small), touch, () -> 1, scale); // Tabs.add clears the 88dp floor
 
         LinearLayout body = line();
         addView(body, new LayoutParams(-1, 0, 1));
@@ -280,8 +272,9 @@ final class CompanionMapPanel extends LinearLayout {
         hint = text(false, small);
         hint.setPadding(2 * scale, 2 * scale, 2 * scale, 2 * scale);
         side.addView(hint, -1, -2);
-        scroll = new ScrollView(c);
+        scroll = new CompanionScrollView(c); // was ScrollView: the legend ends on a whole row, a cue below
         scroll.setFocusable(false);
+        scroll.rows(skin, scale);
         side.addView(scroll, new LayoutParams(-1, 0, 1));
         list = column();
         scroll.addView(list, -1, -2);

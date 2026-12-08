@@ -187,29 +187,18 @@ final class CompanionSettingsPanel extends LinearLayout {
     // 4, 3, 1 per text pixel) until the row fits. The text and the touch height stay.
     private void fitCaption(int width) {
         int[] sides = CompanionKit.clear(small); // was sides(small): 6, 4, 3, 1
-        for (int i = 0; i < sides.length; i++) {
-            for (int k = 0; k < caption.getChildCount(); k++) {
-                View child = caption.getChildAt(k);
-                if (child instanceof TextView && child != title) CompanionKit.pad(child, sides[i]);
-            }
-            // After Back, the title's gap steps down with the sides (4 and 2 per panel pixel, then 2 and 0), so a
-            // long title with Town shown keeps side 5 rather than putting text on the bevel; Root's stays at the
-            // body labels' x.
-            if (page() != Page.Root) {
-                int left = (i == 0 ? 4 : 2) * scale, right = i == 0 ? 2 * scale : 0;
-                if (title.getPaddingLeft() != left || title.getPaddingRight() != right) title.setPadding(left, 0, right, 0);
-            }
-            int need = caption.getPaddingLeft() + caption.getPaddingRight();
-            for (int k = 0; k < caption.getChildCount(); k++)
-                if (caption.getChildAt(k).getVisibility() != GONE) need += natural(caption.getChildAt(k));
-            if (need > width && i < sides.length - 1) continue;
-            int at = (tabs.townOpen() ? 100 : 0) + page().ordinal() * 10 + i;
-            if (at != captionFit) {
-                captionFit = at;
-                Log.d(TAG, "caption " + page() + (tabs.townOpen() ? " with Town" : "") + ": side " + sides[i] / small +
-                        ", width " + need + " of " + width);
-            }
-            return;
+        // After Back, the title's gap steps down with the sides (4 and 2 per panel pixel, then 2 and 0), so a long
+        // title with Town shown keeps side 5 rather than putting text on the bevel; Root's stays at the body labels' x.
+        int i = CompanionKit.fitCaption(caption, width, small, null, k -> {
+            if (page() == Page.Root) return;
+            int left = (k == 0 ? 4 : 2) * scale, right = k == 0 ? 2 * scale : 0;
+            if (title.getPaddingLeft() != left || title.getPaddingRight() != right) title.setPadding(left, 0, right, 0);
+        });
+        int at = (tabs.townOpen() ? 100 : 0) + page().ordinal() * 10 + i;
+        if (at != captionFit) {
+            captionFit = at;
+            Log.d(TAG, "caption " + page() + (tabs.townOpen() ? " with Town" : "") + ": side " + sides[i] / small +
+                    ", width " + CompanionKit.rowWidth(caption, null) + " of " + width);
         }
     }
 

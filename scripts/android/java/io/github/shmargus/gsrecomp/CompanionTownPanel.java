@@ -95,6 +95,7 @@ final class CompanionTownPanel extends LinearLayout {
     // The row held under a finger (-1 none). The card a first tap aimed is native's (header AIMED).
     private int held = -1;
     private TextView title, wallet, described, hint, back, count, total;
+    private LinearLayout caption; // fitted in onMeasure (CompanionKit.fitCaption)
     private LinearLayout list;
     private CompanionScrollView scroll;
     // Each row's view by row index, each hero heading by card index (Heroes), each card by row index (Recipient).
@@ -161,6 +162,7 @@ final class CompanionTownPanel extends LinearLayout {
             cardStep = 0;
             build();
         }
+        CompanionKit.fitCaption(caption, width, small, null, null); // the kit's ladder, as Party's
         for (View line : fills) line.getLayoutParams().height = LayoutParams.WRAP_CONTENT;
         super.onMeasure(widthSpec, heightSpec);
         // Party's rule: while the page would scroll, its hero cards step down a scale; what fits no step scrolls.
@@ -170,7 +172,7 @@ final class CompanionTownPanel extends LinearLayout {
             render();
             super.onMeasure(widthSpec, heightSpec);
         }
-        while (carded && list.getMeasuredHeight() > scroll.getMeasuredHeight() && cardScale > CompanionKit.floor(scale)) {
+        while (carded && scroll.rowsHeight() > scroll.getMeasuredHeight() && cardScale > CompanionKit.floor(scale)) {
             ladderRoom = scroll.getMeasuredHeight();
             cardStep++;
             render();
@@ -199,7 +201,7 @@ final class CompanionTownPanel extends LinearLayout {
         small = CompanionKit.small(scale);
         touch = CompanionKit.touch(c, scale);
         // The caption row, as Party's: the shop's name and the wallet, then the other tabs.
-        LinearLayout caption = line();
+        caption = line();
         caption.setGravity(Gravity.CENTER_VERTICAL);
         caption.setMinimumHeight(touch);
         caption.setPadding(4 * scale, 0, 0, 0);
@@ -216,6 +218,7 @@ final class CompanionTownPanel extends LinearLayout {
         scroll = new CompanionScrollView(c);
         scroll.setFocusable(false);
         scroll.setFillViewport(true); // a message's tap area fills the page
+        scroll.rows(skin, scale);
         addView(scroll, new LayoutParams(-1, 0, 1));
         list = column();
         list.setPadding(4 * scale, 0, 4 * scale, 0);
@@ -502,20 +505,15 @@ final class CompanionTownPanel extends LinearLayout {
     }
 
     private View itemRow(int i) {
-        LinearLayout row = line();
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(CompanionSkin.dp(getContext(), 48));
-        row.setPadding(6 * scale, 3 * scale, 6 * scale, 3 * scale);
-        row.setBackground(skin.new Cell(8 * scale, true));
+        LinearLayout row = CompanionKit.itemRow(skin, getContext(), scale, true);
         ImageView picture = picture();
         int icon = now.row(i, State.ICON);
         boolean broken = CompanionKit.broken(now.row(i, State.FLAGS));
         if (art != null && icon >= 0) draw(picture, art.items.get(icon));
         if (broken) picture.setForeground(new CompanionBattlePanel.Broken(scale));
         row.addView(picture, centred(CompanionBattlePanel.Art.SMALL_ICON));
-        TextView name = text(false, scale);
+        TextView name = CompanionKit.itemName(skin, getContext(), scale);
         name.setTag("name");
-        name.setPadding(4 * scale, 0, 4 * scale, 0);
         say(name, now.label(i), false);
         row.addView(name, new LayoutParams(0, -2, 1));
         String end = rowEnd(i);
@@ -613,14 +611,17 @@ final class CompanionTownPanel extends LinearLayout {
         int unit = now.header(State.UNIT);
         itemHeading(coins(unit), false);
         // The fit, as Party's previews (R183): every card in one row with whole lines, the card text a size
-        // smaller per step (not below 3); else as many across as fit whole lines at the cards' size.
+        // smaller per step (not below 3); else as many across as fit whole lines at the cards' size. The line
+        // naming the worn piece may wrap at a word (its length is the item's name), so a longer name does not
+        // drop every card a size (Seal's four cards stood at the font's smallest with a third of the page empty).
         int n = 0, line = 0, name = 0;
         while (n < now.rowCount() && now.row(n, State.SLOT) < 0) n++; // the recipients; bag rows follow
         String[] texts = new String[n];
         for (int i = 0; i < n; i++) {
             int c = now.cardOf(now.row(i, State.KEY));
             texts[i] = cardLines(i, c);
-            for (String l : texts[i].split("\n")) line = Math.max(line, width(l));
+            String worn = c >= 0 && !now.wornName(c).isEmpty() ? skin.replaces.replace("%s", now.wornName(c)) : null;
+            for (String l : texts[i].split("\n")) line = Math.max(line, l.equals(worn) ? longestWord(l) : width(l));
             if (c >= 0) name = Math.max(name, width(now.heroName(c)));
         }
         cardText = cardScale;

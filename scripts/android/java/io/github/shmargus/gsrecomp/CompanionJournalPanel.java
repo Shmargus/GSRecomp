@@ -293,19 +293,12 @@ final class CompanionJournalPanel extends LinearLayout {
     }
 
     private void pad(int side, boolean beside) {
-        for (int i = 0; i < caption.getChildCount(); i++) {
-            View child = caption.getChildAt(i);
-            if (child instanceof TextView && child != show) CompanionKit.pad(child, side);
-        }
+        CompanionKit.padControls(caption, side, show);
         if (show != null && beside) CompanionKit.pad(show, side); // aside: djinnTabs pads it as the tabs
     }
 
     private int captionWidth(boolean beside) {
-        int sum = caption.getPaddingLeft() + caption.getPaddingRight();
-        for (int i = 0; i < caption.getChildCount(); i++) {
-            View child = caption.getChildAt(i);
-            if (child != show && child.getVisibility() != GONE) sum += natural(child);
-        }
+        int sum = CompanionKit.rowWidth(caption, show);
         return beside && show != null ? sum + natural(show) : sum;
     }
 

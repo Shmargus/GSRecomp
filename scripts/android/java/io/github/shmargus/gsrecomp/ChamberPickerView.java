@@ -17,7 +17,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -141,10 +140,10 @@ final class ChamberPickerView extends LinearLayout {
         return button;
     }
 
-    void revealDestination(View pin, ScrollView scroll) {
+    void revealDestination(View pin, CompanionScrollView scroll) { // its viewport: the rows above the cue band
         post(() -> {
             Rect bounds = new Rect();
-            if (getHeight() <= scroll.getHeight()) {
+            if (getHeight() <= scroll.viewport()) {
                 getDrawingRect(bounds);
             } else {
                 pin.getDrawingRect(bounds);
@@ -155,7 +154,7 @@ final class ChamberPickerView extends LinearLayout {
                     label.getDrawingRect(text);
                     offsetDescendantRectToMyCoords(label, text);
                     bounds.union(text);
-                    if (bounds.height() > scroll.getHeight()) bounds.set(text);
+                    if (bounds.height() > scroll.viewport()) bounds.set(text);
                 }
             }
             requestRectangleOnScreen(bounds, true);

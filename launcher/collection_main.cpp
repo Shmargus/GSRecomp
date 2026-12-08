@@ -917,28 +917,49 @@ bool adventure_checkbox(const char* label, bool* value, bool fit) {
     return ImGui::Checkbox(wrap_setting(label, width).c_str(), value);
 }
 
+// The fitted list the form last came to rest for (adventure_open) and the frame it was last submitted open in;
+// while that is this frame, the form ends with room to rest it.
+static ImGuiID adventure_landed = 0;
+static int adventure_listed = -1;
+
 // A choice begun as BeginCombo (rows: adventure_row); fitted, its label above it and full width.
 bool adventure_open(const char* label, const char* value, bool fit) {
     // One ID in both layouts, so an open list survives the companion's arrival.
     const std::string id = std::string("###") + label;
     if (!fit) return ImGui::BeginCombo((label + id).c_str(), value);
+    ImGuiWindow* child = ImGui::GetCurrentWindow();
+    const float head = ImGui::GetCursorScreenPos().y;
     ImGui::TextUnformatted(label);
     ImGui::SetNextItemWidth(-FLT_MIN);
     // If a resize puts this open choice outside the child's clip rectangle, keep
     // submitting it (else ImGui drops the list) and bring its anchor back into view.
-    ImGuiWindow* child = ImGui::GetCurrentWindow();
     const float top = ImGui::GetCursorScreenPos().y;
-    const bool listed = ImGui::IsPopupOpen(ImHashStr("##ComboPopup", 0, ImGui::GetID(id.c_str())), 0);
+    const ImGuiID list = ImHashStr("##ComboPopup", 0, ImGui::GetID(id.c_str()));
+    const bool listed = ImGui::IsPopupOpen(list, 0);
     ImGuiContext& ui = *ImGui::GetCurrentContext();
     ui.ItemUnclipByLog = listed;
     gbarecomp::touch_ui::fit_list();
     const bool open = ImGui::BeginCombo(id.c_str(), value);
     ui.ItemUnclipByLog = false;
-    if (listed && (top < child->ClipRect.Min.y || top + ImGui::GetFrameHeight() > child->ClipRect.Max.y))
-        ImGui::SetScrollFromPosY(child, top - child->Pos.y, 0.5f);
+    // An opened (or displaced) list rests the form on whole lines: from its start when the
+    // whole choice shows there, else with the choice's label line at the top.
+    const ImRect& view = child->InnerClipRect;
+    if (listed) adventure_listed = ImGui::GetFrameCount();
+    if (!listed) {
+        if (adventure_landed == list) adventure_landed = 0;
+    } else if (adventure_landed != list || head < view.Min.y || top + ImGui::GetFrameHeight() > view.Max.y) {
+        const float from_start = top + ImGui::GetFrameHeight() - view.Min.y + child->Scroll.y;
+        ImGui::SetScrollY(child, from_start <= view.GetHeight() ? 0.0f : child->Scroll.y + head - view.Min.y);
+        adventure_landed = list;
+    }
     return open;
 }
-bool adventure_row(const char* label, bool chosen, float height) { return ImGui::Selectable(label, chosen, 0, {0, height}); }
+bool adventure_row(const char* label, bool chosen, float height) {
+    ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, {ImGui::GetStyle().SelectableTextAlign.x, 0.5f});
+    const bool picked = ImGui::Selectable(label, chosen, 0, {0, height});
+    ImGui::PopStyleVar();
+    return picked;
+}
 
 bool adventure_combo(const char* label, int* value, const char* const choices[], int count,
                      bool fit, float target) {
@@ -2398,6 +2419,11 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 }
             }
 #endif
+            // Room past the end while a list is open, so even the last choice's label can rest at the top
+            // (none once the chooser is gone, e.g. its display left with the list open).
+            if (adventure_listed != ImGui::GetFrameCount()) adventure_landed = 0;
+            if (fit_adventure && adventure_landed)
+                ImGui::Dummy({0, ImGui::GetCurrentWindow()->InnerClipRect.GetHeight()});
             if (fit_adventure) ImGui::EndChild();
             else ImGui::SameLine();
             if (ImGui::Button("Done", {fit_adventure ? -FLT_MIN : 90 * scale, 0})) { settings_open = false; ImGui::CloseCurrentPopup(); }

@@ -7,6 +7,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.Space;
@@ -94,6 +95,37 @@ final class CompanionKit {
         if (view.getPaddingLeft() != side) view.setPadding(side, view.getPaddingTop(), side, view.getPaddingBottom());
     }
 
+    // A caption's fit (Party, Town, Settings): its controls' side padding steps down clear(small) until the row's
+    // natural width (rowWidth, less `loose`) fits `width`; the last step is taken anyway. `step` (null: none) sets
+    // the caption's other padding for each step before it is measured. Returns the step taken. Map and Journal
+    // step their own rungs with padControls and rowWidth.
+    static int fitCaption(LinearLayout caption, int width, int small, View loose, IntConsumer step) {
+        int[] sides = clear(small);
+        for (int i = 0; ; i++) {
+            padControls(caption, sides[i], null);
+            if (step != null) step.accept(i);
+            if (i == sides.length - 1 || rowWidth(caption, loose) <= width) return i;
+        }
+    }
+
+    // Every control (a kit Button) in `row` but `except` at side padding `side`.
+    static void padControls(LinearLayout row, int side, View except) {
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View child = row.getChildAt(i);
+            if (child instanceof Button && child != except) pad(child, side);
+        }
+    }
+
+    // A row's natural width: its padding and every shown child's but `loose`'s (one that wraps or is placed apart).
+    static int rowWidth(LinearLayout row, View loose) {
+        int sum = row.getPaddingLeft() + row.getPaddingRight();
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View child = row.getChildAt(i);
+            if (child != loose && child.getVisibility() != View.GONE) sum += natural(child);
+        }
+        return sum;
+    }
+
     static int natural(View view) {
         int any = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
         view.measure(any, any);
@@ -172,6 +204,8 @@ final class CompanionKit {
             for (CompanionView.Tab tab : ORDER) {
                 if (tab == own) continue;
                 TextView view = button.get();
+                view.setMinWidth(0); // the Button style's 88dp floor (C0050): every caption fits by its padding
+                view.setMinimumWidth(0);
                 if (added.isEmpty()) caption.setPadding(caption.getPaddingLeft(), caption.getPaddingTop(),
                         inset(scale), caption.getPaddingBottom());
                 say(skin, view, label(tab), false);
@@ -225,6 +259,26 @@ final class CompanionKit {
             view.setMinHeight(touch);
         }
         return view;
+    }
+
+    // An item row's cell (Party, Town and Battle lists): a frame at least a finger high, its icon, name (itemName) and
+    // value added by the caller, centred.
+    static LinearLayout itemRow(CompanionSkin skin, Context c, int scale, boolean selectable) {
+        LinearLayout row = line(c);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(CompanionSkin.dp(c, 48));
+        row.setPadding(6 * scale, 3 * scale, 6 * scale, 3 * scale);
+        row.setBackground(skin.new Cell(8 * scale, selectable));
+        return row;
+    }
+
+    // An item row's name. Its 3 text pixels above and below keep a wrapped name's lines 2 text pixels off the cell's
+    // bevel line (the row's 3 and the glyphs' inked top row put them on it; 2 left them exactly one off, which
+    // pads.py reads as touching); a one-line name stays shorter than the row's icon, so its row keeps its height.
+    static TextView itemName(CompanionSkin skin, Context c, int scale) {
+        TextView name = text(skin, c, scale, false, 0);
+        name.setPadding(4 * scale, 3 * scale, 4 * scale, 3 * scale); // was 4 * scale, 0, 4 * scale, 0 (each page's)
+        return name;
     }
 
     static void say(CompanionSkin skin, TextView view, String value, boolean gold) {

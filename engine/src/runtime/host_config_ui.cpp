@@ -1689,6 +1689,7 @@ void draw_bind_conflict(ConfigUiState* st) {
     for (const char* label : {"Remove it there", "Keep both", "Cancel"})
         row += std::max(touch_ui::companion_target(), ImGui::CalcTextSize(ui_text(label), nullptr, true).x + 2 * style.FramePadding.x);
     const bool one_row = !touch_ui::destination_density || row <= viewport->WorkSize.x - 2 * style.WindowPadding.x;
+    if (touch_ui::destination_density) ImGui::Spacing();
     const bool remove = native_button("Remove it there");
     ImGui::SetItemDefaultFocus();
     if (one_row) ImGui::SameLine();

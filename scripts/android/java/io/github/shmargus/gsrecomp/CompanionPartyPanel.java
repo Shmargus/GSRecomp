@@ -168,6 +168,7 @@ final class CompanionPartyPanel extends LinearLayout {
     private String listKey = "", heroKey = "", listPlace = "", actionsKey = "";
 
     private TextView described, hint, cancel, order, partyTitle, orderHint;
+    private LinearLayout caption; // fitted in onMeasure (CompanionKit.fitCaption)
     private LinearLayout roster, reserves, list, strip, hintLine, actions;
     private CompanionScrollView scroll;
     private final TextView[] pages = new TextView[6];
@@ -286,6 +287,8 @@ final class CompanionPartyPanel extends LinearLayout {
             rosterRow = false;
             build();
         }
+        // The caption by the kit's ladder (Map's, Journal's, Settings'); the order hint wraps, so it is not counted.
+        CompanionKit.fitCaption(caption, width, small, orderHint, null);
         super.onMeasure(widthSpec, heightSpec);
         // The one place the roster's form is chosen: while the page area is shorter than the L/R line
         // and three rows, the roster steps down a form; every page then fills the same area. A pane too
@@ -295,13 +298,14 @@ final class CompanionPartyPanel extends LinearLayout {
             else {
                 rosterScrolls = true;
                 build();
+                CompanionKit.fitCaption(caption, width, small, orderHint, null);
             }
             super.onMeasure(widthSpec, heightSpec);
         }
         // Then the overlay's hero cards, the roster's form kept: while they would scroll, they take more
         // columns, then smaller text. What fits no step scrolls.
         while (!rosterScrolls && overlayCards && scroll.getChildCount() > 0 &&
-                scroll.getChildAt(0).getMeasuredHeight() > scroll.getMeasuredHeight() && smallerCards()) {
+                scroll.rowsHeight() > scroll.getMeasuredHeight() && smallerCards()) {
             buildOverlay(overlayDrawn, false);
             super.onMeasure(widthSpec, heightSpec);
         }
@@ -322,6 +326,8 @@ final class CompanionPartyPanel extends LinearLayout {
     @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
         super.onLayout(changed, l, t, r, b);
         if (!reveal || held >= 0) return; // never under a held finger: the reveal waits for its release
+        // nor before the scroll's end space (its content's padding, set in this pass) is laid out
+        if (scroll.getChildCount() > 0 && scroll.getChildAt(0).isLayoutRequested()) return;
         reveal = false;
         // The hint line took its height from the list: the marked row moves back into view.
         int marked = base >= 0 ? base : armed;
@@ -332,9 +338,8 @@ final class CompanionPartyPanel extends LinearLayout {
                 for (int c = 0; c < ((ViewGroup) row).getChildCount(); c++)
                     hit |= Integer.valueOf(marked).equals(((ViewGroup) row).getChildAt(c).getTag());
             if (!hit) continue;
-            int top = list.getTop() + row.getTop(), bottom = list.getTop() + row.getBottom(), y = scroll.getScrollY();
-            if (bottom > y + scroll.getHeight()) scroll.scrollTo(0, Math.min(top, bottom - scroll.getHeight()));
-            else if (top < y) scroll.scrollTo(0, top);
+            int top = list.getTop() + row.getTop(), bottom = list.getTop() + row.getBottom();
+            scroll.scrollTo(0, scroll.revealTo(top, bottom)); // on a row top: the top row stays whole
             return;
         }
     }
@@ -419,7 +424,7 @@ final class CompanionPartyPanel extends LinearLayout {
         pageMin = touch + 3 * Math.max(CompanionSkin.dp(c, 48),
                 Math.max(CompanionBattlePanel.Art.SMALL_ICON * scale, lineHeight(scale)) + 6 * scale);
         // The caption row, as the Map's: Party, then the other tabs.
-        LinearLayout caption = line();
+        caption = line();
         caption.setGravity(Gravity.CENTER_VERTICAL);
         caption.setMinimumHeight(touch);
         caption.setPadding(4 * scale, 0, 0, 0);
@@ -435,6 +440,8 @@ final class CompanionPartyPanel extends LinearLayout {
         caption.addView(orderHint, new LayoutParams(0, -2, 1));
         // Change order, while nothing is chosen and a hero can move; Done in order mode ends it.
         order = text(true, small);
+        order.setMinWidth(0); // the Button style's 88dp floor (C0050), as the tabs': the caption fits by its padding
+        order.setMinimumWidth(0);
         say(order, skin.changeOrder, false);
         // The press keeps the caption seen at finger-down: Done ends order mode even if the field closed meanwhile.
         CompanionTouch.hostPress(order, () -> orderMode ? 2 : 1, null, seen -> {
@@ -451,6 +458,7 @@ final class CompanionPartyPanel extends LinearLayout {
         tabs.add(caption, CompanionView.Tab.Party, skin, () -> text(true, small), touch, () -> 1, scale);
         scroll = new CompanionScrollView(c);
         scroll.setFocusable(false);
+        scroll.rows(skin, scale);
         LinearLayout content = column(), top = rosterScrolls ? content : this;
         scroll.addView(content, -1, -2);
         roster = column();
@@ -974,11 +982,7 @@ final class CompanionPartyPanel extends LinearLayout {
         LinearLayout pair = null;
         for (int i : shown) {
             int target = now.target(i), state = now.state(i), kind = now.kind(i);
-            LinearLayout row = line();
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setMinimumHeight(CompanionSkin.dp(getContext(), 48));
-            row.setPadding(6 * scale, 3 * scale, 6 * scale, 3 * scale);
-            row.setBackground(skin.new Cell(8 * scale, family ? family(i).length > 0 : target != State.DISPLAY));
+            LinearLayout row = CompanionKit.itemRow(skin, getContext(), scale, family ? family(i).length > 0 : target != State.DISPLAY);
             if (owners) {
                 TextView owner = text(false, scale);
                 owner.setMinWidth((nameWidth + 4) * scale);
@@ -993,8 +997,7 @@ final class CompanionPartyPanel extends LinearLayout {
                     (item ? art.items : art.psynergy).get(icon));
             if (broken) picture.setForeground(new CompanionBattlePanel.Broken(scale));
             row.addView(picture, centred(CompanionBattlePanel.Art.SMALL_ICON));
-            TextView name = text(false, scale);
-            name.setPadding(4 * scale, 0, 4 * scale, 0);
+            TextView name = CompanionKit.itemName(skin, getContext(), scale);
             say(name, now.label(i), found); // a newly found piece in gold
             if (broken) name.setContentDescription(now.label(i) + ", " + skin.broken);
             row.addView(name, new LayoutParams(0, -2, 1));
@@ -1373,8 +1376,8 @@ final class CompanionPartyPanel extends LinearLayout {
                     int from = list.getTop() + chosen.getTop(), to = list.getTop() + last.getBottom();
                     // The line naming what is handed over stays in view with the choice when both fit.
                     int above = list.getTop() + head.getTop();
-                    if (list.getTop() + chosen.getBottom() - above <= scroll.getHeight()) from = above;
-                    if (from < scroll.getScrollY() || to > scroll.getScrollY() + scroll.getHeight()) scroll.scrollTo(0, from);
+                    if (list.getTop() + chosen.getBottom() - above <= scroll.viewport()) from = above;
+                    if (from < scroll.getScrollY() || to > scroll.getScrollY() + scroll.viewport()) scroll.scrollTo(0, from);
                 });
                 return;
             }
@@ -1384,7 +1387,7 @@ final class CompanionPartyPanel extends LinearLayout {
                 View chosen = list.getChildAt(0), last = list.getChildAt(list.getChildCount() - 1);
                 scroll.post(() -> {
                     int from = list.getTop() + chosen.getTop(), to = list.getTop() + last.getBottom();
-                    if (from < scroll.getScrollY() || to > scroll.getScrollY() + scroll.getHeight()) scroll.scrollTo(0, from);
+                    if (from < scroll.getScrollY() || to > scroll.getScrollY() + scroll.viewport()) scroll.scrollTo(0, from);
                 });
                 return;
             }

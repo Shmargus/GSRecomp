@@ -169,8 +169,12 @@ final class CompanionBattlePanel extends LinearLayout {
     private final Runnable showTabs;
     private Art art;
     private State now = State.CLOSED, drawn;
-    private int scale, paneWidth;
+    private int scale, paneWidth, paneHeight;
     private boolean heroesAcross, headHp;
+    // A short pane's hero cards: the values beside the portrait (two lines), as the cards not across have them.
+    private boolean heroesBeside;
+    // A short pane's command pad: the enemies give way to it (enemiesShown).
+    private boolean enemiesGiveWay;
     private LinearLayout bar, enemies, middle, commands, heroes;
     private View corner;
     private TextView back, actorName, actorLine, title, hint;
@@ -210,19 +214,57 @@ final class CompanionBattlePanel extends LinearLayout {
     }
 
     void show(State state) {
+        // A new battle takes the short-pane rule afresh (its enemies may fit where the last one's did not).
+        if (!now.active() && state.active() && (heroesBeside || enemiesGiveWay) && scale != 0) {
+            heroesBeside = enemiesGiveWay = false;
+            build();
+        }
         now = state;
         if (scale != 0 && state.active()) refresh();
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
-        int width = MeasureSpec.getSize(widthSpec);
-        int fit = CompanionKit.fit(width, MeasureSpec.getSize(heightSpec));
-        if (fit != scale || width != paneWidth) {
+        int width = MeasureSpec.getSize(widthSpec), height = MeasureSpec.getSize(heightSpec);
+        int fit = CompanionKit.fit(width, height);
+        if (fit != scale || width != paneWidth || height != paneHeight) {
             scale = fit;
             paneWidth = width;
+            paneHeight = height;
+            heroesBeside = enemiesGiveWay = false;
             build();
         }
         super.onMeasure(widthSpec, heightSpec);
+        // The pane's one rule for short panes, taken once per pane so nothing changes form through the battle: while
+        // the bar, a row of enemies, two rows of commands and the hero cards would not fit, first the cards put their
+        // values beside the portrait, then the enemies give way to the command pad (the top screen shows them; they
+        // come back to be targeted).
+        if (heroes.getChildCount() > 0 && now.layout() != State.STATUS && !enemiesGiveWay) {
+            if (!heroesBeside && heroesAcross && padNeed() > height) {
+                heroesBeside = true;
+                buildHeroes();
+                if (now.active()) showHeroes();
+                super.onMeasure(widthSpec, heightSpec);
+            }
+            if (padNeed() > height) {
+                enemiesGiveWay = true;
+                enemies.setVisibility(enemiesShown(now.layout()) ? VISIBLE : GONE);
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        }
+    }
+
+    // The command pad's page: the bar, a row of enemies, two rows of commands and the hero cards as measured.
+    private int padNeed() {
+        int row = CompanionSkin.dp(getContext(), 48), enemyRow = Math.max(row, 28 * scale);
+        return bar.getMeasuredHeight() + Math.max(enemyRow, enemies.getVisibility() == GONE ? 0 : enemies.getMeasuredHeight()) +
+                2 * row + heroes.getMeasuredHeight();
+    }
+
+    // A List and the Status page need the room, as the command pad does on a short pane; the enemies stay in view on
+    // the top screen.
+    private boolean enemiesShown(int layout) {
+        boolean pad = layout == State.OPENING || layout == State.COMMAND;
+        return !(layout == State.LIST || layout == State.STATUS || enemiesGiveWay && pad);
     }
 
     private void build() {
@@ -267,6 +309,7 @@ final class CompanionBattlePanel extends LinearLayout {
         scroll = new CompanionScrollView(c);
         scroll.setFillViewport(true);
         scroll.setFocusable(false);
+        scroll.rows(skin, scale); // the list ends on a whole row above the strip
         addView(scroll, new LayoutParams(-1, 0, 1));
         middle = column();
         middle.setGravity(Gravity.CENTER_VERTICAL);
@@ -329,8 +372,7 @@ final class CompanionBattlePanel extends LinearLayout {
         if (status && (moved || !drawn.samePage(now))) buildPage();
         drawn = now;
         if (moved) {
-            // A List and the Status page need the room; the enemies stay in view on the top screen.
-            enemies.setVisibility(layout == State.LIST || status ? GONE : VISIBLE);
+            enemies.setVisibility(enemiesShown(layout) ? VISIBLE : GONE);
             page.setVisibility(status ? VISIBLE : GONE);
             boolean buttons = layout == State.OPENING || layout == State.COMMAND;
             commands.setVisibility(buttons ? VISIBLE : GONE);
@@ -494,11 +536,12 @@ final class CompanionBattlePanel extends LinearLayout {
             ImageView face = picture();
             face.setTag("face");
             body.addView(face, centred(Art.PORTRAIT));
-            TextView stats = text(across ? Gravity.END : Gravity.START);
+            boolean stacked = across && !heroesBeside;
+            TextView stats = text(stacked ? Gravity.END : Gravity.START);
             stats.setTag("stats");
             // The Downed text, then the condition icons in the game's order.
             LinearLayout status = line();
-            status.setGravity(across ? Gravity.CENTER : Gravity.START | Gravity.CENTER_VERTICAL);
+            status.setGravity(stacked ? Gravity.CENTER : Gravity.START | Gravity.CENTER_VERTICAL);
             TextView downed = text(Gravity.CENTER);
             downed.setTag("status");
             status.addView(downed, -2, -2);
@@ -515,7 +558,7 @@ final class CompanionBattlePanel extends LinearLayout {
             });
             if (tab) {
                 body.setPadding(0, 0, 0, 0);
-            } else if (across) {
+            } else if (across && !heroesBeside) {
                 stats.setMinWidth(28 * scale); // four digits
                 body.addView(stats);
                 card.addView(status, -1, -2);
@@ -533,7 +576,7 @@ final class CompanionBattlePanel extends LinearLayout {
     }
 
     private void showHeroes() {
-        String gap = heroesAcross ? "\n" : " ";
+        String gap = heroesAcross && !heroesBeside ? "\n" : " ";
         int actor = now.actorCard();
         for (int i = 0; i < now.heroes.length; i++) {
             View card = heroes.findViewWithTag(i);
@@ -582,11 +625,7 @@ final class CompanionBattlePanel extends LinearLayout {
         rowInks = new int[count];
         Arrays.fill(rowInks, -1);
         for (int i = 0; i < count; i++) {
-            LinearLayout row = line();
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setMinimumHeight(CompanionSkin.dp(getContext(), 48));
-            row.setPadding(6 * scale, 3 * scale, 6 * scale, 3 * scale);
-            row.setBackground(skin.new Cell(8 * scale, true));
+            LinearLayout row = CompanionKit.itemRow(skin, getContext(), scale, true);
             rowTexts[i] = reserve ? reserveCard(row, i) : listRow(row, i);
             int index = i;
             // A screen reader's click aims first too (tap's down).
@@ -611,8 +650,8 @@ final class CompanionBattlePanel extends LinearLayout {
         draw(picture, face);
         if ((flags & State.BROKEN) != 0) picture.setForeground(new Broken(scale));
         row.addView(picture, centred(Art.SMALL_ICON));
-        TextView name = text(Gravity.START);
-        name.setPadding(4 * scale, 0, 4 * scale, 0);
+        TextView name = CompanionKit.itemName(skin, getContext(), scale);
+        name.setGravity(Gravity.START);
         name.setText(now.rowName(i));
         // The stroke on the icon is not read.
         if ((flags & State.BROKEN) != 0) name.setContentDescription(now.rowName(i) + ", " + skin.broken);

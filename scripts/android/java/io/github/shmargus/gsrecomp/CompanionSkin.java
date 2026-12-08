@@ -42,6 +42,12 @@ final class CompanionSkin {
     private final Bitmap atlas, gold, red, yellow;
     private final byte[] advances, tiles;
     private final boolean[] printable = new boolean[256];
+    // "→", which the ROM's menu font lacks: drawn in the skin as tile 256, the atlases' extra row, at the
+    // text's own pixel scale and in its ink, so it never falls to the TextView's font. ARROW_INK: the stroke (ink 1),
+    // its shadow (ink 3) one pixel down and right as the font's '-' and '>' have it.
+    static final char ARROW = '\u2192';
+    private static final int ARROW_TILE = 256, ARROW_ADVANCE = 8;
+    private static final String[] ARROW_INK = {"", "...1", "....1", "111111", "....1", "...1"};
     private final Paint pixels = new Paint();
 
     static int[] colors(short[] raw) {
@@ -165,28 +171,36 @@ final class CompanionSkin {
         palette = colors(raw);
         advances = widths;
         this.tiles = tiles;
-        int[] normal = new int[128 * 128], selected = new int[normal.length];
+        int[] normal = new int[128 * 136], selected = new int[normal.length]; // was 128 * 128: + the arrow's row
         int[] reds = new int[normal.length], yellows = new int[normal.length];
         int[] inks = colors(new short[] {0x001F, 0x03FF});
-        for (int tile = 0; tile < 256; tile++) {
+        for (int tile = 0; tile <= ARROW_TILE; tile++) {
             for (int p = 0; p < 64; p++) {
-                int ink = (tiles[tile * 32 + p / 2] >> ((p & 1) * 4)) & 15;
+                int ink = tile == ARROW_TILE ? arrowInk(p % 8, p / 8) : (tiles[tile * 32 + p / 2] >> ((p & 1) * 4)) & 15;
                 if (ink == 0 || (tile >= 32 && ink != 1 && ink != 3)) continue;
                 int at = ((tile / 16) * 8 + p / 8) * 128 + (tile % 16) * 8 + p % 8;
                 normal[at] = palette[ink];
                 selected[at] = ink == 1 ? GOLD : palette[ink];
                 reds[at] = ink == 1 ? inks[0] : palette[ink];
                 yellows[at] = ink == 1 ? inks[1] : palette[ink];
-                printable[tile] = true;
+                if (tile < 256) printable[tile] = true;
             }
         }
         printable[' '] = true;
-        atlas = Bitmap.createBitmap(normal, 128, 128, Bitmap.Config.ARGB_8888);
-        gold = Bitmap.createBitmap(selected, 128, 128, Bitmap.Config.ARGB_8888);
-        red = Bitmap.createBitmap(reds, 128, 128, Bitmap.Config.ARGB_8888);
-        yellow = Bitmap.createBitmap(yellows, 128, 128, Bitmap.Config.ARGB_8888);
+        atlas = Bitmap.createBitmap(normal, 128, 136, Bitmap.Config.ARGB_8888);
+        gold = Bitmap.createBitmap(selected, 128, 136, Bitmap.Config.ARGB_8888);
+        red = Bitmap.createBitmap(reds, 128, 136, Bitmap.Config.ARGB_8888);
+        yellow = Bitmap.createBitmap(yellows, 128, 136, Bitmap.Config.ARGB_8888);
         pixels.setFilterBitmap(false);
     }
+
+    // The arrow tile's ink at (x, y): 1 on the stroke, 3 on its shadow, else 0.
+    private static int arrowInk(int x, int y) {
+        if (on(x, y)) return 1;
+        return x > 0 && y > 0 && on(x - 1, y - 1) ? 3 : 0;
+    }
+
+    private static boolean on(int x, int y) { return y < ARROW_INK.length && x < ARROW_INK[y].length() && ARROW_INK[y].charAt(x) == '1'; }
 
     static int dp(Context c, int n) {
         return Math.round(c.getResources().getDisplayMetrics().density * n);
@@ -214,7 +228,7 @@ final class CompanionSkin {
             char code = value.charAt(i);
             if (code == ' ') width = 0;
             else if (code == '\u00a0') width += advances[0] & 255; // a no-break space joins its word
-            else width += hasGlyph(code) ? advances[code - 32] & 255 : 8;
+            else width += hasGlyph(code) ? advance(code) : 8;
             longest = Math.max(longest, width);
         }
         return longest;
@@ -378,8 +392,13 @@ final class CompanionSkin {
     }
 
     private boolean hasGlyph(char code) {
-        return code > ' ' && code <= 255 && printable[code] && advances[code - 32] != 0;
+        return code == ARROW || code > ' ' && code <= 255 && printable[code] && advances[code - 32] != 0;
     }
+
+    // A glyph's tile in the atlases and its advance in the font's pixels.
+    private static int tileOf(char code) { return code == ARROW ? ARROW_TILE : code; }
+
+    private int advance(char code) { return code == ARROW ? ARROW_ADVANCE : advances[code - 32] & 255; }
 
     private final class Word extends ReplacementSpan {
         final int scale;
@@ -395,17 +414,17 @@ final class CompanionSkin {
                 fm.descent = fm.bottom = scale;
             }
             int width = 0;
-            for (int i = a; i < b; ++i) width += advances[s.charAt(i) - 32] & 255;
+            for (int i = a; i < b; ++i) width += advance(s.charAt(i));
             return width * scale;
         }
         @Override public void draw(Canvas c, CharSequence s, int a, int b, float x,
                                    int top, int baseline, int bottom, Paint paint) {
             int left = Math.round(x);
             for (int i = a; i < b; ++i) {
-                int code = s.charAt(i);
+                char code = s.charAt(i);
                 dst.set(left, baseline - 8 * scale, left + 8 * scale, baseline);
-                tile(c, face, code, src, dst);
-                left += (advances[code - 32] & 255) * scale;
+                tile(c, face, tileOf(code), src, dst);
+                left += advance(code) * scale;
             }
         }
     }
