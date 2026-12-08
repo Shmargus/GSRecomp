@@ -48,3 +48,19 @@ requirement.
 
 Used unmodified as a library, not ported: `src/runtime/host_local_music.cpp`
 compiles it to decode the optional local music FLAC files.
+
+## Android app libraries
+
+- **Upstream:** AndroidX (`androidx.core:core`, `androidx.window:window`,
+  `androidx.window:window-java` and the AndroidX annotation, arch-core,
+  collection, concurrent-futures, lifecycle, versionedparcelable and
+  window-core artifacts they pull in), the Kotlin standard library,
+  kotlinx-coroutines, JetBrains annotations, Guava `listenablefuture` and
+  JSpecify; exact versions in `scripts/android/gradle.lockfile`
+- **Authors:** The Android Open Source Project, JetBrains, Google, the JSpecify authors
+- **License:** Apache-2.0
+
+Used unmodified as libraries, not ported, and only in the Android APK:
+`scripts/android/build.gradle` declares the three AndroidX libraries, the
+others come in as their dependencies, and R8 keeps only the classes the app
+uses. The license text is packed as `licenses/APACHE_LICENSE-2.0.txt`.

@@ -367,6 +367,7 @@ def payload(path: Path, llvm_build: Path) -> None:
     add(LLVM_SOURCE / "llvm" / "LICENSE.TXT", "licenses/LLVM_LICENSE.txt")
     add(SDL2_SOURCE / "LICENSE.txt", "licenses/SDL2_LICENSE.txt")
     add(NDK / "NOTICE", "licenses/ANDROID_NDK_NOTICE.txt")
+    add(HERE / "licenses" / "APACHE_LICENSE-2.0.txt", "licenses/APACHE_LICENSE-2.0.txt")
     add(ROOT / "scripts" / "release" / "README.txt", "README.txt")
     add(ROOT / "scripts" / "release" / "MUSIC_README.txt", "Music/README.txt")
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:

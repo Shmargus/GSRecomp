@@ -221,7 +221,16 @@ The Python builder calls the Android Gradle plugin to compile the app and SDL
 Java sources and merge library manifests, resources and DEX into the base APK.
 The first build needs network access to Google Maven and Maven Central.
 `scripts/android/build.gradle` pins WindowManager and its Java adapter to
-1.5.1. The adjoining `gradle.lockfile` pins the compile and runtime dependencies.
+1.5.1. The adjoining `gradle.lockfile` pins the compile and runtime dependencies,
+and `gradle/verification-metadata.xml` holds a SHA-256 for every artifact
+Gradle resolves for the APK, the Android Gradle plugin included, plus the
+Windows, Linux and macOS aapt2 jars. After changing a dependency or the plugin
+version, regenerate it with an empty `GRADLE_USER_HOME`: run the
+`packageRelease` call from `build_apk.py` with `--write-verification-metadata
+sha256`, once with `-PdebuggableApk=false` and once with `true` (release builds
+resolve lint artifacts the debug build does not), and in the first run also
+resolve `com.android.tools.build:aapt2:<version>` with the `windows`, `linux`
+and `osx` classifiers from a throwaway configuration.
 R8 shrinks the Java code; `proguard-rules.pro` keeps the classes and methods
 that native code calls by name.
 Python then adds the native tools, engines and payload and signs the sideload APK.
