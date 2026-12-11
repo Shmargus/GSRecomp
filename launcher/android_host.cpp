@@ -374,6 +374,24 @@ void install_update() {
         jni.env->CallVoidMethod(jni.activity, method);
 }
 
+bool download_bytes(const std::string& url, int size, int timeout_ms, std::string& reply) {
+    Jni jni;
+    const auto method = jni.method("downloadBytes", "(Ljava/lang/String;II)[B");
+    if (!method) return false;
+    auto address = jni.string(url);
+    auto data = static_cast<jbyteArray>(jni.env->CallObjectMethod(
+        jni.activity, method, address, static_cast<jint>(size), static_cast<jint>(timeout_ms)));
+    jni.env->DeleteLocalRef(address);
+    if (!data) return false;
+    const bool exact = jni.env->GetArrayLength(data) == size;
+    if (exact) {
+        reply.resize(size);
+        jni.env->GetByteArrayRegion(data, 0, size, reinterpret_cast<jbyte*>(reply.data()));
+    }
+    jni.env->DeleteLocalRef(data);
+    return exact;
+}
+
 int http_request(const std::string& url, const std::vector<std::string>& headers,
                  const std::string& body_file, std::string* reply) {
     // Any thread: attach it to Java for the call (SDL does on first use).

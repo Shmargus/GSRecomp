@@ -304,6 +304,9 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
 
 ### Audio and music mods
 
+- **Audio queue overflow.** The resampler advances its read cursor before
+  an overflowing write would overwrite any sample in its interpolation
+  window. This keeps the resumed playback from sampling newly wrapped data.
 - **Area soundtrack integration.** The host exposes an
   optional game-owned F1 Music page (hidden unless registered), and a shared
   `AreaMusic` enable key. Integer options support batch edits and prefix resets under
@@ -351,6 +354,15 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
 
 ### Host window, input, hotkeys and menus
 
+- **Android filter colours.** When screen filters are available on OpenGL ES,
+  the CPU-rendered picture is uploaded as RGBA32. Raw filter shaders can
+  sample its channels directly with the same order as GPU-rendered scenes.
+- **Android floating controls.** Menu and speed-up positions share the
+  on-screen button layout settings. Drag them during play or in the
+  layout editor. At their default side positions, they tuck away when idle.
+- **Controller disconnect.** The active pad closes on removal. The game
+  clears its debounced trigger and stick states and opens the first
+  compatible controller still attached.
 - **Text editing takes input priority.** A shared active-
   editor predicate combines ImGui's requested text capture with its immediate
   active InputText state. Menu/Cheats overrides, held Turbo, global paging/
@@ -514,6 +526,12 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
 
 ### Crash reports, F12 captures and diagnostics
 
+- **Audio in detailed reports.** `report_inputs.csv` includes the host
+  audio bridge's reset count, underruns, overflow drops and concealment
+  at both the replay checkpoint and the capture.
+- **Android fault location.** The ARM64 crash report writes the instruction
+  address and registers from the signal context, as on Linux. Android still
+  leaves the native backtrace to the system crash log.
 - **Shared crash-state writer.** `memory_snapshot.cpp` owns
   `gsr_install_crash_snapshot_writer` (callback for `crash_memory.bin` and, with
   the F1 Crash log option, `crash_trail.csv`); both runners install it right
@@ -529,6 +547,15 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
 - **Mali report readback.** On Android, a manual capture with Detailed bug
   reports enabled saves the visible picture and available field texture on
   Mali GPUs. Automatic GPU fault captures only read pixels in Mali test mode.
+- **Mali-G52 background depth.** Android Mali-G52 uses the original
+  per-fragment background depth in both background shaders. The existing
+  safe GL switch also selects it for replay and diagnostics.
+- **Intel Iris Xe shaders.** On Windows driver 31.0.101.4502, the shared
+  field renderer selects the existing single-record sprite path and
+  general background shader automatically.
+- **Clipped blend circles.** When a circular blend window is clipped at
+  the top of the console picture, the renderer can extend it from two
+  scanlines. The original scanline edges still control native pixels.
 - **Host profiler** (`runtime_bus_bridge.cpp`). While the target is suspended
   only registers and phase/frame atomics are read; the earlier in-process
   Windows x64 caller unwind (it could block behind the loader lock) was removed.

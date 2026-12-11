@@ -296,12 +296,12 @@ double rab_fill_ms(const rab_bridge *b) {
 
 void rab_push(rab_bridge *b, const int16_t *in, int frames) {
     int ch = b->cfg.channels;
+    const double max_fill = (double)(b->cap - b->half);
     for (int f = 0; f < frames; ++f) {
         double fill = (double)b->in_count - b->out_pos;
-        if (fill >= (double)(b->cap - 1)) {
-            /* Overflow emergency: producer outran consumer past the ring. Drop the
-             * oldest source frame by nudging the read cursor forward. Rare under
-             * DRC; the resampler's continuous history limits the audible seam. */
+        if (fill > max_fill) {
+            /* The next write would overwrite a frame in the filter's history.
+             * Move the cursor one frame to keep the whole interpolation window. */
             b->out_pos += 1.0;
             b->stats.overflow_drops++;
         }

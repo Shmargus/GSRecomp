@@ -23,7 +23,7 @@ bool tla_gs_save_import_paint(std::uint8_t* rgb, std::uint32_t width, std::uint3
 // src/tla_custom_battle.cpp: Battle Mode's chosen opponents (The Broken
 // Seal's Custom Battle rules, this game's addresses). Install sets the ROM
 // patch that prepares complete monster artwork.
-void tla_install_custom_battle(gbarecomp::RunOptions& options);
+void tla_install_custom_battle();
 void tla_custom_battle_on_entry(std::uint32_t pc);
 bool tla_custom_battle_text(std::uint32_t text_id, std::string& out);
 bool tla_custom_battle_paint(std::uint8_t* rgb, std::uint32_t width, std::uint32_t height);

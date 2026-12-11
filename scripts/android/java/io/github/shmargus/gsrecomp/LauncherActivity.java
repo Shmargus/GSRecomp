@@ -7,6 +7,7 @@ import android.net.Uri;
 import android.os.Bundle;
 
 import java.io.File;
+import java.io.DataInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.IOException;
@@ -29,6 +30,27 @@ public class LauncherActivity extends GsrActivity {
                     getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime)
                 apk.delete();
         } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {}
+    }
+
+    // Called on the native download worker for small binary assets.
+    public byte[] downloadBytes(String address, int size, int timeoutMs) {
+        HttpsURLConnection connection = null;
+        try {
+            connection = (HttpsURLConnection) new URL(address).openConnection();
+            connection.setConnectTimeout(timeoutMs);
+            connection.setReadTimeout(timeoutMs);
+            connection.setRequestProperty("User-Agent", "GoldenSunLauncher");
+            if (connection.getResponseCode() != 200) return null;
+            try (DataInputStream input = new DataInputStream(connection.getInputStream())) {
+                byte[] bytes = new byte[size];
+                input.readFully(bytes);
+                return input.read() == -1 ? bytes : null;
+            }
+        } catch (IOException error) {
+            return null;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
     }
 
     // Called by the native update worker. Keep large downloads off both UI threads.

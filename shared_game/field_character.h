@@ -91,6 +91,19 @@ inline bool rom(const gba::GbaBus& bus, std::uint32_t addr, unsigned size) {
 
 inline std::uint32_t record(unsigned id) { return game->sprite_records + 20u * id; }
 
+inline bool known_body(unsigned body) {
+    for (const auto& hero : game->heroes)
+        if (hero.id == body) return true;
+    for (unsigned alt : game->alternate_bodies)
+        if (alt == body) return true;
+    return false;
+}
+
+inline std::uint32_t actor_for(gba::GbaBus& bus, std::uint32_t context, unsigned id) {
+    const auto actor = bus.read32(context + 0x14u + id * 4u);
+    return ram(actor, 0x54u) ? actor : 0;
+}
+
 inline std::uint32_t pose_script(gba::GbaBus& bus, std::uint32_t rec, unsigned pose) {
     if (pose >= bus.read8(rec + 5u)) return 0;
     const auto entry = bus.read32(rec + 0x10u) + 4u * pose;
@@ -112,10 +125,7 @@ inline void on_entry(std::uint32_t pc) {
     if (!ram(layer, 0x18u)) return;
 
     const unsigned body = bus->read16(layer);
-    bool known_body = false;
-    for (const auto& hero : game->heroes) known_body |= hero.id == body;
-    for (unsigned alt : game->alternate_bodies) known_body |= alt == body;
-    if (!known_body) return;
+    if (!known_body(body)) return;
     const auto original = record(body);
     if (bus->read32(layer + 0xCu) != bus->read32(original + 0x10u)) return;
 
@@ -125,6 +135,8 @@ inline void on_entry(std::uint32_t pc) {
     if (old_frames != original_frames) {
         for (const auto& hero : game->heroes)
             previously_changed |= old_frames == bus->read32(record(hero.id) + 0xCu);
+        for (unsigned alt : game->alternate_bodies)
+            previously_changed |= old_frames == bus->read32(record(alt) + 0xCu);
         if (!previously_changed) return;
     }
 
@@ -135,20 +147,30 @@ inline void on_entry(std::uint32_t pc) {
     const unsigned native_lead = bus->read32(game->party_order - 4u);
     const auto context = bus->read32(game->actor_context);
     if (native_lead < std::size(kHeroes) && ram(context, 0x34u)) {
-        const auto actor = bus->read32(context + 0x14u + native_lead * 4u);
-        // Every action, talking and story scenes included;
-        // one-off poses still fall back to the original body below.
-        if (ram(actor, 0x54u) && bus->read32(actor + 0x50u) == sprite) {
-            // Each action has its own program whose first word is the action
-            // (TLA diagonal rope 0x0802F0C8).
-            const auto program = bus->read32(actor);
-            rope = rom(*bus, program, 4u) && bus->read32(program) == game->rope_action;
+        const auto actor = actor_for(*bus, context, native_lead);
+        const auto player_sprite = actor ? bus->read32(actor + 0x50u) : 0;
+        const auto scene_actor = body < std::size(kHeroes) && body != native_lead
+            ? actor_for(*bus, context, body) : 0;
+        if (player_sprite == sprite ||
+            (scene_actor && bus->read32(scene_actor + 0x50u) == sprite &&
+             ram(player_sprite, 0x2Cu))) {
             const int mode = selection();
             const unsigned first = bus->read8(game->party_order);
             const bool member = first < std::size(kHeroes) &&
                 (bus->read8(0x02000040u) & (1u << first));
-            if (mode == kPartyLeader && member && first != native_lead) chosen = first;
-            if (mode >= kFirstHero) chosen = static_cast<unsigned>(mode - kFirstHero);
+            const unsigned lead_choice = mode >= kFirstHero
+                ? static_cast<unsigned>(mode - kFirstHero)
+                : mode == kPartyLeader && member ? first : native_lead;
+            if (player_sprite == sprite) {
+                const auto program = bus->read32(actor);
+                rope = rom(*bus, program, 4u) && bus->read32(program) == game->rope_action;
+                if (mode >= kFirstHero || lead_choice != native_lead) chosen = lead_choice;
+            } else if (lead_choice == body) {
+                // The selected hero also has a native scene actor. Keep the
+                // player's selection and give that actor the displaced body.
+                const auto player_layer = bus->read32(player_sprite + 0x28u);
+                if (ram(player_layer, 0x18u)) chosen = bus->read16(player_layer);
+            }
         }
     }
     if (!previously_changed && chosen == body) return;
@@ -173,20 +195,16 @@ inline void on_entry(std::uint32_t pc) {
     constexpr unsigned kStandPose = 1;
     auto target = original;
     auto script = pose_script(*bus, original, pose);
-    if (chosen != body) {
-        for (const Hero& hero : game->heroes) {
-            if (hero.id != chosen) continue;
-            const auto replacement = record(chosen);
-            const auto wanted = pose_script(*bus, replacement,
-                pose < std::size(kSharedPose) ? kSharedPose[pose]
-                : pose == 20 || pose == 21 ? pose
-                : pose <= 13 || (pose >= 23 && pose <= 26) ? kWalkPose
-                : kStandPose);
-            if (wanted) {
-                target = replacement;
-                script = wanted;
-            }
-            break;
+    if (chosen != body && known_body(chosen)) {
+        const auto replacement = record(chosen);
+        const auto wanted = pose_script(*bus, replacement,
+            pose < std::size(kSharedPose) ? kSharedPose[pose]
+            : pose == 20 || pose == 21 ? pose
+            : pose <= 13 || (pose >= 23 && pose <= 26) ? kWalkPose
+            : kStandPose);
+        if (wanted) {
+            target = replacement;
+            script = wanted;
         }
     }
     if (target == original && !previously_changed) return;

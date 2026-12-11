@@ -54,6 +54,7 @@ struct Game {
     std::uint32_t reward_table = 0;       // ROM offset of The Lost Age's treasure table
     std::span<const EntranceName> entrance_names{};
     std::span<const Gift> gifts{};
+    std::uint32_t summon_unlocks = 0;     // EWRAM offset of the summon unlock bits
 };
 
 constexpr std::size_t kMaxTreasures = 512;
@@ -96,8 +97,13 @@ inline void sample(const std::uint8_t* ewram, const std::uint8_t* rom, std::size
     const Game& g = *game;
     for (std::size_t w = 0; w < taken.size(); ++w) {
         std::uint32_t bits = 0;
-        for (std::size_t i = w * 32; i < std::min(all.size(), w * 32 + 32); ++i)
-            if (read_flag(ewram, all[i].flag)) bits |= 1u << (i - w * 32);
+        for (std::size_t i = w * 32; i < std::min(all.size(), w * 32 + 32); ++i) {
+            const auto& t = all[i];
+            const bool found = t.sub == kFountain
+                ? (ewram[g.summon_unlocks + (t.flag >> 3)] & (1u << (t.flag & 7))) != 0
+                : read_flag(ewram, t.flag);
+            if (found) bits |= 1u << (i - w * 32);
+        }
         taken[w].store(bits, std::memory_order_relaxed);
     }
     if (!rom) return;
@@ -113,7 +119,7 @@ inline void sample(const std::uint8_t* ewram, const std::uint8_t* rom, std::size
 
     for (std::size_t i = 0; i < all.size(); ++i) {
         const auto& t = all[i];
-        unsigned reward = t.sub == kTablet ? 0
+        unsigned reward = (is_summon(t.sub) || t.sub == kMimic) ? 0
                         : t.sub == kGift  ? (planned_gift ? planned_gift(t.pack, t.reward) : 0)
                                           : planned_reward(t.flag);
         const auto word = std::size_t(g.reward_table) + t.reward_word;
@@ -132,6 +138,8 @@ inline int shown_place = -2;  // the place `open` last followed
 
 inline const char* container(const Game& g, unsigned sub) {
     if (sub == kGift) return gbarecomp::ui_text("Gift");
+    if (sub == kMimic) return gbarecomp::ui_text("Mimic");
+    if (sub == kFountain) return gbarecomp::ui_text("Fountain");
     for (const auto& c : g.containers)
         if (c.sub == sub) return gbarecomp::ui_text(c.name);
     return gbarecomp::ui_text("Treasure");
@@ -156,7 +164,7 @@ inline Counts counts_now(const Game& g) {
     c.done.assign(places, 0);
     for (std::size_t i = 0; i < all.size(); ++i) {
         const auto& t = all[i];
-        if (c.chests_only && t.sub != kChest) continue;
+        if (c.chests_only && !is_chest(t.sub)) continue;
         ++c.count[t.place];
         ++c.total;
         if (is_taken(i)) { ++c.done[t.place]; ++c.total_done; }
@@ -198,13 +206,13 @@ inline void draw_contents(const Game& g, const Counts& c) {
         ImGui::Indent();
         for (std::size_t k = first; k < i; ++k) {
             const auto& t = all[k];
-            if (c.chests_only && t.sub != kChest) continue;
+            if (c.chests_only && !is_chest(t.sub)) continue;
             const bool got = is_taken(k);
             if (c.contents) {
                 const unsigned value = rewards[k].load(std::memory_order_relaxed);
                 const unsigned reward = value ? value : t.reward;
                 const auto label = (reward & kCoins) ? tracker_text::coins(reward & ~kCoins)
-                                                   : tracker_text::reward_name(reward, t.sub == kTablet);
+                                                   : tracker_text::reward_name(reward, is_summon(t.sub));
                 ImGui::TextColored(got ? dim : text, "%s %s: %s", got ? "x" : "-", container(g, t.sub), label.c_str());
             } else ImGui::TextColored(got ? dim : text, "%s %s", got ? "x" : "-", container(g, t.sub));
         }

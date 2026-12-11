@@ -126,12 +126,12 @@ const tt::Gift kGifts[] = {
     {"Dehkan Plateau", 0x878, 0x655, 199},      // set after the gift
     {"Madra", 0x918, 0x658, 210},               // set after the gift
     {"Yampi Desert", 0x88C, 0x661, 209},        // set after the gift
-    {"Gondowan Settlement", 0xF5D, 0x690, 193}, // set before the gift
 };
 
 const tt::Game kTreasureGame = {tt::tla_data::places, tt::tla_data::place_names, tt::tla_data::containers,
                                     tt::tla_data::treasures, TLA_ROM(0x080F17A8u) - 0x08000000u, TLA_ROM(0x080EF4A4u) - 0x08000000u, 0x420u,
-                                    TLA_ROM(0x080F2204u) - 0x08000000u, {}, kGifts};
+                                    TLA_ROM(0x080F2204u) - 0x08000000u, {}, kGifts,
+                                    0x24Cu}; // 0x080AD2F8 writes the summon unlock bank
 
 const gsr::tracker_text::Config kTrackerText = {gsr::tracker_text::tla_data::names,
     TLA_ROM(0x080A9F54u) - 0x08000000u, TLA_ROM(0x08060C30u) - 0x08000000u,

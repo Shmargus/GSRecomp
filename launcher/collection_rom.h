@@ -268,13 +268,9 @@ inline bool load_romhack(SDL_Window* window, const fs::path& collection, int cho
                     supported + "\n\nPatch the USA/Europe ROM with the hack's own patch file, then pick the result.";
             return false;
         }
-        const int previous = rom_language(root, choice);
-        if (!set_rom_language(root, found, choice)) { error = "Could not save the ROM choice."; return false; }
         ManagedFiles managed;
-        if (!import_selected_rom(root, selected, game.stem, managed, error)) {
-            set_rom_language(root, previous, choice);
-            return false;
-        }
+        if (!import_selected_rom(root, selected, game.stem, managed, error, found)) return false;
+        if (!set_rom_language(root, found, choice)) { error = "Could not save the ROM choice."; return false; }
         revision = found;
         return true;
     } catch (const std::exception& e) { error = "Cannot load the romhack: " + std::string(e.what()); return false; }
@@ -336,7 +332,8 @@ inline bool prepare_rom(SDL_Window* window, const fs::path& collection, int choi
         const auto cache = gsr_session::game_root(root, choice) / "local" / "launcher-rom.txt";
         const bool any_rom = gsr_session::load_launcher_audio_settings(
             gsr_session::game_root(root, choice)).any_rom;
-        int language = rom_language(root,choice);
+        const int previous = rom_language(root, choice);
+        int language = previous;
         fs::path selected;
         std::ifstream remembered;
         if (!ask) remembered.open(cache, std::ios::binary);
@@ -366,13 +363,11 @@ inline bool prepare_rom(SDL_Window* window, const fs::path& collection, int choi
                                              " (" + game.rom_names[language] + ")";
                 std::string message;
                 if (finished_game >= 0 && finished_game <= 1 && finished_game != choice) {
-                    message = std::string(gsr_launcher::kGames[finished_game].stem) +
-                              " is ready.\n\nNext, select your " + expected + " ROM.";
-                } else if (*step) {
-                    message = std::string(step) + expected + " ROM.";
-                } else {
-                    message = "Select your " + expected + " ROM.";
+                    message = std::string(gsr_launcher::kGames[finished_game].stem) + " is ready.\n\n";
                 }
+                const char* instruction = *step ? step :
+                    message.empty() ? "Select your " : "Next, select your ";
+                message += instruction + expected + " ROM.";
                 if (!rom_detail::confirm_rom_pick(window, game.stem, message)) return false;
             }
             if (!rom_detail::pick(window, root / "ROMs", choice, language, selected, error, step))
@@ -389,21 +384,19 @@ inline bool prepare_rom(SDL_Window* window, const fs::path& collection, int choi
             const int found = gsr_launcher::sha1_file(selected, &sha1) ? gsr_launcher::rom_revision_of(game, sha1) : -1;
             if (found >= 0 && found != language &&
                 gsr_launcher::rom_language_row(game, found) == gsr_launcher::rom_language_row(game, language)) {
-                if (!set_rom_language(root, found, choice)) { error = "Could not save the ROM choice."; return false; }
                 language = found;
             }
         }
         ManagedFiles managed;
-        if (!import_selected_rom(root, selected, game.stem, managed, error)) return false;
+        if (!import_selected_rom(root, selected, game.stem, managed, error, language)) return false;
         if (!rom_detail::validate(managed.rom, choice, any_rom, error, language)) return false;
-        fs::create_directories(cache.parent_path());
-        std::ofstream output(cache, std::ios::binary | std::ios::trunc);
         const auto text = storage_detail::text(managed.rom) + "\n";
-        if (!output || !output.write(text.data(), static_cast<std::streamsize>(text.size()))) {
+        if (!gba::replace_file(cache, text.data(), text.size(), nullptr)) {
             error = "Cannot remember the selected ROM."; return false;
         }
-        output.close();
-        if (!output) { error = "Cannot remember the selected ROM."; return false; }
+        if (language != previous && !set_rom_language(root, language, choice)) {
+            error = "Could not save the ROM choice."; return false;
+        }
         rom = managed.rom;
         return true;
     } catch (const std::exception& e) { error = "Cannot prepare the ROM: " + std::string(e.what()); return false; }
@@ -420,8 +413,10 @@ inline bool clean_build_rom(SDL_Window* window, const fs::path& collection, int 
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, gsr_launcher::kGames[choice].title,
                              message.c_str(), window);
     fs::path clean;
-    if (!rom_detail::pick(window, collection / "ROMs", choice, rom_language(collection, choice),
-                          clean, error, "Step 1 of 2 - your CLEAN, unpatched ")) return false;
+    const int revision = rom_language(collection, choice);
+    const char* step = gsr_launcher::rom_is_language(gsr_launcher::kGames[choice], revision)
+        ? "Step 1 of 2 - your CLEAN, unpatched " : "Step 1 of 2 - the ROM to BUILD - ";
+    if (!rom_detail::pick(window, collection / "ROMs", choice, revision, clean, error, step)) return false;
     if (!check_clean_build_rom(clean, collection, choice, error)) return false;
     rom = clean;
     return true;

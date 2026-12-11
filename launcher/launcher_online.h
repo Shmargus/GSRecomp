@@ -288,6 +288,12 @@ inline bool package_token(std::string_view value) {
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-") == value.npos;
 }
 
+inline std::string release_page(std::string_view tag) {
+    std::string page = kReleasesPage;
+    if (package_token(tag)) page.append("/tag/").append(tag);
+    return page;
+}
+
 inline bool automatic_asset(const Release& release) {
     if (!package_token(release.tag) || !package_token(release.asset_name) ||
         !release.asset_size || release.asset_sha256.size() != 64 ||

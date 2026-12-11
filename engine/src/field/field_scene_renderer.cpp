@@ -1187,7 +1187,10 @@ const char* kBackgroundFragment =
     "  uint c = gsr_raw_fetch(u_palette, ivec2((u_palette_half + index) & 511,\n"
     "                                            room_colours ? 1 : clamp(world_colour_row, 0, 5)), 0).r;\n"
     // Depth comes from the strip quad's vertex depth (float(bg_key)/1024),
-    // keeping hardware early-Z rejection active instead of writing gl_FragDepth.
+    // except on drivers using the original per-fragment background depth.
+    "  #ifdef GSR_BG_FRAGMENT_DEPTH\n"
+    "  gl_FragDepth = (float(bg_key) / 1024.0 + 1.0) * 0.5;\n"
+    "  #endif\n"
     "  o_colour = vec4(float(int(c) & 0xFF) / 255.0,\n"
     "                  float((int(c) >> 8) & 0xFF) / 255.0,\n"
     "                  float(bg_key & 0xFF) / 255.0,\n"
@@ -1825,8 +1828,15 @@ bool FieldSceneRenderer::init(gbarecomp::GpuSurface* surface) {
     surface_ = surface;
 
     char log[2048] = {};
+    static constexpr char kVer[] = "#version 130\n";
+    constexpr std::size_t kAfterVersion = sizeof(kVer) - 1;
+    std::string bg_src = kBackgroundFragment;
+    if (gbarecomp::gpu_background_fragment_depth()) {
+        bg_src.insert(kAfterVersion, "#define GSR_BG_FRAGMENT_DEPTH 1\n");
+        std::fprintf(stderr, "[gpu-field] using per-fragment background depth\n");
+    }
     background_ = surface_->create_program(kBackgroundVertex,
-                                           kBackgroundFragment,
+                                           bg_src.c_str(),
                                            log, sizeof log);
     if (!background_) {
         std::fprintf(stderr, "field_scene_renderer: background shader: %s\n",
@@ -1837,10 +1847,8 @@ bool FieldSceneRenderer::init(gbarecomp::GpuSurface* surface) {
     // Lean regular-BG variant compiled from the exact same source without
     // affine / world-map code, reducing GPR pressure on mobile GPUs.
     {
-        std::string reg_src = kBackgroundFragment;
-        static const char kVer[] = "#version 130\n";
-        if (reg_src.compare(0, sizeof(kVer) - 1, kVer) == 0)
-            reg_src.insert(sizeof(kVer) - 1, "#define GSR_BG_REGULAR_ONLY 1\n");
+        std::string reg_src = bg_src;
+        reg_src.insert(kAfterVersion, "#define GSR_BG_REGULAR_ONLY 1\n");
         background_regular_ = surface_->create_program(
             kBackgroundVertex, reg_src.c_str(), log, sizeof log);
         if (!background_regular_) {
@@ -1852,10 +1860,9 @@ bool FieldSceneRenderer::init(gbarecomp::GpuSurface* surface) {
     }
 
     std::string obj_vs = kObjectVertex;
-    if (gbarecomp::gpu_mali_simple_shaders()) {
-        static const char kVer[] = "#version 130\n";
-        if (obj_vs.compare(0, sizeof(kVer) - 1, kVer) == 0)
-            obj_vs.insert(sizeof(kVer) - 1, "#define GSR_OBJECT_SINGLE 1\n");
+    if (gbarecomp::gpu_simple_shaders()) {
+        if (obj_vs.compare(0, kAfterVersion, kVer) == 0)
+            obj_vs.insert(kAfterVersion, "#define GSR_OBJECT_SINGLE 1\n");
     }
 
     const std::string object_fragment = std::string(kObjectSampling) + kObjectFragment;
@@ -2735,7 +2742,7 @@ IrisWindow fit_iris_window(const FieldScene& scene) {
         add_row(y, (x2 - x1) * 0.5);
         ++two_edge_rows;
     }
-    if (two_edge_rows < 3) return out;
+    if (two_edge_rows < 2) return out;
     for (int y = 0; y < FieldScene::kRows; ++y) {
         int x1 = 0, x2 = 0;
         if (!row_edges(y, &x1, &x2)) continue;
@@ -2745,21 +2752,44 @@ IrisWindow fit_iris_window(const FieldScene& scene) {
         const double w = left_only ? centre2 * 0.5 - x1 : x2 - centre2 * 0.5;
         if (w > 0.0) add_row(y, w);
     }
-    // Normal equations for (c0, c1, c2), by Cramer's rule.
-    const double m[3][3] = {{s[0], s[1], s[2]}, {s[1], s[2], s[3]}, {s[2], s[3], s[4]}};
-    auto det3 = [](const double a[3][3]) {
-        return a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) -
-               a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0]) +
-               a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
-    };
-    const double d = det3(m);
-    if (std::abs(d) < 1e-9) return out;
-    double c[3];
-    for (int k = 0; k < 3; ++k) {
-        double mk[3][3];
-        for (int r = 0; r < 3; ++r)
-            for (int col = 0; col < 3; ++col) mk[r][col] = col == k ? t[r] : m[r][col];
-        c[k] = det3(mk) / d;
+    // A blend-only circular window can be almost entirely above the console.
+    // Two rows constrain a circle, but cannot constrain a general ellipse.
+    // Fit w^2 + y^2 linearly in that case, using the same sample validation.
+    double c[3] = {};
+    int top_left = 0, top_right = 0;
+    const auto* top = scene.registers_for_row(0);
+    const bool blend_only_window = (top[0] & 7u) == 0u &&
+                                   top[0x44] == 160 && top[0x45] == 0 &&
+                                   (top[0x48] & 0x3Fu) == 0x3Fu &&
+                                   (top[0x4A] & 0x3Fu) == 0x1Fu;
+    const double circle_det = s[0] * s[2] - s[1] * s[1];
+    if (blend_only_window && row_edges(0, &top_left, &top_right) &&
+        top_left > 0 && top_right < 240 && circle_det > 0.0) {
+        const double slope = (s[0] * (t[1] + s[3]) - s[1] * (t[0] + s[2])) / circle_det;
+        if (slope < 0.0) {
+            c[0] = (t[0] + s[2] - slope * s[1]) / s[0];
+            c[1] = slope;
+            c[2] = -1.0;
+        }
+    }
+
+    // General ellipse: normal equations for (c0, c1, c2), by Cramer's rule.
+    if (c[2] == 0.0) {
+        if (two_edge_rows < 3) return out;
+        const double m[3][3] = {{s[0], s[1], s[2]}, {s[1], s[2], s[3]}, {s[2], s[3], s[4]}};
+        auto det3 = [](const double a[3][3]) {
+            return a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) -
+                   a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0]) +
+                   a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
+        };
+        const double d = det3(m);
+        if (std::abs(d) < 1e-9) return out;
+        for (int k = 0; k < 3; ++k) {
+            double mk[3][3];
+            for (int r = 0; r < 3; ++r)
+                for (int col = 0; col < 3; ++col) mk[r][col] = col == k ? t[r] : m[r][col];
+            c[k] = det3(mk) / d;
+        }
     }
     if (c[2] >= 0.0) return out;
     const double cy = -c[1] / (2.0 * c[2]);
@@ -4427,9 +4457,8 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
     }
 
     // Partition each enabled background into horizontal strips by (enabled,
-    // priority) so every quad carries its exact vertex depth (no gl_FragDepth
-    // write, keeping hardware early-Z rejection on) and disabled letterbox
-    // bands are not rasterized.
+    // priority) so each quad carries its exact vertex depth for the early-Z
+    // path and disabled letterbox bands are not rasterized.
     std::array<std::vector<gbarecomp::GpuQuad>, 4> bg_quads[4][2];
     auto build_bg_strips = [&](int bg, bool affine) {
         const bool striped = layer_striped[bg];
@@ -4503,7 +4532,7 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
     // the rows mix video modes (see layer_wanted above).
     auto draw_background_as = [&](int bg, bool second_pass, bool affine,
                                   const std::vector<gbarecomp::GpuQuad>& quads) {
-        const bool simple_shaders = gbarecomp::gpu_mali_simple_shaders();
+        const bool simple_shaders = gbarecomp::gpu_simple_shaders();
         const gbarecomp::GpuProgram prog = (affine || simple_shaders) ? background_ : background_regular_;
         const SceneLayer& L = scene.layers[bg];
         static const SceneMarginLayer kNoMargin;
@@ -4894,7 +4923,7 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
     // The record index for a quad's a_tint.x: the last record when it is the
     // same, else a new one (drawing the batch first when it is full).
     const std::size_t max_object_records =
-        gbarecomp::gpu_mali_simple_shaders()
+        gbarecomp::gpu_simple_shaders()
             ? 1u
             : static_cast<std::size_t>(kObjectRecords);
     auto object_use_record = [&](const ObjectRecord& rec) -> float {

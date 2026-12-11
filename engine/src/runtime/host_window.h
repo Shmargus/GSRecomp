@@ -173,10 +173,16 @@ public:
     void set_turbo_audio_muted(bool on);
     // Flush host-side audio history after a guest savestate load.
     void reset_audio();
-    // Read bounded host bridge loss counters. The Turbo wall path treats any
-    // new loss after activation as a fatal fallback condition.
-    void audio_bridge_stats(std::uint64_t* underruns,
-                            std::uint64_t* overflows) const;
+    struct AudioBridgeStats {
+        bool available = false;
+        std::uint64_t resets = 0;
+        std::uint64_t underruns = 0;
+        std::uint64_t overflow_frames = 0;
+        std::uint64_t concealed_frames = 0;
+    };
+    // Sample the host bridge for a detailed report. Loss counters start over
+    // each time the bridge is reset.
+    AudioBridgeStats audio_bridge_stats() const;
 
     struct Events {
         bool     quit = false;

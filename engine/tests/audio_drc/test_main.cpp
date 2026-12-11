@@ -91,6 +91,25 @@ int main() {
         rab_free(&bridge);
     }
 
+    {
+        rab_config cfg = test_config(65536.0, 48000.0);
+        rab_bridge bridge{};
+        expect(rab_init(&bridge, &cfg) == 0, "overflow bridge did not initialize");
+        constexpr int16_t level = 12000;
+        std::vector<int16_t> source(static_cast<std::size_t>(bridge.cap), level);
+        // The newest frames wrap over the oldest while the device is stalled.
+        // The resume point is still well before the signal changes level.
+        source.insert(source.end(), bridge.half, -level);
+        rab_push(&bridge, source.data(), static_cast<int>(source.size()));
+        expect(bridge.stats.overflow_drops > 0, "test did not overflow the bridge");
+        bridge.gain = 1.0;  // isolate the resumed samples from the startup fade
+        std::vector<int16_t> resumed(static_cast<std::size_t>(bridge.half));
+        rab_pull(&bridge, resumed.data(), static_cast<int>(resumed.size()));
+        for (const int16_t sample : resumed)
+            expect(sample == level, "overflow mixed recently written samples into playback history");
+        rab_free(&bridge);
+    }
+
     std::puts("audio DRC tests passed");
     return 0;
 }

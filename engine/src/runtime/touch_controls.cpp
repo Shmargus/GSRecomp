@@ -29,17 +29,14 @@ struct Layout {
     Rect l{}, r{};
 };
 
-// The GBA buttons the player can move (touch_controls_begin_placing), in
-// the saved order: D-pad, A, B, Select, Start, L, R.
-constexpr int kPlaceable = 7;
-// Every button the player can resize: those seven, then the menu and fast
-// forward buttons (sized only; they are dragged during play instead).
-constexpr int kMenuItem = kPlaceable, kSpeedItem = kPlaceable + 1, kSizable = kPlaceable + 2;
+// Saved order: D-pad, A, B, Select, Start, L, R, then menu and fast forward.
+constexpr int kMenuItem = 7, kSpeedItem = 8, kPlaceable = 9;
 // Each one's centre as a share of the window's width and height, or x < 0
 // for where layout_for puts it; `size`: its size against the default.
 struct Placed { float x = -1, y = -1, size = 1; };
-Placed g_placed[kSizable];
+Placed g_placed[kPlaceable];
 bool g_layout_changed = false;  // touch_controls_take_layout_changed
+bool g_placing = false;
 
 // Sizes the player can pick while placing: half to twice the default, in
 // tenths.
@@ -139,11 +136,11 @@ constexpr float kTuckedShowing = 0.4f;
 // tapping (about Android's 8 dp touch slop).
 constexpr float kDragSlop = 0.02f;
 
-// A round button on a side edge: tap it, or drag it to another spot (it
-// snaps to the nearer edge). Idle, it tucks partly into the edge.
+// Tap to activate or drag to move. The default positions tuck into the edge
+// when idle.
 struct FloatButton {
-    bool right = true;        // the edge it sits on
-    float y_share = 0.5f;     // centre height, share of the window height
+    bool right = true;        // default edge
+    float y_share = 0.5f;     // default centre height, share of the window height
     float x = -1.0f;          // drawn centre x (eased toward its target)
     Uint64 last_used = 0;     // SDL_GetTicks64 of the last touch
     SDL_FingerID finger = 0;  // the finger on it
@@ -158,8 +155,12 @@ struct FloatButton {
 FloatButton g_menu{true, 0.435f};
 FloatButton g_speed{false, 0.47f};
 
+int float_item(const FloatButton& fb) {
+    return &fb == &g_menu ? kMenuItem : kSpeedItem;
+}
+
 float float_radius(const FloatButton& fb, float w, float h) {
-    const float size = g_placed[&fb == &g_menu ? kMenuItem : kSpeedItem].size;
+    const float size = g_placed[float_item(fb)].size;
     return kFloatRadius * std::min(w, h) * size;
 }
 
@@ -179,10 +180,18 @@ bool float_tucked(const FloatButton& fb) {
 
 Circle float_circle(const FloatButton& fb, float w, float h) {
     const float r = float_radius(fb, w, h);
-    if (fb.dragging) return {fb.drag_x, fb.drag_y, r};
+    const Placed& position = g_placed[float_item(fb)];
+    float y = fb.y_share * h;
+    if (fb.dragging) {
+        float x = fb.drag_x;
+        y = fb.drag_y;
+        place(&x, &y, r, r, {}, w, h);
+        return {x, y, r};
+    }
     float x = fb.x;
-    if (x < 0) x = float_target_x(fb, w, r, false);
-    return {x, std::clamp(fb.y_share, 0.0f, 1.0f) * h, r};
+    if (g_placing || x < 0) x = float_target_x(fb, w, r, false);
+    if (g_placing || position.x >= 0) place(&x, &y, r, r, position, w, h);
+    return {x, y, r};
 }
 
 bool menu_shown(Uint64 now) {
@@ -208,7 +217,7 @@ void for_each_touch_finger(float w, float h, Fn&& fn) {
 
 // Follow the finger on `fb`, or take a new touch on it. True when a tap
 // (not a drag) ends this frame.
-bool poll_float(FloatButton& fb, float w, float h, Uint64 now) {
+bool poll_float(FloatButton& fb, const FloatButton* other, float w, float h, Uint64 now) {
     if (fb.last_used == 0) fb.last_used = now;
     bool finger_down = false;
     for_each_touch_finger(w, h, [&](const SDL_Finger& finger, float x, float y) {
@@ -220,8 +229,15 @@ bool poll_float(FloatButton& fb, float w, float h, Uint64 now) {
             fb.drag_x = x;
             fb.drag_y = y;
             fb.last_used = now;
-        } else if (!fb.held && !owns_finger(finger.id) &&
-                   in_circle(float_circle(fb, w, h), x, y, 1.2f)) {
+        } else if (!fb.held && !owns_finger(finger.id)) {
+            const Circle target = float_circle(fb, w, h);
+            if (!in_circle(target, x, y, 1.2f)) return true;
+            if (other && !other->held) {
+                const Circle neighbour = float_circle(*other, w, h);
+                if (in_circle(neighbour, x, y, 1.2f) &&
+                    std::hypot(x - neighbour.x, y - neighbour.y) <
+                    std::hypot(x - target.x, y - target.y)) return true;
+            }
             fb.held = true;
             fb.dragging = false;
             fb.finger = finger.id;
@@ -234,12 +250,12 @@ bool poll_float(FloatButton& fb, float w, float h, Uint64 now) {
     });
     bool tapped = false;
     if (fb.held && !finger_down) {
-        // On release, snap a drag to the nearer edge.
         if (fb.dragging) {
-            fb.right = fb.drag_x > w * 0.5f;
-            const float r = float_radius(fb, w, h);
-            fb.y_share = std::clamp(fb.drag_y, r, h - r) / h;
-            fb.x = fb.drag_x;
+            const Circle c = float_circle(fb, w, h);
+            Placed& p = g_placed[float_item(fb)];
+            p.x = c.x / w;
+            p.y = c.y / h;
+            g_layout_changed = true;
         } else {
             tapped = true;
         }
@@ -276,12 +292,15 @@ Circle draw_float(ImDrawList* draw, FloatButton& fb, float width, float height, 
     return m;
 }
 
-// ---- placing the GBA buttons (Menu > Controls > Place on-screen buttons) --
+// ---- Menu > Controls > Place on-screen buttons --------------------------
 
-bool g_placing = false;
 bool g_placing_screen = false;
 struct Grab { bool held = false; SDL_FingerID finger = 0; float dx = 0, dy = 0; };
-Grab g_grab[kPlaceable];  // dx, dy: the finger's offset from the centre
+struct ButtonGrab : Grab {
+    float down_x = 0, down_y = 0;
+    bool moved = false;
+};
+ButtonGrab g_grab[kPlaceable];  // dx, dy: the finger's offset from the centre
 Grab g_screen_grab;       // dx, dy: the finger's offset from the screen's top-left
 Grab g_bar;               // a finger on a bar button; dx, dy: where it is
 int g_bar_target = -1;    // a BarButton
@@ -322,7 +341,7 @@ void placing_bar(float w, float h, Rect bar[kBarButtons]) {
 
 // Smaller (-1) or Bigger (+1): the picked control, or all of them.
 void resize_step(int dir) {
-    for (int i = 0; i < kSizable; ++i) {
+    for (int i = 0; i < kPlaceable; ++i) {
         if (!g_size_all && i != g_selected) continue;
         Placed& p = g_placed[i];
         // Whole tenths, so steps land on 100% again.
@@ -331,18 +350,30 @@ void resize_step(int dir) {
 }
 
 // The control a new touch at (x, y) picks up: the nearest one under it.
-int control_at(const Layout& k, float x, float y) {
+int control_at(const Layout& k, float w, float h, float x, float y, float* cx, float* cy) {
     int best = -1;
     float best_d = 0;
-    const Circle* circles[] = {&k.dpad, &k.a, &k.b, &k.select, &k.start};
+    const Circle circles[] = {k.dpad, k.a, k.b, k.select, k.start,
+                              float_circle(g_menu, w, h), float_circle(g_speed, w, h)};
     for (int i = 0; i < kPlaceable; ++i) {
-        const bool hit = i < 5 ? in_circle(*circles[i], x, y, i == 0 ? 1.2f : kSlack)
-                               : in_rect(i == 5 ? k.l : k.r, x, y);
-        if (!hit) continue;
-        float cx, cy;
-        control_centre(k, i, &cx, &cy);
-        const float d = std::hypot(x - cx, y - cy);
-        if (best < 0 || d < best_d) { best = i; best_d = d; }
+        if (i == kSpeedItem && !g_speed_shown) continue;
+        float bx, by;
+        if (i == 5 || i == 6) {
+            if (!in_rect(i == 5 ? k.l : k.r, x, y)) continue;
+            control_centre(k, i, &bx, &by);
+        } else {
+            const Circle& c = circles[i < 5 ? i : i - 2];
+            if (!in_circle(c, x, y, i == 0 || i >= kMenuItem ? 1.2f : kSlack)) continue;
+            bx = c.x;
+            by = c.y;
+        }
+        const float d = std::hypot(x - bx, y - by);
+        if (best < 0 || d < best_d) {
+            best = i;
+            best_d = d;
+            *cx = bx;
+            *cy = by;
+        }
     }
     return best;
 }
@@ -395,10 +426,12 @@ void poll_placing(float w, float h) {
     placing_bar(w, h, bar);
     // Fingers already holding a control move it, or let go.
     for (int i = 0; i < kPlaceable; ++i) {
-        Grab& g = g_grab[i];
+        ButtonGrab& g = g_grab[i];
         if (!g.held) continue;
         float x, y;
         if (!finger_is_down(g.finger, w, h, &x, &y)) { g.held = false; continue; }
+        g.moved |= x != g.down_x || y != g.down_y;
+        if (!g.moved) continue;
         g_placed[i].x = std::clamp((x - g.dx) / w, 0.0f, 1.0f);
         g_placed[i].y = std::clamp((y - g.dy) / h, 0.0f, 1.0f);
     }
@@ -420,16 +453,10 @@ void poll_placing(float w, float h) {
         for (const Grab& g : g_grab) owned |= g.held && g.finger == finger.id;
         if (owned) return true;
         if (claim_placing_bar(bar, kBarButtons, finger.id, x, y)) return true;
-        if (in_circle(float_circle(g_menu, w, h), x, y, 1.2f)) { g_selected = kMenuItem; return true; }
-        if (g_speed_shown && in_circle(float_circle(g_speed, w, h), x, y, 1.2f)) {
-            g_selected = kSpeedItem;
-            return true;
-        }
-        const int i = control_at(k, x, y);
-        if (i < 0 || g_grab[i].held) return true;
         float cx, cy;
-        control_centre(k, i, &cx, &cy);
-        g_grab[i] = {true, finger.id, x - cx, y - cy};
+        const int i = control_at(k, w, h, x, y, &cx, &cy);
+        if (i < 0 || g_grab[i].held) return true;
+        g_grab[i] = {{true, finger.id, x - cx, y - cy}, x, y};
         g_selected = i;  // touching a control picks it for resizing
         return true;
     });
@@ -489,7 +516,7 @@ void touch_controls_begin_placing() {
     g_placing_screen = false;
     g_bar = {};
     g_selected = -1;
-    for (Grab& g : g_grab) g = {};
+    for (ButtonGrab& g : g_grab) g = {};
     g_screen_grab = {};
 }
 
@@ -500,7 +527,7 @@ void touch_controls_begin_placing_screen() {
     g_placing = false;
     g_bar = {};
     g_screen_grab = {};
-    for (Grab& g : g_grab) g = {};
+    for (ButtonGrab& g : g_grab) g = {};
 }
 
 bool touch_controls_placing_screen() { return g_placing_screen; }
@@ -554,7 +581,7 @@ bool touch_controls_take_layout_changed() {
 
 std::string touch_controls_layout() {
     std::string text;
-    for (int i = 0; i < kSizable; ++i) {
+    for (int i = 0; i < kPlaceable; ++i) {
         // "x,y" or "-" (the default place), then "*size" when resized.
         char item[48];
         if (g_placed[i].x < 0) std::snprintf(item, sizeof(item), "-");
@@ -572,13 +599,13 @@ std::string touch_controls_layout() {
 void touch_controls_set_layout(const char* text) {
     for (Placed& p : g_placed) p = {};
     const char* at = text;
-    for (int i = 0; i < kSizable && at && *at; ++i) {
+    for (int i = 0; i < kPlaceable && at && *at; ++i) {
         char* end = nullptr;
         const float x = std::strtof(at, &end);
         if (end != at && *end == ',') {
             const char* y_at = end + 1;
             const float y = std::strtof(y_at, &end);
-            if (end != y_at && x >= 0 && x <= 1 && y >= 0 && y <= 1 && i < kPlaceable)
+            if (end != y_at && x >= 0 && x <= 1 && y >= 0 && y <= 1)
                 g_placed[i] = {x, y};
         }
         const char* next = std::strchr(at, ';');
@@ -696,8 +723,11 @@ TouchControlsInput touch_controls_poll(int width, int height, bool menu_open) {
             fb->last_used = now;
         }
     } else {
-        in.menu_pressed = menu_shown(now) && poll_float(g_menu, w, h, now);
-        in.fast_forward_pressed = g_speed_shown && poll_float(g_speed, w, h, now);
+        const bool show_menu = menu_shown(now);
+        in.menu_pressed = show_menu &&
+            poll_float(g_menu, g_speed_shown ? &g_speed : nullptr, w, h, now);
+        in.fast_forward_pressed = g_speed_shown &&
+            poll_float(g_speed, show_menu ? &g_menu : nullptr, w, h, now);
     }
 
     if (!menu_open && g_buttons_shown) {
@@ -836,7 +866,7 @@ void touch_controls_draw_overlay(float width, float height, bool menu_open) {
                           g_grab[5 + i].held ? bright : gold, 0, 0, line);
         // The picked control, outlined white so the player sees what
         // Smaller and Bigger change.
-        if (!g_size_all && g_selected >= 0 && g_selected < kPlaceable) {
+        if (!g_size_all && g_selected >= 0 && g_selected < kMenuItem) {
             float cx, cy;
             control_centre(k, g_selected, &cx, &cy);
             const ImU32 white = IM_COL32(255, 255, 255, 230);
@@ -882,7 +912,7 @@ void touch_controls_draw_overlay(float width, float height, bool menu_open) {
             draw->AddText(font, size, {bx + box + box_gap, r.y + (r.h - extent.y) * 0.5f}, ink, all_text);
         }
         // The hint, with the picked control's size.
-        static const char* const kNames[kSizable] = {"D-pad", "A", "B", "Select", "Start", "L", "R",
+        static const char* const kNames[kPlaceable] = {"D-pad", "A", "B", "Select", "Start", "L", "R",
                                                      "Menu", "Speed-up"};
         std::string hint = ui_text("Drag the buttons where you want them. Tap one to resize it.");
         if (!g_size_all && g_selected >= 0) {
@@ -896,7 +926,7 @@ void touch_controls_draw_overlay(float width, float height, bool menu_open) {
         return;  // the menu has its own Resume
     }
 
-    // The menu and >> buttons; while placing they show too, to be resized.
+    // The menu and >> buttons also show while editing the layout.
     const ImU32 icon = IM_COL32(255, 255, 255, 230);
     float icon_x = 0;
     const auto picked_outline = [&](const Circle& c, int item) {

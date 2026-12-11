@@ -241,9 +241,8 @@ const cb::Game kGame = {
 
 }  // namespace
 
-void tla_install_custom_battle(gbarecomp::RunOptions& options) {
+void tla_install_custom_battle() {
     cb::install(kGame);
-    options.rom_patch = cb::prepare_animation_assets;
 }
 
 void tla_custom_battle_on_entry(std::uint32_t pc) { cb::on_entry(pc); }

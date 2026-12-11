@@ -417,11 +417,13 @@ struct Backend {
     // only, no viewports): see host_config_ui.h.
     bool          renderer_is_opengl = false;
     SDL_Texture*  texture  = nullptr;
+    Uint32        frame_texture_format = SDL_PIXELFORMAT_RGB24;
     SDL_AudioDeviceID audio_dev = 0;
     int            audio_channels = 1;
     // Callback-driven clock-domain bridge (replaces SDL queue push).
     rab_bridge    bridge{};
     bool          bridge_ready = false;
+    std::uint64_t audio_resets = 0;
     SDL_mutex*    audio_mtx = nullptr;
     LocalMusicPlayer local_music;  // host_local_music.h
     // Present-time screen-color simulation. Built once from
@@ -1061,6 +1063,18 @@ HostWindow::~HostWindow() {
 
 bool HostWindow::is_available() { return true; }
 
+static SDL_GameController* open_first_controller() {
+    for (int i = 0; i < SDL_NumJoysticks(); ++i) {
+        if (!SDL_IsGameController(i)) continue;
+        if (auto* pad = SDL_GameControllerOpen(i)) {
+            std::fprintf(stderr, "host_window: controller: %s\n",
+                         SDL_GameControllerName(pad));
+            return pad;
+        }
+    }
+    return nullptr;
+}
+
 bool HostWindow::open(int scale, int base_w, int base_h, const char* title,
                       const char* screen, bool linear_filter,
                       bool resize_driven_view, bool stereo_audio) {
@@ -1101,17 +1115,8 @@ bool HostWindow::open(int scale, int base_w, int base_h, const char* title,
     // runs exactly as before, just without pad input. (The config UI is
     // initialized further down: it needs the window and renderer, which do
     // not exist yet here.)
-    if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) == 0) {
-        for (int i = 0; i < SDL_NumJoysticks(); ++i) {
-            if (!SDL_IsGameController(i)) continue;
-            b->pad = SDL_GameControllerOpen(i);
-            if (b->pad) {
-                std::fprintf(stderr, "host_window: controller: %s\n",
-                             SDL_GameControllerName(b->pad));
-                break;
-            }
-        }
-    }
+    if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) == 0)
+        b->pad = open_first_controller();
     {
         static const int kDefaultPads[10] = {
             SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_B,
@@ -1282,6 +1287,11 @@ bool HostWindow::open(int scale, int base_w, int base_h, const char* title,
     b->obj_record_frame_marker = env_flag("GSR_OBJ_RECORD");
     b->screen_filters_on =
         env_flag("GSR_SCREEN_FILTERS") && b->renderer_is_opengl;
+#if defined(GBARECOMP_GLES)
+    // SDL's GLES renderer converts RGB24 to BGRX32 and swaps red and blue
+    // in its copy shader. Our screen filters sample the texture directly.
+    if (b->screen_filters_on) b->frame_texture_format = SDL_PIXELFORMAT_RGBA32;
+#endif
     if (b->expanded_view || b->resize_driven_view) {
         // The destination viewport is computed explicitly in present() so
         // resizing maximally fills the drawable at the selected widescreen
@@ -1296,7 +1306,7 @@ bool HostWindow::open(int scale, int base_w, int base_h, const char* title,
     }
 
     b->texture = SDL_CreateTexture(b->renderer,
-                                   SDL_PIXELFORMAT_RGB24,
+                                   b->frame_texture_format,
                                    SDL_TEXTUREACCESS_STREAMING,
                                    base_w, base_h);
     if (!b->texture) {
@@ -1525,7 +1535,7 @@ bool HostWindow::set_surface_size(int base_w, int base_h) {
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,
                 b->linear_filter ? "linear" : "nearest");
     SDL_Texture* replacement = SDL_CreateTexture(
-        b->renderer, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING,
+        b->renderer, b->frame_texture_format, SDL_TEXTUREACCESS_STREAMING,
         base_w, base_h);
     if (!replacement) {
         std::fprintf(stderr,
@@ -1933,8 +1943,17 @@ void HostWindow::present(const uint8_t* rgb888) {
     const int frame_w = b->base_w;
     const int frame_h = b->base_h;
     if (!direct) {
-        SDL_UpdateTexture(b->texture, nullptr, diagnostic_rgb888,
-                          b->base_w * 3);
+        if (b->frame_texture_format == SDL_PIXELFORMAT_RGB24) {
+            SDL_UpdateTexture(frame_texture, nullptr, diagnostic_rgb888, frame_w * 3);
+        } else {
+            void* pixels = nullptr;
+            int pitch = 0;
+            if (SDL_LockTexture(frame_texture, nullptr, &pixels, &pitch) == 0) {
+                SDL_ConvertPixels(frame_w, frame_h, SDL_PIXELFORMAT_RGB24, diagnostic_rgb888,
+                                  frame_w * 3, b->frame_texture_format, pixels, pitch);
+                SDL_UnlockTexture(frame_texture);
+            }
+        }
     }
     const int direct_blend = std::clamp(b->temporal_blend_index, 0,
                                         gbarecomp::kTemporalBlendItemCount - 1);
@@ -2744,22 +2763,20 @@ void HostWindow::reset_audio() {
     if (b->audio_dev == 0 || !b->bridge_ready || !b->audio_mtx) return;
     SDL_LockMutex(b->audio_mtx);
     rab_reset(&b->bridge);
+    ++b->audio_resets;
     SDL_UnlockMutex(b->audio_mtx);
 }
 
-void HostWindow::audio_bridge_stats(std::uint64_t* underruns,
-                                    std::uint64_t* overflows) const {
-    if (underruns) *underruns = 0;
-    if (overflows) *overflows = 0;
-    if (!open_ || !impl_) return;
+HostWindow::AudioBridgeStats HostWindow::audio_bridge_stats() const {
+    if (!open_ || !impl_) return {};
     auto* b = static_cast<Backend*>(impl_);
-    if (b->audio_dev == 0 || !b->bridge_ready) return;
+    if (b->audio_dev == 0 || !b->bridge_ready || !b->audio_mtx) return {};
     rab_stats stats{};
-    if (b->audio_mtx) SDL_LockMutex(b->audio_mtx);
+    SDL_LockMutex(b->audio_mtx);
     rab_get_stats(&b->bridge, &stats);
-    if (b->audio_mtx) SDL_UnlockMutex(b->audio_mtx);
-    if (underruns) *underruns = stats.underrun_events;
-    if (overflows) *overflows = stats.overflow_drops;
+    const auto resets = b->audio_resets;
+    SDL_UnlockMutex(b->audio_mtx);
+    return {true, resets, stats.underrun_events, stats.overflow_drops, stats.stretch_frames};
 }
 
 void HostWindow::set_turbo_audio_muted(bool on) {
@@ -3645,9 +3662,7 @@ HostWindow::Events HostWindow::pump() {
             b->audio_dev != 0 && b->bridge_ready && b->audio_mtx) {
             const bool background = e.type == SDL_APP_WILLENTERBACKGROUND;
             if (background) SDL_PauseAudioDevice(b->audio_dev, 1);
-            SDL_LockMutex(b->audio_mtx);
-            rab_reset(&b->bridge);
-            SDL_UnlockMutex(b->audio_mtx);
+            reset_audio();
             if (!background) SDL_PauseAudioDevice(b->audio_dev, 0);
         }
 
@@ -3754,13 +3769,18 @@ HostWindow::Events HostWindow::pump() {
                 continue;
             }
         }
-        if (e.type == SDL_CONTROLLERDEVICEADDED && !b->pad) {
-            b->pad = SDL_GameControllerOpen(e.cdevice.which);
-            if (b->pad) controller_connected(b);
-        } else if (e.type == SDL_CONTROLLERDEVICEREMOVED && b->pad &&
-                   SDL_GameControllerFromInstanceID(e.cdevice.which) == b->pad) {
+        const bool active_pad_removed = e.type == SDL_CONTROLLERDEVICEREMOVED &&
+            b->pad && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(b->pad)) ==
+                          e.cdevice.which;
+        if (active_pad_removed) {
             SDL_GameControllerClose(b->pad);
             b->pad = nullptr;
+            b->trigger_left_down = b->trigger_right_down = false;
+            std::fill(std::begin(b->stick_down), std::end(b->stick_down), false);
+        }
+        if (!b->pad && (active_pad_removed || e.type == SDL_CONTROLLERDEVICEADDED)) {
+            b->pad = open_first_controller();
+            if (b->pad) controller_connected(b);
         }
         if (e.type == SDL_QUIT) {
             ev.quit = true;
@@ -4363,10 +4383,8 @@ void HostWindow::push_audio_samples_stereo(const int16_t*, std::size_t) {}
 void HostWindow::set_local_music_paused(bool) {}
 void HostWindow::set_turbo_audio_muted(bool) {}
 void HostWindow::reset_audio() {}
-void HostWindow::audio_bridge_stats(std::uint64_t* underruns,
-                                    std::uint64_t* overflows) const {
-    if (underruns) *underruns = 0;
-    if (overflows) *overflows = 0;
+HostWindow::AudioBridgeStats HostWindow::audio_bridge_stats() const {
+    return {};
 }
 
 HostWindow::Events HostWindow::pump() {

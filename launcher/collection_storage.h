@@ -7,7 +7,9 @@
 #include <fstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
+#include "file_replace.h"
 #include "launcher_game.h"
 #ifdef __ANDROID__
 #include "android_host.h"
@@ -174,6 +176,19 @@ inline std::vector<fs::path> associated_directories(const fs::path& source) {
     result.erase(std::unique(result.begin(), result.end()), result.end());
     return result;
 }
+inline std::string revision_stem(const gsr_launcher::GameIdentity& game, int revision) {
+    std::string stem = game.stem;
+    if (revision) stem += " (" + std::string(game.rom_names[revision]) + ")";
+    return stem;
+}
+inline ManagedFiles named_paths(const fs::path& root, const fs::path& stem) {
+    auto rom = root / "ROMs" / stem;
+    const auto state_base = root / "Saves" / stem;
+    auto save = state_base;
+    rom += ".gba";
+    save += ".sav";
+    return {root, rom, save, state_base};
+}
 } // namespace storage_detail
 
 // Each game's ROM revision, as a row of its revision list (launcher_game.h
@@ -195,11 +210,8 @@ inline int rom_language(const fs::path& root, int game = 0) {
 }
 inline bool set_rom_language(const fs::path& root, int language, int game = 0) {
     if (language < 0 || language >= gsr_launcher::rom_revision_count(gsr_launcher::kGames[game])) return false;
-    std::error_code error;
-    fs::create_directories(rom_language_file(root, game).parent_path(), error);
-    std::ofstream file(rom_language_file(root, game), std::ios::trunc);
-    file << gsr_launcher::kGames[game].rom_codes[language] << '\n';
-    return bool(file);
+    const std::string value = std::string(gsr_launcher::kGames[game].rom_codes[language]) + '\n';
+    return gba::replace_file(rom_language_file(root, game), value.data(), value.size(), nullptr);
 }
 
 inline ManagedFiles managed_paths(const fs::path& root, const std::string& game_stem, int language = -1) {
@@ -211,8 +223,7 @@ inline ManagedFiles managed_paths(const fs::path& root, const std::string& game_
     if (language == -1) language = rom_language(absolute, game);
     if (language < 0 || language >= gsr_launcher::rom_revision_count(gsr_launcher::kGames[game]))
         throw std::runtime_error("Unknown ROM language.");
-    const auto name = language ? game_stem + " (" + gsr_launcher::kGames[game].rom_names[language] + ")" : game_stem;
-    return {absolute, absolute / "ROMs" / (name + ".gba"), absolute / "Saves" / (name + ".sav"), absolute / "Saves" / name};
+    return storage_detail::named_paths(absolute, storage_detail::revision_stem(gsr_launcher::kGames[game], language));
 }
 
 // The romhacks already loaded for `game` (their ROM is in ROMs under the
@@ -235,20 +246,61 @@ inline std::vector<int> loaded_romhacks(const fs::path& root, int game) {
 // Patched ROMs (played with "Skip the ROM check"). A patched ROM is kept
 // beside the game's clean one under its own name, "<game> [<patch file
 // name>]", with its own save and savestates. So a hack never shares progress
-// with the normal game. If `selected` is already in ROMs under such a name,
-// it keeps that name.
-inline bool patched_name(const std::string& stem, const std::string& base) {
-    return stem.size() > base.size() + 2 && stem.rfind(base + " [", 0) == 0 && stem.back() == ']';
+// with the normal game. A managed patch keeps its name when the build's
+// revision changes, since the ROM stem also identifies the player's saves.
+inline std::string_view patched_source(std::string_view stem, const gsr_launcher::GameIdentity& game) {
+    const auto start = stem.find(" [");
+    if (start == std::string_view::npos || stem.back() != ']') return {};
+    for (int revision = 0; revision < gsr_launcher::rom_revision_count(game); ++revision)
+        if (stem.substr(0, start) == storage_detail::revision_stem(game, revision))
+            return stem.substr(start + 2, stem.size() - start - 3);
+    return {};
 }
-inline ManagedFiles patched_paths(const ManagedFiles& clean, const fs::path& selected) {
-    const auto base = storage_detail::text(clean.rom.stem());
-    const auto stem = storage_detail::text(selected.stem());
+inline ManagedFiles patched_paths(const ManagedFiles& clean, const fs::path& selected,
+                                  const gsr_launcher::GameIdentity& game) {
+    using namespace storage_detail;
+    const auto directory = clean.rom.parent_path();
+    const auto stem = text(selected.stem());
     std::error_code ec;
-    const bool managed = fs::equivalent(selected.parent_path(), clean.rom.parent_path(), ec) &&
-                         patched_name(stem, base);
-    const auto name = managed ? stem : base + " [" + stem + "]";
-    return {clean.root, clean.root / "ROMs" / (name + ".gba"), clean.root / "Saves" / (name + ".sav"),
-            clean.root / "Saves" / name};
+    if (fs::equivalent(selected.parent_path(), directory, ec) && !patched_source(stem, game).empty())
+        return named_paths(clean.root, selected.stem());
+
+    auto expected_stem = clean.rom.stem();
+    expected_stem += " [";
+    expected_stem += selected.stem();
+    expected_stem += "]";
+    const auto expected = named_paths(clean.root, expected_stem);
+    const bool expected_exists = path_present(expected.rom);
+    if (expected_exists && !same_bytes(expected.rom, selected)) return expected;
+
+    // Reselecting the original also reuses a copy imported under an older
+    // revision. Require both the original name and the exact ROM contents.
+    std::vector<fs::path> matches;
+    for (const auto& candidate : files_in(directory)) {
+        if (candidate.extension() != ".gba" || fs::is_symlink(fs::symlink_status(candidate))) continue;
+        const auto candidate_stem = text(candidate.stem());
+        auto source = patched_source(candidate_stem, game);
+        while (!source.empty() && source != stem) source = patched_source(source, game);
+        if (!source.empty() && same_bytes(candidate, selected)) matches.push_back(candidate);
+    }
+    if (matches.empty()) return expected;
+    if (matches.size() == 1) return named_paths(clean.root, matches.front().stem());
+
+    // Older builds could leave empty duplicate copies alongside the one with
+    // progress. Use that copy when it is the only one with saves or states.
+    const auto progress = files_in(expected.save.parent_path());
+    fs::path with_progress;
+    for (const auto& candidate : matches) {
+        if (std::none_of(progress.begin(), progress.end(), [&](const fs::path& file) {
+                return !associated_suffix(file, candidate).empty();
+            })) continue;
+        if (!with_progress.empty())
+            throw std::runtime_error("Several copies of this ROM already exist. Select the copy in ROMs that has your save.");
+        with_progress = candidate;
+    }
+    if (!with_progress.empty()) return named_paths(clean.root, with_progress.stem());
+    if (expected_exists) return expected;
+    throw std::runtime_error("Several copies of this ROM already exist. Select the copy you want to use in ROMs.");
 }
 
 inline fs::path infer_collection_root(const fs::path& child_root) {
@@ -277,14 +329,19 @@ inline bool sync_legacy_states(const ManagedFiles& files, std::string& error) {
     try {
         bool managed = false;
         // A patched ROM's files (patched_paths) never had the legacy layout.
-        for (const char* game : {"The Broken Seal", "The Lost Age"})
-            if (patched_name(storage_detail::text(files.rom.stem()),
-                             storage_detail::text(managed_paths(files.root, game).rom.stem())))
+        for (const auto& game : gsr_launcher::kGames)
+            if (!patched_source(text(files.rom.stem()), game).empty())
                 return true;
-        for (const char* game : {"The Broken Seal", "The Lost Age"}) {
-            const auto expected = managed_paths(files.root, game);
-            managed = managed || (files.rom.lexically_normal() == expected.rom &&
-                                  files.state_base.lexically_normal() == expected.state_base);
+        const auto stem = text(files.rom.stem());
+        for (const auto& game : gsr_launcher::kGames) {
+            for (int revision = 0; revision < gsr_launcher::rom_revision_count(game); ++revision) {
+                if (stem != revision_stem(game, revision)) continue;
+                const auto expected = managed_paths(files.root, game.stem, revision);
+                managed = files.rom.lexically_normal() == expected.rom &&
+                          files.state_base.lexically_normal() == expected.state_base;
+                break;
+            }
+            if (managed) break;
         }
         if (!managed) throw std::runtime_error("Invalid managed ROMs or Saves path.");
         const auto rom_directory = files.root / "ROMs";
@@ -333,20 +390,22 @@ inline bool sync_legacy_states(const ManagedFiles& files, std::string& error) {
 
 // Caller validates the selected ROM's game identity before importing it.
 inline bool import_selected_rom(const fs::path& root, const fs::path& selected,
-                                const std::string& game_stem, ManagedFiles& out, std::string& error) {
+                                const std::string& game_stem, ManagedFiles& out, std::string& error,
+                                int revision = -1) {
     using namespace storage_detail;
     error.clear();
     try {
         const auto source = fs::absolute(selected).lexically_normal();
-        out = managed_paths(root, game_stem);
+        const int game = game_stem == "The Lost Age";
+        if (revision == -1) revision = rom_language(root, game);
+        out = managed_paths(root, game_stem, revision);
         if (!fs::is_regular_file(source))
             throw std::runtime_error("Select an existing ROM file: " + text(source));
         // Not this language's clean ROM: a patched one (the caller allowed it).
-        const int game = game_stem == "The Lost Age";
         std::string sha1;
         const bool patched = !gsr_launcher::sha1_file(source, &sha1) ||
-            sha1 != gsr_launcher::kGames[game].rom_sha1s[rom_language(out.root, game)];
-        if (patched) out = patched_paths(out, source);
+            sha1 != gsr_launcher::kGames[game].rom_sha1s[revision];
+        if (patched) out = patched_paths(out, source, gsr_launcher::kGames[game]);
         if (path_present(out.rom) && (!fs::is_regular_file(out.rom) || fs::is_symlink(fs::symlink_status(out.rom))))
             throw std::runtime_error("Expected a regular ROM file at " + text(out.rom) + ".");
         if (path_present(out.rom) && !same_bytes(source, out.rom) && !patched)

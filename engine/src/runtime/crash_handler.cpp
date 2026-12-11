@@ -104,7 +104,7 @@ void write_report(const char* what, const void* address, const void* ucontext) {
                       reinterpret_cast<void*>(uc->uc_mcontext.gregs[REG_RBP]));
         put(fd, line);
     }
-#elif defined(__aarch64__) && !defined(__ANDROID__)
+#elif defined(__aarch64__)
     if (ucontext) {
         const auto* uc = static_cast<const ucontext_t*>(ucontext);
         std::snprintf(line, sizeof(line), "Instruction: %p  sp %p  fp %p  lr %p\n",

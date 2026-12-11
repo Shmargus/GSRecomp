@@ -269,6 +269,9 @@ bool gpu_is_mali();
 bool gpu_mali_safe_gl();
 bool gpu_mali_direct_window();
 bool gpu_mali_direct_blend();
-bool gpu_mali_simple_shaders();
+
+// Use one sprite record per draw and the shared background shader.
+bool gpu_simple_shaders();
+bool gpu_background_fragment_depth();
 
 }  // namespace gbarecomp

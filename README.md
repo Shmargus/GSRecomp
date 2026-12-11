@@ -42,6 +42,16 @@ Control bindings live in `Controls/` and are shared; other F1 settings remain
 per game. On first launch, existing bindings from that game seed the shared
 settings.
 
+Save states use keyboard shortcuts, including on Android with an external
+keyboard. Press **Shift + F2** to save to slot 1 and **F2** to load it.
+**F3** through **F10** work the same way for slots 2 through 9.
+
+To play a romhack, open **Romhack** under that game's cartridge and select
+the hack. Use **Load another romhack** the first time. The launcher shows
+the selected hack under the cartridge. Select a language flag to switch
+back to that language's regular game. Each supported revision has its own
+build, save and savestates.
+
 Each game's README describes its features and game-specific build steps:
 [The Broken Seal](The%20Broken%20Seal/README.md) and
 [The Lost Age](The%20Lost%20Age/README.md). The

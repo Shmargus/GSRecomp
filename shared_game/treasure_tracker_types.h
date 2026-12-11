@@ -14,8 +14,13 @@ constexpr unsigned kTablet = 0x1A;
 constexpr unsigned kCoins = 1u << 31;
 // Not a game sub-type: an item a person or scene gives (Gift below).
 constexpr unsigned kGift = 0x10000u;
+constexpr unsigned kMimic = 0x10001u;
+constexpr unsigned kFountain = 0x10002u;
+
+constexpr bool is_chest(unsigned sub) { return sub == kChest || sub == kMimic; }
+constexpr bool is_summon(unsigned sub) { return sub == kTablet || sub == kFountain; }
 struct Treasure {
-    unsigned place, flag, sub;
+    unsigned place, flag, sub; // flag is a summon index for the fountain
     unsigned reward;           // item ID, summon ability ID, or kCoins | amount
     unsigned reward_word = 0;  // offset of the original reward in the ROM table, if any
     unsigned pack = 0;         // a gift's scene code pack or file (Random Treasure's key)

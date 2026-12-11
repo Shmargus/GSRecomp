@@ -169,7 +169,10 @@ inline fs::path pick(SDL_Window* window, const std::string& title,
             ImGui::Separator();
 
             const float footer_h = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y * 2;
-            ImGui::BeginChild("##picker_list", {0, -footer_h}, true);
+            // Keep the folder shortcuts, file rows and footer in one
+            // navigation scope so a D-pad can move out of the list.
+            ImGui::BeginChild("##picker_list", {0, -footer_h},
+                              ImGuiChildFlags_Borders | ImGuiChildFlags_NavFlattened);
             const float row_h = std::max(ImGui::GetTextLineHeightWithSpacing(),
                                          gbarecomp::touch_ui::min_target(window));
             if (current.has_parent_path() && current.parent_path() != current &&

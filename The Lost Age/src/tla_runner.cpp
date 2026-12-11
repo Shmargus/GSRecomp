@@ -20,7 +20,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <iterator>
+#include <stdexcept>
 #include <string>
 
 #include "crash_handler.h"
@@ -29,8 +31,10 @@
 #include "runtime.h"
 #include "view_config.h"
 #include "tla.h"
+#include "tla_green_cape.h"
 #include "../../shared_game/quality_of_life.h"
 #include "../../shared_game/battle_retarget.h"
+#include "../../shared_game/custom_battle.h"
 #include "host_config_ui.h"
 #include "../../shared_game/autosave.h"
 #include "../../shared_game/field_character.h"
@@ -43,6 +47,20 @@
 #include "../../shared_game/german_menu.h"
 
 namespace {
+
+std::filesystem::path green_cape_cache;
+
+void prepare_rom_assets(std::vector<std::uint8_t>* rom) {
+    namespace cape = tla_green_cape;
+    const auto frames = cape::read_exact(green_cape_cache, cape::kPackSize);
+    const bool green_cape = gbarecomp::game_option_get(cape::kOption, 0) != 0;
+    // The launcher can also run arbitrary ROMs with Skip the ROM check on.
+    const bool use_pack = (!frames.empty() || green_cape) &&
+                          cape::matches(*rom, tla_rom::sha1());
+    gsr::custom_battle::prepare_animation_assets(rom);
+    if (use_pack && !cape::apply_frames(*rom, frames, green_cape) && green_cape)
+        throw std::runtime_error("Green Cape Felix artwork is missing or invalid. Turn the option off and on in the launcher settings to download it again.");
+}
 
 void on_function_entry(std::uint32_t pc) {
     // Every observer below acts only at a TLA_ROM address, except these
@@ -151,7 +169,9 @@ int main(int argc, char** argv) {
         std::string dir = argc > 0 ? argv[0] : "";
         const size_t slash = dir.find_last_of("/\\");
         dir = slash == std::string::npos ? std::string() : dir.substr(0, slash + 1);
-        gbarecomp::game_options_load(dir + "game_options.ini");
+        const auto options_file = dir + "game_options.ini";
+        gbarecomp::game_options_load(options_file);
+        green_cape_cache = tla_green_cape::cache_path(options_file);
     }
     tla_install_battle_speed(options);
     tla_install_encounters(options);
@@ -163,7 +183,8 @@ int main(int argc, char** argv) {
     tla_install_walk_through_walls(options);
     tla_install_spell_sparks(options);
     tla_install_gs_save_import(options, headless);
-    tla_install_custom_battle(options);
+    tla_install_custom_battle();
+    options.rom_patch = prepare_rom_assets;
     tla_install_enemy_hp_bar();
     // Command [sb-0xC], battle state [sb-0x10] (shared_game/battle_retarget.h).
     static const gsr::battle_retarget::Game retarget = {

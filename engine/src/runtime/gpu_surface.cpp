@@ -1445,9 +1445,36 @@ bool gpu_mali_direct_blend() {
     return env || gpu_is_mali();
 }
 
-bool gpu_mali_simple_shaders() {
+bool gpu_simple_shaders() {
     static const bool env = env_flag("GSR_MALI_SIMPLE_SHADERS");
-    return env || gpu_is_mali();
+    if (env || gpu_is_mali()) return true;
+#if defined(_WIN32)
+    static int iris_xe = -1;
+    if (iris_xe < 0) {
+        const auto* renderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+        const auto* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
+        if (!renderer || !version) return false;
+        // Both games lost the sprite layer with this exact Windows driver.
+        iris_xe = std::strcmp(renderer, "Intel(R) Iris(R) Xe Graphics") == 0 &&
+                  std::strcmp(version, "4.6.0 - Build 31.0.101.4502") == 0;
+        if (iris_xe)
+            std::fprintf(stderr, "[gpu] Intel Iris Xe driver 31.0.101.4502: using simple shaders\n");
+    }
+    return iris_xe != 0;
+#else
+    return false;
+#endif
+}
+
+bool gpu_background_fragment_depth() {
+    // The existing safe GL switch also exercises this path in desktop replays.
+    if (env_flag("GSR_MALI_SAFE_GL")) return true;
+#if defined(__ANDROID__)
+    const auto* renderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+    return renderer && std::strcmp(renderer, "Mali-G52") == 0;
+#else
+    return false;
+#endif
 }
 
 }  // namespace gbarecomp

@@ -30,6 +30,7 @@
 #include "../engine/src/runtime/handover.h"
 #include "../engine/src/runtime/seamless.h"
 #include "../shared_game/custom_battle_option.h"
+#include "../The Lost Age/src/tla_green_cape.h"
 #include "../engine/src/runtime/soft_reset.h"
 #ifdef __ANDROID__
 #include "android_host.h"
@@ -111,6 +112,24 @@ bool sha1_file(const fs::path& path, std::string* out) {
 }
 
 namespace {
+
+enum class CapeDownload { Pending, Ready, Failed };
+
+bool download_green_cape(const fs::path& cache) {
+    namespace cape = tla_green_cape;
+    namespace http = gsr_collection::update_detail;
+    std::string reply;
+#ifdef __ANDROID__
+    const auto url = std::string("https://") + cape::kPatchHost + cape::kPatchPath;
+    if (!gsr_android::download_bytes(url, cape::kPatchSize, http::kTimeoutMs, reply)) return false;
+#else
+    if (!http::request_get(cape::kPatchHost, cape::kPatchPath, "application/octet-stream", reply))
+        return false;
+#endif
+    if (reply.size() != cape::kPatchSize) return false;
+    const auto frames = cape::extract_frames({reply.begin(), reply.end()});
+    return !frames.empty() && gba::replace_file(cache, frames.data(), frames.size(), nullptr);
+}
 
 #ifdef _WIN32
 bool theme_title_bar(SDL_Window* window) {
@@ -668,7 +687,7 @@ void open_build_log(const fs::path& log) {
 // gsr_collection::LauncherMessage); this built-in one shows until it arrives
 // and when offline. An empty file shows no message.
 const std::string kBuiltInMessageFromJim =
-    "Hi guys! Massive Android update (with some benefits for PC too!). Thanks again for all the kind words, you rock!";
+    "Thanks again for all the continued support! I'll keep fixing this and when I stop getting bug reports on the regular I'll close it up and release as 1.0!";
 
 std::string message_from_jim(const std::string& words) {
     return words.empty() ? std::string() : "Message from Jim: \"" + words + "\"";
@@ -1019,6 +1038,42 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     bool request_settings = settings_open;
     // The Lost Age's Custom Battle switch, read when Settings opens.
     bool tla_custom_battle = false;
+    bool green_cape = false;
+    std::shared_ptr<std::atomic<CapeDownload>> cape_download;
+    const char* green_cape_problem = nullptr;
+    if (preview.empty()) {
+        gbarecomp::game_options_load(options_file(1).string());
+        green_cape = gbarecomp::game_option_get(tla_green_cape::kOption, 0) != 0;
+        gbarecomp::game_options_load(options_file(0).string());
+    }
+    const auto save_green_cape = [&](bool enabled) {
+        const auto options = options_file(1).string();
+        gbarecomp::game_options_load(options);
+        gbarecomp::game_option_set(tla_green_cape::kOption, enabled ? 1 : 0);
+        gbarecomp::game_options_load(options);
+        green_cape = gbarecomp::game_option_get(tla_green_cape::kOption, 0) != 0;
+        gbarecomp::game_options_load(options_file(0).string());
+        green_cape_problem = green_cape == enabled ? nullptr : "Could not save this setting.";
+    };
+    const auto toggle_green_cape = [&] {
+        if (cape_download) return;
+        const auto cache = tla_green_cape::cache_path(options_file(1));
+        if (green_cape || tla_green_cape::valid_pack(tla_green_cape::read_exact(cache, tla_green_cape::kPackSize))) {
+            save_green_cape(!green_cape);
+            return;
+        }
+        green_cape_problem = nullptr;
+        cape_download = std::make_shared<std::atomic<CapeDownload>>(CapeDownload::Pending);
+        try {
+            std::thread([cache, result = cape_download] {
+                bool ready = false;
+                try { ready = download_green_cape(cache); } catch (...) {}
+                *result = ready ? CapeDownload::Ready : CapeDownload::Failed;
+            }).detach();
+        } catch (...) {
+            *cape_download = CapeDownload::Failed;
+        }
+    };
     Box settings_box{};
     std::error_code edition_error;
     const bool ashley = fs::is_regular_file(
@@ -1032,6 +1087,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     // What's New: the newest release's notes, loaded when first opened.
     gsr_collection::ReleaseNotes notes;
     bool notes_open = false, request_notes = false;
+    bool notes_text_focused = false;
     Box notes_box{};
     // The build's pause note, clickable for the build log while it warns.
     Box build_log_box{};
@@ -1039,7 +1095,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     Box import_box{};
     bool import_pick = false;
     int selected = preview.empty() ? 0 : preview_choice, axis_direction = 0, axis_y_direction = 0;
-    enum class LauncherFocus { TopBar, Cartridge, Flags, Romhack, BottomBar };
+    enum class LauncherFocus { TopBar, Cartridge, Flags, Romhack, GreenCape, BottomBar };
     LauncherFocus focus = LauncherFocus::Cartridge;
     int focus_top = 0;   // 0 = Import emulator save, 1 = Settings
     int focus_flag = 0;  // revision index on `selected` game while focus == Flags
@@ -1097,15 +1153,20 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     // loaded (romhack_menu: that game, -1 closed), or the file window
     // (romhack_pick: that game, opened between frames).
     Box romhack_boxes[2]{};
+    Box green_cape_box{};
     int romhack_menu = -1, romhack_pick = -1;
     bool romhack_open = false, request_romhack = false;
     // A flag, a listed romhack or a loaded one: that revision's own ROM,
     // saves and game build.
     const auto choose_revision = [&](int game, int revision) {
+        if (gsr_collection::rom_language(root, game) != revision &&
+            !gsr_collection::set_rom_language(root, revision, game)) {
+            error = "Could not save the ROM choice.";
+            return;
+        }
         rom_language[game] = revision;
         selected = game;
-        if (!gsr_collection::set_rom_language(root, revision, game)) error = "Could not save the language choice.";
-        else error.clear();
+        error.clear();
         refresh_builds();
     };
     const auto flag_revisions = [&](int game) {
@@ -1169,10 +1230,13 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             else focus = LauncherFocus::BottomBar;
         } else if (focus == LauncherFocus::Romhack) {
             if (dir < 0) { focus = LauncherFocus::Flags; sync_focus_flag(selected); }
-            else focus = LauncherFocus::BottomBar;
+            else focus = selected == 1 ? LauncherFocus::GreenCape : LauncherFocus::BottomBar;
+        } else if (focus == LauncherFocus::GreenCape) {
+            focus = dir < 0 ? LauncherFocus::Romhack : LauncherFocus::BottomBar;
         } else if (focus == LauncherFocus::BottomBar) {
             if (dir < 0) {
-                if (game_has_romhacks(selected)) focus = LauncherFocus::Romhack;
+                if (selected == 1) focus = LauncherFocus::GreenCape;
+                else if (game_has_romhacks(selected)) focus = LauncherFocus::Romhack;
                 else { focus = LauncherFocus::Flags; sync_focus_flag(selected); }
             }
         }
@@ -1202,6 +1266,17 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     bool files_prompt_open = request_files_prompt, files_recheck = false;
 #endif
     while (alive) {
+        if (cape_download) {
+            const auto result = cape_download->load();
+            if (result != CapeDownload::Pending) {
+                cape_download.reset();
+                if (result == CapeDownload::Ready) {
+                    save_green_cape(true);
+                } else {
+                    green_cape_problem = "Download failed. Turn it on again to retry.";
+                }
+            }
+        }
         if (std::string update_error; update_download.take(update_error)) {
             if (quit_while_downloading) {
 #ifndef __ANDROID__
@@ -1387,7 +1462,9 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 continue;
             }
             if (notes_open) {
-                back_from_popup(notes_open, request_notes);
+                // ImGui uses the first Back to leave the scrolling child and
+                // return to the popup's buttons.
+                if (!notes_text_focused) back_from_popup(notes_open, request_notes);
                 continue;
             }
             // The romhack list takes the clicks (a click outside closes it).
@@ -1440,6 +1517,8 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                         if (gsr_collection::loaded_romhacks(root, selected).empty()) romhack_pick = selected;
                         else { romhack_menu = selected; romhack_open = request_romhack = true; }
                     }
+                } else if (focus == LauncherFocus::GreenCape) {
+                    if (idle) toggle_green_cape();
                 } else if (focus == LauncherFocus::BottomBar) {
                     if (preview.empty()) notes.request();
                     notes_open = request_notes = true; play_choice = -1;
@@ -1476,7 +1555,8 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 if (direction && direction != axis_y_direction) move_vertical(direction);
                 axis_y_direction = direction;
             }
-            if (event.type == SDL_MOUSEMOTION) {
+            if (event.type == SDL_MOUSEMOTION &&
+                !green_cape_box.contains(float(event.motion.x), float(event.motion.y))) {
                 for (int i = 0; i < 2; ++i) if (cartridge_boxes[i].contains(float(event.motion.x), float(event.motion.y))) {
                     selected = i; focus = LauncherFocus::Cartridge;
                 }
@@ -1493,7 +1573,14 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT)
                 for (int game = 0; game < 2; ++game)
                     if (romhack_boxes[game].contains(float(event.button.x), float(event.button.y))) romhack_hit = game;
-            if (flag_hit >= 0) {
+            if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT &&
+                green_cape_box.contains(float(event.button.x), float(event.button.y))) {
+                if (idle) {
+                    selected = 1;
+                    focus = LauncherFocus::GreenCape;
+                    toggle_green_cape();
+                }
+            } else if (flag_hit >= 0) {
                 if (idle && flag_hit != rom_language[flag_game]) choose_revision(flag_game, flag_hit);
             } else if (romhack_hit >= 0) {
                 // The romhacks already loaded, to pick from; with none yet,
@@ -1566,9 +1653,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                     update_download.start(root, release);
                     continue;
                 }
-                const std::string page = std::string(gsr_online::kReleasesPage) + "/tag/" + release.tag;
-                const auto* url = gsr_online::package_token(release.tag) ? page.c_str() : gsr_online::kReleasesPage;
-                if (SDL_OpenURL(url) != 0)
+                if (SDL_OpenURL(gsr_online::release_page(release.tag).c_str()) != 0)
                     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Open GitHub", SDL_GetError(), window);
             }
         }
@@ -1656,7 +1741,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         ImGui_ImplSDLRenderer2_NewFrame(); ImGui_ImplSDL2_NewFrame(); ImGui::NewFrame();
         gbarecomp::touch_ui::drag_scroll(window);
         const float width = io.DisplaySize.x, height = io.DisplaySize.y;
-        const float scale = std::min(width / 820.0f, height / 600.0f);
+        const float scale = std::min(width / 820.0f, height / 640.0f);
         const float center = width / 2, footer = height - 104 * scale;
         auto* draw = ImGui::GetBackgroundDrawList();
         draw->AddImage(reinterpret_cast<ImTextureID>(background.texture), {0, 0}, {width, height});
@@ -1682,6 +1767,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         const float insertion_progress = transition_progress;
         for (auto& game_flags : flag_boxes) for (auto& flag_box : game_flags) flag_box = {};
         for (auto& romhack_box : romhack_boxes) romhack_box = {};
+        green_cape_box = {};
         for (int i = 0; i < 2; ++i) {
             const float x = width * (i ? 0.75f : 0.25f);
             cartridge_boxes[i] = {{i ? center : 0, 208 * scale}, {i ? width : center, footer}};
@@ -1769,6 +1855,45 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                                 if (gsr_launcher::rom_is_romhack(identity, f)) tip += std::string(" ") + identity.rom_names[f] + ",";
                             tip.back() = '.';
                             ImGui::SetTooltip("%s", tip.c_str());
+                        }
+                        if (i == 1 && !checking) {
+                            constexpr const char* name = "Green Cape Felix";
+                            constexpr const char* credit = "by 0rangaStang";
+                            const float y = button_y + 28 * scale;
+                            const float name_size = 16 * scale, credit_size = 13 * scale;
+                            const float name_w = body->CalcTextSizeA(name_size, FLT_MAX, 0, name).x;
+                            const float credit_w = body->CalcTextSizeA(credit_size, FLT_MAX, 0, credit).x;
+                            const float square = 16 * scale;
+                            const float row_w = square + name_w + credit_w + 14 * scale;
+                            const float x0 = x - row_w / 2;
+                            green_cape_box = {{x0 - 8 * scale, y - 14 * scale},
+                                              {x0 + row_w + 8 * scale, y + 14 * scale}};
+                            const bool over = interactive && !cape_download &&
+                                ImGui::IsMouseHoveringRect(green_cape_box.min, green_cape_box.max, false);
+                            const ImU32 gold = IM_COL32(255, 224, 128, 235);
+                            if (over || (interactive && focus == LauncherFocus::GreenCape))
+                                draw->AddRect(green_cape_box.min, green_cape_box.max, gold,
+                                              5 * scale, 0, 1.8f * scale);
+                            const ImVec2 box{x0, y - square / 2};
+                            const ImVec2 end{box.x + square, box.y + square};
+                            draw->AddRectFilled(box, end, IM_COL32(16, 29, 27, 245), 3 * scale);
+                            draw->AddRect(box, end, gold, 3 * scale, 0, 1.4f * scale);
+                            if (green_cape) {
+                                const ImVec2 tick[] = {{box.x + 3 * scale, y},
+                                    {box.x + 7 * scale, y + 4 * scale}, {box.x + 13 * scale, y - 4 * scale}};
+                                draw->AddPolyline(tick, 3, IM_COL32(160, 231, 153, 255), 0, 2 * scale);
+                            }
+                            draw->AddText(body, name_size, {end.x + 6 * scale, y - name_size / 2}, gold, name);
+                            draw->AddText(body, credit_size, {x0 + row_w - credit_w, y - credit_size / 2},
+                                          IM_COL32(210, 221, 204, 255), credit);
+                            if (over) {
+                                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                                ImGui::SetTooltip("Downloads the field and battle sprites on first use.");
+                            }
+                            if (cape_download || green_cape_problem)
+                                centered_text(draw, body, 13 * scale, x, y + 16 * scale,
+                                    IM_COL32(234, 224, 195, 255),
+                                    cape_download ? "Downloading sprites..." : green_cape_problem);
                         }
                     }
                     for (int f = 0, slot = 0; f < revisions; ++f) {
@@ -2330,6 +2455,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         } else {
             ImGui::SetNextWindowSize({std::min(width - 32, 470 * scale), std::min(height - 32, 400 * scale)}, ImGuiCond_Always);
         }
+        notes_text_focused = false;
         if (ImGui::BeginPopupModal("What's New", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse) &&
                 keep_popup_open(notes_open)) {
@@ -2354,6 +2480,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             const float reserved = ImGui::GetFrameHeightWithSpacing() * (stack_actions ? 2 : 1)
                 + style.ItemSpacing.y * 3;
             ImGui::BeginChild("Release notes", {0, -reserved});
+            notes_text_focused = ImGui::IsWindowFocused();
             ImGui::PushTextWrapPos(0);
             if (status == gsr_collection::ReleaseNotes::Status::Ready)
                 ImGui::TextUnformatted(text.empty() ? "This release has no notes." : text.c_str());
@@ -2365,7 +2492,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             ImGui::PopTextWrapPos();
             ImGui::EndChild();
             ImGui::Separator();
-            if (ImGui::Button(release_label) && SDL_OpenURL(gsr_online::kReleasesPage) != 0)
+            if (ImGui::Button(release_label) && SDL_OpenURL(gsr_online::release_page(tag).c_str()) != 0)
                 error = std::string("Could not open the release page: ") + SDL_GetError();
             if (!stack_actions) ImGui::SameLine();
             if (ImGui::Button(done_label, {done_width, 0})) { notes_open = false; ImGui::CloseCurrentPopup(); }
@@ -2565,7 +2692,7 @@ int main(int argc, char** argv) {
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) { std::fprintf(stderr, "%s\n", SDL_GetError()); return 1; }
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
     SDL_Window* window = SDL_CreateWindow("Golden Sun Recompiled", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                          820, 600, SDL_WINDOW_RESIZABLE | (preview.empty() ? SDL_WINDOW_SHOWN : SDL_WINDOW_HIDDEN)
+                                          820, 640, SDL_WINDOW_RESIZABLE | (preview.empty() ? SDL_WINDOW_SHOWN : SDL_WINDOW_HIDDEN)
 #ifdef __ANDROID__
                                           // The whole screen, under no status bar.
                                           | SDL_WINDOW_FULLSCREEN_DESKTOP

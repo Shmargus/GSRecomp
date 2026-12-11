@@ -561,7 +561,7 @@ void mali_capture_window(SDL_Window* window) {
                      gpu_mali_safe_gl() ? 1 : 0,
                      gpu_mali_direct_window() ? 1 : 0,
                      gpu_mali_direct_blend() ? 1 : 0,
-                     gpu_mali_simple_shaders() ? 1 : 0);
+                     gpu_simple_shaders() ? 1 : 0);
         std::fprintf(f, "distinct_gl_errors=%zu\n", gl_errors.size());
         for (const auto& [key, count] : gl_errors) {
             const auto& [step, operation, error] = key;
