@@ -3,4 +3,4 @@
 # GitHub; players see it the next time they start the launcher (GitHub can take
 # a few minutes to serve the new text). Lines starting with # are ignored.
 # Leave no other lines to show no message. Two lines fit; longer ends in "...".
-0.9.4: Romhack save missing after rebuilding? Android: rename your .sav to match the ROM. PC launcher-only ZIPs: github.com/Shmargus/GSRecomp/releases/tag/0.9.4
+Thanks again for all the continued support! I'll keep fixing this and when I stop getting bug reports on the regular I'll close it up and release as 1.0!
