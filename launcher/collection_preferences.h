@@ -19,6 +19,8 @@ struct LauncherAudioSettings {
     bool any_rom = false;
     // Android: compile on every core ("--all-cores"). Off by default.
     bool all_cores_build = false;
+    // Launcher interface language: "system", "en" or "zh" (Settings > Language).
+    std::string language = "system";
 };
 
 inline bool parse_bool_setting(const std::string& value) {
@@ -65,6 +67,11 @@ inline LauncherAudioSettings load_launcher_audio_settings(const fs::path& root) 
             settings.any_rom = value;
         } else if (in_launcher && key == "AllCoresBuild") {
             settings.all_cores_build = value;
+        } else if (in_launcher && key == "ChineseUi") {
+            // Older builds stored a boolean; migrate it to the language code.
+            if (value) settings.language = "zh";
+        } else if (in_launcher && key == "Language") {
+            settings.language = trim_setting(line.substr(equals + 1));
         }
     }
     if (!settings.gpu_field) settings.gpu_field_only = false;
@@ -101,7 +108,7 @@ inline bool save_launcher_audio_settings(const fs::path& root,
             (key == "CopySessionIdToClipboard" || key == "EnhancedOptions" ||
              key == "GpuFieldRenderer" || key == "GpuFieldOnly" ||
              key == "GoldenSunSaveImport" || key == "AnyRom" ||
-             key == "AllCoresBuild" ||
+             key == "AllCoresBuild" || key == "ChineseUi" || key == "Language" ||
              key == "PrebuiltRamCode")) continue;
         kept.push_back(line);
     }
@@ -113,7 +120,9 @@ inline bool save_launcher_audio_settings(const fs::path& root,
         "GpuFieldOnly=" + std::string(settings.gpu_field_only ? "true" : "false"),
         "GoldenSunSaveImport=" + std::string(settings.gs_save_import ? "true" : "false"),
         "AnyRom=" + std::string(settings.any_rom ? "true" : "false"),
-        "AllCoresBuild=" + std::string(settings.all_cores_build ? "true" : "false")};
+        "AllCoresBuild=" + std::string(settings.all_cores_build ? "true" : "false"),
+        "ChineseUi=" + std::string(settings.language == "zh" ? "true" : "false"),
+        "Language=" + settings.language};
     std::size_t insertion = kept.size();
     bool found_launcher = false;
     for (std::size_t i = 0; i < kept.size(); ++i) {

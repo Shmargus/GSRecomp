@@ -26,6 +26,7 @@
 #ifdef __ANDROID__
 #include <SDL_system.h>
 #include "android_file_picker.h"
+#include "launcher_text.h"
 #include "android_host.h"
 #endif
 
@@ -132,7 +133,7 @@ inline bool pick(SDL_Window* window, const fs::path& folder, int choice, int lan
     // `what`, when given, names the ROM asked for instead of `language`'s.
     const std::string rom = what ? std::string(what)
                                  : std::string(game.stem) + " ROM (" + game.rom_names[language] + ")";
-    const std::string title = *step ? std::string(step) + rom : "Select " + rom;
+    const std::string title = *step ? std::string(step) + rom : std::string(gsr_launcher::lt("Select ")) + rom;
     const std::string listed = std::string(kind.name) + " (" + patterns(kind, ", ", false) + ")";
 #ifdef _WIN32
     SDL_SysWMinfo info{};
@@ -260,10 +261,10 @@ inline bool load_romhack(SDL_Window* window, const fs::path& collection, int cho
         rom_detail::pad_short_rom(root, choice, selected);
         std::string sha1;
         const int found = gsr_launcher::sha1_file(selected, &sha1) ? gsr_launcher::rom_revision_of(game, sha1) : -1;
-        if (!gsr_launcher::rom_is_romhack(game, found)) {
+        if (!gsr_launcher::rom_in_romhack_menu(game, found)) {
             std::string supported;
             for (int r = 0; r < gsr_launcher::rom_revision_count(game); ++r)
-                if (gsr_launcher::rom_is_romhack(game, r)) supported += std::string("\n") + game.rom_names[r];
+                if (gsr_launcher::rom_in_romhack_menu(game, r)) supported += std::string("\n") + game.rom_names[r];
             error = std::string("That is not a supported ") + game.stem + " romhack.\n\nSupported romhacks:" +
                     supported + "\n\nPatch the USA/Europe ROM with the hack's own patch file, then pick the result.";
             return false;

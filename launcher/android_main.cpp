@@ -110,6 +110,8 @@ int run_game(std::vector<std::string> args) {
 
 extern "C" __attribute__((visibility("default")))
 int SDL_main(int argc, char** argv) {
+    // Cache the JavaVM and activity for JNI calls from worker threads too.
+    gsr_android::jni_attach();
     // SDL puts "app_process" first (SDL_android.c); GsrActivity's
     // arguments follow, the part first.
     const std::string part = argc > 1 ? argv[1] : "launcher";

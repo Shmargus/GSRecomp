@@ -60,14 +60,14 @@ inline std::vector<std::pair<std::string, fs::path>> storage_shortcuts(const fs:
         }
         out.emplace_back(label, path);
     };
-    add("ROMs", initial);
+    add(gsr_launcher::lt("ROMs"), initial);
     const fs::path shared = gsr_android::shared_root();
     if (!shared.empty()) {
-        add("Shared ROMs", shared / "ROMs");
-        add("Shared", shared);
+        add(gsr_launcher::lt("Shared ROMs"), shared / "ROMs");
+        add(gsr_launcher::lt("Shared"), shared);
     }
-    add("Download", "/sdcard/Download");
-    add("Storage", "/sdcard");
+    add(gsr_launcher::lt("Download"), "/sdcard/Download");
+    add(gsr_launcher::lt("Storage"), "/sdcard");
     std::error_code ec;
     for (const auto& entry : fs::directory_iterator("/storage", fs::directory_options::skip_permission_denied, ec)) {
         const std::string name = entry.path().filename().string();
@@ -183,7 +183,7 @@ inline fs::path pick(SDL_Window* window, const std::string& title,
                 }
             }
             for (const fs::path& dir : dirs) {
-                const std::string label = "[Folder] " + dir.filename().string();
+                const std::string label = std::string(gsr_launcher::lt("[Folder] ")) + dir.filename().string();
                 if (ImGui::Selectable(label.c_str(), false, 0, {0, row_h})) {
                     if (dir_readable(dir)) {
                         current = dir;
@@ -201,22 +201,22 @@ inline fs::path pick(SDL_Window* window, const std::string& title,
                 }
             }
             if (dirs.empty() && files.empty()) {
-                ImGui::TextWrapped("No matching files found here. Copy your files to \"%s\" (or pick another folder above).",
+                ImGui::TextWrapped(gsr_launcher::lt("No matching files found here. Copy your files to \"%s\" (or pick another folder above)."),
                                    current.string().c_str());
             }
             ImGui::EndChild();
 
             ImGui::Separator();
-            if (ImGui::Button("Cancel")) open = false;
+            if (ImGui::Button(gsr_launcher::lt("Cancel"))) open = false;
             if (allow_system_picker) {
                 ImGui::SameLine();
-                if (ImGui::Button("System file picker")) {
+                if (ImGui::Button(gsr_launcher::lt("System file picker"))) {
                     use_system_picker = true;
                     open = false;
                 }
             }
             ImGui::SameLine();
-            ImGui::TextDisabled("D-pad / Stick to move, OK / A to open, Back / B to cancel");
+            ImGui::TextDisabled("%s", gsr_launcher::lt("D-pad / Stick to move, OK / A to open, Back / B to cancel"));
         }
         ImGui::End();
         ImGui::PopStyleColor(6);

@@ -37,7 +37,7 @@ inline std::optional<SaveLanguageImport> pending_save_language_import(
 }
 
 inline std::string save_language_import_message(const SaveLanguageImport& offer) {
-    return popup_game_names(collection_popup_text(offer.language).save_question, offer.game);
+    return popup_game_names(collection_popup_text(offer.game, offer.language).save_question, offer.game);
 }
 
 inline bool finish_save_language_import(const SaveLanguageImport& offer, bool convert,
