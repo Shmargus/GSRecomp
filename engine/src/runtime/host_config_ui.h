@@ -385,6 +385,9 @@ struct UiTranslation {
     const char* text;
 };
 void config_ui_set_translations(const UiTranslation* table, int count);
+// Use an embedded TrueType font (CJK) for the menu text instead of the ROM's
+// 8x8 tiles. `data` must stay valid for the program's lifetime.
+void config_ui_set_cjk_font(const void* data, int size);
 // `english` in the installed language. "Label##id" keeps its "##id" (and so
 // its ImGui id), "##id" alone is returned as is. The result lives as long as
 // the table.

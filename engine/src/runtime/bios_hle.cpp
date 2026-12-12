@@ -467,6 +467,13 @@ void do_midi_key_2_freq() {
 int dispatch(uint32_t swi) {
     uint32_t cost = 45;  // nominal SWI overhead for the non-stall cases
     switch (swi) {
+    case SWI_VBLANK_INTR_WAIT:
+    case SWI_INTR_WAIT:
+        // The patch's text routine waits for VBlank; the frame loop paces the
+        // guest, so return without blocking (halting before IRQs are ready
+        // deadlocks the boot).
+        cost = 0;
+        break;
     case SWI_DIV:              cost = do_div(static_cast<int32_t>(R(0)), static_cast<int32_t>(R(1))); break;
     case SWI_DIV_ARM:          cost = do_div(static_cast<int32_t>(R(1)), static_cast<int32_t>(R(0))); break;
     case SWI_SQRT: {
