@@ -198,7 +198,7 @@ public static class GoldenSunBuildLimits {
     # inputs or gba_recompile change. Switching revision recompiles all the
     # game code once.
     $revisions = @(foreach ($line in Get-Content -LiteralPath (Join-Path $repo $cfg.Revisions)) {
-        if ($line -match '^GSR_ROM_REVISION\("([a-z]{2})", "([^"]+)", "([0-9a-f]{40})"') {
+        if ($line -match '^GSR_ROM_REVISION\("([a-z]{2,4})", "([^"]+)", "([0-9a-f]{40})"') {
             @{ Code = $Matches[1]; Name = $Matches[2]; Sha1 = $Matches[3] }
         }
     })
