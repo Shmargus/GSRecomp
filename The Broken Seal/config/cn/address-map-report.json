@@ -1,0 +1,758 @@
+{
+ "absent_functions": [
+  {
+   "name": "mnBusyWait",
+   "usa_start": "0x080A8904",
+   "usa_end": "0x080A8914",
+   "addresses": [
+    "0x080A8904",
+    "0x080A8912"
+   ],
+   "reason": "compiled out of the Japanese edition in the decompilation source (international-edition text/menu function)",
+   "ja_symbol": false,
+   "evidence": {
+    "signature_bytes": 32,
+    "found_in_cn_rom": false,
+    "cn_rom_offset": null
+   }
+  },
+  {
+   "name": "mnFileListStartGlow",
+   "usa_start": "0x0801FD84",
+   "usa_end": "0x0801FD98",
+   "addresses": [
+    "0x0801FD84",
+    "0x0801FD94"
+   ],
+   "reason": "compiled out of the Japanese edition in the decompilation source (international-edition text/menu function)",
+   "ja_symbol": false,
+   "evidence": {
+    "signature_bytes": 32,
+    "found_in_cn_rom": false,
+    "cn_rom_offset": null
+   }
+  },
+  {
+   "name": "mnFileListStopGlow",
+   "usa_start": "0x0801FD98",
+   "usa_end": "0x0801FDA8",
+   "addresses": [
+    "0x0801FD98",
+    "0x0801FDA4"
+   ],
+   "reason": "compiled out of the Japanese edition in the decompilation source (international-edition text/menu function)",
+   "ja_symbol": false,
+   "evidence": {
+    "signature_bytes": 32,
+    "found_in_cn_rom": false,
+    "cn_rom_offset": null
+   }
+  },
+  {
+   "name": "mnFileListUpdateGlow",
+   "usa_start": "0x0801FD34",
+   "usa_end": "0x0801FD84",
+   "addresses": [
+    "0x0801FD34",
+    "0x0801FD40",
+    "0x0801FD78"
+   ],
+   "reason": "compiled out of the Japanese edition in the decompilation source (international-edition text/menu function)",
+   "ja_symbol": false,
+   "evidence": {
+    "signature_bytes": 32,
+    "found_in_cn_rom": false,
+    "cn_rom_offset": null
+   }
+  },
+  {
+   "name": "mnItemMenuCommandCursorX",
+   "usa_start": "0x080A4110",
+   "usa_end": "0x080A413C",
+   "addresses": [
+    "0x080A4110",
+    "0x080A4136"
+   ],
+   "reason": "compiled out of the Japanese edition in the decompilation source (international-edition text/menu function)",
+   "ja_symbol": false,
+   "evidence": {
+    "signature_bytes": 32,
+    "found_in_cn_rom": false,
+    "cn_rom_offset": null
+   }
+  },
+  {
+   "name": "mnItemMenuCommandCursorY",
+   "usa_start": "0x080A413C",
+   "usa_end": "0x080A414C",
+   "addresses": [
+    "0x080A413C",
+    "0x080A414A"
+   ],
+   "reason": "compiled out of the Japanese edition in the decompilation source (international-edition text/menu function)",
+   "ja_symbol": false,
+   "evidence": {
+    "signature_bytes": 32,
+    "found_in_cn_rom": false,
+    "cn_rom_offset": null
+   }
+  },
+  {
+   "name": "mnItemMenuHidePageIcons",
+   "usa_start": "0x080A3480",
+   "usa_end": "0x080A34C0",
+   "addresses": [
+    "0x080A3480",
+    "0x080A34BA"
+   ],
+   "reason": "compiled out of the Japanese edition in the decompilation source (international-edition text/menu function)",
+   "ja_symbol": false,
+   "evidence": {
+    "signature_bytes": 32,
+    "found_in_cn_rom": false,
+    "cn_rom_offset": null
+   }
+  },
+  {
+   "name": "mnMessageAppendArticleName",
+   "usa_start": "0x08017E88",
+   "usa_end": "0x08018038",
+   "addresses": [
+    "0x08017E88",
+    "0x08017EDA",
+    "0x08017EE8",
+    "0x08017FA2",
+    "0x08017FAC",
+    "0x08017FC8",
+    "0x08017FD4",
+    "0x08018004",
+    "0x08018018",
+    "0x08018034"
+   ],
+   "reason": "compiled out of the Japanese edition in the decompilation source (international-edition text/menu function)",
+   "ja_symbol": false,
+   "evidence": {
+    "signature_bytes": 32,
+    "found_in_cn_rom": false,
+    "cn_rom_offset": null
+   }
+  },
+  {
+   "name": "mnNameEntryDrawName",
+   "usa_start": "0x08020B64",
+   "usa_end": "0x08020BD8",
+   "addresses": [
+    "0x08020B64",
+    "0x08020B80",
+    "0x08020BD6"
+   ],
+   "reason": "compiled out of the Japanese edition in the decompilation source (international-edition text/menu function)",
+   "ja_symbol": false,
+   "evidence": {
+    "signature_bytes": 32,
+    "found_in_cn_rom": false,
+    "cn_rom_offset": null
+   }
+  },
+  {
+   "name": "mnTextDrawNumberRightAligned",
+   "usa_start": "0x080A14F0",
+   "usa_end": "0x080A153C",
+   "addresses": [
+    "0x080A14F0",
+    "0x080A153A"
+   ],
+   "reason": "compiled out of the Japanese edition in the decompilation source (international-edition text/menu function)",
+   "ja_symbol": false,
+   "evidence": {
+    "signature_bytes": 32,
+    "found_in_cn_rom": false,
+    "cn_rom_offset": null
+   }
+  },
+  {
+   "name": "mnTextSetString",
+   "usa_start": "0x08020B14",
+   "usa_end": "0x08020B64",
+   "addresses": [
+    "0x08020B14",
+    "0x08020B58",
+    "0x08020B60"
+   ],
+   "reason": "compiled out of the Japanese edition in the decompilation source (international-edition text/menu function)",
+   "ja_symbol": false,
+   "evidence": {
+    "signature_bytes": 32,
+    "found_in_cn_rom": false,
+    "cn_rom_offset": null
+   }
+  },
+  {
+   "name": "mnWindowFillTilemapRect",
+   "usa_start": "0x0801FDA8",
+   "usa_end": "0x0801FE2C",
+   "addresses": [
+    "0x0801FDA8",
+    "0x0801FE16",
+    "0x0801FE24",
+    "0x0801FE2A"
+   ],
+   "reason": "compiled out of the Japanese edition in the decompilation source (international-edition text/menu function)",
+   "ja_symbol": false,
+   "evidence": {
+    "signature_bytes": 32,
+    "found_in_cn_rom": false,
+    "cn_rom_offset": null
+   }
+  }
+ ],
+ "offset_overflows": [
+  {
+   "usa": "0x0800F754",
+   "function": "fdActorMoveOnWorldMap",
+   "offset": "0x45C"
+  },
+  {
+   "usa": "0x0800F7D8",
+   "function": "fdActorMoveOnWorldMap",
+   "offset": "0x4E0"
+  },
+  {
+   "usa": "0x08015AF0",
+   "function": "mnScanlineWindowBuildEdges",
+   "offset": "0x208"
+  },
+  {
+   "usa": "0x08016EDC",
+   "function": "mnMessageType",
+   "offset": "0x5E8"
+  },
+  {
+   "usa": "0x08016F0A",
+   "function": "mnMessageType",
+   "offset": "0x616"
+  },
+  {
+   "usa": "0x08016F18",
+   "function": "mnMessageType",
+   "offset": "0x624"
+  },
+  {
+   "usa": "0x08017C06",
+   "function": "mnTextDrawWideStringAtOffset",
+   "offset": "0x162"
+  },
+  {
+   "usa": "0x08072B20",
+   "function": "TextMessageContexts",
+   "offset": "0x3A6F4"
+  },
+  {
+   "usa": "0x08072D85",
+   "function": "TextMessageContexts",
+   "offset": "0x3A959"
+  },
+  {
+   "usa": "0x08073210",
+   "function": "TextMessageContexts",
+   "offset": "0x3ADE4"
+  },
+  {
+   "usa": "0x08073368",
+   "function": "TextMessageContexts",
+   "offset": "0x3AF3C"
+  },
+  {
+   "usa": "0x0807336B",
+   "function": "TextMessageContexts",
+   "offset": "0x3AF3F"
+  },
+  {
+   "usa": "0x0807336E",
+   "function": "TextMessageContexts",
+   "offset": "0x3AF42"
+  },
+  {
+   "usa": "0x08092F74",
+   "function": "fdMessageShowAtActor",
+   "offset": "0x334"
+  },
+  {
+   "usa": "0x080A1E1C",
+   "function": "mnItemMenuShowMessage",
+   "offset": "0x114"
+  },
+  {
+   "usa": "0x080A1E28",
+   "function": "mnItemMenuShowMessage",
+   "offset": "0x120"
+  },
+  {
+   "usa": "0x080A1E36",
+   "function": "mnItemMenuShowMessage",
+   "offset": "0x12E"
+  },
+  {
+   "usa": "0x080A260E",
+   "function": "mnItemMenuRun",
+   "offset": "0x13E"
+  },
+  {
+   "usa": "0x080A2638",
+   "function": "mnItemMenuRun",
+   "offset": "0x168"
+  },
+  {
+   "usa": "0x080A4914",
+   "function": "mnItemMenuShowDetails",
+   "offset": "0x114"
+  },
+  {
+   "usa": "0x080A76BA",
+   "function": "mnStatusScreenRun",
+   "offset": "0x242"
+  },
+  {
+   "usa": "0x080AC8F8",
+   "function": "mnDjinnMenuSelectDjinn",
+   "offset": "0x1314"
+  },
+  {
+   "usa": "0x080F53CE",
+   "function": "fdLuckyDiceRun",
+   "offset": "0x1266"
+  },
+  {
+   "usa": "0x080F72FE",
+   "function": "fdLuckyWheelsUpdate",
+   "offset": "0xEBE"
+  }
+ ],
+ "range_completions": {
+  "0x0801FD24-0x0801FD34": {
+   "start": 134348060,
+   "end": 134348076,
+   "method": "next-function",
+   "anchor": "mnFileListShowPartySprites",
+   "section": "data_range"
+  },
+  "0x08020B0E-0x08020B14": {
+   "start": 134351594,
+   "end": 134351600,
+   "method": "next-function",
+   "anchor": "mnNameEntryEditMemberName",
+   "section": "data_range"
+  },
+  "0x080A14A2-0x080A14F0": {
+   "start": 134841506,
+   "end": 134841584,
+   "method": "next-function",
+   "anchor": "mnStatusPanelDrawHpPp",
+   "section": "data_range"
+  },
+  "0x080A347A-0x080A3480": {
+   "start": 134849426,
+   "end": 134849432,
+   "method": "next-function",
+   "anchor": "mnItemMenuClose",
+   "section": "data_range"
+  },
+  "0x080A88D8-0x080A8904": {
+   "start": 134871024,
+   "end": 134871068,
+   "method": "next-function",
+   "anchor": "mnStatusScreenDrawTopRows",
+   "section": "data_range"
+  },
+  "0x08017DD4-0x08017E88": {
+   "start": 134315252,
+   "end": 134315432,
+   "method": "next-function",
+   "anchor": "mnMessageDecode",
+   "section": "resume_range"
+  }
+ },
+ "missing": [
+  {
+   "usa": "0x0800F754",
+   "function": "fdActorMoveOnWorldMap",
+   "offset": "0x45C",
+   "reason": "offset-beyond-target"
+  },
+  {
+   "usa": "0x0800F7D8",
+   "function": "fdActorMoveOnWorldMap",
+   "offset": "0x4E0",
+   "reason": "offset-beyond-target"
+  },
+  {
+   "usa": "0x08015AF0",
+   "function": "mnScanlineWindowBuildEdges",
+   "offset": "0x208",
+   "reason": "offset-beyond-target"
+  },
+  {
+   "usa": "0x08016EDC",
+   "function": "mnMessageType",
+   "offset": "0x5E8",
+   "reason": "offset-beyond-target"
+  },
+  {
+   "usa": "0x08016F0A",
+   "function": "mnMessageType",
+   "offset": "0x616",
+   "reason": "offset-beyond-target"
+  },
+  {
+   "usa": "0x08016F18",
+   "function": "mnMessageType",
+   "offset": "0x624",
+   "reason": "offset-beyond-target"
+  },
+  {
+   "usa": "0x08017C06",
+   "function": "mnTextDrawWideStringAtOffset",
+   "offset": "0x162",
+   "reason": "offset-beyond-target"
+  },
+  {
+   "usa": "0x08017E88",
+   "function": "mnMessageAppendArticleName",
+   "offset": "0x0",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x08017EDA",
+   "function": "mnMessageAppendArticleName",
+   "offset": "0x52",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x08017EE8",
+   "function": "mnMessageAppendArticleName",
+   "offset": "0x60",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x08017FA2",
+   "function": "mnMessageAppendArticleName",
+   "offset": "0x11A",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x08017FAC",
+   "function": "mnMessageAppendArticleName",
+   "offset": "0x124",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x08017FC8",
+   "function": "mnMessageAppendArticleName",
+   "offset": "0x140",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x08017FD4",
+   "function": "mnMessageAppendArticleName",
+   "offset": "0x14C",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x08018004",
+   "function": "mnMessageAppendArticleName",
+   "offset": "0x17C",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x08018018",
+   "function": "mnMessageAppendArticleName",
+   "offset": "0x190",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x08018034",
+   "function": "mnMessageAppendArticleName",
+   "offset": "0x1AC",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x0801FD34",
+   "function": "mnFileListUpdateGlow",
+   "offset": "0x0",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x0801FD40",
+   "function": "mnFileListUpdateGlow",
+   "offset": "0xC",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x0801FD78",
+   "function": "mnFileListUpdateGlow",
+   "offset": "0x44",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x0801FD84",
+   "function": "mnFileListStartGlow",
+   "offset": "0x0",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x0801FD94",
+   "function": "mnFileListStartGlow",
+   "offset": "0x10",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x0801FD98",
+   "function": "mnFileListStopGlow",
+   "offset": "0x0",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x0801FDA4",
+   "function": "mnFileListStopGlow",
+   "offset": "0xC",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x0801FDA8",
+   "function": "mnWindowFillTilemapRect",
+   "offset": "0x0",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x0801FE16",
+   "function": "mnWindowFillTilemapRect",
+   "offset": "0x6E",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x0801FE24",
+   "function": "mnWindowFillTilemapRect",
+   "offset": "0x7C",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x0801FE2A",
+   "function": "mnWindowFillTilemapRect",
+   "offset": "0x82",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x08020B14",
+   "function": "mnTextSetString",
+   "offset": "0x0",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x08020B58",
+   "function": "mnTextSetString",
+   "offset": "0x44",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x08020B60",
+   "function": "mnTextSetString",
+   "offset": "0x4C",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x08020B64",
+   "function": "mnNameEntryDrawName",
+   "offset": "0x0",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x08020B80",
+   "function": "mnNameEntryDrawName",
+   "offset": "0x1C",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x08020BD6",
+   "function": "mnNameEntryDrawName",
+   "offset": "0x72",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x08072B20",
+   "function": "TextMessageContexts",
+   "offset": "0x3A6F4",
+   "reason": "offset-beyond-target"
+  },
+  {
+   "usa": "0x08072D85",
+   "function": "TextMessageContexts",
+   "offset": "0x3A959",
+   "reason": "offset-beyond-target"
+  },
+  {
+   "usa": "0x08073210",
+   "function": "TextMessageContexts",
+   "offset": "0x3ADE4",
+   "reason": "offset-beyond-target"
+  },
+  {
+   "usa": "0x08073368",
+   "function": "TextMessageContexts",
+   "offset": "0x3AF3C",
+   "reason": "offset-beyond-target"
+  },
+  {
+   "usa": "0x0807336B",
+   "function": "TextMessageContexts",
+   "offset": "0x3AF3F",
+   "reason": "offset-beyond-target"
+  },
+  {
+   "usa": "0x0807336E",
+   "function": "TextMessageContexts",
+   "offset": "0x3AF42",
+   "reason": "offset-beyond-target"
+  },
+  {
+   "usa": "0x08092F74",
+   "function": "fdMessageShowAtActor",
+   "offset": "0x334",
+   "reason": "offset-beyond-target"
+  },
+  {
+   "usa": "0x080A14F0",
+   "function": "mnTextDrawNumberRightAligned",
+   "offset": "0x0",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x080A153A",
+   "function": "mnTextDrawNumberRightAligned",
+   "offset": "0x4A",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x080A1E1C",
+   "function": "mnItemMenuShowMessage",
+   "offset": "0x114",
+   "reason": "offset-beyond-target"
+  },
+  {
+   "usa": "0x080A1E28",
+   "function": "mnItemMenuShowMessage",
+   "offset": "0x120",
+   "reason": "offset-beyond-target"
+  },
+  {
+   "usa": "0x080A1E36",
+   "function": "mnItemMenuShowMessage",
+   "offset": "0x12E",
+   "reason": "offset-beyond-target"
+  },
+  {
+   "usa": "0x080A260E",
+   "function": "mnItemMenuRun",
+   "offset": "0x13E",
+   "reason": "offset-beyond-target"
+  },
+  {
+   "usa": "0x080A2638",
+   "function": "mnItemMenuRun",
+   "offset": "0x168",
+   "reason": "offset-beyond-target"
+  },
+  {
+   "usa": "0x080A3480",
+   "function": "mnItemMenuHidePageIcons",
+   "offset": "0x0",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x080A34BA",
+   "function": "mnItemMenuHidePageIcons",
+   "offset": "0x3A",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x080A4110",
+   "function": "mnItemMenuCommandCursorX",
+   "offset": "0x0",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x080A4136",
+   "function": "mnItemMenuCommandCursorX",
+   "offset": "0x26",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x080A413C",
+   "function": "mnItemMenuCommandCursorY",
+   "offset": "0x0",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x080A414A",
+   "function": "mnItemMenuCommandCursorY",
+   "offset": "0xE",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x080A4914",
+   "function": "mnItemMenuShowDetails",
+   "offset": "0x114",
+   "reason": "offset-beyond-target"
+  },
+  {
+   "usa": "0x080A76BA",
+   "function": "mnStatusScreenRun",
+   "offset": "0x242",
+   "reason": "offset-beyond-target"
+  },
+  {
+   "usa": "0x080A8904",
+   "function": "mnBusyWait",
+   "offset": "0x0",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x080A8912",
+   "function": "mnBusyWait",
+   "offset": "0xE",
+   "reason": "absent-function"
+  },
+  {
+   "usa": "0x080AC8F8",
+   "function": "mnDjinnMenuSelectDjinn",
+   "offset": "0x1314",
+   "reason": "offset-beyond-target"
+  },
+  {
+   "usa": "0x080F53CE",
+   "function": "fdLuckyDiceRun",
+   "offset": "0x1266",
+   "reason": "offset-beyond-target"
+  },
+  {
+   "usa": "0x080F72FE",
+   "function": "fdLuckyWheelsUpdate",
+   "offset": "0xEBE",
+   "reason": "offset-beyond-target"
+  }
+ ],
+ "corrections": {
+  "changed": [],
+  "dropped": []
+ },
+ "stats": {
+  "usa_addresses": 11140,
+  "mapped": 11074,
+  "missing": 61,
+  "absent_functions": 12,
+  "offset_overflows": 24,
+  "range_completions": 6,
+  "old_map_entries": 9984,
+  "old_map_changed": 0,
+  "old_map_dropped": 0
+ }
+}

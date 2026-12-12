@@ -1,0 +1,14 @@
+{
+ "overlays_dir": "config/cn/overlays",
+ "bin_dir": "/tmp/cn-build-work/inputs",
+ "fixed": [
+  {
+   "overlay": "rom_79c738",
+   "dropped_ranges": [
+    "0x02008E1C-0x02008E2C"
+   ],
+   "dropped_overrides": []
+  }
+ ],
+ "failures": []
+}

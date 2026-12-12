@@ -1,0 +1,2819 @@
+{
+ "table": "/tmp/rom_addresses.new.inc",
+ "address_map": "config/cn/address-map.json",
+ "entries": [
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080000B8",
+   "chinese": "0x080000B8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08000770",
+   "chinese": "0x08000770",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08000888",
+   "chinese": "0x08000888",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080008D4",
+   "chinese": "0x080008D4",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080008D8",
+   "chinese": "0x080008D8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08000AF0",
+   "chinese": "0x08000AF0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08000E8C",
+   "chinese": "0x08000E8C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08001044",
+   "chinese": "0x08001044",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08001118",
+   "chinese": "0x08001118",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08001208",
+   "chinese": "0x08001208",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080012D0",
+   "chinese": "0x080012D0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080013E0",
+   "chinese": "0x080013E0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08001AF8",
+   "chinese": "0x08001AF8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08001B70",
+   "chinese": "0x08001B70",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08001DC8",
+   "chinese": "0x08001DC8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08001EA8",
+   "chinese": "0x08001EA8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08001EF8",
+   "chinese": "0x08001EF8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08001F38",
+   "chinese": "0x08001F38",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08001FB8",
+   "chinese": "0x08001FB8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800203C",
+   "chinese": "0x0800203C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08002098",
+   "chinese": "0x08002098",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080022FC",
+   "chinese": "0x080022FC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08002544",
+   "chinese": "0x08002544",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08002808",
+   "chinese": "0x08002808",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08002CF4",
+   "chinese": "0x08002CF4",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08002D5C",
+   "chinese": "0x08002D5C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08002DF0",
+   "chinese": "0x08002DF0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080030F8",
+   "chinese": "0x080030F8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080031BC",
+   "chinese": "0x080031BC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08003318",
+   "chinese": "0x08003318",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08003324",
+   "chinese": "0x08003324",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08003DEC",
+   "chinese": "0x08003DEC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08003FA4",
+   "chinese": "0x08003FA4",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800543C",
+   "chinese": "0x0800543C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08005490",
+   "chinese": "0x08005490",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080054E4",
+   "chinese": "0x080054E4",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08005534",
+   "chinese": "0x08005534",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080056CC",
+   "chinese": "0x080056CC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08005920",
+   "chinese": "0x08005920",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08005A78",
+   "chinese": "0x08005A78",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08005AC0",
+   "chinese": "0x08005AC0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08005C68",
+   "chinese": "0x08005C68",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08005CF8",
+   "chinese": "0x08005CF8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08006ABC",
+   "chinese": "0x08006ABC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08006B84",
+   "chinese": "0x08006B84",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08006C24",
+   "chinese": "0x08006C24",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800779C",
+   "chinese": "0x0800779C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08007994",
+   "chinese": "0x08007994",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080092B8",
+   "chinese": "0x080092B8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08009BB8",
+   "chinese": "0x08009BB8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08009E7C",
+   "chinese": "0x08009E7C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800A0F8",
+   "chinese": "0x0800A0F8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800A37C",
+   "chinese": "0x0800A37C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800A418",
+   "chinese": "0x0800A418",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800AA0C",
+   "chinese": "0x0800AA0C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800AFFC",
+   "chinese": "0x0800AFFC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800B042",
+   "chinese": "0x0800B042",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800B27E",
+   "chinese": "0x0800B27E",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800B324",
+   "chinese": "0x0800B324",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800B328",
+   "chinese": "0x0800B328",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800B3D2",
+   "chinese": "0x0800B3D2",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800B3DC",
+   "chinese": "0x0800B3DC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800B3E6",
+   "chinese": "0x0800B3E6",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800B3EC",
+   "chinese": "0x0800B3EC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800B5C2",
+   "chinese": "0x0800B5C2",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800B5CC",
+   "chinese": "0x0800B5CC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800B64E",
+   "chinese": "0x0800B64E",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800B656",
+   "chinese": "0x0800B656",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800B798",
+   "chinese": "0x0800B798",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800B93C",
+   "chinese": "0x0800B93C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800C6F2",
+   "chinese": "0x0800C6F2",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800C6FA",
+   "chinese": "0x0800C6FA",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800C6FE",
+   "chinese": "0x0800C6FE",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800C702",
+   "chinese": "0x0800C702",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800C708",
+   "chinese": "0x0800C708",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800EA60",
+   "chinese": "0x0800EA60",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800EAF8",
+   "chinese": "0x0800EAF8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800EC8E",
+   "chinese": "0x0800EC8E",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800ECA0",
+   "chinese": "0x0800ECA0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800ED22",
+   "chinese": "0x0800ED22",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800ED34",
+   "chinese": "0x0800ED34",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800F32A",
+   "chinese": "0x0800F32A",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800F33C",
+   "chinese": "0x0800F33C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800FEC8",
+   "chinese": "0x0800FE28",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0800FF54",
+   "chinese": "0x0800FEB4",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08010000",
+   "chinese": "0x0800FF60",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801004A",
+   "chinese": "0x0800FFAA",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08010062",
+   "chinese": "0x0800FFC2",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801007C",
+   "chinese": "0x0800FFDC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801007E",
+   "chinese": "0x0800FFDE",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08010088",
+   "chinese": "0x0800FFE8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801008A",
+   "chinese": "0x0800FFEA",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08010230",
+   "chinese": "0x08010190",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08010262",
+   "chinese": "0x080101C2",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08010264",
+   "chinese": "0x080101C4",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801026C",
+   "chinese": "0x080101CC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801027E",
+   "chinese": "0x080101DE",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08010280",
+   "chinese": "0x080101E0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08010288",
+   "chinese": "0x080101E8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08010424",
+   "chinese": "0x08010384",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08010560",
+   "chinese": "0x080104C0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08010788",
+   "chinese": "0x080106E8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08012FA0",
+   "chinese": "0x08012F00",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08015040",
+   "chinese": "0x08015040",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08015120",
+   "chinese": "0x08015120",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08015140",
+   "chinese": "0x08015140",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08015430",
+   "chinese": "0x08015430",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08015570",
+   "chinese": "0x08015570",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080155D0",
+   "chinese": "0x080155D0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080158E8",
+   "chinese": "0x080158DC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08015AFC",
+   "chinese": "0x08015AD0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08015D74",
+   "chinese": "0x08015D48",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08015E10",
+   "chinese": "0x08015DE4",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08016498",
+   "chinese": "0x08016448",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080164AC",
+   "chinese": "0x0801645C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08016920",
+   "chinese": "0x080168CC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08016E56",
+   "chinese": "0x08016E02",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08016EDC",
+   "chinese": "0xFFFFFFFF",
+   "reason": "no counterpart: inside a function the Japanese edition does not compile in, or an offset past its end"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801776C",
+   "chinese": "0x080176B8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08017AA4",
+   "chinese": "0x080179FC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080180C2",
+   "chinese": "0x08017E32",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080180D0",
+   "chinese": "0x08017E40",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08019BAC",
+   "chinese": "0x08019BA8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801C5F8",
+   "chinese": "0x0801C5F0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801C672",
+   "chinese": "0x0801C66A",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801C682",
+   "chinese": "0x0801C67A",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801CFC6",
+   "chinese": "0x0801CFBE",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801D014",
+   "chinese": "0x0801D00C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801D072",
+   "chinese": "0x0801D06A",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801D0F0",
+   "chinese": "0x0801D0E8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801D39C",
+   "chinese": "0x0801D394",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801D412",
+   "chinese": "0x0801D40A",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801D5B6",
+   "chinese": "0x0801D59E",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801D624",
+   "chinese": "0x0801D60C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801D6AE",
+   "chinese": "0x0801D696",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801D6B8",
+   "chinese": "0x0801D6A0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801D6C6",
+   "chinese": "0x0801D6AE",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801D6FC",
+   "chinese": "0x0801D6E4",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801D706",
+   "chinese": "0x0801D6EE",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801D716",
+   "chinese": "0x0801D6FE",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801D772",
+   "chinese": "0x0801D75A",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801D7CA",
+   "chinese": "0x0801D7B2",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801E74C",
+   "chinese": "0x0801E744",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801E7C0",
+   "chinese": "0x0801E7B8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801E858",
+   "chinese": "0x0801E850",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801F704",
+   "chinese": "0x0801F6FC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801F730",
+   "chinese": "0x0801F728",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801F77C",
+   "chinese": "0x0801F774",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801F818",
+   "chinese": "0x0801F810",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801FD98",
+   "chinese": "0xFFFFFFFF",
+   "reason": "no counterpart: inside a function the Japanese edition does not compile in, or an offset past its end"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08020244",
+   "chinese": "0x08020144",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080208B2",
+   "chinese": "0x0802082A",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08020BD8",
+   "chinese": "0x08020AF0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080216E8",
+   "chinese": "0x0802174C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08021732",
+   "chinese": "0x08021796",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08022E82",
+   "chinese": "0x08022EEA",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08022EA8",
+   "chinese": "0x08022F10",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08025B2A",
+   "chinese": "0x08025B86",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08025BEE",
+   "chinese": "0x08025C4A",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08026B8C",
+   "chinese": "0x08026BE8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08026E1C",
+   "chinese": "0x08026E78",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0802773A",
+   "chinese": "0x08027796",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080285EC",
+   "chinese": "0x08028654",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08028678",
+   "chinese": "0x080286E0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08029506",
+   "chinese": "0x0802955E",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08029531",
+   "chinese": "0x08029589",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0802DE88",
+   "chinese": "0x0802DED4",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080367C9",
+   "chinese": "0x08036F51",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080367CE",
+   "chinese": "0x08036F56",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080370D4",
+   "chinese": "0x0803785C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0803842C",
+   "chinese": "0x0803BB68",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080736B8",
+   "chinese": "0x0806C040",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08073808",
+   "chinese": "0x0806C1A0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08077008",
+   "chinese": "0x0806D008",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08077080",
+   "chinese": "0x0806D080",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080770C0",
+   "chinese": "0x0806D0C0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080770E0",
+   "chinese": "0x0806D0E0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08077148",
+   "chinese": "0x0806D148",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08077198",
+   "chinese": "0x0806D198",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08077428",
+   "chinese": "0x0806D428",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08077F40",
+   "chinese": "0x0806DF40",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08077F70",
+   "chinese": "0x0806DF70",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08078588",
+   "chinese": "0x0806E588",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08078708",
+   "chinese": "0x0806E708",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080788C4",
+   "chinese": "0x0806E8C4",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08078B9C",
+   "chinese": "0x0806EB9C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08078BF0",
+   "chinese": "0x0806EBF0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08078FDA",
+   "chinese": "0x0806EFDA",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080792FC",
+   "chinese": "0x0806F2FC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08079338",
+   "chinese": "0x0806F338",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08079358",
+   "chinese": "0x0806F358",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08079374",
+   "chinese": "0x0806F374",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080795C0",
+   "chinese": "0x0806F5C0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0807961C",
+   "chinese": "0x0806F61C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08079700",
+   "chinese": "0x0806F700",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08079EF8",
+   "chinese": "0x0806FEF8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08079F10",
+   "chinese": "0x0806FF10",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0807A0F4",
+   "chinese": "0x080700F4",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0807A120",
+   "chinese": "0x08070120",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0807A188",
+   "chinese": "0x08070188",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0807A198",
+   "chinese": "0x08070198",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0807A1B4",
+   "chinese": "0x080701B4",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0807A2E4",
+   "chinese": "0x080702E4",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0807A350",
+   "chinese": "0x08070350",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0807A3A8",
+   "chinese": "0x080703A8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0807A458",
+   "chinese": "0x08070458",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0807A498",
+   "chinese": "0x08070498",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0807B6A8",
+   "chinese": "0x080716A8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0807EE58",
+   "chinese": "0x08074E58",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08080EC8",
+   "chinese": "0x08076EC8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080844EC",
+   "chinese": "0x0807A4EC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08084B1C",
+   "chinese": "0x0807AB1C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0808A5B0",
+   "chinese": "0x080815B0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0808A5F8",
+   "chinese": "0x080815F8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0808AB48",
+   "chinese": "0x08081B48",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0808AF84",
+   "chinese": "0x08081F84",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0808B074",
+   "chinese": "0x08082074",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0808CC43",
+   "chinese": "0x08083C43",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0808CE74",
+   "chinese": "0x08083E74",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0808D5A4",
+   "chinese": "0x080845A4",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0808D9A4",
+   "chinese": "0x080849A4",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0808DC5C",
+   "chinese": "0x08084C5C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0808DC6A",
+   "chinese": "0x08084C6A",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0808DDEC",
+   "chinese": "0x08084DEC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0808E4B4",
+   "chinese": "0x080854B4",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0808E680",
+   "chinese": "0x08085680",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0808E7AC",
+   "chinese": "0x080857AC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0808E7AD",
+   "chinese": "0x080857AD",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0808E8CF",
+   "chinese": "0x080858CF",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0808E8D5",
+   "chinese": "0x080858D5",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0808FAF4",
+   "chinese": "0x08086AF4",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0808FBCA",
+   "chinese": "0x08086BCA",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0808FCC6",
+   "chinese": "0x08086CC6",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0808FDCA",
+   "chinese": "0x08086DCA",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0809163C",
+   "chinese": "0x0808863C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08091A58",
+   "chinese": "0x08088A58",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08091C7C",
+   "chinese": "0x08088C9C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08091D84",
+   "chinese": "0x08088DA4",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08091F4C",
+   "chinese": "0x08088F6C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08092B94",
+   "chinese": "0x08089BB4",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08093332",
+   "chinese": "0x0808A31A",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080948BC",
+   "chinese": "0x0808B8A4",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080948C4",
+   "chinese": "0x0808B8AC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080948C8",
+   "chinese": "0x0808B8B0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08094928",
+   "chinese": "0x0808B910",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08094946",
+   "chinese": "0x0808B92E",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08094958",
+   "chinese": "0x0808B940",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0809496E",
+   "chinese": "0x0808B956",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08094970",
+   "chinese": "0x0808B958",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08094980",
+   "chinese": "0x0808B968",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08094C56",
+   "chinese": "0x0808BC3E",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08094C5E",
+   "chinese": "0x0808BC46",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08094F26",
+   "chinese": "0x0808BF0E",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08094F2E",
+   "chinese": "0x0808BF16",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080955B0",
+   "chinese": "0x0808C598",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080955EA",
+   "chinese": "0x0808C5D2",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08098370",
+   "chinese": "0x0808F358",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0809B208",
+   "chinese": "0x080921FC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0809B8C2",
+   "chinese": "0x080928B6",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0809B8C8",
+   "chinese": "0x080928BC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0809C610",
+   "chinese": "0x08093604",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0809D170",
+   "chinese": "0x08094164",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0809D7A8",
+   "chinese": "0x0809479C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0809D8B0",
+   "chinese": "0x080948A4",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0809DDD8",
+   "chinese": "0x08094DCC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0809E270",
+   "chinese": "0x08095254",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0809F1A8",
+   "chinese": "0x0809618C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0809FC28",
+   "chinese": "0x08096C0C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080A5ED8",
+   "chinese": "0x0809CDAC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080A6C2A",
+   "chinese": "0x0809DB6E",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080A6C78",
+   "chinese": "0x0809DBBC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080A7060",
+   "chinese": "0x0809DFA4",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080A8FCE",
+   "chinese": "0x0809FECA",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080A8FEC",
+   "chinese": "0x0809FEE8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080A9F10",
+   "chinese": "0x080A0E0C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080AD13C",
+   "chinese": "0x080A4028",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080AD142",
+   "chinese": "0x080A402E",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080AE778",
+   "chinese": "0x080A5698",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080B27B0",
+   "chinese": "0x080A97D4",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080B41AC",
+   "chinese": "0x080AB1D0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080B5138",
+   "chinese": "0x080AC138",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080B6A60",
+   "chinese": "0x080ADA60",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080B6B40",
+   "chinese": "0x080ADB40",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080B6D30",
+   "chinese": "0x080ADD30",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080BD3D6",
+   "chinese": "0x080B43D6",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080BD59E",
+   "chinese": "0x080B459E",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080BD5CC",
+   "chinese": "0x080B45CC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080BE18C",
+   "chinese": "0x080B518C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080BE7DE",
+   "chinese": "0x080B57DE",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080BF174",
+   "chinese": "0x080B6174",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080C0299",
+   "chinese": "0x080B7299",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080C1C54",
+   "chinese": "0x080B8C54",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080C22DE",
+   "chinese": "0x080B92DE",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080C2330",
+   "chinese": "0x080B9330",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080C233C",
+   "chinese": "0x080B933C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080C23C0",
+   "chinese": "0x080B93C0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080C25F6",
+   "chinese": "0x080B95F6",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080C2650",
+   "chinese": "0x080B9650",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080C265C",
+   "chinese": "0x080B965C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080C26BE",
+   "chinese": "0x080B96BE",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080C5C38",
+   "chinese": "0x080BCC38",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080C7420",
+   "chinese": "0x080BE420",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080CE438",
+   "chinese": "0x080C5438",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080CE43C",
+   "chinese": "0x080C543C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080CE476",
+   "chinese": "0x080C5476",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080D4532",
+   "chinese": "0x080CB532",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080D4536",
+   "chinese": "0x080CB536",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080D453A",
+   "chinese": "0x080CB53A",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080D4576",
+   "chinese": "0x080CB576",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080D4B7E",
+   "chinese": "0x080CBB7E",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080D4B82",
+   "chinese": "0x080CBB82",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080D4BC4",
+   "chinese": "0x080CBBC4",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080D5190",
+   "chinese": "0x080CC190",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080D5196",
+   "chinese": "0x080CC196",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080D519A",
+   "chinese": "0x080CC19A",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080D51D8",
+   "chinese": "0x080CC1D8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080DB592",
+   "chinese": "0x080D2592",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080DB596",
+   "chinese": "0x080D2596",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080DB5C6",
+   "chinese": "0x080D25C6",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080DE22A",
+   "chinese": "0x080D522A",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080DE22E",
+   "chinese": "0x080D522E",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080DE25E",
+   "chinese": "0x080D525E",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080E6C5E",
+   "chinese": "0x080DDC5E",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080E6C62",
+   "chinese": "0x080DDC62",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080E6C98",
+   "chinese": "0x080DDC98",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080E988E",
+   "chinese": "0x080E088E",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080E9892",
+   "chinese": "0x080E0892",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080E98D2",
+   "chinese": "0x080E08D2",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080E9FB6",
+   "chinese": "0x080E0FB6",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080E9FBA",
+   "chinese": "0x080E0FBA",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080E9FEA",
+   "chinese": "0x080E0FEA",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080ECD98",
+   "chinese": "0x080E3D98",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080ECD9E",
+   "chinese": "0x080E3D9E",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080ECDA2",
+   "chinese": "0x080E3DA2",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080ECDDA",
+   "chinese": "0x080E3DDA",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080EDB00",
+   "chinese": "0x080E4B00",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080EDB10",
+   "chinese": "0x080E4B10",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080EDBE8",
+   "chinese": "0x080E4BE8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080EDBF8",
+   "chinese": "0x080E4BF8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080EDC88",
+   "chinese": "0x080E4C88",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080EDCA0",
+   "chinese": "0x080E4CA0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080EDCB8",
+   "chinese": "0x080E4CB8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080EDCC4",
+   "chinese": "0x080E4CC4",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080EDCD0",
+   "chinese": "0x080E4CD0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080EDCDC",
+   "chinese": "0x080E4CDC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080EDCEC",
+   "chinese": "0x080E4CEC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080EDCF8",
+   "chinese": "0x080E4CF8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080F0024",
+   "chinese": "0x080E7024",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080F9010",
+   "chinese": "0x080F0010",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080F9C90",
+   "chinese": "0x080F0C90",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080F9F50",
+   "chinese": "0x080F0F50",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080F9F52",
+   "chinese": "0x080F0F52",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080F9F64",
+   "chinese": "0x080F0F64",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080F9F66",
+   "chinese": "0x080F0F66",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x080FAAA4",
+   "chinese": "0x080F1AA4",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x081604AC",
+   "chinese": "0x081574AC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08160FA0",
+   "chinese": "0x08157FA0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08161558",
+   "chinese": "0x08158558",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08161CAC",
+   "chinese": "0x08158CAC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08162058",
+   "chinese": "0x08159058",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08162918",
+   "chinese": "0x08159918",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x081632F8",
+   "chinese": "0x0815A2F8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08163D54",
+   "chinese": "0x0815AD54",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x081643C0",
+   "chinese": "0x0815B3C0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08164BD8",
+   "chinese": "0x0815BBD8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x081652BC",
+   "chinese": "0x0815C2BC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08165D5C",
+   "chinese": "0x0815CD5C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08166494",
+   "chinese": "0x0815D494",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0816776C",
+   "chinese": "0x0815E76C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0816868C",
+   "chinese": "0x0815F68C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08169960",
+   "chinese": "0x08160960",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0816A5F8",
+   "chinese": "0x081615F8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0816ACD8",
+   "chinese": "0x08161CD8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0816BB78",
+   "chinese": "0x08162B78",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0816C780",
+   "chinese": "0x08163780",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0816DA9C",
+   "chinese": "0x08164A9C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0816E090",
+   "chinese": "0x08165090",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0816F5F0",
+   "chinese": "0x081665F0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x081701FC",
+   "chinese": "0x081671FC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08170FB4",
+   "chinese": "0x08167FB4",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08171AF8",
+   "chinese": "0x08168AF8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08173A14",
+   "chinese": "0x0816AA14",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08175380",
+   "chinese": "0x0816C380",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08176F88",
+   "chinese": "0x0816DF88",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08178EA0",
+   "chinese": "0x0816FEA0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x081799C0",
+   "chinese": "0x081709C0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08179D5C",
+   "chinese": "0x08170D5C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08179F38",
+   "chinese": "0x08170F38",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0817A574",
+   "chinese": "0x08171574",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0817AD08",
+   "chinese": "0x08171D08",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0817BE30",
+   "chinese": "0x08172E30",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0817C0D0",
+   "chinese": "0x081730D0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0817DE2C",
+   "chinese": "0x08174E2C",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0817E8E8",
+   "chinese": "0x081758E8",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0817F0D0",
+   "chinese": "0x081760D0",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0817FBD4",
+   "chinese": "0x08176BD4",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0817FE48",
+   "chinese": "0x08176E48",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x081805BC",
+   "chinese": "0x081775BC",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08185024",
+   "chinese": "0x0817C024",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08320000",
+   "chinese": "0x08317000",
+   "reason": "function-attribution address map"
+  },
+  {
+   "kind": "GS_OVL_ADDR",
+   "usa": "0x020096B2",
+   "chinese": "0xFFFFFFFF",
+   "reason": "the name-more-heroes halfword is an international-edition onboarding secret; the Japanese file screen has no such code"
+  },
+  {
+   "kind": "GS_OVL_ADDR",
+   "usa": "0x020085D2",
+   "chinese": "0x020085D2",
+   "reason": "identical instruction/literal in the Japanese overlay image"
+  },
+  {
+   "kind": "GS_OVL_ADDR",
+   "usa": "0x020085D6",
+   "chinese": "0x020085D6",
+   "reason": "identical instruction/literal in the Japanese overlay image"
+  },
+  {
+   "kind": "GS_OVL_ADDR",
+   "usa": "0x020085E4",
+   "chinese": "0x020085E4",
+   "reason": "identical instruction/literal in the Japanese overlay image"
+  },
+  {
+   "kind": "GS_OVL_ADDR",
+   "usa": "0x020085E6",
+   "chinese": "0x020085E6",
+   "reason": "identical instruction/literal in the Japanese overlay image"
+  },
+  {
+   "kind": "GS_OVL_ADDR",
+   "usa": "0x02008EEC",
+   "chinese": "0x02008EEC",
+   "reason": "identical instruction/literal in the Japanese overlay image"
+  },
+  {
+   "kind": "GS_OVL_ADDR",
+   "usa": "0x0200CBE2",
+   "chinese": "0x0200CBCE",
+   "reason": "unique 10-byte instruction match at 0x0200CBCE in the Japanese Mercury Lighthouse overlay (code shifted -0x14)"
+  },
+  {
+   "kind": "GS_OVL_ADDR",
+   "usa": "0x02008BE2",
+   "chinese": "0x02008BE2",
+   "reason": "identical instruction/literal in the Japanese overlay image"
+  },
+  {
+   "kind": "GS_OVL_ADDR",
+   "usa": "0x02008BEA",
+   "chinese": "0x02008BEA",
+   "reason": "identical instruction/literal in the Japanese overlay image"
+  },
+  {
+   "kind": "GS_OVL_ADDR",
+   "usa": "0x02008BF2",
+   "chinese": "0x02008BF2",
+   "reason": "identical instruction/literal in the Japanese overlay image"
+  },
+  {
+   "kind": "GS_OVL_ADDR",
+   "usa": "0x02008C7A",
+   "chinese": "0x02008C7A",
+   "reason": "identical instruction/literal in the Japanese overlay image"
+  },
+  {
+   "kind": "GS_OVL_ADDR",
+   "usa": "0x02008D48",
+   "chinese": "0x02008D48",
+   "reason": "identical instruction/literal in the Japanese overlay image"
+  },
+  {
+   "kind": "GS_TEXT_ID",
+   "usa": "0x00000075",
+   "chinese": "0x00000075",
+   "reason": "message MsgItemPlainName: USA 0x75 -> Japanese 0x75"
+  },
+  {
+   "kind": "GS_TEXT_ID",
+   "usa": "0x00000182",
+   "chinese": "0x00000182",
+   "reason": "message MsgItemName: USA 0x182 -> Japanese 0x182"
+  },
+  {
+   "kind": "GS_TEXT_ID",
+   "usa": "0x00000287",
+   "chinese": "0x00000287",
+   "reason": "enemy-name table base: MsgEnemyName is 0x28F in both, the base is its -8"
+  },
+  {
+   "kind": "GS_TEXT_ID",
+   "usa": "0x00000333",
+   "chinese": "0x00000333",
+   "reason": "message MsgAbilityName: USA 0x333 -> Japanese 0x333"
+  },
+  {
+   "kind": "GS_TEXT_ID",
+   "usa": "0x0000045F",
+   "chinese": "0x0000045F",
+   "reason": "message MsgDjinnName: USA 0x45F -> Japanese 0x45F"
+  },
+  {
+   "kind": "GS_TEXT_ID",
+   "usa": "0x0000053A",
+   "chinese": "0x0000053A",
+   "reason": "message MsgAbilityDescription: USA 0x53A -> Japanese 0x53A"
+  },
+  {
+   "kind": "GS_TEXT_ID",
+   "usa": "0x00000741",
+   "chinese": "0x00000741",
+   "reason": "message MsgClassName: USA 0x741 -> Japanese 0x741"
+  },
+  {
+   "kind": "GS_TEXT_ID",
+   "usa": "0x00000C0A",
+   "chinese": "0x00000D95",
+   "reason": "message MsgMessageSpeedSetting: USA 0xC0A -> Japanese 0xD95"
+  },
+  {
+   "kind": "GS_TEXT_ID",
+   "usa": "0x00000C12",
+   "chinese": "0x00000D9B",
+   "reason": "message MsgAutoSleepLabel: USA 0xC12 -> Japanese 0xD9B"
+  },
+  {
+   "kind": "GS_TEXT_ID",
+   "usa": "0x00000C13",
+   "chinese": "0x00000D9C",
+   "reason": "message MsgAutoSleepSetting: USA 0xC13 -> Japanese 0xD9C"
+  },
+  {
+   "kind": "GS_TEXT_ID",
+   "usa": "0x00000C19",
+   "chinese": "0x00000DA2",
+   "reason": "settings help base +4; inferred from the settings block shift (+0x189), needs a menu check"
+  },
+  {
+   "kind": "GS_TEXT_ID",
+   "usa": "0x00000C24",
+   "chinese": "0x00000DAD",
+   "reason": "pause-menu label/help base; inferred from the settings block shift (+0x189), needs a menu check"
+  },
+  {
+   "kind": "GS_TEXT_ID",
+   "usa": "0x00000C28",
+   "chinese": "0x00000DB1",
+   "reason": "pause-menu label/help base; inferred from the settings block shift (+0x189), needs a menu check"
+  },
+  {
+   "kind": "GS_TEXT_ID",
+   "usa": "0x00002930",
+   "chinese": "0x00002AB9",
+   "reason": "message MsgLobbyPleaseSpeakWhen: USA 0x2930 -> Japanese 0x2AB9"
+  },
+  {
+   "kind": "GS_TEXT_ID",
+   "usa": "0x00002935",
+   "chinese": "0x00002ABE",
+   "reason": "receptionist text base +5 (base 0x2930 -> 0x2AB9)"
+  },
+  {
+   "kind": "GS_TEXT_ID",
+   "usa": "0x00002936",
+   "chinese": "0x00002ABF",
+   "reason": "receptionist text base +6 (base 0x2930 -> 0x2AB9)"
+  },
+  {
+   "kind": "GS_TEXT_ID",
+   "usa": "0x00002937",
+   "chinese": "0x00002AC0",
+   "reason": "receptionist text base +7 (base 0x2930 -> 0x2AB9)"
+  }
+ ],
+ "no_counterpart": [
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x08016EDC",
+   "chinese": "0xFFFFFFFF",
+   "reason": "no counterpart: inside a function the Japanese edition does not compile in, or an offset past its end"
+  },
+  {
+   "kind": "GS_ROM_ADDR",
+   "usa": "0x0801FD98",
+   "chinese": "0xFFFFFFFF",
+   "reason": "no counterpart: inside a function the Japanese edition does not compile in, or an offset past its end"
+  },
+  {
+   "kind": "GS_OVL_ADDR",
+   "usa": "0x020096B2",
+   "chinese": "0xFFFFFFFF",
+   "reason": "the name-more-heroes halfword is an international-edition onboarding secret; the Japanese file screen has no such code"
+  }
+ ],
+ "instruction_mismatches": [
+  {
+   "usa": "0x0800F32A",
+   "chinese": "0x0800F32A",
+   "usa_bytes": "3363a023",
+   "cn_bytes": "3b63a023"
+  },
+  {
+   "usa": "0x0800F33C",
+   "chinese": "0x0800F33C",
+   "usa_bytes": "33638023",
+   "cn_bytes": "3b638023"
+  },
+  {
+   "usa": "0x08016E56",
+   "chinese": "0x08016E02",
+   "usa_bytes": "084a1b78",
+   "cn_bytes": "f35a2202"
+  },
+  {
+   "usa": "0x080180C2",
+   "chinese": "0x08017E32",
+   "usa_bytes": "6b465433",
+   "cn_bytes": "0c4b0c48"
+  },
+  {
+   "usa": "0x080180D0",
+   "chinese": "0x08017E40",
+   "usa_bytes": "071cff2f",
+   "cn_bytes": "8c331b68"
+  },
+  {
+   "usa": "0x0801D39C",
+   "chinese": "0x0801D394",
+   "usa_bytes": "444d1c27",
+   "cn_bytes": "04f00efa"
+  },
+  {
+   "usa": "0x0801D412",
+   "chinese": "0x0801D40A",
+   "usa_bytes": "2c4d4b44",
+   "cn_bytes": "64230097"
+  },
+  {
+   "usa": "0x0801D6B8",
+   "chinese": "0x0801D6A0",
+   "usa_bytes": "a0212822",
+   "cn_bytes": "a8212822"
+  },
+  {
+   "usa": "0x0801D6C6",
+   "chinese": "0x0801D6AE",
+   "usa_bytes": "a0222823",
+   "cn_bytes": "a8222823"
+  },
+  {
+   "usa": "0x0801D706",
+   "chinese": "0x0801D6EE",
+   "usa_bytes": "a0215822",
+   "cn_bytes": "a8215822"
+  },
+  {
+   "usa": "0x0801D716",
+   "chinese": "0x0801D6FE",
+   "usa_bytes": "a02201f0",
+   "cn_bytes": "a82201f0"
+  },
+  {
+   "usa": "0x08022E82",
+   "chinese": "0x08022EEA",
+   "usa_bytes": "00223868",
+   "cn_bytes": "4b460092"
+  },
+  {
+   "usa": "0x08022EA8",
+   "chinese": "0x08022F10",
+   "usa_bytes": "5c463a68",
+   "cn_bytes": "407a0221"
+  },
+  {
+   "usa": "0x0802773A",
+   "chinese": "0x08027796",
+   "usa_bytes": "061c0998",
+   "cn_bytes": "054a1a40"
+  },
+  {
+   "usa": "0x08029506",
+   "chinese": "0x0802955E",
+   "usa_bytes": "f4f733fb",
+   "cn_bytes": "f4f7fbfa"
+  },
+  {
+   "usa": "0x0802DE88",
+   "chinese": "0x0802DED4",
+   "usa_bytes": "0ce10208",
+   "cn_bytes": "58e10208"
+  },
+  {
+   "usa": "0x080370D4",
+   "chinese": "0x0803785C",
+   "usa_bytes": "05040707",
+   "cn_bytes": "07040707"
+  },
+  {
+   "usa": "0x0803842C",
+   "chinese": "0x0803BB68",
+   "usa_bytes": "64740308",
+   "cn_bytes": "6c7b0308"
+  },
+  {
+   "usa": "0x080736B8",
+   "chinese": "0x0806C040",
+   "usa_bytes": "34840308",
+   "cn_bytes": "78bb0308"
+  },
+  {
+   "usa": "0x0808E7AD",
+   "chinese": "0x080857AD",
+   "usa_bytes": "7a301ce8",
+   "cn_bytes": "7a301ce7"
+  },
+  {
+   "usa": "0x0808E8CF",
+   "chinese": "0x080858CF",
+   "usa_bytes": "e007f09e",
+   "cn_bytes": "e007f092"
+  },
+  {
+   "usa": "0x0808E8D5",
+   "chinese": "0x080858D5",
+   "usa_bytes": "f04efca0",
+   "cn_bytes": "f042fca0"
+  },
+  {
+   "usa": "0x080A5ED8",
+   "chinese": "0x0809CDAC",
+   "usa_bytes": "2b78417a",
+   "cn_bytes": "42461388"
+  },
+  {
+   "usa": "0x080A8FCE",
+   "chinese": "0x0809FECA",
+   "usa_bytes": "59467b5a",
+   "cn_bytes": "5a46bb5a"
+  },
+  {
+   "usa": "0x080AD13C",
+   "chinese": "0x080A4028",
+   "usa_bytes": "3888c9f7",
+   "cn_bytes": "00400000"
+  },
+  {
+   "usa": "0x080AD142",
+   "chinese": "0x080A402E",
+   "usa_bytes": "059b407a",
+   "cn_bytes": "00000f20"
+  },
+  {
+   "usa": "0x080CE476",
+   "chinese": "0x080C5476",
+   "usa_bytes": "38f73dff",
+   "cn_bytes": "41f73dff"
+  },
+  {
+   "usa": "0x080D4576",
+   "chinese": "0x080CB576",
+   "usa_bytes": "32f7bdfe",
+   "cn_bytes": "3bf7bdfe"
+  },
+  {
+   "usa": "0x080D4BC4",
+   "chinese": "0x080CBBC4",
+   "usa_bytes": "32f796fb",
+   "cn_bytes": "3bf796fb"
+  },
+  {
+   "usa": "0x080D51D8",
+   "chinese": "0x080CC1D8",
+   "usa_bytes": "32f78cf8",
+   "cn_bytes": "3bf78cf8"
+  },
+  {
+   "usa": "0x080DB5C6",
+   "chinese": "0x080D25C6",
+   "usa_bytes": "2bf795fe",
+   "cn_bytes": "34f795fe"
+  },
+  {
+   "usa": "0x080DE25E",
+   "chinese": "0x080D525E",
+   "usa_bytes": "29f749f8",
+   "cn_bytes": "32f749f8"
+  },
+  {
+   "usa": "0x080E6C98",
+   "chinese": "0x080DDC98",
+   "usa_bytes": "20f72cfb",
+   "cn_bytes": "29f72cfb"
+  },
+  {
+   "usa": "0x080E98D2",
+   "chinese": "0x080E08D2",
+   "usa_bytes": "1df70ffd",
+   "cn_bytes": "26f70ffd"
+  },
+  {
+   "usa": "0x080E9FEA",
+   "chinese": "0x080E0FEA",
+   "usa_bytes": "1df783f9",
+   "cn_bytes": "26f783f9"
+  },
+  {
+   "usa": "0x080ECDDA",
+   "chinese": "0x080E3DDA",
+   "usa_bytes": "1af78bfa",
+   "cn_bytes": "23f78bfa"
+  }
+ ],
+ "note": "instruction_mismatches lists GS_ROM_ADDR rows whose first four bytes differ between the USA and Chinese ROM at the mapped address; hook sites among them need a manual check (the mapping is by function, not by instruction identity)"
+}

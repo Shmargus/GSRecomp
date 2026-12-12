@@ -60,6 +60,10 @@ bool portuguese();
 // The Polish translation (a patch of USA/Europe; rom_version() is Usa,
 // addresses as USA). Our menus show in Polish.
 bool polish();
+// The Chinese patch (a Japanese-base romhack; rom_version() is Usa because
+// its text and menus are the ROM's own, but its overlays are the Japanese
+// ones, so the engine selects a separate overlay registry for it).
+bool chinese();
 // The unmodified USA/Europe ROM itself (not a language or a patch of it).
 bool usa_europe_rom();
 // Where the loaded ROM keeps plain text (gsr::mods::PlainText), as ROM

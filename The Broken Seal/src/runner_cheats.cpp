@@ -114,7 +114,7 @@ gsr::new_game::Options flow_options() {
     for (unsigned id = 0; id < static_cast<unsigned>(kChallengeHeroes); ++id) o.heroes.push_back(id);
     o.hero_name = challenge_hero_name;
     o.fresh_seed = [] { return gsr::random_psynergy::tbs::fresh_seed(); };
-    o.text = [](const char* s) { return settings_text(s); };
+    o.text = [](const char* s) { return settings_text_ui(s); };
     o.ask_code = gsr::code_box::asker(o.text);
     return o;
 }
@@ -243,6 +243,9 @@ void question_hold_new_game_entry() {
 // Entry to the naming routine 0x08020BD8(index) from the title code pack
 // (EWRAM return): see Names above.
 void question_hold_naming_entry() {
+    // The Chinese patch is built on the Japanese file screen, which has no
+    // name-more-heroes halfword; the question is not offered there.
+    if (gs::ovl("rom_7795e8", 0x020096B2u) == 0xFFFFFFFFu) return;
     const std::uint32_t pc = GS_ROM(0x08020BD8u);
     // The held call first: it comes back from the frame routine, so its LR is
     // that routine's leftover until the saved one returns (resume_if_held).
@@ -524,26 +527,49 @@ void paint_new_game_flow(std::uint8_t* rgb, std::uint32_t width, std::uint32_t h
         return static_cast<std::uint8_t>((b >> (4 * (gx & 1))) & 0xFu);
     };
     auto draw_text = [&](const std::string& text, int x, int y, int clip_left, int clip_right) {
-        for (const char c : text) {
-            const auto code = static_cast<unsigned char>(c);
-            if (code < 0x20u) continue;
-            for (int gy = 0; gy < 8; ++gy) {
-                for (int gx = 0; gx < 8; ++gx) {
-                    const std::uint8_t v = pixel_of(code, gx, gy);
-                    if (x + gx < clip_left || x + gx >= clip_right) continue;
-                    if (v == gsr::settings_page::kGlyphLetter ||
-                        v == gsr::settings_page::kGlyphShadow)
-                        put(x + gx, y + gy, v);
+        std::size_t i = 0;
+        while (i < text.size()) {
+            const int cp = gsr_runner::cn_menu_text::next_utf8(text, i);
+            if (cp < 0x80) {
+                const auto code = static_cast<unsigned char>(cp);
+                if (code < 0x20u) continue;
+                for (int gy = 0; gy < 8; ++gy) {
+                    for (int gx = 0; gx < 8; ++gx) {
+                        const std::uint8_t v = pixel_of(code, gx, gy);
+                        if (x + gx < clip_left || x + gx >= clip_right) continue;
+                        if (v == gsr::settings_page::kGlyphLetter ||
+                            v == gsr::settings_page::kGlyphShadow)
+                            put(x + gx, y + gy, v);
+                    }
                 }
+                x += g_settings_font.widths[code - 0x20u];
+            } else {
+                const unsigned char* g = gsr_runner::cn_menu_text::glyph(cp);
+                if (!g) { x += 12; continue; }
+                for (int gy = 0; gy < 12; ++gy) {
+                    const int b0 = g[gy * 2], b1 = g[gy * 2 + 1];
+                    for (int gx = 0; gx < 12; ++gx) {
+                        const bool ink = (gx < 8 ? (b0 >> (7 - gx)) : (b1 >> (15 - gx))) & 1;
+                        if (!ink) continue;
+                        if (x + gx < clip_left || x + gx >= clip_right) continue;
+                        put(x + gx + 1, y - 2 + gy + 1, gsr::settings_page::kGlyphShadow);
+                        put(x + gx, y - 2 + gy, gsr::settings_page::kGlyphLetter);
+                    }
+                }
+                x += 12;
             }
-            x += g_settings_font.widths[code - 0x20u];
         }
     };
     auto text_width = [&](const std::string& text) {
         int total = 0;
-        for (const char c : text) {
-            const auto code = static_cast<unsigned char>(c);
-            if (code >= 0x20u) total += g_settings_font.widths[code - 0x20u];
+        std::size_t i = 0;
+        while (i < text.size()) {
+            const int cp = gsr_runner::cn_menu_text::next_utf8(text, i);
+            if (cp < 0x80) {
+                if (cp >= 0x20) total += g_settings_font.widths[cp - 0x20];
+            } else {
+                total += 12;
+            }
         }
         return total;
     };
@@ -554,15 +580,15 @@ void paint_new_game_flow(std::uint8_t* rgb, std::uint32_t width, std::uint32_t h
                               [](auto&, auto&, int, int, auto&) {});
         },
         draw_text, text_width, put,
-        [](const char* s) { return settings_text(s); },
+        [](const char* s) { return settings_text_ui(s); },
         gsr::settings_page::kGlyphLetter, gsr::settings_page::kGlyphShadow,
-        kWindowTileY, kWindowRows + 3, kLabelX);
+        kWindowTileY, kWindowRows + 3, kLabelX, gs::chinese() ? 14 : 12);
 }
 
 }  // namespace
 namespace gsr_runner {
 void cheat_menu_paint(std::uint8_t* rgb, std::uint32_t width,
-                      std::uint32_t height) {
+                       std::uint32_t height) {
     if (g_hard_prompt_open) paint_new_game_flow(rgb, width, height);
 }
 

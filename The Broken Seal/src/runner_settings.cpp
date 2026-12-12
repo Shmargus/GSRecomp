@@ -37,6 +37,7 @@ std::atomic<bool> g_settings_font_loaded{false};
 // True from the settings screen's setup to its closing: Hard Mode's label
 // and help text are replaced only then, never in dialogue.
 bool g_settings_screen_text = false;
+
 }  // namespace gsr_runner
 namespace gsr_runner {
 // Encounters: Normal / Half / Off, loaded from kOptionsFile at startup and
@@ -119,6 +120,19 @@ int settings_page_repeat_keys(std::uint32_t*) {
 // A word in the player's language (gbarecomp::ui_text), in the font's codes.
 // The text table is UTF-8, while the in-game font is Latin-1 (e.g. á = 0xE1).
 std::string settings_text(const char* english) {
+    // Text injected into the game's own screens (the new-game settings rows)
+    // is drawn by the game's 8x8 tile font, one byte per tile; the Chinese
+    // patch's story text uses a different two-byte code table, so UTF-8 or
+    // glyph pairs here just show ASCII tiles. Keep these screens readable in
+    // English; the F1 menu itself is drawn by us and stays translated.
+    if (gs::chinese()) return english;
+    return gsr::menu_text(english);
+}
+
+// The same label for the port's own menus (runner_shared.h's painter draws
+// UTF-8 Chinese with the shared 12x12 glyph table), so the Chinese patch
+// gets translated menu text.
+std::string settings_text_ui(const char* english) {
     return gsr::menu_text(english);
 }
 }  // namespace gsr_runner

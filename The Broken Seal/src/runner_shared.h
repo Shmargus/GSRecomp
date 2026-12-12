@@ -282,6 +282,7 @@ extern "C" const unsigned gsr_overlay_rom_780898_kDispatchTableLen;
     extern "C" const DispatchEntry gsr_overlay_##id##_kDispatchTable[];   \
     extern "C" const unsigned gsr_overlay_##id##_kDispatchTableLen;
 #include "overlay-registry.inc"
+#include "../../shared_game/tla_cn_menu_glyphs.h"
 #undef GSR_OVERLAY
 
 namespace gbarecomp {
@@ -439,6 +440,8 @@ void note_settings_loop_frame();
 void play_menu_sounds();
 int settings_page_repeat_keys(std::uint32_t* out_value);
 std::string settings_text(const char* english);
+// Translated label for the port's own menus (UTF-8 aware painter).
+std::string settings_text_ui(const char* english);
 int battle_speed_wait_mask(std::uint32_t* out_value);
 int golden_sun_swi_override(std::uint32_t return_pc, std::uint32_t swi_num);
 bool battle_speed_indicator_visible();
@@ -535,6 +538,34 @@ inline auto window_pixel_painter(std::uint8_t* rgb, std::uint32_t width, std::ui
 //     it.
 //   - `pixel(x, y)` is the RGB of a native pixel, or null off the picture.
 // Shared by the Hard Mode prompt and the Custom Battle opponent panel.
+namespace cn_menu_text {
+
+// The shared 12x12 menu glyph for a Unicode code point (Fusion Pixel Font).
+inline const unsigned char* glyph(int code) {
+    int lo = 0, hi = tla_cn_menu::kCount - 1;
+    while (lo <= hi) {
+        const int mid = (lo + hi) / 2;
+        if (tla_cn_menu::kGlyphs[mid].code == code) return tla_cn_menu::kGlyphs[mid].bits;
+        if (tla_cn_menu::kGlyphs[mid].code < code) lo = mid + 1; else hi = mid - 1;
+    }
+    return nullptr;
+}
+
+inline int next_utf8(const std::string& s, std::size_t& i) {
+    const unsigned char c = static_cast<unsigned char>(s[i++]);
+    if (c < 0x80) return c;
+    int extra = 0, cp = 0;
+    if ((c >> 5) == 0x6) { extra = 1; cp = c & 0x1F; }
+    else if ((c >> 4) == 0xE) { extra = 2; cp = c & 0x0F; }
+    else if ((c >> 3) == 0x1E) { extra = 3; cp = c & 0x07; }
+    else return 0xFFFD;
+    for (int k = 0; k < extra && i < s.size(); ++k)
+        cp = (cp << 6) | (static_cast<unsigned char>(s[i++]) & 0x3F);
+    return cp;
+}
+
+}  // namespace cn_menu_text
+
 template <typename Content>
 void menu_window_paint(std::uint8_t* rgb, std::uint32_t width,
                        std::uint32_t height, int tile_x, int tile_y, int tiles,
@@ -564,9 +595,14 @@ void menu_window_paint(std::uint8_t* rgb, std::uint32_t width,
     const int inner_y = (tile_y + 1) * 8;
     auto text_width = [&](const std::string& text) {
         int total = 0;
-        for (const char c : text) {
-            const auto code = static_cast<unsigned char>(c);
-            if (code >= 0x20u) total += g_settings_font.widths[code - 0x20u];
+        std::size_t i = 0;
+        while (i < text.size()) {
+            const int cp = cn_menu_text::next_utf8(text, i);
+            if (cp < 0x80) {
+                if (cp >= 0x20) total += g_settings_font.widths[cp - 0x20];
+            } else {
+                total += 12;
+            }
         }
         return total;
     };
@@ -575,19 +611,37 @@ void menu_window_paint(std::uint8_t* rgb, std::uint32_t width,
     // [clip_left, clip_right) are left out (scrolling text).
     auto draw_text = [&](const std::string& text, int x, int y,
                          int clip_left = -0x7FFF, int clip_right = 0x7FFF) {
-        for (const char c : text) {
-            const auto code = static_cast<unsigned char>(c);
-            if (code < 0x20u) continue;
-            for (int gy = 0; gy < 8; ++gy) {
-                for (int gx = 0; gx < 8; ++gx) {
-                    const std::uint8_t v = pixel_of(code, gx, gy);
-                    if (x + gx < clip_left || x + gx >= clip_right) continue;
-                    if (v == gsr::settings_page::kGlyphLetter ||
-                        v == gsr::settings_page::kGlyphShadow)
-                        put(x + gx, y + gy, v);
+        std::size_t i = 0;
+        while (i < text.size()) {
+            const int cp = cn_menu_text::next_utf8(text, i);
+            if (cp < 0x80) {
+                const auto code = static_cast<unsigned char>(cp);
+                if (code < 0x20u) continue;
+                for (int gy = 0; gy < 8; ++gy) {
+                    for (int gx = 0; gx < 8; ++gx) {
+                        const std::uint8_t v = pixel_of(code, gx, gy);
+                        if (x + gx < clip_left || x + gx >= clip_right) continue;
+                        if (v == gsr::settings_page::kGlyphLetter ||
+                            v == gsr::settings_page::kGlyphShadow)
+                            put(x + gx, y + gy, v);
+                    }
                 }
+                x += g_settings_font.widths[code - 0x20u];
+            } else {
+                const unsigned char* g = cn_menu_text::glyph(cp);
+                if (!g) { x += 12; continue; }
+                for (int gy = 0; gy < 12; ++gy) {
+                    const int b0 = g[gy * 2], b1 = g[gy * 2 + 1];
+                    for (int gx = 0; gx < 12; ++gx) {
+                        const bool ink = (gx < 8 ? (b0 >> (7 - gx)) : (b1 >> (15 - gx))) & 1;
+                        if (!ink) continue;
+                        if (x + gx < clip_left || x + gx >= clip_right) continue;
+                        put(x + gx + 1, y - 2 + gy + 1, gsr::settings_page::kGlyphShadow);
+                        put(x + gx, y - 2 + gy, gsr::settings_page::kGlyphLetter);
+                    }
+                }
+                x += 12;
             }
-            x += g_settings_font.widths[code - 0x20u];
         }
     };
     auto pixel = native_pixel_at(rgb, width, height);
