@@ -381,6 +381,9 @@ public abstract class GsrActivity extends SDLActivity {
 
     public String sharedFolder() {
         String label = getApplicationInfo().loadLabel(getPackageManager()).toString();
+        // The Thor edition installs beside the regular app and plays from its
+        // folder: the same ROMs, saves and music.
+        if (getPackageName().endsWith(".thor")) label = "Golden Sun Recompiled";
         return new File(Environment.getExternalStorageDirectory(), label).getPath();
     }
 

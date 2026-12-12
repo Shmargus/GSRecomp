@@ -57,6 +57,8 @@ extern "C" unsigned long long g_cost_irq_handler_calls;
 #include "frame_timing.h"
 #include "frame_interpolation.h"
 #include "frame_history.h"
+#include "host_toast.h"
+#include "savestate_slots.h"
 #include "report_party_stats.h"
 #include "runtime_arm.h"
 #include "runtime_bus_bridge.h"
@@ -2947,14 +2949,17 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
     // Host-window save-state slots: <base>.stateN (N = 1..9), where base is
     // GBARECOMP_STATE_BASE if set, else <user directory>/game, else the ROM
     // path. Shift+F(N+1) writes slot N, F(N+1) restores it.
-    auto slot_path = [&](int slot) -> std::string {
+    {
         const char* collection_state_base = std::getenv("GBARECOMP_STATE_BASE");
-        std::filesystem::path p = collection_state_base && *collection_state_base
+        const std::filesystem::path base = collection_state_base && *collection_state_base
             ? std::filesystem::path(collection_state_base)
             : (args.user_directory.empty() ? std::filesystem::path(args.rom)
                                           : std::filesystem::path(args.user_directory) / "game");
-        p.replace_extension(".state" + std::to_string(slot));
-        return p.string();
+        gbarecomp::savestates::set_base(base.string());
+    }
+    // The menu's Save States page and the companion screen read the same names.
+    auto slot_path = [&](int slot) -> std::string {
+        return gbarecomp::savestates::slot_path(slot);
     };
 
     uint64_t last_presented_frame = ppu.frame_count();
@@ -3255,7 +3260,34 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                 std::printf("savestate_saved slot=%d path=\"%s\"\n",
                             ev.save_slot, path.c_str());
                 std::fflush(stdout);
+                // A picture of the screen beside it, for the bottom screen.
+                // Phones show the frame straight from the graphics card
+                // (host_window.cpp, gpu_present.h) and leave live_fb blank,
+                // and a frame the card refused is one flat colour (magenta
+                // with "only the graphics card", runner_main.cpp); then the
+                // console picture is drawn from the guest's video memory
+                // instead (the same scene, without the overlays).
+                const std::size_t shot_bytes = ppu.render_bytes();
+                bool live_ok = false;
+                if (live_fb.size() >= shot_bytes && shot_bytes >= 3) {
+                    for (std::size_t i = 3; i < shot_bytes && !live_ok; ++i)
+                        live_ok = live_fb[i] != live_fb[i % 3];
+                }
+                std::vector<uint8_t> shot;
+                if (!live_ok) {
+                    shot.assign(shot_bytes, 0);
+                    ppu.render(shot.data(), bus.io().read16(0x000), bus.io().raw(),
+                               bus.vram_ptr(), bus.oam_ptr(), bus.pal_ptr());
+                }
+                gbarecomp::savestates::write_thumb(ev.save_slot,
+                    live_ok ? live_fb.data() : shot.data(),
+                    static_cast<int>(ppu.render_width()),
+                    static_cast<int>(ppu.render_height()));
+                gbarecomp::savestates::generation().fetch_add(1);
+                gbarecomp::toast::show("State saved: slot " + std::to_string(ev.save_slot));
             } else {
+                gbarecomp::toast::show("Could not save the state (slot " +
+                                       std::to_string(ev.save_slot) + ")");
                 std::fprintf(stderr,
                              "[gbarecomp:runtime] savestate save (slot %d) "
                              "failed: %s\n", ev.save_slot, e.c_str());
@@ -3280,7 +3312,12 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
                 if (pacer) pacer->reset();
                 if (interpolation_pacer) interpolation_pacer->reset();
                 frame_interpolation.reset();
+                gbarecomp::savestates::generation().fetch_add(1);
+                gbarecomp::toast::show("State loaded: slot " + std::to_string(ev.load_slot));
             } else {
+                gbarecomp::toast::show(gbarecomp::savestates::slot_time(ev.load_slot) > 0
+                    ? "Could not load slot " + std::to_string(ev.load_slot)
+                    : "Slot " + std::to_string(ev.load_slot) + " is empty");
                 std::fprintf(stderr,
                              "[gbarecomp:runtime] savestate load (slot %d) "
                              "failed: %s\n", ev.load_slot, e.c_str());

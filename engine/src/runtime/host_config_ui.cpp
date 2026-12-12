@@ -6,6 +6,9 @@
 #include "developer_session.h"
 #include "runtime_bus_bridge.h"
 #include "runtime.h"
+#include "companion_bridge.h"
+#include "host_toast.h"
+#include "savestate_slots.h"
 
 #include <array>
 #include <cstring>
@@ -34,6 +37,7 @@ std::array<uint8_t, 224> g_menu_widths{};
 std::array<uint16_t, 16> g_menu_palette{};
 bool g_menu_art_pending = false;
 bool g_open_cheats_requested = false;
+bool g_open_save_states_requested = false;
 }  // namespace
 namespace {
 // English text to translation, built once from the game's table; the first
@@ -83,6 +87,11 @@ void config_ui_open_cheats() {
     g_open_cheats_requested = true;
     config_ui_set_visible(true);
 }
+void config_ui_open_save_states() {
+    std::lock_guard<std::mutex> lock(g_menu_art_mutex);
+    g_open_save_states_requested = true;
+    config_ui_set_visible(true);
+}
 }  // namespace gbarecomp
 
 #ifdef GBARECOMP_HAVE_IMGUI
@@ -95,6 +104,7 @@ void config_ui_open_cheats() {
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
 #include <cstring>
 #include <iterator>
 
@@ -1248,6 +1258,17 @@ void draw_video_page(ConfigUiState* st) {
                 }
                 caption("Drag the game picture into any empty space on screen, then tap Done.");
             }
+#if defined(__ANDROID__)
+            // Dual-screen handhelds (companion_bridge.h): offered while the
+            // device has a second display.
+            if (companion::display_present()) {
+                bool second = companion::screen_enabled();
+                if (setting_checkbox("Second screen", &second))
+                    game_option_set(companion::kOptionScreen, second ? 1 : 0);
+                caption("Shows the party, Djinn, items, a Psynergy bar and save states "
+                        "on the second screen. Off leaves that screen to the system.");
+            }
+#endif
         }
         if (groups) ImGui::TableNextColumn();
         {
@@ -2189,6 +2210,7 @@ enum ConfigPage : int {
     kPageHelp = 7,
     kPageMusic = 8,
     kPageTrackers = 9,
+    kPageSaveStates = 10,
 };
 
 struct ConfigPageInfo {
@@ -2198,6 +2220,7 @@ struct ConfigPageInfo {
 };
 
 constexpr ConfigPageInfo kDesktopPages[] = {
+    {"Save States", kPageSaveStates, "Save the game exactly where it is, or go back to a saved moment."},
     {"Video",    kPageVideo,    "Choose a setting for help."},
     {"Audio",    kPageAudio,    "Adjust volume and choose original or recorded music."},
     {"Music",    kPageMusic,    "Adjust game-specific music settings."},
@@ -2215,6 +2238,100 @@ const char* config_page_help(int page_id) {
     return kDesktopPages[0].help;
 }
 
+// Save States: nine slots, each saved and loaded here, through the same
+// frame-boundary requests as the F-keys and the Save/Load State hotkeys
+// (savestate_slots.h). Overwriting a slot and loading one each ask for a
+// second tap, so a stray touch never loses progress.
+int g_phone_page_for_states = -1;  // set by draw_phone_menu (closing on load)
+void draw_save_states_page() {
+    namespace ss = savestates;
+    section("Save States");
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextDisabled("%s", ui_text(
+        "A state keeps the game exactly as it is now. The Save State and Load State hotkeys "
+        "(on a controller: R2 saves) use the marked slot; tap a slot's circle to mark it. "
+        "In-game saves at a sanctuary are separate and are not touched."));
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    // Second-tap confirmations: which slot is armed, and until when.
+    static int armed_save = 0, armed_load = 0;
+    static double armed_until = 0;
+    const double now = ImGui::GetTime();
+    if (now > armed_until) armed_save = armed_load = 0;
+    const int marked = ss::hotkey_slot();
+    const float target = touch_ui::kEnabled ? touch_ui::min_target(g_window) : ImGui::GetFrameHeight();
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float button_w = std::max(ImGui::CalcTextSize(ui_text("Overwrite?")).x,
+                                    ImGui::CalcTextSize(ui_text("Load now?")).x) +
+                           style.FramePadding.x * 2;
+    if (ImGui::BeginTable("savestates", 4, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+        ImGui::TableSetupColumn("##mark", ImGuiTableColumnFlags_WidthFixed, target);
+        ImGui::TableSetupColumn("##slot", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("##save", ImGuiTableColumnFlags_WidthFixed, button_w);
+        ImGui::TableSetupColumn("##load", ImGuiTableColumnFlags_WidthFixed, button_w);
+        for (int slot = 1; slot <= ss::kSlots; ++slot) {
+            ImGui::PushID(slot);
+            ImGui::TableNextRow(ImGuiTableRowFlags_None, target);
+            const std::int64_t when = ss::slot_time(slot);
+            ImGui::TableSetColumnIndex(0);
+            if (ImGui::RadioButton("##hotkey", marked == slot)) ss::set_hotkey_slot(slot);
+            ImGui::TableSetColumnIndex(1);
+            ImGui::AlignTextToFramePadding();
+            char label[96];
+            if (when > 0) {
+                const std::time_t t = static_cast<std::time_t>(when);
+                std::tm local{};
+#if defined(_WIN32)
+                localtime_s(&local, &t);
+#else
+                localtime_r(&t, &local);
+#endif
+                char stamp[48];
+                std::strftime(stamp, sizeof stamp, "%d %b %Y  %H:%M", &local);
+                std::snprintf(label, sizeof label, "%s %d   %s", ui_text("Slot"), slot, stamp);
+                if (marked == slot) ImGui::TextColored(kGold, "%s", label);
+                else ImGui::TextUnformatted(label);
+            } else {
+                std::snprintf(label, sizeof label, "%s %d   %s", ui_text("Slot"), slot, ui_text("(empty)"));
+                ImGui::TextDisabled("%s", label);
+            }
+            ImGui::TableSetColumnIndex(2);
+            const bool save_armed = armed_save == slot;
+            if (native_button(save_armed ? "Overwrite?##save" : "Save##save", ImVec2(button_w, target))) {
+                if (when > 0 && !save_armed) {
+                    armed_save = slot; armed_load = 0; armed_until = now + 3.0;
+                } else {
+                    ss::request_save(slot);
+                    armed_save = armed_load = 0;
+                }
+            }
+            ImGui::TableSetColumnIndex(3);
+            ImGui::BeginDisabled(when <= 0);
+            const bool load_armed = armed_load == slot;
+            if (native_button(load_armed ? "Load now?##load" : "Load##load", ImVec2(button_w, target))) {
+                if (!load_armed) {
+                    armed_load = slot; armed_save = 0; armed_until = now + 3.0;
+                } else {
+                    ss::request_load(slot);
+                    armed_save = armed_load = 0;
+                    // Back to the game to see it.
+                    g_phone_page_for_states = -2;
+                    config_ui_set_visible(false);
+                }
+            }
+            ImGui::EndDisabled();
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+    ImGui::Spacing();
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextDisabled("%s", ui_text(
+        "A state saved at a different screen size (Original, Wide, Extra Wide) can look garbled "
+        "after loading; switching the size and back redraws it."));
+    ImGui::PopTextWrapPos();
+}
+
 void draw_settings_page(ConfigUiState* st, int page_id) {
     switch (page_id) {
         case kPageVideo:
@@ -2229,13 +2346,14 @@ void draw_settings_page(ConfigUiState* st, int page_id) {
         case kPageCheats:   draw_cheats_page(st); break;
         case kPageMusic:    if (g_music_page_draw) g_music_page_draw(); break;
         case kPageTrackers: if (g_trackers_page_draw) g_trackers_page_draw(); break;
+        case kPageSaveStates: draw_save_states_page(); break;
         default:            draw_troubleshooting_page(st); break;
     }
 }
 
 void draw_phone_menu(ConfigUiState* st) {
     struct Tile { const char* name; int id; };  // id: ConfigPage
-    Tile tiles[12];
+    Tile tiles[16];
     int count = 0;
     // First, so a glance at the trackers is the menu button and one tap.
     if (g_trackers_page_draw) tiles[count++] = {"Trackers", kPageTrackers};
@@ -2353,10 +2471,34 @@ void draw_phone_menu(ConfigUiState* st) {
         }
     }
     ImGui::End();
+    if (g_phone_page_for_states == -2) {
+        g_phone_page_for_states = -1;
+        g_phone_page = -1;
+    }
     if (resume) {
         g_phone_page = -1;
         config_ui_set_visible(false);
     }
+}
+
+// "State saved: slot 1" and the like (host_toast.h): a dark pill near the
+// top of the window, in the menu's gold.
+void draw_toast() {
+    float alpha = 0.0f;
+    const std::string text = toast::current(&alpha);
+    if (text.empty() || alpha <= 0.0f) return;
+    const ImGuiIO& io = ImGui::GetIO();
+    ImDrawList* draw = ImGui::GetForegroundDrawList();
+    ImFont* font = ImGui::GetFont();
+    const float size = ImGui::GetFontSize() * (touch_ui::kEnabled ? 1.15f : 1.0f);
+    const ImVec2 extent = font->CalcTextSizeA(size, FLT_MAX, 0.0f, text.c_str());
+    const float pad_x = size * 0.9f, pad_y = size * 0.45f;
+    const ImVec2 lo((io.DisplaySize.x - extent.x) * 0.5f - pad_x, io.DisplaySize.y * 0.06f);
+    const ImVec2 hi(lo.x + extent.x + pad_x * 2, lo.y + extent.y + pad_y * 2);
+    const auto a = static_cast<int>(alpha * 255.0f);
+    draw->AddRectFilled(lo, hi, IM_COL32(10, 22, 32, a * 225 / 255), (hi.y - lo.y) * 0.5f);
+    draw->AddRect(lo, hi, IM_COL32(237, 194, 77, a), (hi.y - lo.y) * 0.5f, 0, size * 0.08f);
+    draw->AddText(font, size, ImVec2(lo.x + pad_x, lo.y + pad_y), IM_COL32(255, 244, 214, a), text.c_str());
 }
 
 void config_ui_draw(ConfigUiState* st) {
@@ -2373,6 +2515,13 @@ void config_ui_draw(ConfigUiState* st) {
             g_scroll_to_selected_tab = true;
             config_ui_set_visible(true);
             g_open_cheats_requested = false;
+        }
+        if (g_open_save_states_requested) {
+            g_selected_page = kPageSaveStates;
+            g_phone_page = kPageSaveStates;
+            g_scroll_to_selected_tab = true;
+            config_ui_set_visible(true);
+            g_open_save_states_requested = false;
         }
     }
     if (g_use_opengl) {
@@ -2708,6 +2857,7 @@ void config_ui_draw(ConfigUiState* st) {
         const ImGuiIO& io = ImGui::GetIO();
         touch_controls_draw_overlay(io.DisplaySize.x, io.DisplaySize.y, g_visible);
     }
+    draw_toast();
 
     ImGui::Render();
     if (g_use_opengl) {
