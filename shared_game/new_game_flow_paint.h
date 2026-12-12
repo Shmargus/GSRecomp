@@ -24,7 +24,8 @@ void paint_flow_ui(const View& view,
                    std::uint8_t glyph_shadow,
                    int window_tile_y = 3,
                    int window_rows = 17,
-                   int label_x = 8) {
+                   int label_x = 8,
+                   int row_pitch = 12) {
     namespace rc = gsr::run_code;
     constexpr int kTileX = 1, kTiles = 28;
     constexpr int kInnerX = (kTileX + 1) * 8;
@@ -115,10 +116,10 @@ void paint_flow_ui(const View& view,
         centred(view.subtitle, 12);
         first = 30;
     }
-    constexpr int kPitch = 12, kGapY = 4;
+    const int kGapY = 4;
     for (int row = 0; row < static_cast<int>(view.rows.size()); ++row) {
         const auto& r = view.rows[static_cast<std::size_t>(row)];
-        const int y = inner_y + first + row * kPitch +
+        const int y = inner_y + first + row * row_pitch +
             (view.gap_before >= 0 && row >= view.gap_before ? kGapY : 0);
         if (row == view.cursor)
             draw_text(">", kInnerX + label_x, y, -0x7FFF, 0x7FFF);

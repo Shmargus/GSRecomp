@@ -471,6 +471,10 @@ inline void on_entry(const Game& g, std::uint32_t pc) {
     } else if (pc == g.clear_flags) {
         clear_flags(g, pc);
     } else if (pc == pk) {
+        // A ROM with no measured exit hook (the Chinese patch, built on the
+        // Japanese file screen, has no glow-stop call to observe) cannot close
+        // the picker again, so leave the game's own three-file box in charge.
+        if (g.exit == 0xFFFFFFFFu) return;
         // Open on the first file the mode offers from the row asked for,
         // across all nine; the picker finds it itself once it is shown.
         g_picker = {true, base(g), 0};

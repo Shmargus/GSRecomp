@@ -266,8 +266,21 @@ private:
             const unsigned id = canonical(offset);
             if (std::any_of(areas.begin(), areas.end(), [id](const Area& a) { return a.id == id; })) continue;
             std::string name;
-            if (!decoder.decode(name_base_ + id, &name)) continue;
-            name = tracker_text::utf8(name);
+            if (text->decode_rom_names) {
+                if (!decoder.decode(name_base_ + id, &name)) continue;
+                name = tracker_text::utf8(name);
+            } else {
+                // The Chinese patch re-encoded the ROM text: decode nothing and
+                // use the port's measured English place name for this id
+                // (translated by the menu table where it has an entry).
+                for (const auto& token : text->names.tokens) {
+                    if (token.ids.language[0] == name_base_ + id) {
+                        name = tracker_text::name(token.english);
+                        break;
+                    }
+                }
+                if (name.empty()) continue;
+            }
             // Unused developer maps ("Test 0".."Test 7", "Shop Test", ...) in
             // every language; no real place name contains "test".
             std::string lower = name;

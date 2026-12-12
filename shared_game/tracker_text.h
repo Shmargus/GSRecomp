@@ -23,6 +23,10 @@ struct Config {
     std::size_t text_table, tree_table;
     unsigned language, item_text, item_count;
     unsigned ability_text = 0;
+    // False when the loaded ROM's text is not the measured English encoding
+    // (the Chinese patch): its name IDs would decode to unrelated glyphs, so
+    // the tracker UI keeps the English names instead.
+    bool decode_rom_names = true;
 };
 inline const Config* config = nullptr;
 inline std::unordered_map<std::string, std::string> names;
