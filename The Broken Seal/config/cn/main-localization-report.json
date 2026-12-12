@@ -1,0 +1,403 @@
+{
+ "usa_toml": "config/usa/main.toml",
+ "address_map": "config/cn/address-map.json",
+ "rom": "/tmp/cn-new.gba",
+ "rom_sha1": "a4691c9983395d70047d571419a199d699d8b809",
+ "rom_size": "0x00B113A0",
+ "output": "config/cn/main.toml",
+ "kept": {
+  "conditional_branch_override": 61,
+  "thumb_alu_immediate_override": 17,
+  "thumb_literal_override": 18,
+  "code_copy": 1,
+  "data_range": 3502,
+  "jump_table": 2,
+  "runtime_code_entry": 3,
+  "extra_func": 4175,
+  "resume_range": 551
+ },
+ "dropped_counts": {
+  "data_range": 28,
+  "extra_func": 12,
+  "resume_range": 4
+ },
+ "dropped": [
+  {
+   "section": "data_range",
+   "fields": {
+    "start": "0x0800F7D8"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "data_range",
+   "fields": {
+    "start": "0x08016F0A",
+    "end": "0x08016F18"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "data_range",
+   "fields": {
+    "start": "0x08017C06"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "data_range",
+   "fields": {
+    "start": "0x08017EDA",
+    "end": "0x08017EE8"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "data_range",
+   "fields": {
+    "start": "0x08017FA2",
+    "end": "0x08017FAC"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "data_range",
+   "fields": {
+    "start": "0x08018004",
+    "end": "0x08018018"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "data_range",
+   "fields": {
+    "start": "0x08018034"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "data_range",
+   "fields": {
+    "start": "0x0801FD78",
+    "end": "0x0801FD84"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "data_range",
+   "fields": {
+    "start": "0x0801FD94",
+    "end": "0x0801FD98"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "data_range",
+   "fields": {
+    "start": "0x0801FDA4",
+    "end": "0x0801FDA8"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "data_range",
+   "fields": {
+    "start": "0x0801FE16",
+    "end": "0x0801FE24"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "data_range",
+   "fields": {
+    "start": "0x0801FE2A"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "data_range",
+   "fields": {
+    "start": "0x08020B58",
+    "end": "0x08020B60"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "data_range",
+   "fields": {
+    "start": "0x08020BD6"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "data_range",
+   "fields": {
+    "start": "0x08092F74"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "data_range",
+   "fields": {
+    "start": "0x080A153A"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "data_range",
+   "fields": {
+    "start": "0x080A1E1C",
+    "end": "0x080A1E28"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "data_range",
+   "fields": {
+    "start": "0x080A1E36"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "data_range",
+   "fields": {
+    "start": "0x080A260E",
+    "end": "0x080A2638"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "data_range",
+   "fields": {
+    "start": "0x080A34BA"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "data_range",
+   "fields": {
+    "start": "0x080A4136",
+    "end": "0x080A413C"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "data_range",
+   "fields": {
+    "start": "0x080A414A"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "data_range",
+   "fields": {
+    "start": "0x080A4914"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "data_range",
+   "fields": {
+    "start": "0x080A76BA"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "data_range",
+   "fields": {
+    "start": "0x080A8912"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "data_range",
+   "fields": {
+    "start": "0x080AC8F8"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "data_range",
+   "fields": {
+    "start": "0x080F53CE"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "data_range",
+   "fields": {
+    "start": "0x080F72FE"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "extra_func",
+   "fields": {
+    "addr": "0x08017E88",
+    "source_addr": "0x08017E88"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "extra_func",
+   "fields": {
+    "addr": "0x0801FD34",
+    "source_addr": "0x0801FD34"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "extra_func",
+   "fields": {
+    "addr": "0x0801FD84",
+    "source_addr": "0x0801FD84"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "extra_func",
+   "fields": {
+    "addr": "0x0801FD98",
+    "source_addr": "0x0801FD98"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "extra_func",
+   "fields": {
+    "addr": "0x0801FDA8",
+    "source_addr": "0x0801FDA8"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "extra_func",
+   "fields": {
+    "addr": "0x08020B14",
+    "source_addr": "0x08020B14"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "extra_func",
+   "fields": {
+    "addr": "0x08020B64",
+    "source_addr": "0x08020B64"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "extra_func",
+   "fields": {
+    "addr": "0x080A14F0",
+    "source_addr": "0x080A14F0"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "extra_func",
+   "fields": {
+    "addr": "0x080A3480",
+    "source_addr": "0x080A3480"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "extra_func",
+   "fields": {
+    "addr": "0x080A4110",
+    "source_addr": "0x080A4110"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "extra_func",
+   "fields": {
+    "addr": "0x080A413C",
+    "source_addr": "0x080A413C"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "extra_func",
+   "fields": {
+    "addr": "0x080A8904",
+    "source_addr": "0x080A8904"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "resume_range",
+   "fields": {
+    "end": "0x08016F0A"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "resume_range",
+   "fields": {
+    "start": "0x08016F18"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "resume_range",
+   "fields": {
+    "end": "0x08017C06"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  },
+  {
+   "section": "resume_range",
+   "fields": {
+    "end": "0x080AC8F8"
+   },
+   "reason": "address(es) inside a function the target edition does not have, with no matching span"
+  }
+ ],
+ "clamped": [
+  {
+   "section": "data_range",
+   "usa_span": "0x0801FD24-0x0801FD34",
+   "cn_span": "0x0801FD1C-0x0801FD2C",
+   "method": "next-function",
+   "anchor": "mnFileListShowPartySprites"
+  },
+  {
+   "section": "data_range",
+   "usa_span": "0x08020B0E-0x08020B14",
+   "cn_span": "0x08020AEA-0x08020AF0",
+   "method": "next-function",
+   "anchor": "mnNameEntryEditMemberName"
+  },
+  {
+   "section": "data_range",
+   "usa_span": "0x080A14A2-0x080A14F0",
+   "cn_span": "0x080984A2-0x080984F0",
+   "method": "next-function",
+   "anchor": "mnStatusPanelDrawHpPp"
+  },
+  {
+   "section": "data_range",
+   "usa_span": "0x080A347A-0x080A3480",
+   "cn_span": "0x0809A392-0x0809A398",
+   "method": "next-function",
+   "anchor": "mnItemMenuClose"
+  },
+  {
+   "section": "data_range",
+   "usa_span": "0x080A88D8-0x080A8904",
+   "cn_span": "0x0809F7F0-0x0809F81C",
+   "method": "next-function",
+   "anchor": "mnStatusScreenDrawTopRows"
+  },
+  {
+   "section": "resume_range",
+   "usa_span": "0x08017DD4-0x08017E88",
+   "cn_span": "0x08017CF4-0x08017DA8",
+   "method": "next-function",
+   "anchor": "mnMessageDecode"
+  }
+ ],
+ "conflicts": []
+}

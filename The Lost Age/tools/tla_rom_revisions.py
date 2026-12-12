@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
-_ROW=re.compile(r'^GSR_ROM_REVISION\("([a-z]{2})", "([^"]+)", "([0-9a-f]{40})", '
+_ROW=re.compile(r'^GSR_ROM_REVISION\("([a-z]{2,4})", "([^"]+)", "([0-9a-f]{40})", '
                 r'(0x[0-9A-Fa-f]+)u, (0x[0-9A-Fa-f]+)u, "([a-z]{2})", (?:true|false)\)', re.M)
 
 

@@ -19,3 +19,5 @@ GSR_ROM_REVISION("pt", "Portuguese Beta 1", "8deafd796bf44e90da39fdb832fb70db530
 GSR_ROM_REVISION("mh", "Maheo Hack 2.0", "6325d2e3463f19dd1b575b64024b1704431dfd1d", 0x08196404u, 0x08014CC0u, "en", true)
 GSR_ROM_REVISION("pl", "Polish 1.1c", "eee864ffb706ad181b212c465feb86a00244f5ee", 0x08196404u, 0x08014CC0u, "en", false)
 GSR_ROM_REVISION("ba", "Polish Balance Age 1.34hf", "6c1641d7cd5830a3e14f0785193f1c91b90a8f72", 0x08196404u, 0x08014CC0u, "en", true)
+GSR_ROM_REVISION("cn", "Chinese (v1.0)", "63cea176cb7ad80b08cf5d2689e4f5939cdf6c42", 0x08196404u, 0x08014CC0u, "en", false)
+GSR_ROM_REVISION("dcd", "Chinese (Perfect Edition)", "f10e2d4cc6346783322b0de4e3607e67b086dbf7", 0x08196404u, 0x08014CC0u, "en", false)

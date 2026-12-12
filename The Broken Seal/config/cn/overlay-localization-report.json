@@ -1,0 +1,960 @@
+{
+ "alignment": {
+  "gap_index": 15,
+  "exact_size_matches": 70,
+  "absolute_size_cost": 2292,
+  "note": "USA[i] -> JA[i] before the gap, JA[i+1] after"
+ },
+ "overlays": [
+  {
+   "id": "rom_779188",
+   "ja_overlay": "Title",
+   "ja_size": 1618,
+   "usa_size": 1618,
+   "cn_source": "0x0877171C",
+   "text_end": "0x02008652",
+   "seeds": 40,
+   "data_ranges": 41
+  },
+  {
+   "id": "rom_7795e8",
+   "ja_overlay": "FileScreen",
+   "ja_size": 5846,
+   "usa_size": 5914,
+   "cn_source": "0x08771B7C",
+   "text_end": "0x020096D6",
+   "seeds": 78,
+   "data_ranges": 81
+  },
+  {
+   "id": "rom_77a7c8",
+   "ja_overlay": "WorldMap",
+   "ja_size": 26524,
+   "usa_size": 26524,
+   "cn_source": "0x08772D24",
+   "text_end": "0x0200E79C",
+   "seeds": 181,
+   "data_ranges": 180
+  },
+  {
+   "id": "rom_77dd1c",
+   "ja_overlay": "ValePrologue",
+   "ja_size": 22520,
+   "usa_size": 22520,
+   "cn_source": "0x0877627C",
+   "text_end": "0x0200D7F8",
+   "seeds": 157,
+   "data_ranges": 147
+  },
+  {
+   "id": "rom_780898",
+   "ja_overlay": "Vale",
+   "ja_size": 30780,
+   "usa_size": 30764,
+   "cn_source": "0x08778DFC",
+   "text_end": "0x0200F83C",
+   "seeds": 195,
+   "data_ranges": 172
+  },
+  {
+   "id": "rom_784360",
+   "ja_overlay": "ValePlaza",
+   "ja_size": 16084,
+   "usa_size": 16084,
+   "cn_source": "0x0877C8C4",
+   "text_end": "0x0200BED4",
+   "seeds": 134,
+   "data_ranges": 127
+  },
+  {
+   "id": "rom_78603c",
+   "ja_overlay": "ValeKradensCottage",
+   "ja_size": 8386,
+   "usa_size": 8386,
+   "cn_source": "0x0877E5A0",
+   "text_end": "0x0200A0C2",
+   "seeds": 73,
+   "data_ranges": 75
+  },
+  {
+   "id": "rom_786f0c",
+   "ja_overlay": "CottageRoomsA",
+   "ja_size": 8800,
+   "usa_size": 8800,
+   "cn_source": "0x0877F470",
+   "text_end": "0x0200A260",
+   "seeds": 89,
+   "data_ranges": 82
+  },
+  {
+   "id": "rom_787e04",
+   "ja_overlay": "CottageRoomsB",
+   "ja_size": 11548,
+   "usa_size": 11548,
+   "cn_source": "0x08780368",
+   "text_end": "0x0200AD1C",
+   "seeds": 134,
+   "data_ranges": 117
+  },
+  {
+   "id": "rom_7892c8",
+   "ja_overlay": "Sanctum",
+   "ja_size": 16712,
+   "usa_size": 16784,
+   "cn_source": "0x08781828",
+   "text_end": "0x0200C148",
+   "seeds": 107,
+   "data_ranges": 107
+  },
+  {
+   "id": "rom_78ac38",
+   "ja_overlay": "ValeEruption",
+   "ja_size": 3766,
+   "usa_size": 3766,
+   "cn_source": "0x08783188",
+   "text_end": "0x02008EB6",
+   "seeds": 54,
+   "data_ranges": 55
+  },
+  {
+   "id": "rom_78b2ac",
+   "ja_overlay": "SolSanctumLunaSolRooms",
+   "ja_size": 11740,
+   "usa_size": 11740,
+   "cn_source": "0x087837FC",
+   "text_end": "0x0200ADDC",
+   "seeds": 89,
+   "data_ranges": 90
+  },
+  {
+   "id": "rom_78c76c",
+   "ja_overlay": "SolSanctumStatue",
+   "ja_size": 10616,
+   "usa_size": 10616,
+   "cn_source": "0x08784CC0",
+   "text_end": "0x0200A978",
+   "seeds": 107,
+   "data_ranges": 86
+  },
+  {
+   "id": "rom_78dc80",
+   "ja_overlay": "SolSanctumPsynergyStone",
+   "ja_size": 344,
+   "usa_size": 344,
+   "cn_source": "0x087861D4",
+   "text_end": "0x02008158",
+   "seeds": 17,
+   "data_ranges": 16
+  },
+  {
+   "id": "rom_78dd40",
+   "ja_overlay": "SolSanctumMaze",
+   "ja_size": 376,
+   "usa_size": 376,
+   "cn_source": "0x08786294",
+   "text_end": "0x02008178",
+   "seeds": 16,
+   "data_ranges": 15
+  },
+  {
+   "id": "rom_78dee8",
+   "ja_overlay": "SolSanctumEntrance",
+   "ja_size": 9884,
+   "usa_size": 9884,
+   "cn_source": "0x0878643C",
+   "text_end": "0x0200A69C",
+   "seeds": 89,
+   "data_ranges": 89
+  },
+  {
+   "id": "rom_78ef88",
+   "ja_overlay": "SolSanctumElementalStarRoom",
+   "ja_size": 20880,
+   "usa_size": 20880,
+   "cn_source": "0x087874DC",
+   "text_end": "0x0200D190",
+   "seeds": 133,
+   "data_ranges": 133
+  },
+  {
+   "id": "rom_791794",
+   "ja_overlay": "SolSanctumEruption",
+   "ja_size": 15032,
+   "usa_size": 15032,
+   "cn_source": "0x08789CE8",
+   "text_end": "0x0200BAB8",
+   "seeds": 117,
+   "data_ranges": 113
+  },
+  {
+   "id": "rom_793768",
+   "ja_overlay": "Vault",
+   "ja_size": 10484,
+   "usa_size": 10484,
+   "cn_source": "0x0878BCC4",
+   "text_end": "0x0200A8F4",
+   "seeds": 146,
+   "data_ranges": 117
+  },
+  {
+   "id": "rom_794ac0",
+   "ja_overlay": "LogRoomsA",
+   "ja_size": 26060,
+   "usa_size": 25848,
+   "cn_source": "0x0878D020",
+   "text_end": "0x0200E5CC",
+   "seeds": 169,
+   "data_ranges": 157
+  },
+  {
+   "id": "rom_797740",
+   "ja_overlay": "StoneRooms",
+   "ja_size": 1232,
+   "usa_size": 1232,
+   "cn_source": "0x0878FD14",
+   "text_end": "0x020084D0",
+   "seeds": 33,
+   "data_ranges": 31
+  },
+  {
+   "id": "rom_797990",
+   "ja_overlay": "VaultRevisit",
+   "ja_size": 6708,
+   "usa_size": 6720,
+   "cn_source": "0x0878FF68",
+   "text_end": "0x02009A34",
+   "seeds": 113,
+   "data_ranges": 88
+  },
+  {
+   "id": "rom_7987ac",
+   "ja_overlay": "LogRoomsB",
+   "ja_size": 3056,
+   "usa_size": 3056,
+   "cn_source": "0x08790D7C",
+   "text_end": "0x02008BF0",
+   "seeds": 61,
+   "data_ranges": 56
+  },
+  {
+   "id": "rom_798dc4",
+   "ja_overlay": "GomaCaveEntrance",
+   "ja_size": 5368,
+   "usa_size": 5376,
+   "cn_source": "0x08791390",
+   "text_end": "0x020094F8",
+   "seeds": 86,
+   "data_ranges": 77
+  },
+  {
+   "id": "rom_799998",
+   "ja_overlay": "GomaCavePond",
+   "ja_size": 500,
+   "usa_size": 500,
+   "cn_source": "0x08791F60",
+   "text_end": "0x020081F4",
+   "seeds": 18,
+   "data_ranges": 17
+  },
+  {
+   "id": "rom_799abc",
+   "ja_overlay": "GomaCavePillar",
+   "ja_size": 6552,
+   "usa_size": 6380,
+   "cn_source": "0x08792084",
+   "text_end": "0x02009998",
+   "seeds": 94,
+   "data_ranges": 74
+  },
+  {
+   "id": "rom_79aad8",
+   "ja_overlay": "GomaCaveStream",
+   "ja_size": 2580,
+   "usa_size": 2580,
+   "cn_source": "0x08793114",
+   "text_end": "0x02008A14",
+   "seeds": 44,
+   "data_ranges": 38
+  },
+  {
+   "id": "rom_79b154",
+   "ja_overlay": "Bilibin",
+   "ja_size": 7560,
+   "usa_size": 7560,
+   "cn_source": "0x08793790",
+   "text_end": "0x02009D88",
+   "seeds": 91,
+   "data_ranges": 87
+  },
+  {
+   "id": "rom_79c0c4",
+   "ja_overlay": "CottageRoomsC",
+   "ja_size": 3572,
+   "usa_size": 3572,
+   "cn_source": "0x087946FC",
+   "text_end": "0x02008DF4",
+   "seeds": 45,
+   "data_ranges": 44
+  },
+  {
+   "id": "rom_79c738",
+   "ja_overlay": "McCoyPalace",
+   "ja_size": 12464,
+   "usa_size": 12464,
+   "cn_source": "0x08794D68",
+   "text_end": "0x0200B0B0",
+   "seeds": 92,
+   "data_ranges": 96
+  },
+  {
+   "id": "rom_79dd90",
+   "ja_overlay": "McCoyPalaceGrounds",
+   "ja_size": 3736,
+   "usa_size": 3736,
+   "cn_source": "0x087963BC",
+   "text_end": "0x02008E98",
+   "seeds": 74,
+   "data_ranges": 72
+  },
+  {
+   "id": "rom_79e5c0",
+   "ja_overlay": "Kolima",
+   "ja_size": 13964,
+   "usa_size": 13964,
+   "cn_source": "0x08796BE8",
+   "text_end": "0x0200B68C",
+   "seeds": 105,
+   "data_ranges": 106
+  },
+  {
+   "id": "rom_7a0010",
+   "ja_overlay": "LogRoomsC",
+   "ja_size": 2404,
+   "usa_size": 2404,
+   "cn_source": "0x08798634",
+   "text_end": "0x02008964",
+   "seeds": 29,
+   "data_ranges": 27
+  },
+  {
+   "id": "rom_7a04ac",
+   "ja_overlay": "KolimaForestEntrance",
+   "ja_size": 13168,
+   "usa_size": 13188,
+   "cn_source": "0x08798AD0",
+   "text_end": "0x0200B370",
+   "seeds": 103,
+   "data_ranges": 90
+  },
+  {
+   "id": "rom_7a1ff0",
+   "ja_overlay": "KolimaForestGlade",
+   "ja_size": 4260,
+   "usa_size": 4260,
+   "cn_source": "0x0879A5F8",
+   "text_end": "0x020090A4",
+   "seeds": 78,
+   "data_ranges": 61
+  },
+  {
+   "id": "rom_7a2bf0",
+   "ja_overlay": "KolimaForestCliff",
+   "ja_size": 4288,
+   "usa_size": 4308,
+   "cn_source": "0x0879B1F8",
+   "text_end": "0x020090C0",
+   "seeds": 68,
+   "data_ranges": 52
+  },
+  {
+   "id": "rom_7a37f0",
+   "ja_overlay": "KolimaForestFloodgate",
+   "ja_size": 4792,
+   "usa_size": 4792,
+   "cn_source": "0x0879BDE0",
+   "text_end": "0x020092B8",
+   "seeds": 70,
+   "data_ranges": 68
+  },
+  {
+   "id": "rom_7a4370",
+   "ja_overlay": "KolimaForestTree",
+   "ja_size": 7612,
+   "usa_size": 7612,
+   "cn_source": "0x0879C964",
+   "text_end": "0x02009DBC",
+   "seeds": 89,
+   "data_ranges": 91
+  },
+  {
+   "id": "rom_7a5214",
+   "ja_overlay": "TreeRooms",
+   "ja_size": 11708,
+   "usa_size": 11708,
+   "cn_source": "0x0879D80C",
+   "text_end": "0x0200ADBC",
+   "seeds": 114,
+   "data_ranges": 106
+  },
+  {
+   "id": "rom_7a67d8",
+   "ja_overlay": "TretTreeBranch",
+   "ja_size": 1414,
+   "usa_size": 1414,
+   "cn_source": "0x0879EDD0",
+   "text_end": "0x02008586",
+   "seeds": 40,
+   "data_ranges": 29
+  },
+  {
+   "id": "rom_7a6ae4",
+   "ja_overlay": "BilibinCave",
+   "ja_size": 4260,
+   "usa_size": 4260,
+   "cn_source": "0x0879F0DC",
+   "text_end": "0x020090A4",
+   "seeds": 53,
+   "data_ranges": 43
+  },
+  {
+   "id": "rom_7a7298",
+   "ja_overlay": "Imil",
+   "ja_size": 12780,
+   "usa_size": 12780,
+   "cn_source": "0x0879F894",
+   "text_end": "0x0200B1EC",
+   "seeds": 131,
+   "data_ranges": 129
+  },
+  {
+   "id": "rom_7a8c8c",
+   "ja_overlay": "ImilFuchinFalls",
+   "ja_size": 13096,
+   "usa_size": 13096,
+   "cn_source": "0x087A1288",
+   "text_end": "0x0200B328",
+   "seeds": 148,
+   "data_ranges": 132
+  },
+  {
+   "id": "rom_7aa430",
+   "ja_overlay": "MercuryLighthouseEntrance",
+   "ja_size": 12284,
+   "usa_size": 12284,
+   "cn_source": "0x087A2A2C",
+   "text_end": "0x0200AFFC",
+   "seeds": 148,
+   "data_ranges": 119
+  },
+  {
+   "id": "rom_7ac2d8",
+   "ja_overlay": "MercuryLighthouse",
+   "ja_size": 28676,
+   "usa_size": 28696,
+   "cn_source": "0x087A48D4",
+   "text_end": "0x0200F004",
+   "seeds": 215,
+   "data_ranges": 190
+  },
+  {
+   "id": "rom_7b0400",
+   "ja_overlay": "MercuryLighthouseAerie",
+   "ja_size": 15488,
+   "usa_size": 15488,
+   "cn_source": "0x087A89F4",
+   "text_end": "0x0200BC80",
+   "seeds": 118,
+   "data_ranges": 105
+  },
+  {
+   "id": "rom_7b2078",
+   "ja_overlay": "FuchinTemple",
+   "ja_size": 21008,
+   "usa_size": 21008,
+   "cn_source": "0x087AA66C",
+   "text_end": "0x0200D210",
+   "seeds": 133,
+   "data_ranges": 127
+  },
+  {
+   "id": "rom_7b4558",
+   "ja_overlay": "MogallForest",
+   "ja_size": 15900,
+   "usa_size": 15916,
+   "cn_source": "0x087ACB4C",
+   "text_end": "0x0200BE1C",
+   "seeds": 134,
+   "data_ranges": 106
+  },
+  {
+   "id": "rom_7b6668",
+   "ja_overlay": "Xian",
+   "ja_size": 7576,
+   "usa_size": 7576,
+   "cn_source": "0x087AEC30",
+   "text_end": "0x02009D98",
+   "seeds": 100,
+   "data_ranges": 77
+  },
+  {
+   "id": "rom_7b7790",
+   "ja_overlay": "LacquerRoomsB",
+   "ja_size": 3572,
+   "usa_size": 3572,
+   "cn_source": "0x087AFD54",
+   "text_end": "0x02008DF4",
+   "seeds": 46,
+   "data_ranges": 41
+  },
+  {
+   "id": "rom_7b7f1c",
+   "ja_overlay": "AlpineCrossingLamaTemple",
+   "ja_size": 7648,
+   "usa_size": 7648,
+   "cn_source": "0x087B04E0",
+   "text_end": "0x02009DE0",
+   "seeds": 83,
+   "data_ranges": 75
+  },
+  {
+   "id": "rom_7b8cb0",
+   "ja_overlay": "Altin",
+   "ja_size": 7856,
+   "usa_size": 7856,
+   "cn_source": "0x087B1274",
+   "text_end": "0x02009EB0",
+   "seeds": 89,
+   "data_ranges": 88
+  },
+  {
+   "id": "rom_7b9cb4",
+   "ja_overlay": "AltinPeak",
+   "ja_size": 21048,
+   "usa_size": 21048,
+   "cn_source": "0x087B2258",
+   "text_end": "0x0200D238",
+   "seeds": 169,
+   "data_ranges": 167
+  },
+  {
+   "id": "rom_7bc690",
+   "ja_overlay": "LamakanDesert",
+   "ja_size": 9922,
+   "usa_size": 9922,
+   "cn_source": "0x087B4C34",
+   "text_end": "0x0200A6C2",
+   "seeds": 108,
+   "data_ranges": 90
+  },
+  {
+   "id": "rom_7bdeb0",
+   "ja_overlay": "ValeCave",
+   "ja_size": 9856,
+   "usa_size": 9872,
+   "cn_source": "0x087B6454",
+   "text_end": "0x0200A680",
+   "seeds": 107,
+   "data_ranges": 77
+  },
+  {
+   "id": "rom_7bf5a8",
+   "ja_overlay": "VaultCave",
+   "ja_size": 8756,
+   "usa_size": 8756,
+   "cn_source": "0x087B7B44",
+   "text_end": "0x0200A234",
+   "seeds": 93,
+   "data_ranges": 72
+  },
+  {
+   "id": "rom_7c097c",
+   "ja_overlay": "Kalay",
+   "ja_size": 20784,
+   "usa_size": 20788,
+   "cn_source": "0x087B8F18",
+   "text_end": "0x0200D130",
+   "seeds": 130,
+   "data_ranges": 126
+  },
+  {
+   "id": "rom_7c3044",
+   "ja_overlay": "StuccoRoomsA",
+   "ja_size": 3864,
+   "usa_size": 3864,
+   "cn_source": "0x087BB5D8",
+   "text_end": "0x02008F18",
+   "seeds": 41,
+   "data_ranges": 40
+  },
+  {
+   "id": "rom_7c37ac",
+   "ja_overlay": "HammetPalace",
+   "ja_size": 8580,
+   "usa_size": 8580,
+   "cn_source": "0x087BBD38",
+   "text_end": "0x0200A184",
+   "seeds": 65,
+   "data_ranges": 67
+  },
+  {
+   "id": "rom_7c460c",
+   "ja_overlay": "Lunpa",
+   "ja_size": 9536,
+   "usa_size": 9552,
+   "cn_source": "0x087BCB98",
+   "text_end": "0x0200A540",
+   "seeds": 123,
+   "data_ranges": 111
+  },
+  {
+   "id": "rom_7c5974",
+   "ja_overlay": "RockRooms",
+   "ja_size": 3272,
+   "usa_size": 3272,
+   "cn_source": "0x087BDF00",
+   "text_end": "0x02008CC8",
+   "seeds": 37,
+   "data_ranges": 36
+  },
+  {
+   "id": "rom_7c5efc",
+   "ja_overlay": "WestLunpaCave",
+   "ja_size": 7756,
+   "usa_size": 7756,
+   "cn_source": "0x087BE484",
+   "text_end": "0x02009E4C",
+   "seeds": 79,
+   "data_ranges": 74
+  },
+  {
+   "id": "rom_7c6bac",
+   "ja_overlay": "KalayTolbiDocks",
+   "ja_size": 9264,
+   "usa_size": 9236,
+   "cn_source": "0x087BF134",
+   "text_end": "0x0200A430",
+   "seeds": 86,
+   "data_ranges": 84
+  },
+  {
+   "id": "rom_7c7b9c",
+   "ja_overlay": "TolbiShipDeck",
+   "ja_size": 23340,
+   "usa_size": 23340,
+   "cn_source": "0x087C0130",
+   "text_end": "0x0200DB2C",
+   "seeds": 134,
+   "data_ranges": 128
+  },
+  {
+   "id": "rom_7ca63c",
+   "ja_overlay": "TolbiShipMast",
+   "ja_size": 6428,
+   "usa_size": 6428,
+   "cn_source": "0x087C2BD0",
+   "text_end": "0x0200991C",
+   "seeds": 74,
+   "data_ranges": 70
+  },
+  {
+   "id": "rom_7cb2c0",
+   "ja_overlay": "ShipRooms",
+   "ja_size": 32644,
+   "usa_size": 32644,
+   "cn_source": "0x087C3854",
+   "text_end": "0x0200FF84",
+   "seeds": 174,
+   "data_ranges": 169
+  },
+  {
+   "id": "rom_7ced6c",
+   "ja_overlay": "CrossboneIsle",
+   "ja_size": 15700,
+   "usa_size": 15796,
+   "cn_source": "0x087C7300",
+   "text_end": "0x0200BD54",
+   "seeds": 155,
+   "data_ranges": 87
+  },
+  {
+   "id": "rom_7d0e88",
+   "ja_overlay": "CrossboneIsleSteppingStones",
+   "ja_size": 13988,
+   "usa_size": 14028,
+   "cn_source": "0x087C93D4",
+   "text_end": "0x0200B6A4",
+   "seeds": 136,
+   "data_ranges": 100
+  },
+  {
+   "id": "rom_7d30e0",
+   "ja_overlay": "CrossboneIsleKeys",
+   "ja_size": 12144,
+   "usa_size": 12164,
+   "cn_source": "0x087CB5F4",
+   "text_end": "0x0200AF70",
+   "seeds": 160,
+   "data_ranges": 112
+  },
+  {
+   "id": "rom_7d4af4",
+   "ja_overlay": "Tolbi",
+   "ja_size": 7496,
+   "usa_size": 7496,
+   "cn_source": "0x087CD000",
+   "text_end": "0x02009D48",
+   "seeds": 98,
+   "data_ranges": 79
+  },
+  {
+   "id": "rom_7d5838",
+   "ja_overlay": "StuccoRoomsB",
+   "ja_size": 7660,
+   "usa_size": 7660,
+   "cn_source": "0x087CDD44",
+   "text_end": "0x02009DEC",
+   "seeds": 58,
+   "data_ranges": 61
+  },
+  {
+   "id": "rom_7d6418",
+   "ja_overlay": "TolbiGames",
+   "ja_size": 8326,
+   "usa_size": 8298,
+   "cn_source": "0x087CE924",
+   "text_end": "0x0200A086",
+   "seeds": 91,
+   "data_ranges": 76
+  },
+  {
+   "id": "rom_7d768c",
+   "ja_overlay": "BabiPalace",
+   "ja_size": 23352,
+   "usa_size": 23352,
+   "cn_source": "0x087CFBB0",
+   "text_end": "0x0200DB38",
+   "seeds": 98,
+   "data_ranges": 111
+  },
+  {
+   "id": "rom_7d95dc",
+   "ja_overlay": "ColosseumEntrance",
+   "ja_size": 16824,
+   "usa_size": 16824,
+   "cn_source": "0x087D1B04",
+   "text_end": "0x0200C1B8",
+   "seeds": 97,
+   "data_ranges": 95
+  },
+  {
+   "id": "rom_7db0c8",
+   "ja_overlay": "ColosseumAzartMatch",
+   "ja_size": 18256,
+   "usa_size": 18256,
+   "cn_source": "0x087D35F0",
+   "text_end": "0x0200C750",
+   "seeds": 188,
+   "data_ranges": 167
+  },
+  {
+   "id": "rom_7ddb88",
+   "ja_overlay": "ColosseumSatrageMatch",
+   "ja_size": 19440,
+   "usa_size": 19440,
+   "cn_source": "0x087D60B4",
+   "text_end": "0x0200CBF0",
+   "seeds": 191,
+   "data_ranges": 178
+  },
+  {
+   "id": "rom_7e0928",
+   "ja_overlay": "ColosseumNavampaMatch",
+   "ja_size": 23416,
+   "usa_size": 23416,
+   "cn_source": "0x087D8E58",
+   "text_end": "0x0200DB78",
+   "seeds": 222,
+   "data_ranges": 197
+  },
+  {
+   "id": "rom_7e3e08",
+   "ja_overlay": "AltmillerCave",
+   "ja_size": 18644,
+   "usa_size": 18692,
+   "cn_source": "0x087DC338",
+   "text_end": "0x0200C8D4",
+   "seeds": 149,
+   "data_ranges": 131
+  },
+  {
+   "id": "rom_7e636c",
+   "ja_overlay": "GondowanCave",
+   "ja_size": 7572,
+   "usa_size": 7572,
+   "cn_source": "0x087DE884",
+   "text_end": "0x02009D94",
+   "seeds": 99,
+   "data_ranges": 74
+  },
+  {
+   "id": "rom_7e7574",
+   "ja_overlay": "LunpaFortress",
+   "ja_size": 30568,
+   "usa_size": 30580,
+   "cn_source": "0x087DFA8C",
+   "text_end": "0x0200F768",
+   "seeds": 224,
+   "data_ranges": 181
+  },
+  {
+   "id": "rom_7eaf28",
+   "ja_overlay": "SuhallaDesert",
+   "ja_size": 6656,
+   "usa_size": 6656,
+   "cn_source": "0x087E3444",
+   "text_end": "0x02009A00",
+   "seeds": 94,
+   "data_ranges": 76
+  },
+  {
+   "id": "rom_7ebdfc",
+   "ja_overlay": "Suhalla",
+   "ja_size": 2228,
+   "usa_size": 2228,
+   "cn_source": "0x087E4314",
+   "text_end": "0x020088B4",
+   "seeds": 30,
+   "data_ranges": 29
+  },
+  {
+   "id": "rom_7ec19c",
+   "ja_overlay": "TimberRoomsA",
+   "ja_size": 5068,
+   "usa_size": 5068,
+   "cn_source": "0x087E46B4",
+   "text_end": "0x020093CC",
+   "seeds": 51,
+   "data_ranges": 55
+  },
+  {
+   "id": "rom_7ec968",
+   "ja_overlay": "SuhallaGate",
+   "ja_size": 3740,
+   "usa_size": 3740,
+   "cn_source": "0x087E4E78",
+   "text_end": "0x02008E9C",
+   "seeds": 54,
+   "data_ranges": 51
+  },
+  {
+   "id": "rom_7ed0a0",
+   "ja_overlay": "TunnelRuins",
+   "ja_size": 16756,
+   "usa_size": 16764,
+   "cn_source": "0x087E55B0",
+   "text_end": "0x0200C174",
+   "seeds": 148,
+   "data_ranges": 103
+  },
+  {
+   "id": "rom_7ef4f4",
+   "ja_overlay": "BabiLighthouse",
+   "ja_size": 15604,
+   "usa_size": 15604,
+   "cn_source": "0x087E7A00",
+   "text_end": "0x0200BCF4",
+   "seeds": 137,
+   "data_ranges": 110
+  },
+  {
+   "id": "rom_7f148c",
+   "ja_overlay": "Lalivero",
+   "ja_size": 8424,
+   "usa_size": 8424,
+   "cn_source": "0x087E9998",
+   "text_end": "0x0200A0E8",
+   "seeds": 66,
+   "data_ranges": 69
+  },
+  {
+   "id": "rom_7f21b8",
+   "ja_overlay": "TimberRoomsBc",
+   "ja_size": 8616,
+   "usa_size": 8616,
+   "cn_source": "0x087EA6C8",
+   "text_end": "0x0200A1A8",
+   "seeds": 63,
+   "data_ranges": 70
+  },
+  {
+   "id": "rom_7f2f14",
+   "ja_overlay": "VenusLighthouse",
+   "ja_size": 30756,
+   "usa_size": 30732,
+   "cn_source": "0x087EB424",
+   "text_end": "0x0200F824",
+   "seeds": 185,
+   "data_ranges": 140
+  },
+  {
+   "id": "rom_7f6e64",
+   "ja_overlay": "VenusLighthouseAerie",
+   "ja_size": 26464,
+   "usa_size": 26464,
+   "cn_source": "0x087EF36C",
+   "text_end": "0x0200E760",
+   "seeds": 167,
+   "data_ranges": 157
+  },
+  {
+   "id": "rom_7fa4ec",
+   "ja_overlay": "LemurianShip",
+   "ja_size": 6904,
+   "usa_size": 6904,
+   "cn_source": "0x087F29F4",
+   "text_end": "0x02009AF8",
+   "seeds": 82,
+   "data_ranges": 82
+  },
+  {
+   "id": "rom_7fb4a8",
+   "ja_overlay": "BattleArena",
+   "ja_size": 8012,
+   "usa_size": 8012,
+   "cn_source": "0x087F39B0",
+   "text_end": "0x02009F4C",
+   "seeds": 113,
+   "data_ranges": 98
+  },
+  {
+   "id": "rom_7fc618",
+   "ja_overlay": "TestScenes",
+   "ja_size": 672,
+   "usa_size": 672,
+   "cn_source": "0x087F4B24",
+   "text_end": "0x020082A0",
+   "seeds": 18,
+   "data_ranges": 12
+  },
+  {
+   "id": "rom_7fc720",
+   "ja_overlay": "IncreaseItemAndLevel",
+   "ja_size": 1868,
+   "usa_size": 2768,
+   "cn_source": "0x087F4C2C",
+   "text_end": "0x0200874C",
+   "seeds": 51,
+   "data_ranges": 45
+  },
+  {
+   "id": "rom_7fcd20",
+   "ja_overlay": "MenuTest",
+   "ja_size": 5356,
+   "usa_size": 5772,
+   "cn_source": "0x087F50AC",
+   "text_end": "0x020094EC",
+   "seeds": 62,
+   "data_ranges": 52
+  }
+ ]
+}

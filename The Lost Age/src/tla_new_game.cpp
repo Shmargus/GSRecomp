@@ -85,6 +85,7 @@
 #include <string>
 #include <vector>
 
+#include "../../shared_game/field_character.h"
 #include "gba_bus.h"
 #include "runtime.h"
 #include "runtime_arm.h"
@@ -486,6 +487,7 @@ std::uint32_t g_args[4] = {};
 std::uint32_t g_return = 0;
 
 std::string hero_name(unsigned id) {
+    if (tla_rom::chinese()) return gsr::field_character::hero_chinese_name(id);
     gba::GbaBus* b = bus();
     std::string name;
     for (std::uint32_t i = 0; b && i < 14u; ++i) {
@@ -510,7 +512,7 @@ gsr::new_game::Options flow_options() {
     o.heroes.assign(std::begin(kPickOrder), std::end(kPickOrder));
     o.hero_name = hero_name;
     o.fresh_seed = [] { return rp::fresh_seed(); };
-    o.text = [](const char* s) { return tla_menu_label(s); };
+    o.text = [](const char* s) { return tla_menu_label_zh(s); };
     o.ask_code = gsr::code_box::asker(o.text);
     return o;
 }
@@ -939,8 +941,9 @@ void paint_flow(std::uint8_t* rgb, std::uint32_t w, std::uint32_t h) {
         },
         [](const std::string& text) { return static_cast<int>(tla_menu_text_width(text)); },
         put,
-        [](const char* s) { return tla_menu_label(s); },
-        kTlaGlyphLetter, kTlaGlyphShadow);
+        [](const char* s) { return tla_menu_label_zh(s); },
+        kTlaGlyphLetter, kTlaGlyphShadow,
+        3, 17, 8, tla_rom::chinese() ? 14 : 12);
 }
 
 // The Djinn grant's hand-over, after 0x080B0B50 (Thumb return).

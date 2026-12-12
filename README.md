@@ -11,9 +11,9 @@ temporarily run through an interpreter while it is compiled into native code.
 No game data is in this repository or in the releases. You supply your own
 legally obtained ROMs; the game code is generated from them on your machine.
 English (USA/Europe), Spanish, Italian, French and German ROMs are supported,
-along with the Brazilian Portuguese and Polish fan translations and several
-romhacks (listed below). The launcher checks each ROM's SHA-1 unless you enable
-**Skip the ROM check**.
+along with the Brazilian Portuguese and Polish fan translations, The Lost
+Age's Chinese fan translation and several romhacks (listed below). The
+launcher checks each ROM's SHA-1 unless you enable **Skip the ROM check**.
 
 > [!WARNING]
 > **Work in progress.** Both games are in public testing (pre-release
@@ -61,10 +61,10 @@ version changed; updating can make the launcher prepare your game code again.
 ## Features
 
 - **Languages and romhacks.** English, Spanish, Italian, French and German
-  ROMs, plus the Brazilian Portuguese and Polish fan translations (flags under
-  each cartridge). The **Romhack** button takes Golden Sun Reloaded, Dawn of
-  Djinn, Jenna Edition, Maheo Hack and Polish Balance Age from a patched ROM.
-  Each has its own saves.
+  ROMs, plus the Brazilian Portuguese and Polish fan translations and The Lost
+  Age's Chinese translation (flags under each cartridge). The **Romhack**
+  button takes Golden Sun Reloaded, Dawn of Djinn, Jenna Edition, Maheo Hack
+  and Polish Balance Age from a patched ROM. Each has its own saves.
 - **Quality of Life.** Pause → Quality of Life: walking speed, encounter rate,
   battle speed (2x or 4x), view size, Better Psynergy, trackers and more.
   New Game offers a Randomizer and Challenge Mode.

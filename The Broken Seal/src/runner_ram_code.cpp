@@ -137,7 +137,24 @@ constexpr OverlayRow kGermanyOverlayRows[] = {
 #undef GSR_OVERLAY
 };
 
+// The Chinese patch is built on the Japanese ROM: its packed overlays are the
+// Japanese ones (not byte-identical to USA/Europe), so it needs its own rows
+// even though it plays as English (gs::rom_version() is Usa). The ids are the
+// USA ids, as a localized registry keeps them.
+constexpr OverlayRow kChinaOverlayRows[] = {
+#define GSR_OVERLAY(id, start, end, sha1) {#id, start, end, sha1},
+#include "../config/cn/overlay-registry.inc"
+#undef GSR_OVERLAY
+};
+
 OverlayRow overlay_row(const OverlayRow& usa) {
+    if (gs::chinese()) {
+        for (const OverlayRow& row : kChinaOverlayRows)
+            if (std::strcmp(row.id, usa.id) == 0) return row;
+        std::fprintf(stderr, "[rom_version] overlay %s has no %s registry row\n",
+                     usa.id, gs::rom_version_name());
+        std::abort();
+    }
     if (gs::rom_version() == gs::RomVersion::Usa) return usa;
     const auto& rows = gs::rom_version() == gs::RomVersion::Germany
         ? kGermanyOverlayRows : gs::rom_version() == gs::RomVersion::France
@@ -2991,6 +3008,17 @@ RuntimeGuestFn verified_ram_dispatch_resolve(std::uint32_t pc, int thumb) {
                 const std::string actual = identity_image_sha1(candidate, image);
                 observed_sha1[candidate_index] = actual;
                 observed_indices.push_back(candidate_index);
+                if (!identity.matched) {
+                    if (const char* dump_dir =
+                            std::getenv("GBARECOMP_DUMP_IDENTITY")) {
+                        const std::string path = std::string(dump_dir) + "/" +
+                            candidate.name + ".live.bin";
+                        if (FILE* f = std::fopen(path.c_str(), "wb")) {
+                            std::fwrite(image.data(), 1, image.size(), f);
+                            std::fclose(f);
+                        }
+                    }
+                }
                 identity.snapshot = std::move(image);
                 identity.matched = (actual == candidate.sha1);
                 identity.known_snapshot = identity.matched &&
@@ -3179,7 +3207,8 @@ RuntimeGuestFn verified_ram_dispatch_resolve(std::uint32_t pc, int thumb) {
     // config UI's "Additional debug logging" toggle (default OFF). A
     // strict-static run always reports in full.
     const bool verbose_identity_report =
-        strict_static_run() || gsr_additional_debug_logging() != 0;
+        strict_static_run() || gsr_additional_debug_logging() != 0 ||
+        std::getenv("GBARECOMP_VERBOSE_IDENTITY") != nullptr;
     if (!verbose_identity_report && g_dynamic_ram_pcs.empty()) {
         std::fprintf(stderr,
             "  identity details suppressed for normal play (%zu fixed, %zu "

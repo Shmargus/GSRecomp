@@ -235,7 +235,7 @@ inline std::vector<int> loaded_romhacks(const fs::path& root, int game) {
     try {
         for (int revision = 0; revision < gsr_launcher::rom_revision_count(identity); ++revision) {
             std::error_code ec;
-            if (gsr_launcher::rom_is_romhack(identity, revision) &&
+            if (gsr_launcher::rom_in_romhack_menu(identity, revision) &&
                 fs::is_regular_file(managed_paths(root, identity.stem, revision).rom, ec))
                 result.push_back(revision);
         }
@@ -402,10 +402,19 @@ inline bool import_selected_rom(const fs::path& root, const fs::path& selected,
         if (!fs::is_regular_file(source))
             throw std::runtime_error("Select an existing ROM file: " + text(source));
         // Not this language's clean ROM: a patched one (the caller allowed it).
+        // Not this language's clean ROM: a patched one (the caller allowed it).
+        // A revision drawn as the same flag (the Chinese patch and its perfect
+        // edition) also counts as clean: either ROM fits the Chinese flag.
+        const auto& identity = gsr_launcher::kGames[game];
         std::string sha1;
-        const bool patched = !gsr_launcher::sha1_file(source, &sha1) ||
-            sha1 != gsr_launcher::kGames[game].rom_sha1s[revision];
-        if (patched) out = patched_paths(out, source, gsr_launcher::kGames[game]);
+        bool clean = false;
+        if (gsr_launcher::sha1_file(source, &sha1)) {
+            for (int i = 0; i < gsr_launcher::rom_revision_count(identity); ++i)
+                if (identity.rom_sha1s[i] && sha1 == identity.rom_sha1s[i] &&
+                    gsr_launcher::rom_same_flag(identity, i, revision)) { clean = true; break; }
+        }
+        const bool patched = !clean;
+        if (patched) out = patched_paths(out, source, identity);
         if (path_present(out.rom) && (!fs::is_regular_file(out.rom) || fs::is_symlink(fs::symlink_status(out.rom))))
             throw std::runtime_error("Expected a regular ROM file at " + text(out.rom) + ".");
         if (path_present(out.rom) && !same_bytes(source, out.rom) && !patched)

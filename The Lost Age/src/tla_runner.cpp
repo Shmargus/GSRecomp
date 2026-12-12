@@ -43,6 +43,8 @@
 #include "../../shared_game/french_menu.h"
 #include "../../shared_game/portuguese_menu.h"
 #include "../../shared_game/polish_menu.h"
+#include "../../shared_game/chinese_menu.h"
+#include "../../shared_game/chinese_font.h"
 #include "../../shared_game/gs_text_encode.h"
 #include "../../shared_game/german_menu.h"
 
@@ -97,6 +99,25 @@ void on_function_entry(std::uint32_t pc) {
 
 }  // namespace
 
+namespace {
+// The Chinese patch's reset vector runs its own splash instead of the game
+// entry. The splash ends by copying a multiboot trampoline to 0x02000000,
+// calling RegisterRamReset and SoftReset so the BIOS restarts at the
+// trampoline, which then jumps to the game entry 0x08000428. No-BIOS mode has
+// no reset stand-in, so drop those two calls for this revision only: PC stays
+// on the instructions after them, `bx r0` reaches the trampoline body at
+// 0x080916BC and its own jump reaches 0x08000428. The splice leaves RAM
+// uncleared, which the game's boot re-initialises.
+int chinese_splash_swi(std::uint32_t return_pc, std::uint32_t swi_num) {
+    if (!tla_rom::chinese()) return 0;
+    if (swi_num == 1u &&
+        (return_pc == 0x08091690u || return_pc == 0x080916F0u))
+        return 1;  // RegisterRamReset in the splash and in the trampoline
+    if (swi_num == 0u && return_pc == 0x080916A2u) return 1;  // SoftReset
+    return 0;
+}
+}  // namespace
+
 int main(int argc, char** argv) {
     // First thing in main, so as much of the run as possible is covered.
     gbarecomp::crash_handler_install(nullptr);
@@ -141,6 +162,12 @@ int main(int argc, char** argv) {
     else if (tla_rom::portuguese())
         gbarecomp::config_ui_set_translations(gsr::portuguese_menu::kTable,
             static_cast<int>(std::size(gsr::portuguese_menu::kTable)));
+    else if (tla_rom::chinese()) {
+        gbarecomp::config_ui_set_translations(gsr::chinese_menu::kTable,
+            static_cast<int>(std::size(gsr::chinese_menu::kTable)));
+        gbarecomp::config_ui_set_cjk_font(gsr::chinese_font::kData,
+                                          gsr::chinese_font::kSize);
+    }
     else if (tla_rom::polish()) {
         // Menu font Polish letter slots (asset 0x13 in the Polish patches).
         // The font has no capital A-ogonek, E-ogonek or N-acute, so plain
@@ -207,6 +234,12 @@ int main(int argc, char** argv) {
         };
         field::install(walking_character);
     }
+    options.swi_override = chinese_splash_swi;
+    // The Chinese patch's reset vector runs a bitmap splash before the game.
+    // Its first screen renders as a solid magenta field in the Android port,
+    // so boot straight to the game entry behind the loader (0x08000428): the
+    // Nintendo screen then the intro, exactly as the GBA reaches them.
+    if (tla_rom::chinese()) options.cart_entry = 0x08000428u;
     options.function_entry_observer = on_function_entry;
     options.builtin_game_name = "Golden Sun: The Lost Age";
     options.builtin_rom_sha1 = tla_rom::sha1();

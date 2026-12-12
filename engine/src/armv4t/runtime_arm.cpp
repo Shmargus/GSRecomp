@@ -3226,10 +3226,12 @@ extern "C" void runtime_swi(uint32_t swi_imm) {
         constexpr uint32_t kSwiRouteNoBios = 3u;
         constexpr uint32_t kSwiHalt = 0x02u;
         constexpr uint32_t kSwiStop = 0x03u;
+        constexpr uint32_t kSwiVBlankIntrWait = 0x05u;
         runtime_swi_log_record(log_cycles, swi_imm, return_address, log_r0,
                                log_r1, log_r2, log_lr, log_iwflags,
                                kSwiRouteNoBios);
-        if (swi_num == kSwiHalt || swi_num == kSwiStop) {
+        if (swi_num == kSwiHalt || swi_num == kSwiStop ||
+            swi_num == kSwiVBlankIntrWait) {
             // HALTCNT 0x00 halts, 0x80 stops (the I/O model wakes both on an
             // enabled IRQ; the keypad IRQ is what ends a Stop).
             runtime_tick(41u);
@@ -3415,7 +3417,26 @@ extern "C" void runtime_irq(uint32_t return_address) {
         g_cpu.R[13] = sp;
         g_cpu.R[0] = 0x04000000u;
         g_cpu.R[14] = kNoBiosIrqReturn;
-        g_cpu.R[15] = bus_read_u32(0x03FFFFFCu) & ~3u;
+        uint32_t irq_handler = bus_read_u32(0x03FFFFFCu) & ~3u;
+        if (const char* forced = std::getenv("GBARECOMP_IRQ_FORCE")) {
+            bool apply = true;
+            if (const char* after = std::getenv("GBARECOMP_IRQ_FORCE_AFTER"))
+                apply = g_runtime_vblank_starts >=
+                        std::strtoull(after, nullptr, 0);
+            if (apply)
+                irq_handler = static_cast<uint32_t>(
+                    std::strtoul(forced, nullptr, 0)) & ~3u;
+        }
+        if (std::getenv("GBARECOMP_TRACE_IRQ")) {
+            static int irq_log = 0;
+            if (irq_log++ < 30) {
+                std::fprintf(stderr,
+                    "[irq] if=%04X ie=%04X ime=%d handler=%08X\n",
+                    bus_read_u16(0x04000202u), bus_read_u16(0x04000200u),
+                    bus_read_u16(0x04000208u) ? 1 : 0, irq_handler);
+            }
+        }
+        g_cpu.R[15] = irq_handler;
         runtime_tick(14u);
         no_bios_open_bus(kOpenBusInIrq);
     }

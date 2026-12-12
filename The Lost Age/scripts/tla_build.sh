@@ -27,11 +27,11 @@ done
 rom=$(realpath -- "$rom")
 python=${PYTHON:-python3}
 "$python" -c 'import unicorn, capstone'
-"$python" - "$rom" <<'PY'
-import hashlib, pathlib, sys
-if hashlib.sha1(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest() != 'b500663220cb9bf56b9f8e8c0c544f1d6fa3a824':
-    sys.exit('Wrong ROM: expected Golden Sun: The Lost Age USA/Europe.')
-PY
+sha=$(sha1sum "$rom" | cut -d' ' -f1)
+case "$sha" in
+  b500663220cb9bf56b9f8e8c0c544f1d6fa3a824|63cea176cb7ad80b08cf5d2689e4f5939cdf6c42|f10e2d4cc6346783322b0de4e3607e67b086dbf7) ;;
+  *) echo 'Wrong ROM: expected Golden Sun: The Lost Age USA/Europe or its Chinese patch.' >&2; exit 1 ;;
+esac
 for program in cmake ninja g++ git pkg-config flock; do
     command -v "$program" >/dev/null || { echo "Missing dependency: $program" >&2; exit 1; }
 done
@@ -67,6 +67,7 @@ for part in main reloc; do
 done
 cmake -S "$repo" -B "$build" "${cmake_args[@]}" "-DGBARECOMP_ROOT=$engine" \
     -DTLA_GENERATED_DIR="$repo/local/tla_linux_block/main" \
+    -DTLA_GAME_ROM_SHA1="$sha" \
     -DTLA_SPLIT_GAME_CODE=ON -DTLA_ENABLE_LTO=ON -DTLA_LTO_JOBS="$jobs"
 collection=$(cd -- "$repo/.." && pwd)
 record="$collection/scripts/developer_build_stamp.py"

@@ -145,4 +145,15 @@ void tla_trackers_sample() {
                               &tla_tracker_gift);
 }
 
-void tla_install_trackers() { gsr::trackers::install(kDjinnGame, kTreasureGame, kTrackerText); }
+void tla_install_trackers() {
+    if (tla_rom::chinese()) {
+        // The Chinese patch replaces the ROM text encoding; the measured
+        // English name IDs would decode to unrelated glyphs, so show the
+        // English names instead of the tracker names.
+        static gsr::tracker_text::Config text = kTrackerText;
+        text.decode_rom_names = false;
+        gsr::trackers::install(kDjinnGame, kTreasureGame, text);
+        return;
+    }
+    gsr::trackers::install(kDjinnGame, kTreasureGame, kTrackerText);
+}

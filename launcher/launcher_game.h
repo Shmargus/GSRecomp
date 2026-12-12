@@ -7,11 +7,11 @@
 // --session-game) and sets session_game_index once at its start.
 namespace gsr_launcher {
 
-// Revisions a game may list: five languages, the Brazilian Portuguese and
-// Polish translations and the supported romhacks (Reloaded; The Broken Seal
-// also Dawn of Djinn Casual and Veteran and Jenna Edition, The Lost Age
-// Maheo Hack and Balance Age).
-inline constexpr int kMaxRevisions = 11;
+// Revisions a game may list: five languages, the Brazilian Portuguese,
+// Polish and Chinese translations and the supported romhacks (Reloaded; The
+// Broken Seal also Dawn of Djinn Casual and Veteran, Jenna Edition and the
+// Chinese patch; The Lost Age Maheo Hack and Balance Age).
+inline constexpr int kMaxRevisions = 12;
 
 struct GameIdentity {
     const char* stem;            // the game's folder in the collection
@@ -81,6 +81,38 @@ inline bool rom_is_romhack(const GameIdentity& game, int revision) {
     return revision >= 0 && revision < rom_revision_count(game) && game.rom_romhacks[revision];
 }
 
+// A revision the launcher draws as its own flag: every revision that is not a
+// gameplay romhack (the five languages, Portuguese and Polish), plus the
+// Chinese patch. The Chinese patch is a romhack to the engine (its data tables
+// are Japanese) and plays as English, but it is a full translation, so it gets
+// a flag of its own instead of a row under the Romhack button.
+inline bool rom_has_flag(const GameIdentity& game, int revision) {
+    // One Chinese flag for both Chinese ROMs: the patch draws it, and its
+    // perfect edition (TLA's "dcd") never draws a flag of its own.
+    return revision >= 0 && revision < rom_revision_count(game) &&
+           std::string(game.rom_codes[revision]) != "dcd" &&
+           (!game.rom_romhacks[revision] ||
+            std::string(game.rom_codes[revision]) == "cn");
+}
+
+// Revisions the launcher draws as one flag: the Chinese patch and its
+// perfect edition share the Chinese flag, so either ROM fits it.
+inline bool rom_same_flag(const GameIdentity& game, int a, int b) {
+    if (a == b) return true;
+    if (a < 0 || b < 0 || a >= rom_revision_count(game) || b >= rom_revision_count(game)) return false;
+    const auto is_cn = [&](int i) {
+        const std::string code = game.rom_codes[i];
+        return code == "cn" || code == "dcd";
+    };
+    return is_cn(a) && is_cn(b);
+}
+
+
+// A revision listed under the Romhack button: a romhack that has no flag.
+inline bool rom_in_romhack_menu(const GameIdentity& game, int revision) {
+    return rom_is_romhack(game, revision) && !rom_has_flag(game, revision);
+}
+
 #ifdef _WIN32
 #define GSR_GAME_BINARIES(exe, lib, engine, android) exe ".exe", L"" exe ".exe", lib ".dll", engine ".dll"
 #elif defined(__ANDROID__)
@@ -91,8 +123,8 @@ inline bool rom_is_romhack(const GameIdentity& game, int revision) {
 #endif
 inline constexpr GameIdentity kGames[2] = {
     {"The Broken Seal", "Golden Sun Recompiled", L"Golden Sun Recompiled",
-     "Select the Golden Sun ROM (USA/Europe, Spain, Italy, France, Germany, Reloaded 1.83a, Portuguese Beta 1.01, Polish v1, Dawn of Djinn 2.0.5 or Jenna Edition 1.0.0 Modern)",
-     L"Select the Golden Sun ROM (USA/Europe, Spain, Italy, France, Germany, Reloaded 1.83a, Portuguese Beta 1.01, Polish v1, Dawn of Djinn 2.0.5 or Jenna Edition 1.0.0 Modern)",
+     "Select the Golden Sun ROM (USA/Europe, Spain, Italy, France, Germany, Reloaded 1.83a, Portuguese Beta 1.01, Polish v1, Dawn of Djinn 2.0.5, Jenna Edition 1.0.0 Modern or Chinese v1.0)",
+     L"Select the Golden Sun ROM (USA/Europe, Spain, Italy, France, Germany, Reloaded 1.83a, Portuguese Beta 1.01, Polish v1, Dawn of Djinn 2.0.5, Jenna Edition 1.0.0 Modern or Chinese v1.0)",
      GSR_GAME_BINARIES("GoldenSunRecomp", "GoldenSunGame", "GoldenSunEngine", "gs_engine"),
      "GoldenSunGame.build.txt", L"GoldenSunGame.build.txt",
      "GoldenSunGame.release.txt", "AGS",
@@ -123,8 +155,8 @@ inline constexpr GameIdentity kGames[2] = {
 #undef GSR_ROM_REVISION
     {"The Lost Age", "Golden Sun: The Lost Age Recompiled",
      L"Golden Sun: The Lost Age Recompiled",
-     "Select the Golden Sun: The Lost Age ROM (USA/Europe, Spain, Italy, France, Germany, Reloaded 1.83, Portuguese Beta 1, Polish 1.1c, Maheo Hack 2.0 or Balance Age 1.34hf)",
-     L"Select the Golden Sun: The Lost Age ROM (USA/Europe, Spain, Italy, France, Germany, Reloaded 1.83, Portuguese Beta 1, Polish 1.1c, Maheo Hack 2.0 or Balance Age 1.34hf)",
+     "Select the Golden Sun: The Lost Age ROM (USA/Europe, Spain, Italy, France, Germany, Reloaded 1.83, Portuguese Beta 1, Polish 1.1c, Maheo Hack 2.0, Balance Age 1.34hf or Chinese (v1.0))",
+     L"Select the Golden Sun: The Lost Age ROM (USA/Europe, Spain, Italy, France, Germany, Reloaded 1.83, Portuguese Beta 1, Polish 1.1c, Maheo Hack 2.0, Balance Age 1.34hf or Chinese (v1.0))",
      GSR_GAME_BINARIES("TLARecomp", "TLAGame", "TLAEngine", "tla_engine"),
      "TLAGame.build.txt", L"TLAGame.build.txt",
      "TLAGame.release.txt", "AGF",

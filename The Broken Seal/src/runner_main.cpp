@@ -81,6 +81,8 @@
 #include "../../shared_game/challenge_mode.h"
 #include "../../shared_game/party_window_fade.h"
 #include "../../shared_game/spanish_menu.h"
+#include "../../shared_game/chinese_menu.h"
+#include "../../shared_game/chinese_font.h"
 #include "../../shared_game/menu_text.h"
 #include "../../shared_game/italian_menu.h"
 #include "../../shared_game/french_menu.h"
@@ -8967,8 +8969,19 @@ int main(int argc, char** argv) {
     // Independent of the map recorder: its own env flag, its own session
     // directory, no shared state. See obj_recorder.h.
     gsr::obj_recorder_init();
-    gsr::trackers::install(gsr::djinn_tracker::tbs::kGame, gsr::treasure_tracker::tbs::kGame,
-                           gsr::trackers::tbs::kText);
+    if (gs::chinese()) {
+        // The Chinese patch replaces the ROM text encoding; the measured
+        // English name IDs would decode to unrelated glyphs, so show the
+        // English names instead of the tracker names.
+        static gsr::tracker_text::Config text = gsr::trackers::tbs::kText;
+        text.decode_rom_names = false;
+        gsr::trackers::install(gsr::djinn_tracker::tbs::kGame,
+                               gsr::treasure_tracker::tbs::kGame, text);
+    } else {
+        gsr::trackers::install(gsr::djinn_tracker::tbs::kGame,
+                               gsr::treasure_tracker::tbs::kGame,
+                               gsr::trackers::tbs::kText);
+    }
     gsr::retreat_travel::tbs::install(
         [] { return gsr::field_psy::on(gsr::field_psy::kRetreat); }, load_menu_font);
     gsr::radial_psynergy::tbs::install(load_menu_font);
@@ -9046,6 +9059,13 @@ int main(int argc, char** argv) {
         gbarecomp::config_ui_set_translations(
             gsr::portuguese_menu::kTable,
             static_cast<int>(std::size(gsr::portuguese_menu::kTable)));
+    else if (gs::chinese()) {
+        gbarecomp::config_ui_set_translations(
+            gsr::chinese_menu::kTable,
+            static_cast<int>(std::size(gsr::chinese_menu::kTable)));
+        gbarecomp::config_ui_set_cjk_font(gsr::chinese_font::kData,
+                                          gsr::chinese_font::kSize);
+    }
     else if (gs::polish()) {
         // Menu font Polish letter slots (asset 0x13 in the Polish patch).
         static constexpr gsr::polish_menu::Letter kLetters[] = {

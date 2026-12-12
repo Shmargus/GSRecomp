@@ -30,9 +30,12 @@ void (*g_trackers_page_draw)() = nullptr;
 void (*g_cheats_page_draw)() = nullptr;
 std::mutex g_menu_art_mutex;
 std::array<uint8_t, 256 * 32> g_menu_tiles{};
+const void* g_cjk_font = nullptr;
+int g_cjk_font_size = 0;
 std::array<uint8_t, 224> g_menu_widths{};
 std::array<uint16_t, 16> g_menu_palette{};
 bool g_menu_art_pending = false;
+bool g_menu_font_cjk = false;
 bool g_open_cheats_requested = false;
 }  // namespace
 namespace {
@@ -40,6 +43,14 @@ namespace {
 // entry wins when a key repeats.
 std::unordered_map<std::string_view, const char*> g_translations;
 }  // namespace
+void config_ui_set_cjk_font(const void* data, int size) {
+    g_cjk_font = data;
+    g_cjk_font_size = data ? size : 0;
+    // The game uploads its menu art (and therefore the engine builds the menu
+    // font from the ROM's 8x8 tiles) during boot, possibly before this call.
+    // Ask for one rebuild so the Chinese font replaces the tile atlas.
+    g_menu_art_pending = true;
+}
 void config_ui_set_translations(const UiTranslation* table, int count) {
     g_translations.clear();
     for (int i = 0; table && i < count; ++i)
@@ -260,12 +271,13 @@ void apply_menu_colors(ImVec4 deep, ImVec4 blue, ImVec4 light,
 }
 
 void apply_pending_menu_art() {
+    const bool want_cjk = g_cjk_font != nullptr && g_cjk_font_size > 0;
+    if (!g_menu_art_pending && g_menu_font_cjk == want_cjk) return;
     std::array<uint8_t, 256 * 32> tiles{};
     std::array<uint8_t, 224> widths{};
     std::array<uint16_t, 16> palette{};
     {
         std::lock_guard<std::mutex> lock(g_menu_art_mutex);
-        if (!g_menu_art_pending) return;
         tiles = g_menu_tiles;
         widths = g_menu_widths;
         palette = g_menu_palette;
@@ -284,13 +296,27 @@ void apply_pending_menu_art() {
     // bitmaps, retaining the ROM palette's letter (1) and shadow (3) colors.
     ImFontAtlas* atlas = ImGui::GetIO().Fonts;
     atlas->Clear();
+    const bool cjk = g_cjk_font != nullptr && g_cjk_font_size > 0;
+    ImFont* font = nullptr;
+    if (cjk) {
+        // The Chinese menu draws with an embedded TrueType font: the ROM's
+        // 8x8 tile font has no CJK glyphs.
+        ImFontConfig cjk_cfg;
+        cjk_cfg.SizePixels = 16.0f;
+        cjk_cfg.OversampleH = 1;
+        cjk_cfg.OversampleV = 1;
+        cjk_cfg.PixelSnapH = true;
+        font = atlas->AddFontFromMemoryTTF(const_cast<void*>(g_cjk_font),
+                                           g_cjk_font_size, 16.0f, &cjk_cfg,
+                                           atlas->GetGlyphRangesChineseFull());
+    }
     ImFontConfig cfg;
     cfg.SizePixels = 8.0f;
     static const ImWchar no_glyphs[] = {0};
     cfg.GlyphRanges = no_glyphs;
-    ImFont* font = atlas->AddFontDefault(&cfg);
+    if (font == nullptr) font = atlas->AddFontDefault(&cfg);
     int rects[224];
-    for (int i = 0; i < 224; ++i)
+    for (int i = 0; i < 224 && !cjk; ++i)
         rects[i] = atlas->AddCustomRectFontGlyph(font,
             static_cast<ImWchar>(32 + i), 8, 8,
             static_cast<float>(widths[i]), ImVec2(0, 0));
@@ -298,7 +324,7 @@ void apply_pending_menu_art() {
     unsigned char* pixels = nullptr;
     int atlas_w = 0, atlas_h = 0;
     atlas->GetTexDataAsRGBA32(&pixels, &atlas_w, &atlas_h);
-    for (int i = 0; i < 224; ++i) {
+    for (int i = 0; i < 224 && !cjk; ++i) {
         const ImFontAtlasCustomRect* r = atlas->GetCustomRectByIndex(rects[i]);
         for (int y = 0; y < 8; ++y) for (int x = 0; x < 8; ++x) {
             const int p = y * 8 + x;
@@ -317,7 +343,8 @@ void apply_pending_menu_art() {
             }
         }
     }
-    font->Scale = 2.0f;
+    font->Scale = cjk ? 1.0f : 2.0f;
+    g_menu_font_cjk = cjk;
     if (g_use_opengl) {
         ImGui_ImplOpenGL3_DestroyFontsTexture();
         ImGui_ImplOpenGL3_CreateFontsTexture();

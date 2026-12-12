@@ -25,27 +25,27 @@ constexpr unsigned kColumns = std::size(kRevisions) - 1;
 using Row = rr::RowN<kColumns>;
 using OverlayRow = rr::OverlayRowN<kColumns>;
 constexpr Row addresses[] = {
-#define TLA_ROM_ADDR(en, es, it, fr, de, rl, pt, mh, pl, ba) {en, {es, it, fr, de, rl, pt, mh, pl, ba}},
-#define TLA_OVERLAY_ADDR(image, en, es, it, fr, de, rl, pt, mh, pl, ba)
-#define TLA_TEXT_ID(en, es, it, fr, de, rl, pt, mh, pl, ba)
+#define TLA_ROM_ADDR(en, es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd) {en, {es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd}},
+#define TLA_OVERLAY_ADDR(image, en, es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd)
+#define TLA_TEXT_ID(en, es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd)
 #include "tla_rom_addresses.inc"
 #undef TLA_ROM_ADDR
 #undef TLA_OVERLAY_ADDR
 #undef TLA_TEXT_ID
 };
 constexpr OverlayRow overlays[] = {
-#define TLA_ROM_ADDR(en, es, it, fr, de, rl, pt, mh, pl, ba)
-#define TLA_OVERLAY_ADDR(image, en, es, it, fr, de, rl, pt, mh, pl, ba) {#image, en, {es, it, fr, de, rl, pt, mh, pl, ba}},
-#define TLA_TEXT_ID(en, es, it, fr, de, rl, pt, mh, pl, ba)
+#define TLA_ROM_ADDR(en, es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd)
+#define TLA_OVERLAY_ADDR(image, en, es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd) {#image, en, {es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd}},
+#define TLA_TEXT_ID(en, es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd)
 #include "tla_rom_addresses.inc"
 #undef TLA_ROM_ADDR
 #undef TLA_OVERLAY_ADDR
 #undef TLA_TEXT_ID
 };
 constexpr Row texts[] = {
-#define TLA_ROM_ADDR(en, es, it, fr, de, rl, pt, mh, pl, ba)
-#define TLA_OVERLAY_ADDR(image, en, es, it, fr, de, rl, pt, mh, pl, ba)
-#define TLA_TEXT_ID(en, es, it, fr, de, rl, pt, mh, pl, ba) {en, {es, it, fr, de, rl, pt, mh, pl, ba}},
+#define TLA_ROM_ADDR(en, es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd)
+#define TLA_OVERLAY_ADDR(image, en, es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd)
+#define TLA_TEXT_ID(en, es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd) {en, {es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd}},
 #include "tla_rom_addresses.inc"
 #undef TLA_ROM_ADDR
 #undef TLA_OVERLAY_ADDR
@@ -73,6 +73,10 @@ const char* sha1() { return gsr_game_rom_sha1; }
 Version version() { return static_cast<Version>(language_row()); }
 bool romhack() { return kRomhacks[revision()]; }
 bool portuguese() { return std::strcmp(kRevisions[revision()].code, "pt") == 0; }
+bool chinese() {
+    const char* code = kRevisions[revision()].code;
+    return std::strcmp(code, "cn") == 0 || std::strcmp(code, "dcd") == 0;
+}
 bool polish() {
     const char* code = kRevisions[revision()].code;
     return std::strcmp(code, "pl") == 0 || std::strcmp(code, "ba") == 0;

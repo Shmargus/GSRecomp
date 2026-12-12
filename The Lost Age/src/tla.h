@@ -184,6 +184,10 @@ void tla_spell_mesh_on_entry(std::uint32_t pc);
 // letter, 3 shadow, 4 background).
 void tla_install_text(gbarecomp::RunOptions& options);
 std::string tla_menu_label(const char* english);
+// Same, but translated into the loaded language (Chinese for the
+// Chinese patch); the frame painter draws its UTF-8 with the
+// generated 12x12 glyph table.
+std::string tla_menu_label_zh(const char* english);
 // Function entries: a replacement restarts with each pass over its line.
 void tla_text_on_entry(std::uint32_t pc);
 constexpr std::uint8_t kTlaGlyphLetter = 1u, kTlaGlyphShadow = 3u,

@@ -1,0 +1,204 @@
+{
+ "usa_dir": "config/usa",
+ "rom_sha1": "a4691c9983395d70047d571419a199d699d8b809",
+ "rom_size": "0x00B113A0",
+ "written": [
+  {
+   "file": "transient-func-15430-0300347c.toml",
+   "translated_addresses": 2
+  },
+  {
+   "file": "transient-func-15430-03003b9c.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func-15570-03003cdc.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func-158e8-0300347c.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func-15afc-03003a84.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func-15e10-03003a84.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func-1dc8-relocatable.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func-2544-03006000.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func-2544.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func-2808-03006000.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func-2cf4-03007ba4.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func-2cf4-03007dbc.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func-2cf4-03007dc4.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func-2cf4-03007dc8.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func-2cf4-relocatable.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func-2d5c.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func-6abc-03007bc0.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func-6abc-03007df8.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func-6abc-relocatable.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func-9bb8-0300347c.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func-9bb8-03003b9c.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func-a37c.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func-a418-03003400.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func-a418-relocatable.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func-b5138-relocatable.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func-f0024-relocatable.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func_15430-relocatable.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func_15570-relocatable.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func_155d0-relocatable.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func_158e8-relocatable.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func_15afc-relocatable.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func_15d74-relocatable.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func_15e10-relocatable.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func_1b70-relocatable.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func_1ea8-relocatable.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func_1ef8-relocatable.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func_1f38-relocatable.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func_1fb8-relocatable.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func_203c-relocatable.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func_2098-relocatable.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func_2544-relocatable.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func_6b84-relocatable.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func_6c24-relocatable.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func_7994-relocatable.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func_9bb8-relocatable.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func_9bb8_code-relocatable.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func_9bb8_short-relocatable.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func_9e7c-relocatable.toml",
+   "translated_addresses": 1
+  },
+  {
+   "file": "transient-func_a0f8-relocatable.toml",
+   "translated_addresses": 1
+  }
+ ],
+ "skipped": []
+}

@@ -1578,7 +1578,8 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
     runtime_set_no_bios(args.no_bios ? 1 : 0);
     const bool boot_skip = args.bios_hle && !args.bios_hle_keep_intro &&
                            args.load_state.empty();
-    if (boot_skip) gba::bios_hle_boot_skip(0x08000000u);
+    if (boot_skip) gba::bios_hle_boot_skip(
+        opts.cart_entry ? opts.cart_entry : 0x08000000u);
     if (boot_skip && args.no_bios) {
         // What the BIOS leaves besides the CPU state: POSTFLG set, and the
         // protected-read value latched at its final `bx` to the cart
@@ -3816,6 +3817,20 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
     if (args.window) pump_host_input();
 
     for (int i = 0; i < step_budget && !host_quit; ++i) {
+        if (std::getenv("GBARECOMP_DEBUG_FRAMES")) {
+            static uint64_t dbg_last = ~uint64_t{0};
+            const uint64_t dbg_frame = ppu.frame_count();
+            if (dbg_frame != dbg_last && (dbg_frame % 60u) == 0) {
+                dbg_last = dbg_frame;
+                std::fprintf(stderr,
+                    "[dbg] frame=%llu pc=%08X thumb=%d dispcnt=%04X ime=%u if=%04X ie=%04X vec=%08X\n",
+                    static_cast<unsigned long long>(dbg_frame),
+                    g_cpu.R[15], (g_cpu.cpsr & 0x20) ? 1 : 0,
+                    bus_read_u16(0x04000000u), bus_read_u16(0x04000208u) ? 1u : 0u,
+                    bus_read_u16(0x04000202u), bus_read_u16(0x04000200u),
+                    bus_read_u32(0x03007FFCu));
+            }
+        }
         // Paused: hold the guest still, keep the window alive (input pump,
         // re-present, ~100 Hz idle). Applies to windowed play only.
         while ((host_paused || quit_confirmation_pending) && !host_quit && args.window &&

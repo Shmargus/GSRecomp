@@ -13,6 +13,7 @@
 #include "tla_save_update.h"
 #include "../../shared_game/field_character.h"
 #include "../../shared_game/menu_text.h"
+#include "../../shared_game/tla_tbs_name_glyphs.h"
 #include "../../shared_game/save_files.h"
 #include "../../shared_game/party_window_fade.h"
 
@@ -44,6 +45,31 @@
 #endif
 
 namespace {
+void english_transfer_names(std::array<std::uint8_t, gs_save::kTransferBytes>& block);
+void english_transfer_names(std::array<std::uint8_t, gs_save::kTransferBytes>& block) {
+    // The Lost Age Chinese patch stores names as 16-bit codes at the start of
+    // each party record. These are the codes its own fresh save uses for the
+    // default names (罗宾, 杰拉德, 伊万, 米雅莉, 加西亚, 加斯敏, 西芭), so the
+    // imported party reads exactly like a run that never inherited anything.
+    static const std::uint16_t kNames[7][7] = {
+        {0x053F, 0x0181, 0},              // 罗宾
+        {0x0439, 0x04C1, 0x024E, 0},      // 杰拉德
+        {0x08DC, 0x07CF, 0},              // 伊万
+        {0x057A, 0x08A4, 0x04E7, 0},      // 米雅莉
+        {0x03FC, 0x0814, 0x08A6, 0},      // 加西亚
+        {0x03FC, 0x0737, 0x058B, 0},      // 加斯敏
+        {0x0814, 0x0124, 0},              // 西芭
+    };
+    for (int i = 0; i < 7; ++i) {
+        std::uint8_t* name = block.data() + 0x520 + i * 0x14C;
+        std::memset(name, 0, 14);
+        for (int c = 0; c < 7 && kNames[i][c]; ++c) {
+            name[c * 2] = std::uint8_t(kNames[i][c] & 0xFF);
+            name[c * 2 + 1] = std::uint8_t(kNames[i][c] >> 8);
+        }
+    }
+}
+
 namespace fs = std::filesystem;
 bool g_enabled = true, g_headless = false;
 struct PickerResult {
@@ -476,9 +502,11 @@ int import_alu(std::uint32_t pc, std::uint32_t original, std::uint32_t* value) {
                 // epilogue. Saved r8 is SP+4; saved caller PC is SP+24.
                 if (menu.accepted) {
                     const auto& slot = menu.source.slots[menu.source.row];
-                    std::memcpy(bus->ewram_ptr() + 0x13000, slot.transfer.data(), slot.transfer.size());
+                    auto transfer = slot.transfer;
+                    if (tla_rom::chinese()) english_transfer_names(transfer);
+                    std::memcpy(bus->ewram_ptr() + 0x13000, transfer.data(), transfer.size());
                     // A randomized run goes on (the transfer starts at payload +0).
-                    tla_new_game_imported_run(slot.transfer.data() + 0x30);
+                    tla_new_game_imported_run(transfer.data() + 0x30);
                     bus->write32(g_cpu.R[13] + 4, 0xFFFFFFFFu);
                     std::fprintf(stderr, "[gs-save-import] Imported Clear Data slot %u (level %u).\n", slot.slot, slot.level);
                 }
@@ -786,8 +814,11 @@ bool tla_gs_save_import_paint(std::uint8_t* rgb, std::uint32_t width, std::uint3
     // Cover the original method chooser on the native 30x20 tile canvas.
     tla_menu_paint_window(rgb, width, height, 0, 0, 30, 20);
     // In the loaded language (the F1 table, as the game font's Latin-1).
+    // The Chinese patch's tile font is not the 8x8 Latin atlas this window
+    // draws with, and its menu strings are UTF-8 Chinese; keep these port
+    // labels English like the English release (tla_menu_label does that).
     auto text = [&](const std::string& english, int y) {
-        const std::string label = gsr::menu_text(english.c_str());
+        const std::string label = tla_menu_label_zh(english.c_str());
         tla_menu_paint_text(rgb, width, height, label,
                             (240 - int(tla_menu_text_width(label))) / 2, y);
     };
@@ -801,27 +832,82 @@ bool tla_gs_save_import_paint(std::uint8_t* rgb, std::uint32_t width, std::uint3
         const unsigned count = std::min(total - first, kVisibleRows);
         for (unsigned vis = 0; vis < count; ++vis) {
             const unsigned i = first + vis;
-            std::string label;
+            const int row_y = 44 + int(vis) * 18;
             if (i < slot_count) {
                 const auto& s = menu.source.slots[i];
                 const std::string prefix = std::string(i == menu.source.row ? "> " : "  ") +
-                    gsr::menu_text("Slot ") + std::to_string(s.slot) + ": ";
+                    tla_menu_label_zh("Slot ") + std::to_string(s.slot) + ": ";
                 const std::string suffix = "  Lv." + std::to_string(s.level);
-                std::string name = s.name;
-                while (!name.empty() && tla_menu_text_width(prefix + name + suffix) > 208)
-                    name.pop_back();
-                label = prefix + name + suffix;
+                tla_menu_paint_text(rgb, width, height, prefix, 16, row_y);
+                int x = 16 + int(tla_menu_text_width(prefix));
+                const int suffix_w = int(tla_menu_text_width(suffix));
+                const int limit = 16 + 208 - suffix_w;
+                // The Chinese patch (built on the Japanese release) keeps the
+                // hero name as two-byte glyph codes, e.g. 0x2325 0x2326. The
+                // table below maps code - 8738 into the patch's character
+                // table; each glyph is 16x16 1bpp.
+                bool paired = tla_rom::chinese() && s.name.size() >= 2u &&
+                              s.name.size() % 2u == 0u;
+                std::size_t pair_count = 0;
+                for (std::size_t k = 0; paired && k + 1 < s.name.size(); k += 2u) {
+                    const int code = int(std::uint8_t(s.name[k])) |
+                                     (int(std::uint8_t(s.name[k + 1])) << 8);
+                    if (code == 0) break;
+                    if (s.name[k + 1] != 0x23) paired = false;
+                    ++pair_count;
+                }
+                paired = paired && pair_count > 0;
+                if (paired) {
+                    const auto put = tla_menu_pixel_writer(rgb, width, height);
+                    for (std::size_t k = 0; k + 1 < s.name.size(); k += 2u) {
+                        const int code = int(std::uint8_t(s.name[k])) |
+                                         (int(std::uint8_t(s.name[k + 1])) << 8);
+                        const int index = code - 8738;
+                        if (code == 0) break;
+                        if (x + tla_tbs_names::kGlyphW > limit) break;
+                        const unsigned char* glyph =
+                            index >= tla_tbs_names::kFirst && index <= tla_tbs_names::kLast
+                                ? tla_tbs_names::kGlyphs +
+                                      (index - tla_tbs_names::kFirst) * tla_tbs_names::kGlyphBytes
+                                : nullptr;
+                        const int top = row_y + 3;
+                        for (int gy = 0; gy < tla_tbs_names::kGlyphH; ++gy) {
+                            const int b0 = glyph ? glyph[gy * 2] : 0;
+                            const int b1 = glyph ? glyph[gy * 2 + 1] : 0;
+                            for (int gx = 0; gx < tla_tbs_names::kGlyphW; ++gx) {
+                                const bool ink = (gx < 8 ? (b0 >> (7 - gx)) : (b1 >> (15 - gx))) & 1;
+                                if (!ink) continue;
+                                put(x + gx + 1, top + gy + 1, 3);
+                                put(x + gx, top + gy, 1);
+                            }
+                        }
+                        x += tla_tbs_names::kGlyphW;
+                    }
+                } else {
+                    std::string name = s.name;
+                    const auto end = name.find(char(0));
+                    if (end != std::string::npos) name.resize(end);
+                    for (char& c : name)
+                        if (static_cast<unsigned char>(c) < 0x20u ||
+                            static_cast<unsigned char>(c) >= 0x7Fu)
+                            c = ' ';
+                    while (!name.empty() && x + int(tla_menu_text_width(name)) > limit)
+                        name.pop_back();
+                    tla_menu_paint_text(rgb, width, height, name, x, row_y);
+                    x += int(tla_menu_text_width(name));
+                }
+                tla_menu_paint_text(rgb, width, height, suffix, x, row_y);
             } else {
-                label = std::string(i == menu.source.row ? "> " : "  ") +
-                    gsr::menu_text("Other save file...");
+                const std::string label = std::string(i == menu.source.row ? "> " : "  ") +
+                    tla_menu_label_zh("Other save file...");
+                tla_menu_paint_text(rgb, width, height, label, 16, row_y);
             }
-            tla_menu_paint_text(rgb, width, height, label, 16, 44 + int(vis) * 18);
         }
         text("A: Select   B: Cancel", 136);
     } else if (menu.stage == ImportStage::Error) {
         // Wider than the window's 224-pixel inside (translations run long):
         // two lines, broken at the last space that fits.
-        const std::string error = gsr::menu_text(menu.error.c_str());
+        const std::string error = tla_menu_label_zh(menu.error.c_str());
         std::size_t cut = std::string::npos;
         if (tla_menu_text_width(error) > 224u)
             for (std::size_t at = error.find(' '); at != std::string::npos; at = error.find(' ', at + 1))

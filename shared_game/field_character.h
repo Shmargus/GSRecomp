@@ -25,6 +25,14 @@ inline constexpr Hero kHeroes[] = {
     {0, "Isaac"}, {1, "Garet"}, {2, "Ivan"}, {3, "Mia"},
     {4, "Felix"}, {5, "Jenna"}, {6, "Sheba"}, {7, "Piers"},
 };
+// Display names for the Chinese patches: their save records keep names in
+// the patch's own encoding, so the port shows these instead.
+inline const char* hero_chinese_name(unsigned id) {
+    static const char* kNames[] = {"罗宾", "杰拉德", "伊万", "米雅莉",
+                                   "加西亚", "加斯敏", "西芭", "皮卡德"};
+    return id < std::size(kNames) ? kNames[id] : "";
+}
+
 inline constexpr Hero kBrokenSealHeroes[] = {
     kHeroes[0], kHeroes[1], kHeroes[2], kHeroes[3], kHeroes[5],
 };

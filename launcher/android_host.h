@@ -91,6 +91,9 @@ int http_request(const std::string& url, const std::vector<std::string>& headers
                  const std::string& body_file, std::string* reply);
 bool download_bytes(const std::string& url, int size, int timeout_ms, std::string& reply);
 
+// Cache the JavaVM and a global activity reference (SDL main thread, once).
+void jni_attach();
+
 // The phone's make and Android version, for bug reports.
 std::string system_name();
 

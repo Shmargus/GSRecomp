@@ -866,6 +866,48 @@ void render_scanline_internal(uint8_t* rgb,
         }
     };
 
+    // Bitmap modes 3-5: BG2 shows the VRAM bitmap directly. Mode 3 is
+    // 16bpp 240x160, mode 4 is 8bpp 240x160 and mode 5 is 16bpp 160x128;
+    // modes 4 and 5 have two pages selected by DISPCNT bit 4. There is no
+    // scroll or affine transform, and BG2CNT still supplies the priority and
+    // the blend targets.
+    auto render_bitmap_bg = [&](uint32_t mode) {
+        const uint32_t layer = 2;
+        if ((dispcnt & (0x0100u << layer)) == 0) return;
+        if (hide_bg_layer(layer)) return;
+        if (y < 0) return;
+        const uint16_t bgcnt = static_cast<uint16_t>(io[0x0C] | (io[0x0D] << 8));
+        const uint32_t bg_priority = bgcnt & 0x3u;
+        const bool paletted = mode == 4;
+        const uint32_t width = mode == 5 ? 160u : kScreenWidth;
+        const uint32_t height = mode == 5 ? 128u : kScreenHeight;
+        if (static_cast<uint32_t>(y) >= height) return;
+        const uint32_t page =
+            (mode == 3) ? 0u : ((dispcnt & 0x0010u) ? 0xA000u : 0u);
+        for (uint32_t x = 0; x < width && x < kScreenWidth; ++x) {
+            if (!layer_enabled(x, layer)) continue;
+            uint16_t color = 0;
+            if (paletted) {
+                const uint32_t off = page +
+                    static_cast<uint32_t>(y) * width + x;
+                if (off >= 96u * 1024u) continue;
+                const uint8_t idx = vram[off];
+                if (idx == 0) continue;
+                color = load_u16_le(&pal[idx * 2]);
+            } else {
+                const uint32_t off = page +
+                    (static_cast<uint32_t>(y) * width + x) * 2u;
+                if (off + 1u >= 96u * 1024u) continue;
+                color = load_u16_le(&vram[off]);
+            }
+            submit(x, color,
+                   static_cast<int>(bg_priority * 256u + 128u + layer),
+                   static_cast<uint8_t>(layer),
+                   blend_enabled(x) && ((first_targets & (1u << layer)) != 0),
+                   (second_targets & (1u << layer)) != 0);
+        }
+    };
+
     if (bg_mode == 0) {
         render_regular_bg(3, 0x0E, 0x1C);
         render_regular_bg(2, 0x0C, 0x18);
@@ -878,6 +920,12 @@ void render_scanline_internal(uint8_t* rgb,
     } else if (bg_mode == 2) {
         render_affine_bg(3, 0x0E, 0x30);
         render_affine_bg(2, 0x0C, 0x20);
+    } else if (bg_mode == 3) {
+        render_bitmap_bg(3);
+    } else if (bg_mode == 4) {
+        render_bitmap_bg(4);
+    } else if (bg_mode == 5) {
+        render_bitmap_bg(5);
     }
 
     if (dispcnt & 0x1000u) {
@@ -1901,6 +1949,48 @@ void render_scanline_wide(uint8_t* rgb, int logical_y, uint32_t output_y,
                    (second_targets & (1u << layer)) != 0);
         }
     };
+    // Bitmap modes 3-5 in the widescreen renderer: only the native 240x160
+    // (or 160x128) area carries bitmap data; margins stay blank.
+    auto render_bitmap_bg = [&](uint32_t mode) {
+        const uint32_t layer = 2;
+        if ((dispcnt & (0x0100u << layer)) == 0) return;
+        if (hide_bg_layer(layer)) return;
+        const uint16_t bgcnt = static_cast<uint16_t>(io[0x0C] | (io[0x0D] << 8));
+        const uint32_t bg_priority = bgcnt & 0x3u;
+        const bool paletted = mode == 4;
+        const int width = mode == 5 ? 160 : static_cast<int>(kVanW);
+        const int height = mode == 5 ? 128 : static_cast<int>(kVanH);
+        if (logical_y < 0 || logical_y >= height) return;
+        const uint32_t page =
+            (mode == 3) ? 0u : ((dispcnt & 0x0010u) ? 0xA000u : 0u);
+        for (uint32_t x = 0; x < out_w; ++x) {
+            const int hx = logical_x(x);
+            if (hx < 0 || hx >= width) continue;
+            if (!layer_enabled(x, layer)) continue;
+            uint16_t color = 0;
+            if (paletted) {
+                const uint32_t off = page +
+                    static_cast<uint32_t>(logical_y) * static_cast<uint32_t>(width) +
+                    static_cast<uint32_t>(hx);
+                if (off >= 96u * 1024u) continue;
+                const uint8_t idx = vram[off];
+                if (idx == 0) continue;
+                color = load_u16_le(&pal[idx * 2]);
+            } else {
+                const uint32_t off = page +
+                    (static_cast<uint32_t>(logical_y) * static_cast<uint32_t>(width) +
+                     static_cast<uint32_t>(hx)) * 2u;
+                if (off + 1u >= 96u * 1024u) continue;
+                color = load_u16_le(&vram[off]);
+            }
+            submit(x, color,
+                   static_cast<int>(bg_priority * 256u + 128u + layer),
+                   static_cast<uint8_t>(layer),
+                   static_cast<uint8_t>(kWsMarginSourceWrapped),
+                   blend_enabled(x) && ((first_targets & (1u << layer)) != 0),
+                   (second_targets & (1u << layer)) != 0);
+        }
+    };
     if (bg_mode == 0) {
         render_regular_bg(3, 0x0E, 0x1C);
         render_regular_bg(2, 0x0C, 0x18);
@@ -1913,6 +2003,12 @@ void render_scanline_wide(uint8_t* rgb, int logical_y, uint32_t output_y,
     } else if (bg_mode == 2) {
         render_affine_bg(3, 0x0E, 0x30);
         render_affine_bg(2, 0x0C, 0x20);
+    } else if (bg_mode == 3) {
+        render_bitmap_bg(3);
+    } else if (bg_mode == 4) {
+        render_bitmap_bg(4);
+    } else if (bg_mode == 5) {
+        render_bitmap_bg(5);
     }
 
     if (dispcnt & 0x1000u) {
