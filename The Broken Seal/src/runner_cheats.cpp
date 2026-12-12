@@ -94,6 +94,7 @@ bool file_goes_on_to_tla() { return gsr::challenge::current().size == 0; }
 // A hero's name for the picks: the game's own record (Isaac carries the
 // player's name), else the English name.
 std::string challenge_hero_name(unsigned id) {
+    if (gs::chinese()) return gsr::field_character::hero_chinese_name(id);
     std::string name;
     for (std::uint32_t i = 0; i < 14u; ++i) {
         const std::uint8_t c = bus_read_u8(gsr::challenge::record(id) + i);

@@ -85,6 +85,7 @@
 #include <string>
 #include <vector>
 
+#include "../../shared_game/field_character.h"
 #include "gba_bus.h"
 #include "runtime.h"
 #include "runtime_arm.h"
@@ -486,6 +487,7 @@ std::uint32_t g_args[4] = {};
 std::uint32_t g_return = 0;
 
 std::string hero_name(unsigned id) {
+    if (tla_rom::chinese()) return gsr::field_character::hero_chinese_name(id);
     gba::GbaBus* b = bus();
     std::string name;
     for (std::uint32_t i = 0; b && i < 14u; ++i) {
