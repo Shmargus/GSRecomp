@@ -24,10 +24,37 @@
 #include "runtime_arm.h"
 #include "runtime_bus_bridge.h"
 #include "tla.h"
+#include "../../shared_game/tla_cn_menu_glyphs.h"
 #include "../../shared_game/quality_of_life.h"
 #include "../../shared_game/menu_text.h"
 
 namespace {
+
+// 12x12 1bpp glyph for a Unicode code point from the port's menu translations.
+const unsigned char* menu_cjk_glyph(int code) {
+    int lo = 0, hi = tla_cn_menu::kCount - 1;
+    while (lo <= hi) {
+        const int mid = (lo + hi) / 2;
+        if (tla_cn_menu::kGlyphs[mid].code == code) return tla_cn_menu::kGlyphs[mid].bits;
+        if (tla_cn_menu::kGlyphs[mid].code < code) lo = mid + 1; else hi = mid - 1;
+    }
+    return nullptr;
+}
+
+// Next UTF-8 code point; index advances past it.
+int utf8_next(const std::string& s, std::size_t& i) {
+    const unsigned char c = static_cast<unsigned char>(s[i++]);
+    if (c < 0x80) return c;
+    int extra = 0, cp = 0;
+    if ((c >> 5) == 0x6) { extra = 1; cp = c & 0x1F; }
+    else if ((c >> 4) == 0xE) { extra = 2; cp = c & 0x0F; }
+    else if ((c >> 3) == 0x1E) { extra = 3; cp = c & 0x07; }
+    else return 0xFFFD;
+    for (int k = 0; k < extra && i < s.size(); ++k)
+        cp = (cp << 6) | (static_cast<unsigned char>(s[i++]) & 0x3F);
+    return cp;
+}
+
 
 const uint32_t kDecodedCharPc = TLA_ROM(0x0803B13Cu);
 // Every pass starts the line with 0x0803D178(state, text ID) (bl at
@@ -174,9 +201,22 @@ void tla_publish_menu_art() {
     if (g_menu_art_loaded) return;
     gba::GbaBus* b = gbarecomp::active_bus();
     if (!b) return;
-    const uint32_t font = b->read32(TLA_ROM(0x08680000u) + 0x13u * 4u);
+    // The Chinese patch repoints asset 0x13 of that table (0x0868004C) at its
+    // own font (0x08075980), so the port's English menu labels would draw
+    // unrelated glyphs. Its original font data is untouched at the
+    // USA/Europe pointer; use that for the port's own menus so they read the
+    // same as in English (the width table 0x0805F484 is unchanged too).
+    constexpr uint32_t kUsaMenuFont = 0x08682010u;
+    const uint32_t font = tla_rom::chinese()
+        ? kUsaMenuFont
+        : b->read32(TLA_ROM(0x08680000u) + 0x13u * 4u);
     for (uint32_t i = 0; i < g_menu_tiles.size(); ++i) g_menu_tiles[i] = b->read8(font + i);
-    for (uint32_t i = 0; i < g_menu_widths.size(); ++i) g_menu_widths[i] = b->read8(TLA_ROM(0x0805F484u) + i);
+    // The Chinese patch's address table also moves this width table
+    // (0x0805F484 -> 0x0805F734), and the moved copy's advances belong to the
+    // patch's own font. The port draws with the original font, so it needs the
+    // original advances at the un-moved address (still intact).
+    const uint32_t widths = tla_rom::chinese() ? 0x0805F484u : TLA_ROM(0x0805F484u);
+    for (uint32_t i = 0; i < g_menu_widths.size(); ++i) g_menu_widths[i] = b->read8(widths + i);
     gbarecomp::config_ui_set_menu_art(g_menu_tiles.data(), g_menu_widths.data(), kDefaultWindowPalette);
     g_menu_art_loaded = true;
 }
@@ -191,9 +231,15 @@ uint8_t tla_menu_glyph(unsigned char code, int gx, int gy) {
 uint32_t tla_menu_text_width(const std::string& text) {
     tla_publish_menu_art();
     uint32_t width = 0;
-    for (const char c : tla_menu_label(text.c_str())) {
-        const auto code = static_cast<unsigned char>(c);
-        if (g_menu_art_loaded && code >= 0x20u) width += g_menu_widths[code - 0x20u];
+    const std::string label = tla_menu_label(text.c_str());
+    std::size_t i = 0;
+    while (i < label.size()) {
+        const int cp = utf8_next(label, i);
+        if (cp < 0x80) {
+            if (g_menu_art_loaded && cp >= 0x20) width += g_menu_widths[cp - 0x20];
+        } else {
+            width += 12;  // the CJK table's advance
+        }
     }
     return width;
 }
@@ -204,16 +250,34 @@ void tla_menu_draw_text(const std::string& text, int x, int y,
                         const std::function<void(int, int, uint8_t)>& put) {
     tla_publish_menu_art();
     if (!g_menu_art_loaded) return;
-    for (const char c : tla_menu_label(text.c_str())) {
-        const auto code = static_cast<unsigned char>(c);
-        if (code < 0x20u) continue;
-        for (int gy = 0; gy < 8; ++gy) {
-            for (int gx = 0; gx < 8; ++gx) {
-                const uint8_t v = tla_menu_glyph(code, gx, gy);
-                if (v == kTlaGlyphLetter || v == kTlaGlyphShadow) put(x + gx, y + gy, v);
+    const std::string label = tla_menu_label(text.c_str());
+    std::size_t i = 0;
+    while (i < label.size()) {
+        const int cp = utf8_next(label, i);
+        if (cp < 0x80) {
+            const auto code = static_cast<unsigned char>(cp);
+            if (code < 0x20u) continue;
+            for (int gy = 0; gy < 8; ++gy) {
+                for (int gx = 0; gx < 8; ++gx) {
+                    const uint8_t v = tla_menu_glyph(code, gx, gy);
+                    if (v == kTlaGlyphLetter || v == kTlaGlyphShadow) put(x + gx, y + gy, v);
+                }
             }
+            x += g_menu_widths[code - 0x20u];
+        } else {
+            const unsigned char* g = menu_cjk_glyph(cp);
+            if (!g) { x += 12; continue; }
+            for (int gy = 0; gy < 12; ++gy) {
+                const int b0 = g[gy * 2], b1 = g[gy * 2 + 1];
+                for (int gx = 0; gx < 12; ++gx) {
+                    const bool ink = (gx < 8 ? (b0 >> (7 - gx)) : (b1 >> (15 - gx))) & 1;
+                    if (!ink) continue;
+                    put(x + gx + 1, y - 2 + gy + 1, kTlaGlyphShadow);
+                    put(x + gx, y - 2 + gy, kTlaGlyphLetter);
+                }
+            }
+            x += 12;
         }
-        x += g_menu_widths[code - 0x20u];
     }
 }
 
@@ -274,7 +338,23 @@ void tla_text_on_entry(uint32_t pc) {
     }
 }
 
-std::string tla_menu_label(const char* english) { return gsr::menu_text(english); }
+std::string tla_menu_label(const char* english) {
+    // The port's own in-frame menus (New Game checklist, settings rows) draw
+    // with the USA/Europe 8x8 tile font even on the Chinese patch: its tile
+    // font is not the same 8x8 Latin atlas, so a UTF-8 Chinese label would be
+    // drawn one byte per tile and read as accented Latin noise. Keep these
+    // port labels in English, as the English release shows them; the F1 menu
+    // (Dear ImGui) still uses the Chinese translation table.
+    if (tla_rom::chinese()) return english;
+    return gsr::menu_text(english);
+}
+
+// Translated label for the port's own frame menus (the flow): the Chinese
+// patch reads them in Chinese, drawn from the menu glyph table.
+std::string tla_menu_label_zh(const char* english) {
+    if (tla_rom::chinese()) return gsr::menu_text(english);
+    return tla_menu_label(english);
+}
 
 // Chain in front of the relevant value hook already in RunOptions.
 void tla_install_text(gbarecomp::RunOptions& options) {

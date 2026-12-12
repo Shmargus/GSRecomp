@@ -21,12 +21,12 @@ bool valid_sector(const std::uint8_t* p) {
 bool character_name(const std::uint8_t* p) {
     // The Broken Seal's records start at +0x500; the Lost Age's at +0x520. Reject a
     // differently laid-out save rather than importing its preceding fields.
+    // The Chinese patch stores two-byte glyph codes there, whose low bytes can
+    // be below 0x20, so only the empty record is rejected.
     if (p[0] == 0) return false;
-    for (unsigned i = 0; i < 15; ++i) {
+    for (unsigned i = 0; i < 15; ++i)
         if (p[i] == 0) return true;
-        if (p[i] < 0x20) return false;
-    }
-    return false;
+    return true;
 }
 
 // File `number` from its two blocks (the Broken Seal loads blocks i and i+3, 0x0802092C).
@@ -44,10 +44,10 @@ void add_cleared(std::vector<ClearSlot>& out, unsigned number,
     ClearSlot slot{};
     slot.slot = number;
     slot.level = p[0x1C];
-    for (unsigned n = 0; n < 12 && p[0x10 + n]; ++n) {
-        const auto ch = p[0x10 + n];
-        slot.name += ch >= 0x20 && ch < 0x7F ? char(ch) : '?';
-    }
+    // Keep the twelve raw bytes: the Chinese patch stores two-byte glyph
+    // codes here (e.g. 0x2325), which the importer's window decodes; the
+    // English releases keep one-byte ASCII. The writer ends with 0x00.
+    for (unsigned n = 0; n < 12; ++n) slot.name += char(p[0x10 + n]);
     // Exactly the Lost Age's link receiver (0x02008D0E): flags/coins keep their
     // Broken Seal offsets; the following block moves forward 0x20 bytes.
     // Its four character records then land at +0x520, as expected by

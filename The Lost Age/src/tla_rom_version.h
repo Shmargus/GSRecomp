@@ -24,6 +24,8 @@ bool portuguese();
 // English; version() is English, addresses as English). Our menus show in
 // Polish.
 bool polish();
+// The Chinese patch (built on English; menus in Chinese, game text its own).
+bool chinese();
 // Where the loaded ROM keeps plain text (gsr::mods::PlainText), as ROM
 // offsets; false when its text is the game's own Huffman format.
 bool plain_text(std::uint32_t* offsets, std::uint32_t* base);

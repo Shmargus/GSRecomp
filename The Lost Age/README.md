@@ -13,6 +13,13 @@ The Broken Seal, music mods and known issues are in the collection
 No game data is in this repository. You supply your own Golden Sun: The Lost
 Age (USA/Europe) ROM, SHA-1 `b500663220cb9bf56b9f8e8c0c544f1d6fa3a824`.
 
+The Chinese fan translation (SHA-1
+`63cea176cb7ad80b08cf5d2689e4f5939cdf6c42`) is supported too. The launcher
+picks it by its SHA-1, gives it its own flag and saves, and shows the in-game
+menus in Chinese. The patch's reset vector runs a bitmap splash (title card,
+localization credits, health warning) before the game; the port skips it and
+boots straight to the game's own Nintendo screen, then the intro.
+
 > [!WARNING]
 > **Work in progress.** Not a finished release.
 

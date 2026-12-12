@@ -172,6 +172,11 @@ int branch(std::uint32_t pc, std::uint32_t original, std::uint32_t* out_decision
 }  // namespace
 
 void tla_install_save_files(gbarecomp::RunOptions& options) {
+    // The Chinese patch's file screen is its own: its tile font is Chinese
+    // and its slot drawing differs, so the picker's measured USA/EU hooks and
+    // English labels draw garbage over it. Leave the game's own three-slot box
+    // in charge, as The Broken Seal's patch does.
+    if (tla_rom::chinese()) return;
     options.save_extension_bytes = kExtensionBytes;
     // Area changes at the field button poll 0x08026E60 (radial Psynergy's
     // poll) while [0x0300006C] is set; room s16 0x02000420.
@@ -185,6 +190,7 @@ void tla_install_save_files(gbarecomp::RunOptions& options) {
 }
 
 void tla_save_files_on_entry(std::uint32_t pc) {
+    if (tla_rom::chinese()) return;
     if (sf::g_inner || !sf::extension(game())) return;
     if (pc == TLA_ROM(0x08015E44u) || pc == TLA_ROM(0x08015CA4u) || pc == TLA_ROM(0x08015E8Cu))
         return slot_call(pc);
