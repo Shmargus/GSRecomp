@@ -1061,6 +1061,15 @@ if(GSR_BUILD_LOCAL_RUNNER)
         endif()
     endif()
 
+endif()
+
+option(GSR_BUILD_DESKTOP_TOOLS "Build the launcher and ROM tools without a game corpus" OFF)
+if(GSR_BUILD_LOCAL_RUNNER OR GSR_BUILD_DESKTOP_TOOLS)
+    if(NOT TARGET gba_recompile)
+        set(GBARECOMP_LINK_BIOS OFF CACHE BOOL "Link the local recompiled BIOS")
+        add_subdirectory("${GBARECOMP_ROOT}" gbarecomp_build EXCLUDE_FROM_ALL)
+    endif()
+
     # The player builder (player_builder/): translates the player's ROM
     # with gba_recompile and compiles the game code with the bundled GCC.
     set(GSR_BUILDER_SOURCES

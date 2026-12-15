@@ -136,7 +136,7 @@ generated code stay in its own folder.
 ## Building
 
 See [BUILDING.md](BUILDING.md). In short: the launcher builds a game from its
-cartridge or the gold cog, and **Build Studio.bat** handles developer builds,
+cartridge or the gold cog, and **Build Studio.bat** (Linux: **Build Studio.sh**) handles developer builds,
 code regeneration and releases.
 
 ## Credits

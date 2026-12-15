@@ -61,6 +61,7 @@ fi
 # Build trees on the Linux file system: a Windows drive under WSL is slow.
 work=${GSR_LINUX_WORK:-$HOME/gsr-linux-release}
 build=$work/build-collection
+if [ "$launcher_only" = 1 ]; then build=$work/build-launcher; fi
 tla_repo=$(cd "$repo/../The Lost Age" && pwd)
 tla_build=$work/build-tla
 tla_corpus=$tla_repo/local/tla_linux_block
@@ -114,13 +115,12 @@ printf '%s\n' '#include "runtime_arm_types.h"' \
     '#endif' 'void target(); void transfer() { GBARECOMP_TAIL_TRANSFER(target()); }' \
     | "$cxx" -std=c++20 -Og -Werror=attributes -I"$engine/src/armv4t" \
         -x c++ -c -o /dev/null -
+if [ "$launcher_only" != 1 ]; then
 [ -f "$corpus/main/dispatch_table.cpp" ] || {
-    echo "Missing $corpus. Build The Broken Seal in Build Studio (or scripts/gs.ps1 -To recompile and" >&2
-    echo "scripts/block_timing.py) on Windows first." >&2
+    echo "Missing $corpus. Build The Broken Seal in Build Studio first." >&2
     exit 1
 }
 
-if [ "$launcher_only" != 1 ]; then
 [ -f "$tla_repo/local/tla_linux/main/dispatch_table.cpp" ] || {
     echo "Missing $tla_repo/local/tla_linux. Prepare The Lost Age Linux corpus first." >&2; exit 1;
 }
@@ -163,7 +163,8 @@ configure_release "$build" -S "$repo" -B "$build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     "-DCMAKE_CXX_FLAGS_RELEASE=-O2 -DNDEBUG" \
     "-DCMAKE_C_FLAGS_RELEASE=-O2 -DNDEBUG" \
-    -DGSR_BUILD_LOCAL_RUNNER=ON \
+    "-DGSR_BUILD_LOCAL_RUNNER=$([ "$launcher_only" = 1 ] && echo OFF || echo ON)" \
+    "-DGSR_BUILD_DESKTOP_TOOLS=$([ "$launcher_only" = 1 ] && echo ON || echo OFF)" \
     -DGSR_SPLIT_GAME_CODE=ON \
     -DGSR_GAME_CODE_OPT=-Og \
     "-DGSR_GAME_CODE_ROOT=$corpus" \
@@ -256,26 +257,7 @@ if [ "$ashley_edition" = 1 ]; then
 fi
 install -m 755 -s "$build/gsr_builder" "$recompiler" "$builder/"
 
-usa=$repo/config/usa
-cp "$usa/game_code_plan.txt" "$usa/main.toml" "$usa/overlay-registry.inc" "$data/"
-sed 's/#.*//' "$usa/game_code_plan.txt" | while read -r kind _ toml _; do
-    if [ "$kind" = transient ]; then cp "$usa/$toml" "$data/"; fi
-done
-cp "$usa"/overlays/*.toml "$data/overlays/"
-# Every revision after USA/Europe in the revision list (the languages, then
-# patched ROMs such as Reloaded) has its own measured configs.
-later_revisions() { sed -n 's/^GSR_ROM_REVISION("\([a-z][a-z]\)".*/\1/p' "$1" | tail -n +2; }
-for language in $(later_revisions "$repo/src/rom_revisions.inc"); do
-    localized=$repo/config/$language
-    localized_data=$data/$language
-    mkdir -p "$localized_data/overlays"
-    cp "$localized/game_code_plan.txt" "$localized/main.toml" \
-       "$localized/overlay-registry.inc" "$localized/overlay-sources.txt" "$localized_data/"
-    sed 's/#.*//' "$localized/game_code_plan.txt" | while read -r kind _ toml _; do
-        if [ "$kind" = transient ]; then cp "$localized/$toml" "$localized_data/"; fi
-    done
-    cp "$localized"/overlays/*.toml "$localized_data/overlays/"
-done
+python3 "$collection_root/scripts/release_builder_data.py" "$collection" broken-seal
 python3 "$collection_root/scripts/stage_release_headers.py" "$engine" "$out"
 
 # ---- 3. Trimmed GCC ----------------------------------------------------------
@@ -286,11 +268,10 @@ python3 "$collection_root/scripts/stage_release_headers.py" "$engine" "$out"
 # a link of the library open are copied, as make_release.ps1 does on Windows.
 echo "Assembling the compiler"
 gxx_real=$(readlink -f "$cxx")
-gcc_ver=$("$cxx" -dumpversion)
 target=$("$cxx" -dumpmachine)
 libexec=$(dirname "$("$cxx" -print-prog-name=cc1plus)")
 gcclib=$(dirname "$("$cxx" -print-libgcc-file-name)")
-case "$libexec" in /usr/libexec/gcc/*) ;; *) echo "Unexpected GCC layout: $libexec" >&2; exit 1 ;; esac
+case "$libexec" in /usr/libexec/gcc/*|/usr/lib/gcc/*) ;; *) echo "Unexpected GCC layout: $libexec" >&2; exit 1 ;; esac
 case "$gcclib" in /usr/lib/gcc/*) ;; *) echo "Unexpected GCC layout: $gcclib" >&2; exit 1 ;; esac
 
 copied_list=$work/toolchain-files.txt
@@ -312,20 +293,21 @@ tc_copy() {
     echo "$(readlink -f "$src")" >> "$copied_list"
 }
 
-mkdir -p "$tc/bin" "$tc/hostlib" "$tc/libexec/gcc/$target/$gcc_ver"
+exec_dir=$tc/${libexec#/usr/}
+mkdir -p "$tc/bin" "$tc/hostlib" "$exec_dir"
 cp -L "$gxx_real" "$tc/bin/g++"
 echo "$gxx_real" >> "$copied_list"
 programs=("$tc/bin/g++")
 for p in cc1plus collect2 lto-wrapper liblto_plugin.so; do
     tc_copy "$libexec/$p"
-    programs+=("$tc/libexec/gcc/$target/$gcc_ver/$p")
+    programs+=("$exec_dir/$p")
 done
 # as and ld beside cc1plus: GCC looks there before PATH.
 for p in as ld; do
     real=$(readlink -f "$(command -v "$p")")
-    cp -L "$real" "$tc/libexec/gcc/$target/$gcc_ver/$p"
+    cp -L "$real" "$exec_dir/$p"
     echo "$real" >> "$copied_list"
-    programs+=("$tc/libexec/gcc/$target/$gcc_ver/$p")
+    programs+=("$exec_dir/$p")
 done
 # Every non-glibc library those programs load, recursively (ldd is recursive).
 for p in "${programs[@]}"; do
@@ -403,10 +385,17 @@ fi
 
 # ---- 4. Notes for players and third-party notices ----------------------------
 # dpkg may record a file under /lib or /usr/lib (usrmerge): ask for both.
+if command -v pacman >/dev/null; then
+    packages=$(sort -u "$copied_list" | while read -r f; do pacman -Qoq -- "$f" 2>/dev/null || true; done |
+        sort -u | xargs -r pacman -Q)
+    package_sources='the Arch Linux or CachyOS package repositories'
+else
 packages=$(sort -u "$copied_list" | while read -r f; do
         dpkg -S "$f" 2>/dev/null || dpkg -S "${f#/usr}" 2>/dev/null || true
     done | cut -d: -f1 | tr ',' '\n' | sed 's/^ *//' | sort -u \
     | xargs -r dpkg-query -W -f='${Package} ${Version}\n' 2>/dev/null || true)
+    package_sources='the distribution source archives (apt-get source <package>=<version>)'
+fi
 cat > "$out/THIRD_PARTY_NOTICES.txt" <<TXT
 Third-party software in this folder
 ===================================
@@ -423,7 +412,7 @@ Runtime Library Exception); the GNU C Library under the GNU LGPL; GMP, MPFR
 and MPC under the GNU LGPL; ISL under the MIT license; zlib under the zlib
 license; zstd under the BSD license; Jansson under the MIT license. The
 source code of each exact package version is available from the
-distribution's archive (apt-get source <package>=<version>) and from us on
+$package_sources and from us on
 request.
 
 Package versions:
@@ -444,13 +433,7 @@ if [ "$ashley_edition" = 1 ]; then
 fi
 install -m 755 -s "$tla_build/tla_builder" "$tla_builder/gsr_builder"
 install -m 755 -s "$tla_recompiler" "$tla_builder/"
-cp "$tla_repo/config/tla/main.toml" "$tla_builder/data/"
-cp "$tla_repo"/config/tla/reloc/*.toml "$tla_builder/data/reloc/"
-for language in $(later_revisions "$tla_repo/src/tla_rom_revisions.inc"); do
-    mkdir -p "$tla_builder/data/$language/reloc"
-    cp "$tla_repo/config/$language/main.toml" "$tla_builder/data/$language/"
-    cp "$tla_repo"/config/"$language"/reloc/*.toml "$tla_builder/data/$language/reloc/"
-done
+python3 "$collection_root/scripts/release_builder_data.py" "$collection" lost-age
 python3 "$collection_root/scripts/stage_release_headers.py" "$engine" "$tla_out"
 cp -r "$tc" "$tla_builder/"
 cp "$out/THIRD_PARTY_NOTICES.txt" "$collection/"
@@ -495,10 +478,10 @@ PY
 }
 
 # ---- 5. Test: build the game code with only the release's own tools ---------
+rom=$(resolve_test_rom "$repo" "$rom")
+tla_rom=$(resolve_test_rom "$tla_repo" "$tla_rom")
 if [ "$test_build" = 1 ]; then
     release_stage 'testing both packaged builders'
-    rom=$(resolve_test_rom "$repo" "$rom")
-    tla_rom=$(resolve_test_rom "$tla_repo" "$tla_rom")
     scratch=$work/test
     safe_remove "$scratch"; mkdir -p "$scratch"
     # Hide the system compiler: its programs, headers and libgcc.
@@ -507,6 +490,8 @@ if [ "$test_build" = 1 ]; then
     for p in "$cxx" "$cc" g++ gcc c++ cc as ld; do
         f=$(command -v "$p" || true); [ -n "$f" ] && hide_files+=("$(readlink -f "$f")")
     done
+    namespace=(unshare -m)
+    if [ "$(id -u)" != 0 ]; then namespace=(unshare -Ur -m); fi
     test_game() {
         local source=$1 test_rom=$2 library=$3 name=$4 test_root=$scratch/game
         if [ -z "$test_rom" ]; then
@@ -515,9 +500,9 @@ if [ "$test_build" = 1 ]; then
         safe_remove "$test_root"
         cp -a "$source" "$test_root"
         echo "Testing $name with only its packaged builder and compiler."
-        if ! unshare -m bash -c '
+        if ! "${namespace[@]}" bash -c '
             set -e
-            for d in '"${hide[*]}"'; do mount -t tmpfs none "$d"; done
+            for d in '"${hide[*]}"'; do if [ -d "$d" ]; then mount -t tmpfs none "$d"; fi; done
             for f in '"${hide_files[*]}"'; do mount --bind /dev/null "$f"; done
             "$1/builder/gsr_builder" --rom "$2"
         ' _ "$test_root" "$test_rom" | grep --line-buffered -E '^@(stage|error|done)' | sed -u 's/^@/  test: /'; then
@@ -538,7 +523,9 @@ release_stage 'creating the release archive'
 stamp=$(date +%Y-%m-%d)
 edition_suffix=
 if [ "$ashley_edition" = 1 ]; then edition_suffix=-Ashley; fi
-archive=$release_root/GoldenSunRecompiled-$platform$edition_suffix-$stamp.zip
+version_suffix=
+if [ "$version" != dev ]; then version_suffix=-$version; fi
+archive=$release_root/GoldenSunRecompiled-$platform$edition_suffix$version_suffix-$stamp.zip
 mkdir -p "$release_root"
 rm -f "$archive"
 # Audit both games before the archive is assembled.
@@ -553,6 +540,9 @@ if [ -n "$links" ]; then
     exit 1
 fi
 "$collection/GoldenSunLauncher" --check-update-package
+if [ -n "$rom" ] && [ -n "$tla_rom" ]; then
+    python3 "$collection_root/scripts/release_rom_scan.py" --rom "$rom" --rom "$tla_rom" --skip toolchain "$collection"
+fi
 (cd "$stage" && zip -qr -9 "$archive" "Golden Sun Recompiled")
 safe_remove "$release_root/Golden Sun Recompiled"
 cp -r "$collection" "$release_root/"

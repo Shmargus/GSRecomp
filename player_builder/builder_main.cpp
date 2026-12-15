@@ -86,10 +86,11 @@ namespace {
 // measured ROM routines for stamp generation. USA/Europe uses data/ itself.
 struct RomRevision {
     const char* code;
+    const char* name;
     const char* sha1;
     std::uint32_t stamp_builder, stamp_allocator;
 };
-#define GSR_ROM_REVISION(code, name, sha1, stamp_builder, stamp_allocator, language, romhack) {code, sha1, stamp_builder, stamp_allocator},
+#define GSR_ROM_REVISION(code, name, sha1, stamp_builder, stamp_allocator, language, romhack) {code, name, sha1, stamp_builder, stamp_allocator},
 
 #ifdef GSR_BUILDER_TLA
 constexpr RomRevision kRevisions[] = {
@@ -100,7 +101,7 @@ constexpr const char* kApiLibrary = "libTLARecomp_api.a";
 constexpr const char* kBuildStamp = "TLAGame.build.txt";
 constexpr const char* kDefFile = "TLAGame.def";
 constexpr const char* kConfigFile = "main.toml";
-constexpr const char* kGameName = "Golden Sun: The Lost Age (USA, Europe)";
+constexpr const char* kGameName = "Golden Sun: The Lost Age";
 constexpr const char* kBuilderName = "tla_builder";
 #else
 constexpr RomRevision kRevisions[] = {
@@ -111,7 +112,7 @@ constexpr const char* kApiLibrary = "libGoldenSunRecomp_api.a";
 constexpr const char* kBuildStamp = "GoldenSunGame.build.txt";
 constexpr const char* kDefFile = "GoldenSunGame.def";
 constexpr const char* kConfigFile = "game_code_plan.txt";
-constexpr const char* kGameName = "Golden Sun (USA, Europe)";
+constexpr const char* kGameName = "Golden Sun";
 constexpr const char* kBuilderName = "gsr_builder";
 #endif
 #undef GSR_ROM_REVISION
@@ -1532,16 +1533,26 @@ int main(int argc, char** cargv) {
         if (rom_sha1 == rev.sha1) s.revision = &rev;
     if (!s.revision) {
         if (!gbarecomp::any_rom_allowed()) {
-#ifdef GSR_BUILDER_TLA
-            return fail("This release requires the English, Spanish, Italian, French, German, Reloaded 1.83, Portuguese Beta 1, Polish 1.1c, Maheo Hack 2.0 or Balance Age 1.34hf Golden Sun: The Lost Age ROM.");
-#else
-            return fail(std::string("This release requires the ") + kGameName +
-                        ", Golden Sun (Spain), Golden Sun (Italy), Golden Sun (France), Golden Sun (Germany), Golden Sun Reloaded 1.83a, Portuguese Beta 1.01, Polish v1, Dawn of Djinn 2.0.5 or Jenna Edition 1.0.0 Modern ROM.");
-#endif
+            std::string message = std::string("Choose a supported ") + kGameName + " ROM:";
+            for (const auto& rev : kRevisions) {
+                message += " ";
+                message += rev.name;
+                message += ";";
+            }
+            message.back() = '.';
+            return fail(message);
         }
         s.revision = &kRevisions[0];
     }
-    if (s.revision != &kRevisions[0]) s.data /= s.revision->code;
+    if (s.revision != &kRevisions[0]) {
+        s.data /= s.revision->code;
+    } else if (!fs::exists(s.data / kConfigFile)) {
+#ifdef GSR_BUILDER_TLA
+        s.data /= "tla";
+#else
+        s.data /= "usa";
+#endif
+    }
 #ifdef _WIN32
     const fs::path engine_link_input = s.engine / kApiLibrary;
 #else

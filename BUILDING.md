@@ -43,6 +43,35 @@ The pages are **Developer Launcher** (both games or one, plus the launcher),
 **Regenerate code**, **Releases** and **Launcher & Android**. From a shell, the
 scripts in `scripts/` take the same options.
 
+### On Linux
+
+**Build Studio.sh** in the same folder opens the same window
+(`scripts/build_studio.py`, GTK 4: `gtk4` and `python-gobject` on CachyOS).
+Differences from Windows:
+
+- The ROM for each game is picked on **Developer Launcher** (default:
+  `ROMs/The Broken Seal.gba` and `ROMs/The Lost Age.gba`) and is used by every
+  page. Choices are kept in `local/build_studio_linux.json`.
+- It runs `scripts/build_linux.sh` (The Broken Seal, the launcher, `check`),
+  `The Lost Age/scripts/tla_build.sh` and `scripts/build_studio_targets.py`
+  (releases). Each run is one systemd user scope capped at 90% of CPU and RAM,
+  or 50% with **Use fewer system resources**; **Stop** ends the whole scope.
+- A full release regenerates both games' code first. Release scans need NumPy
+  (`python-numpy`).
+- **Windows x64** is cross-compiled with MinGW GCC 15+. It needs a MinGW64
+  SDL2/zlib prefix in `local/windows/mingw64` (or `GSR_WINDOWS_SDK`), an
+  unpacked Windows player release for the bundled compiler in
+  `local/windows/player-package` (or `GSR_WINDOWS_PLAYER_PACKAGE`), and Wine.
+  **Build Windows developer version** writes to `local/build-studio/windows-dev`.
+- **Linux x64** uses this PC's GCC and glibc, so players need a glibc at least
+  as new as CachyOS's. Use Ubuntu 24.04 for the usual baseline.
+- **Linux ARM64** on an x64 PC needs rootless Podman and the QEMU AArch64
+  binfmt handler.
+- **Android** tools go in `~/Android` (`Sdk`, `jdk-21`, `SDL2-2.32.10`,
+  `llvm`), or set `ANDROID_HOME`, `JAVA_HOME` or
+  `local/android/toolchain.txt`. Regenerate both games first. A release uses
+  the key in `local/android/` (or `GSR_ANDROID_KEYSTORE`).
+
 ## Readiness
 
 Developer games show **Needs rebuilding** when their build record is missing,
