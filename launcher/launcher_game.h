@@ -117,8 +117,8 @@ inline bool rom_in_romhack_menu(const GameIdentity& game, int revision) {
 #endif
 inline constexpr GameIdentity kGames[2] = {
     {"The Broken Seal", "Golden Sun Recompiled", L"Golden Sun Recompiled",
-     "Select the Golden Sun ROM (USA/Europe, Spain, Italy, France, Germany, Japan, Reloaded 1.83a, Portuguese Beta 1.01, Polish v1, Dawn of Djinn 2.0.5 or Jenna Edition 1.0.0 Modern)",
-     L"Select the Golden Sun ROM (USA/Europe, Spain, Italy, France, Germany, Japan, Reloaded 1.83a, Portuguese Beta 1.01, Polish v1, Dawn of Djinn 2.0.5 or Jenna Edition 1.0.0 Modern)",
+     "Select the Golden Sun ROM (USA/Europe, Spain, Italy, France, Germany, Japan, Reloaded 1.83a, Portuguese Beta 1.01, Polish v1, Dawn of Djinn 2.0.5, Jenna Edition 1.0.0 Modern or Chinese v1.0)",
+     L"Select the Golden Sun ROM (USA/Europe, Spain, Italy, France, Germany, Japan, Reloaded 1.83a, Portuguese Beta 1.01, Polish v1, Dawn of Djinn 2.0.5, Jenna Edition 1.0.0 Modern or Chinese v1.0)",
      GSR_GAME_BINARIES("GoldenSunRecomp", "GoldenSunGame", "GoldenSunEngine", "gs_engine"),
      "GoldenSunGame.build.txt", L"GoldenSunGame.build.txt",
      "GoldenSunGame.release.txt", "AGS",
@@ -149,8 +149,8 @@ inline constexpr GameIdentity kGames[2] = {
 #undef GSR_ROM_REVISION
     {"The Lost Age", "Golden Sun: The Lost Age Recompiled",
      L"Golden Sun: The Lost Age Recompiled",
-     "Select the Golden Sun: The Lost Age ROM (USA/Europe, Spain, Italy, France, Germany, Japan, Reloaded 1.83, Portuguese Beta 1, Polish 1.1c, Maheo Hack 2.0, Balance Age 1.34hf or Chinese (v1.0))",
-     L"Select the Golden Sun: The Lost Age ROM (USA/Europe, Spain, Italy, France, Germany, Japan, Reloaded 1.83, Portuguese Beta 1, Polish 1.1c, Maheo Hack 2.0, Balance Age 1.34hf or Chinese (v1.0))",
+     "Select the Golden Sun: The Lost Age ROM (USA/Europe, Spain, Italy, France, Germany, Japan, Reloaded 1.83, Portuguese Beta 1, Polish 1.1c, Maheo Hack 2.0, Balance Age 1.34hf, Chinese v1.0 or Chinese Perfect Edition)",
+     L"Select the Golden Sun: The Lost Age ROM (USA/Europe, Spain, Italy, France, Germany, Japan, Reloaded 1.83, Portuguese Beta 1, Polish 1.1c, Maheo Hack 2.0, Balance Age 1.34hf, Chinese v1.0 or Chinese Perfect Edition)",
      GSR_GAME_BINARIES("TLARecomp", "TLAGame", "TLAEngine", "tla_engine"),
      "TLAGame.build.txt", L"TLAGame.build.txt",
      "TLAGame.release.txt", "AGF",
