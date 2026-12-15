@@ -557,6 +557,9 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
 - **Intel Iris Xe shaders.** On Windows driver 31.0.101.4502, the shared
   field renderer selects the existing single-record sprite path and
   general background shader automatically.
+- **Game-supplied window in the margins.** `IrisWindow::margins_only` lets a
+  game place its window exactly outside the 240x160 picture while the
+  console's own rows still decide inside it.
 - **Clipped blend circles.** When a circular blend window is clipped at
   the top of the console picture, the renderer can extend it from two
   scanlines. The original scanline edges still control native pixels.

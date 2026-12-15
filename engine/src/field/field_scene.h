@@ -115,6 +115,8 @@ struct IrisWindow {
     bool found = false;
     float cx = 0.0f, cy = 0.0f;   // console pixels
     float a2 = 0.0f, b2 = 0.0f;   // squared half-width and half-height
+    // The console's own rows still decide inside its 240x160 picture.
+    bool margins_only = false;
 };
 
 struct SceneObject;
