@@ -1,0 +1,16 @@
+# Reviewed facts about the Chinese patch (v1.0, 8 December 2026) that the
+# address map cannot give by itself. It is a patch of the Japanese ROM, so its
+# base is config/ja, not config/usa: below 0x08800000 the two differ in 79
+# places, and every function starts where Japan's does.
+
+# New code entered through a pointer kept in EWRAM (0x0202F40C), which
+# control-flow decoding cannot follow.
+[[entry]]
+cn = 0x0831A2DC
+caller = 0x08033B60
+evidence = "0x08033B70 stores the literal 0x0831A2DD (pool 0x08033BA0) at 0x0202F40C; 0x08033B92 loads it into r6 and 0x08033B94 is bx r6"
+
+[[entry]]
+cn = 0x0831A2D8
+caller = 0x08033B60
+evidence = "0x08033B86 stores the literal 0x0831A2D9 (pool 0x08033BB0) at 0x0202F40C; 0x08033B92 loads it into r6 and 0x08033B94 is bx r6"

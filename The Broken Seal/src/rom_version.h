@@ -62,9 +62,10 @@ bool portuguese();
 // The Polish translation (a patch of USA/Europe; rom_version() is Usa,
 // addresses as USA). Our menus show in Polish.
 bool polish();
-// The original Japanese ROM.
+// The original Japanese ROM itself, not the Chinese patch of it.
 bool japanese();
-// The Chinese patch, which is built on the Japanese ROM.
+// The Chinese patch of the Japanese ROM (rom_version() is Japan, addresses
+// as Japan).
 bool chinese();
 // Japanese or Chinese: the ROM's text is not one Latin-1 byte a letter, so
 // our own menus draw the wide glyph table and lines put into the game's own
