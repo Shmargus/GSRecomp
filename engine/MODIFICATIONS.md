@@ -364,6 +364,10 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
   used only when no other controller is attached, and a controller
   connected later takes over from them. On Android TV the F1 menu listens
   to every gamepad, as the launcher does.
+- **SoundBias keeps the output rate.** The high-level BIOS call changed the
+  whole SOUNDBIAS register. It now moves only the level (bits 0-9), as the
+  BIOS does. The Broken Seal calls it when it wakes from sleep mode, which
+  halved the mixer rate and made every sound play twice as fast.
 - **Controller disconnect.** The active pad closes on removal. The game
   clears its debounced trigger and stick states and opens the first
   compatible controller still attached.
