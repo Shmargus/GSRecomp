@@ -2,6 +2,7 @@
 #include "collection_session.h"
 #include "collection_preferences.h"
 #include "launcher_common.h"
+#include "launcher_text.h"
 #include "build_resources.h"
 #include <algorithm>
 #include <atomic>
@@ -736,21 +737,23 @@ inline std::string clean_build_rom_message(const fs::path& collection, int choic
     const std::string rom = std::string(game.title) + " (" + game.rom_names[revision] + ")";
     if (!gsr_launcher::rom_is_language(game, revision)) {
         // A supported patch (Reloaded) is built from its own ROM.
-        const std::string text = "\"Skip the ROM check\" is on. " + rom +
-                                 " is built from its own ROM, not a clean one.\n\n";
-        if (!ask_play) return text + "Next, choose your " + rom + " ROM.";
-        return text + "Two file windows open next, in this order:\n\n"
-                      "1. Choose your " + rom + " ROM. The game is built from it.\n"
-                      "2. Choose the ROM you want to PLAY (the same one).";
+        const std::string text = gsr_launcher::trf(
+            "\"Skip the ROM check\" is on. %s is built from its own ROM, not a clean one.\n\n",
+            rom.c_str());
+        if (!ask_play) return text + gsr_launcher::trf("Next, choose your %s ROM.", rom.c_str());
+        return text + gsr_launcher::trf(
+            "Two file windows open next, in this order:\n\n1. Choose your %s ROM. The game is built from it.\n2. Choose the ROM you want to PLAY (the same one).",
+            rom.c_str());
     }
-    std::string text = "\"Skip the ROM check\" is on: you can play a patched ROM, but the "
-                       "game is always built from a clean, unpatched ROM.\n\n";
+    const std::string text = gsr_launcher::lt(
+        "\"Skip the ROM check\" is on: you can play a patched ROM, but the game is always built from a clean, unpatched ROM.\n\n");
     if (!ask_play)
-        return text + "Next, choose your CLEAN " + rom + " ROM. The game is built from it; "
-                      "you will still play the ROM you already chose.";
-    return text + "Two file windows open next, in this order:\n\n"
-                  "1. Choose your CLEAN " + rom + " ROM. The game is built from it.\n"
-                  "2. Choose the ROM you want to PLAY, such as your patched ROM.";
+        return text + gsr_launcher::trf(
+            "Next, choose your CLEAN %s ROM. The game is built from it; you will still play the ROM you already chose.",
+            rom.c_str());
+    return text + gsr_launcher::trf(
+        "Two file windows open next, in this order:\n\n1. Choose your CLEAN %s ROM. The game is built from it.\n2. Choose the ROM you want to PLAY, such as your patched ROM.",
+        rom.c_str());
 }
 inline bool check_clean_build_rom(const fs::path& rom, const fs::path& collection, int choice,
                                   std::string& error) {

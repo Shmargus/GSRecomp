@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string>
 
+#include "menu_text.h"
 #include "new_game_flow.h"
 #include "run_code.h"
 
@@ -115,10 +116,11 @@ void paint_flow_ui(const View& view,
         centred(view.subtitle, 12);
         first = 30;
     }
-    constexpr int kPitch = 12, kGapY = 4;
+    constexpr int kGapY = 4;
+    const int pitch = menu_row_pitch();
     for (int row = 0; row < static_cast<int>(view.rows.size()); ++row) {
         const auto& r = view.rows[static_cast<std::size_t>(row)];
-        const int y = inner_y + first + row * kPitch +
+        const int y = inner_y + first + row * pitch +
             (view.gap_before >= 0 && row >= view.gap_before ? kGapY : 0);
         if (row == view.cursor)
             draw_text(">", kInnerX + label_x, y, -0x7FFF, 0x7FFF);

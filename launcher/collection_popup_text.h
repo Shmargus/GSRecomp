@@ -1,14 +1,14 @@
 #pragma once
 #include "launcher_game.h"
+#include "launcher_text.h"
 #include <iterator>
 #include <string>
 #include <utility>
 
 namespace gsr_collection {
 
-// Flag order: English, Spanish, Italian, French, German. SDL message boxes
-// take UTF-8 directly. Each dialog chooses its own game's language, so two
-// games with different flags never share a global UI-language setting.
+// One row per UiLanguage after System, in its order. SDL message boxes take
+// UTF-8 directly.
 struct CollectionPopupText {
     const char* build_title;
     const char* build_question;
@@ -120,18 +120,104 @@ inline constexpr CollectionPopupText kCollectionPopupText[] = {
         "Begrenzt den Build auf 50% CPU und RAM.\nDas Erstellen kann länger dauern.\nAndere Programme nutzen zusätzliche Ressourcen.",
         "Spiel nach dem Erstellen starten",
         "Alle Kerne für schnelleres Erstellen nutzen (verbraucht mehr Akku)"
+    },
+    {
+        "Preparar o jogo",
+        "{game} precisa ser preparado antes de iniciar.\n{other} também precisa ser preparado.\n\nPreparar ambos agora?",
+        "Ambos", "Só este jogo", "A preparação não terminou. Tente novamente.",
+        "Converter o save em inglês?",
+        "Foi encontrado um save em inglês de {game}.\n\nQuer convertê-lo para português?\n\n"
+        "Só são convertidos os saves feitos no jogo.\n"
+        "Os saves rápidos pelas teclas F (F2 etc.)\n"
+        "NÃO são transferidos.\n"
+        "Eles continuam no idioma original.\n\n"
+        "Seus personagens serão levados ao santuário mais próximo.\n\n"
+        "Seu save em inglês será mantido.\nO progresso será salvo separadamente para cada idioma.",
+        "Converter", "Iniciar sem",
+        "Preparar ou preparar de novo {game}?", "Preparar", "Cancelar",
+        "Usar menos recursos do sistema",
+        "Limita a preparação a 50% de CPU e RAM.\nPode demorar mais.\nOutros aplicativos usam recursos adicionais.",
+        "Iniciar o jogo quando a preparação terminar",
+        "Usar todos os núcleos para preparar mais rápido (gasta mais bateria)"
+    },
+    {
+        "Przygotowanie gry",
+        "{game} musi zostać przygotowane przed uruchomieniem.\n{other} też wymaga przygotowania.\n\nPrzygotować oba teraz?",
+        "Oba", "Tylko ta gra", "Przygotowanie nie zostało ukończone. Spróbuj ponownie.",
+        "Przekonwertować zapis angielski?",
+        "Znaleziono angielski zapis gry {game}.\n\nCzy przekonwertować go na polski?\n\n"
+        "Konwertowane są tylko zapisy wykonane w grze.\n"
+        "Szybkie zapisy klawiszami F (F2 itd.)\n"
+        "NIE są przenoszone.\n"
+        "Pozostają w oryginalnym języku.\n\n"
+        "Postacie zostaną przeniesione do najbliższego sanktuarium.\n\n"
+        "Twój angielski zapis zostanie zachowany.\nPostęp będzie zapisywany osobno dla każdego języka.",
+        "Konwertuj", "Uruchom bez",
+        "Przygotować lub przygotować ponownie {game}?", "Przygotuj", "Anuluj",
+        "Używaj mniej zasobów systemu",
+        "Ogranicza przygotowanie do 50% CPU i RAM.\nMoże potrwać dłużej.\nInne aplikacje zużywają dodatkowe zasoby.",
+        "Uruchom grę po zakończeniu przygotowania",
+        "Użyj wszystkich rdzeni, aby przygotować szybciej (zużywa więcej baterii)"
+    },
+    {
+        "构建游戏",
+        "需要先构建 {game} 才能开始。\n{other} 也需要构建。\n\n现在构建两个吗？",
+        "构建两个", "只构建这个", "构建没有完成，请重试。",
+        "转换英文存档？",
+        "发现了 {game} 的英文存档。\n\n要把它转换过来吗？\n\n"
+        "只转换游戏内存档。\n"
+        "F 键快捷存档（F2 等）不会转移，\n"
+        "会保留在原来的语言下。\n\n"
+        "角色会被移动到最近的圣所。\n\n"
+        "英文存档会保留。\n每种语言的进度分开保存。",
+        "转换存档", "不转换直接开始",
+        "构建或重新构建 {game}？", "构建游戏", "取消",
+        "使用更少的系统资源",
+        "把构建限制在 50% CPU 和内存。\n构建可能需要更久。\n其他应用会占用额外资源。",
+        "构建完成后启动游戏",
+        "使用全部核心加快构建（更耗电）"
+    },
+    {
+        "ゲームのビルド",
+        "{game}を始めるには、先にビルドが必要です。\n{other}もビルドが必要です。\n\n今、両方ビルドしますか？",
+        "両方ビルド", "このゲームだけ", "ビルドが完了しませんでした。もう一度お試しください。",
+        "英語版のセーブを変換しますか？",
+        "{game}の英語版のセーブが見つかりました。\n\n日本語版に変換しますか？\n\n"
+        "変換されるのは、ゲーム内のセーブだけです。\n"
+        "Fキーのクイックセーブ（F2など）は引き継がれません。\n"
+        "元の言語ではそのまま使えます。\n\n"
+        "キャラクターは最寄りの聖域に移動します。\n\n"
+        "英語版のセーブは残ります。\n進行状況は言語ごとに別々に保存されます。",
+        "変換する", "変換せずに開始",
+        "{game}をビルドしますか？", "ビルド", "キャンセル",
+        "使用するシステム資源を減らす",
+        "ビルドのCPUとメモリの使用を50%に制限します。\n時間が長くかかることがあります。\nほかのアプリは別に資源を使います。",
+        "ビルドが終わったらゲームを始める",
+        "すべてのコアで速くビルドする（電池の消費が増えます）"
     }
 };
+static_assert(std::size(kCollectionPopupText) == gsr_launcher::kUiLanguages - 1);
 
-inline const CollectionPopupText& collection_popup_text(int language) {
-    return kCollectionPopupText[language >= 0 && language < int(std::size(kCollectionPopupText)) ? language : 0];
+inline const CollectionPopupText& popup_text_in(gsr_launcher::UiLanguage language) {
+    return kCollectionPopupText[static_cast<int>(language) - 1];
+}
+// The build windows speak the launcher's language.
+inline const CollectionPopupText& build_popup_text() {
+    return popup_text_in(gsr_launcher::effective_language());
+}
+// The save conversion speaks the language it converts to: its text names it.
+inline const CollectionPopupText& save_popup_text(int game, int revision) {
+    const std::string code = gsr_launcher::kGames[game].rom_codes[revision];
+    const auto language = code == "cn" || code == "dcd" ? gsr_launcher::UiLanguage::Chinese
+                                                        : gsr_launcher::language_from_code(code);
+    return popup_text_in(language == gsr_launcher::UiLanguage::System ? gsr_launcher::UiLanguage::English : language);
 }
 
 inline std::string popup_game_names(std::string message, int game) {
     for (const auto& token : {std::pair{"{game}", game}, std::pair{"{other}", 1 - game}}) {
         const auto at = message.find(token.first);
         if (at != std::string::npos)
-            message.replace(at, std::char_traits<char>::length(token.first), gsr_launcher::kGames[token.second].stem);
+            message.replace(at, std::char_traits<char>::length(token.first), gsr_launcher::lt(gsr_launcher::kGames[token.second].stem));
     }
     return message;
 }

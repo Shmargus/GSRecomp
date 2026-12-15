@@ -3,6 +3,7 @@
 #pragma once
 #include "gs_text_encode.h"
 #include "host_config_ui.h"
+#include "kana_text.h"
 #include <array>
 #include <atomic>
 #include <cstdio>
@@ -23,6 +24,14 @@ struct Config {
     std::size_t text_table, tree_table;
     unsigned language, item_text, item_count;
     unsigned ability_text = 0;
+    // False when the loaded ROM's text is not the measured English encoding
+    // (the Chinese patch): its name IDs would decode to unrelated glyphs, so
+    // the tracker UI keeps the English names instead.
+    bool decode_rom_names = true;
+    // Name IDs from here up are other lines in the loaded ROM (Japan, whose
+    // place names also use kanji): our own names, from the menu table.
+    unsigned moved_names = ~0u;
+    bool in_rom(unsigned id) const { return decode_rom_names && id < moved_names; }
 };
 inline const Config* config = nullptr;
 inline std::unordered_map<std::string, std::string> names;
@@ -39,6 +48,7 @@ template<class... Args> inline std::string format(const char* text, Args... args
 }
 
 inline std::string utf8(const std::string& latin1) {
+    if (japanese_rom) return kana_utf8(latin1);
     std::string result;
     for (unsigned char c : latin1) {
         if (c < 0x20u) continue;  // name-prefix and line-format control codes
@@ -51,7 +61,7 @@ inline std::string utf8(const std::string& latin1) {
 // Called only while the initial name cache is private to the game thread.
 inline void add(mods::TextEncoder& decoder, const char* english, const Ids& ids) {
     const unsigned id = ids.language[config->language];
-    if (!id) return;
+    if (!id || !config->in_rom(id)) return;
     std::string value;
     if (!decoder.decode(id, &value) || utf8(value).empty()) {
         std::fprintf(stderr, "[trackers] could not decode name text 0x%X\n", id);

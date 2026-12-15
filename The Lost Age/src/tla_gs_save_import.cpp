@@ -45,6 +45,27 @@
 
 namespace {
 namespace fs = std::filesystem;
+// The Lost Age's Chinese patch stores a name as 16-bit codes. These are the
+// ones its own new game gives the seven, so an imported party reads the same.
+void chinese_transfer_names(std::array<std::uint8_t, gs_save::kTransferBytes>& block) {
+    static constexpr std::uint16_t kNames[7][4] = {
+        {0x053F, 0x0181},          // 罗宾
+        {0x0439, 0x04C1, 0x024E},  // 杰拉德
+        {0x08DC, 0x07CF},          // 伊万
+        {0x057A, 0x08A4, 0x04E7},  // 米雅莉
+        {0x03FC, 0x0814, 0x08A6},  // 加西亚
+        {0x03FC, 0x0737, 0x058B},  // 加斯敏
+        {0x0814, 0x0124},          // 西芭
+    };
+    for (std::size_t hero = 0; hero < std::size(kNames); ++hero) {
+        std::uint8_t* name = block.data() + 0x520 + hero * 0x14C;
+        std::memset(name, 0, 14);
+        for (std::size_t c = 0; c < std::size(kNames[hero]); ++c) {
+            name[c * 2] = static_cast<std::uint8_t>(kNames[hero][c]);
+            name[c * 2 + 1] = static_cast<std::uint8_t>(kNames[hero][c] >> 8);
+        }
+    }
+}
 bool g_enabled = true, g_headless = false;
 struct PickerResult {
     fs::path path;
@@ -135,6 +156,16 @@ void uncover() {
 fs::path utf8_path(const char* value) {
     return fs::path(reinterpret_cast<const char8_t*>(value));
 }
+// A save's name as our own menus can draw it. A Chinese save has no letters
+// we can read back, so it shows Isaac's name in the menu's language.
+std::string shown_name(const gs_save::ClearSlot& slot) {
+    if (slot.two_byte_name) return gsr::menu_text("Isaac");
+    if (gsr::japanese_rom) return gsr::kana_utf8(slot.name);
+    std::string name = slot.name;
+    for (char& c : name)
+        if (static_cast<unsigned char>(c) < 0x20u || static_cast<unsigned char>(c) >= 0x7Fu) c = '?';
+    return name;
+}
 std::vector<gs_save::ClearSlot> read_slots(const fs::path& path) {
     std::ifstream input(path, std::ios::binary | std::ios::ate);
     if (!input || input.tellg() != std::streamoff(gs_save::kFileBytes)) return {};
@@ -145,7 +176,9 @@ std::vector<gs_save::ClearSlot> read_slots(const fs::path& path) {
     std::vector<std::uint8_t> more;
     std::ifstream companion(gba::save_extension_path(path), std::ios::binary);
     if (companion) more.assign(std::istreambuf_iterator<char>(companion), {});
-    return gs_save::cleared_slots(bytes, more);
+    auto slots = gs_save::cleared_slots(bytes, more);
+    for (auto& slot : slots) slot.name = shown_name(slot);
+    return slots;
 }
 
 fs::path base_dir() {
@@ -476,7 +509,9 @@ int import_alu(std::uint32_t pc, std::uint32_t original, std::uint32_t* value) {
                 // epilogue. Saved r8 is SP+4; saved caller PC is SP+24.
                 if (menu.accepted) {
                     const auto& slot = menu.source.slots[menu.source.row];
-                    std::memcpy(bus->ewram_ptr() + 0x13000, slot.transfer.data(), slot.transfer.size());
+                    auto transfer = slot.transfer;
+                    if (tla_rom::chinese()) chinese_transfer_names(transfer);
+                    std::memcpy(bus->ewram_ptr() + 0x13000, transfer.data(), transfer.size());
                     // A randomized run goes on (the transfer starts at payload +0).
                     tla_new_game_imported_run(slot.transfer.data() + 0x30);
                     bus->write32(g_cpu.R[13] + 4, 0xFFFFFFFFu);

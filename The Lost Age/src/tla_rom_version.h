@@ -12,7 +12,7 @@ namespace tla_rom {
 // src/tla_rom_revisions.inc. A patched revision (a romhack, Portuguese)
 // reports the language it is a patch of; romhack() and portuguese() tell
 // them apart.
-enum class Version : std::uint8_t { English, Spanish, Italian, French, German };
+enum class Version : std::uint8_t { English, Spanish, Italian, French, German, Japanese = 12 };
 Version version();
 // A gameplay romhack (Reloaded, Maheo Hack, Balance Age): its abilities and classes are
 // its own, not the measured English ones.
@@ -24,6 +24,13 @@ bool portuguese();
 // English; version() is English, addresses as English). Our menus show in
 // Polish.
 bool polish();
+// The Chinese patch (built on English; menus in Chinese, game text its own).
+bool chinese();
+// The original Japanese game.
+bool japanese();
+// Japanese or Chinese: names and text in the ROM's own codes, our menus drawn
+// from the 12x12 letters (shared_game/menu_text.h).
+bool wide_text();
 // Where the loaded ROM keeps plain text (gsr::mods::PlainText), as ROM
 // offsets; false when its text is the game's own Huffman format.
 bool plain_text(std::uint32_t* offsets, std::uint32_t* base);

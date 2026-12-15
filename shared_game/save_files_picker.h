@@ -199,7 +199,9 @@ inline std::uint32_t call(std::uint32_t pc, std::uint32_t r0 = 0, std::uint32_t 
 }
 
 // The file a row of the box stores (the save layers' answer).
-inline int row_file(const Game& g, int row) { return stored_file(base(g) + row); }
+inline int row_file(const Game& g, int row) {
+    return extension(g) ? stored_file(base(g) + row) : row;  // without one: the cartridge's own
+}
 
 // The Autosave's row shows "Auto" where the hero's name goes ("Autosave" would
 // run into the text beside it); the name field is 12 bytes from +0x10, plain
@@ -248,7 +250,7 @@ inline bool autosave_line(std::uint32_t text_id, std::string& out) {
 inline bool autosave_character(std::uint32_t text_id, std::uint32_t* character) {
     std::string line;
     if (!autosave_line(text_id, line)) return false;
-    line = menu_text(line.c_str());
+    line = native_text(line.c_str());
     AutosaveLine& a = g_autosave_line;
     if (a.pos < 0) a.pos = 0;
     const auto pos = static_cast<std::size_t>(a.pos);
@@ -543,7 +545,7 @@ inline void on_entry(const Game& g, std::uint32_t pc) {
 // -1 not ours, 0 the game's own decision, 1 changed.
 inline int branch(const Game& g, std::uint32_t pc, std::uint32_t original,
                   std::uint32_t* out_decision) {
-    if (pc < g.picker || pc - g.picker > 0x1000u) return -1;
+    if (pc < g.picker || pc - g.picker > 0x1000u || !extension(g)) return -1;
     const std::uint32_t at = pc - g.picker;
     if (std::find(g.skips.begin(), g.skips.end(), at) == g.skips.end() || at == 0) return -1;
     *out_decision = 0u;

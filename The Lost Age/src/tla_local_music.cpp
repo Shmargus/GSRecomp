@@ -44,7 +44,7 @@ gbarecomp::m4a_music::Replacement g_music{kPlayer, tla_local_music::recordings.d
 gsr::area_music::Controller g_choices{g_music, kPlayer, kPlayer.header_store - 0x4Cu,
     TLA_ROM(0x08013560u), // frame function entry; 0x080134B8 is an interior wait-path branch
     tla_local_music::recordings.data(), tla_local_music::recordings.size(),
-    tla_rom::version() == tla_rom::Version::English ? 0xE58u : 0x1025u, tla_local_music::battle_tracks};
+    tla_rom::version() == tla_rom::Version::English || tla_rom::japanese() ? 0xE58u : 0x1025u, tla_local_music::battle_tracks};
 
 int (*g_next_branch)(uint32_t, uint32_t, uint32_t*) = nullptr;
 int (*g_next_alu_immediate)(uint32_t, uint32_t, uint32_t*) = nullptr;

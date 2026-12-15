@@ -313,7 +313,9 @@ std::vector<std::string> dialogue_lines(const std::string& line) {
     const auto at = offset(g_game.glyph_widths);
     if (at > rom.size() || rom.size() - at < 224u)
         throw std::runtime_error("Custom Battle font advances are out of range");
-    const auto advances = rom.subspan(at, 224u);
+    std::array<std::uint8_t, 224> advances;
+    std::copy_n(rom.begin() + at, advances.size(), advances.begin());
+    complete_advances(advances.data());
     if (!g_dialogue_width) {
         mods::TextEncoder decoder(rom, g_game.text_table, g_game.tree_table);
         std::string original;
@@ -343,10 +345,10 @@ std::string review(const std::vector<const Monster*>& picks) {
         if (i) list += ' ';
         list += picks[i]->name;
         list += i + 1 == picks.size() ? "." : i + 2 == picks.size()
-            ? " " + gsr::menu_text("and") : ",";
+            ? " " + gsr::native_text("and") : ",";
     }
     auto lines = dialogue_lines(list);
-    const auto question = dialogue_lines(gsr::menu_text("Fight these opponents?"));
+    const auto question = dialogue_lines(gsr::native_text("Fight these opponents?"));
     lines.insert(lines.end(), question.begin(), question.end());
     return paged(lines);
 }
@@ -381,13 +383,13 @@ std::string screen_line() {
     Picker& p = g_picker;
     switch (p.screen) {
     case Screen::Choose:
-        return paged(dialogue_lines(gsr::menu_text("Would you like to choose your opponents?")));
+        return paged(dialogue_lines(gsr::native_text("Would you like to choose your opponents?")));
     case Screen::Strength:
-        return paged(dialogue_lines(gsr::menu_text("Should they match your party's strength?")));
+        return paged(dialogue_lines(gsr::native_text("Should they match your party's strength?")));
     case Screen::Panel:
-        return paged(dialogue_lines(gsr::menu_text("Choose your opponents.")));
+        return paged(dialogue_lines(gsr::native_text("Choose your opponents.")));
     case Screen::AddMore:
-        return paged(dialogue_lines(gsr::menu_text("Add another opponent?")));
+        return paged(dialogue_lines(gsr::native_text("Add another opponent?")));
     case Screen::Review:
         return review(p.picks);
     default:
@@ -517,7 +519,7 @@ void publish() {
         view.tile_y = menu_row < kScreenTileRows / 2 ? 0 : kScreenTileRows - kPanelRows;
         view.page = p.page;
         for (std::size_t i = 0; i < p.picks.size(); ++i)
-            view.chosen += (i ? ", " : "") + p.picks[i]->name;
+            view.chosen += (i ? ", " : "") + gsr::rom_name(p.picks[i]->name);
         const bool arena = p.page == Page::Arena;
         const auto fits = arena ? std::vector<const Monster*>{} : fitting();
         const auto count = arena ? g_arenas.size() : fits.size();
@@ -535,7 +537,7 @@ void publish() {
                 if (g_arenas[i] == p.arena) label = "> " + label;
                 view.rows.push_back(std::move(label));
             } else {
-                view.rows.push_back(fits[i]->name);
+                view.rows.push_back(gsr::rom_name(fits[i]->name));
             }
         }
         view.selected = int(at - p.first);

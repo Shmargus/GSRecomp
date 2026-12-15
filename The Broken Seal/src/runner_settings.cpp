@@ -82,6 +82,7 @@ void load_menu_font() {
         g_settings_font.tiles[i] = bus_read_u8(font + i);
     for (std::uint32_t i = 0; i < sizeof g_settings_font.widths; ++i)
         g_settings_font.widths[i] = bus_read_u8(kGlyphWidthTable + i);
+    gsr::complete_advances(g_settings_font.widths);
     gbarecomp::config_ui_set_menu_art(g_settings_font.tiles, g_settings_font.widths,
         gsr::cheat_menu::kDefaultWindowPalette);
     g_settings_font_loaded.store(true, std::memory_order_release);
@@ -119,7 +120,7 @@ int settings_page_repeat_keys(std::uint32_t*) {
 // A word in the player's language (gbarecomp::ui_text), in the font's codes.
 // The text table is UTF-8, while the in-game font is Latin-1 (e.g. á = 0xE1).
 std::string settings_text(const char* english) {
-    return gsr::menu_text(english);
+    return gsr::native_text(english);
 }
 }  // namespace gsr_runner
 namespace {

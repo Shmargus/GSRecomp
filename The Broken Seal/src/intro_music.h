@@ -22,5 +22,7 @@ inline gbarecomp::m4a_music::Replacement music{kPlayer, recordings.data(), recor
 //   - Translated text starts 0x244 IDs later.
 inline area_music::Controller choices{music, kPlayer, kPlayer.header_store - 0x4Cu,
     gs::rom(0x080030F8u), recordings.data(), recordings.size(),
-    gs::rom_version() == gs::RomVersion::Usa ? 0x99Bu : 0xBDFu, battle_tracks};
+    // Wide text: the names are ours, found by their USA IDs (area_music.h).
+    gs::rom_version() == gs::RomVersion::Usa || gs::wide_text() ? 0x99Bu : 0xBDFu,
+    battle_tracks};
 } // namespace gsr::intro_music

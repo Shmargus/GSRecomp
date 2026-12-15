@@ -1,5 +1,6 @@
 #pragma once
 
+#include "launcher_text.h"
 #include "collection_build.h"
 #include "collection_storage.h"
 #include "emulator_save.h"
@@ -132,7 +133,7 @@ inline bool pick(SDL_Window* window, const fs::path& folder, int choice, int lan
     // `what`, when given, names the ROM asked for instead of `language`'s.
     const std::string rom = what ? std::string(what)
                                  : std::string(game.stem) + " ROM (" + game.rom_names[language] + ")";
-    const std::string title = *step ? std::string(step) + rom : "Select " + rom;
+    const std::string title = *step ? std::string(step) + rom : std::string(gsr_launcher::lt("Select ")) + rom;
     const std::string listed = std::string(kind.name) + " (" + patterns(kind, ", ", false) + ")";
 #ifdef _WIN32
     SDL_SysWMinfo info{};
@@ -230,8 +231,8 @@ inline void pad_short_rom(const fs::path& root, int choice, fs::path& selected) 
 inline bool confirm_rom_pick(SDL_Window* window, const std::string& title,
                              const std::string& message) {
     const SDL_MessageBoxButtonData buttons[] = {
-        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Choose ROM"},
-        {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"}};
+        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, gsr_launcher::lt("Choose ROM")},
+        {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, gsr_launcher::lt("Cancel")}};
     const SDL_MessageBoxData dialog{SDL_MESSAGEBOX_INFORMATION, window, title.c_str(),
                                     message.c_str(), 2, buttons, nullptr};
     int answer = 0;
@@ -260,10 +261,10 @@ inline bool load_romhack(SDL_Window* window, const fs::path& collection, int cho
         rom_detail::pad_short_rom(root, choice, selected);
         std::string sha1;
         const int found = gsr_launcher::sha1_file(selected, &sha1) ? gsr_launcher::rom_revision_of(game, sha1) : -1;
-        if (!gsr_launcher::rom_is_romhack(game, found)) {
+        if (!gsr_launcher::rom_in_romhack_menu(game, found)) {
             std::string supported;
             for (int r = 0; r < gsr_launcher::rom_revision_count(game); ++r)
-                if (gsr_launcher::rom_is_romhack(game, r)) supported += std::string("\n") + game.rom_names[r];
+                if (gsr_launcher::rom_in_romhack_menu(game, r)) supported += std::string("\n") + game.rom_names[r];
             error = std::string("That is not a supported ") + game.stem + " romhack.\n\nSupported romhacks:" +
                     supported + "\n\nPatch the USA/Europe ROM with the hack's own patch file, then pick the result.";
             return false;
@@ -298,18 +299,18 @@ inline bool import_emulator_save(SDL_Window* window, const fs::path& collection,
         const int revision = rom_language(root, game);
         const auto files = managed_paths(root, identity.stem, revision);
         const std::string target = std::string(identity.stem) + " (" + identity.rom_names[revision] + ")";
-        const std::string question = "This is a save from " + std::string(identity.stem) + ".\n\n"
-            "Use it as your " + target + " save? Your current save is kept in Saves/Imported.\n\n"
-            "Loading a savestate made before this brings back the old save.";
+        const std::string question = gsr_launcher::trf(
+            "Use this save as your %s save? Your current save is kept in Saves/Imported.\n\nLoading a savestate made before this brings back the old save.",
+            target.c_str());
         const SDL_MessageBoxButtonData buttons[] = {
-            {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Use this save"},
-            {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"}};
-        const SDL_MessageBoxData dialog{SDL_MESSAGEBOX_INFORMATION, window, "Import emulator save",
+            {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, gsr_launcher::lt("Use this save")},
+            {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, gsr_launcher::lt("Cancel")}};
+        const SDL_MessageBoxData dialog{SDL_MESSAGEBOX_INFORMATION, window, gsr_launcher::lt("Import emulator save"),
                                         question.c_str(), 2, buttons, nullptr};
         int answer = 0;
         if (SDL_ShowMessageBox(&dialog, &answer) != 0 || answer != 1) return false;
         emulator_save::install(image, files.save, files);
-        done = "Your " + target + " save is now the emulator save.";
+        done = gsr_launcher::trf("Your %s save is now the emulator save.", target.c_str());
         return true;
     } catch (const std::exception& e) { error = "Cannot import the save: " + std::string(e.what()); return false; }
 }
@@ -363,11 +364,10 @@ inline bool prepare_rom(SDL_Window* window, const fs::path& collection, int choi
                                              " (" + game.rom_names[language] + ")";
                 std::string message;
                 if (finished_game >= 0 && finished_game <= 1 && finished_game != choice) {
-                    message = std::string(gsr_launcher::kGames[finished_game].stem) + " is ready.\n\n";
+                    message = gsr_launcher::trf("%s is ready.", gsr_launcher::lt(gsr_launcher::kGames[finished_game].stem)) + "\n\n";
                 }
-                const char* instruction = *step ? step :
-                    message.empty() ? "Select your " : "Next, select your ";
-                message += instruction + expected + " ROM.";
+                message += *step ? step + expected + " ROM."
+                                 : gsr_launcher::trf("Select your %s ROM.", expected.c_str());
                 if (!rom_detail::confirm_rom_pick(window, game.stem, message)) return false;
             }
             if (!rom_detail::pick(window, root / "ROMs", choice, language, selected, error, step))

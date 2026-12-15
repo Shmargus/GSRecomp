@@ -145,6 +145,11 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
 
 ### BIOS and no-BIOS mode
 
+- **VBlankIntrWait halts in no-BIOS mode.** SWI 0x05 takes the Halt path in
+  `runtime_swi` (`runtime_arm.cpp`) when no BIOS runs it.
+- **A game can name its cart entry.** `RunOptions::cart_entry` is where the
+  boot hand-off goes instead of 0x08000000 (0 keeps that), for a patched ROM
+  whose reset vector runs a loader first. From PR 56 by Tikily.
 - **No-BIOS mode.** `--no-bios` / `GBARECOMP_NO_BIOS=1` (`runtime_set_no_bios`,
   `g_runtime_no_bios`): no BIOS file is resolved, loaded or executed. Boot uses
   `bios_hle_boot_skip(0x08000000)`, POSTFLG = 1 and the post-boot open-bus word.
@@ -179,6 +184,9 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
 
 ### PPU, wider views and the field renderer
 
+- **Bitmap modes 3 to 5.** Both scanline renderers (`gba_ppu.cpp`) draw BG2's
+  bitmap, page flip included; wide margins stay blank, and BG2's affine
+  registers are not applied. From PR 56 by Tikily.
 - **Optional full-precision affine margin gradients.** `SceneMarginLayer`
   accepts reference-X/Y and PA/PC gradients above/below the native rows. TLA
   validates its original world-map geometry against all captured rows before
@@ -354,6 +362,9 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
 
 ### Host window, input, hotkeys and menus
 
+- **An outline font for the F1 menu.** `config_ui_set_cjk_font` replaces the
+  ROM's 8x8 letters with an embedded TrueType/OpenType font, for languages
+  those tiles cannot hold (Chinese, Japanese). From PR 56 by Tikily.
 - **Android filter colours.** When screen filters are available on OpenGL ES,
   the CPU-rendered picture is uploaded as RGBA32. Raw filter shaders can
   sample its channels directly with the same order as GPU-rendered scenes.

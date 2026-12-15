@@ -183,7 +183,6 @@ void tla_spell_mesh_on_entry(std::uint32_t pc);
 // tla_*_text answers; the menu font for the runner's own windows (pixel 1
 // letter, 3 shadow, 4 background).
 void tla_install_text(gbarecomp::RunOptions& options);
-std::string tla_menu_label(const char* english);
 // Function entries: a replacement restarts with each pass over its line.
 void tla_text_on_entry(std::uint32_t pc);
 constexpr std::uint8_t kTlaGlyphLetter = 1u, kTlaGlyphShadow = 3u,

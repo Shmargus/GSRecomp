@@ -87,6 +87,12 @@
 #include "../../shared_game/german_menu.h"
 #include "../../shared_game/portuguese_menu.h"
 #include "../../shared_game/polish_menu.h"
+#include "../../shared_game/chinese_menu.h"
+#include "../../shared_game/chinese_font.h"
+#include "../../shared_game/chinese_menu_glyphs.h"
+#include "../../shared_game/japanese_font.h"
+#include "../../shared_game/japanese_menu.h"
+#include "../../shared_game/japanese_menu_glyphs.h"
 #include "../../shared_game/gs_text_encode.h"
 #include "obj_placements.h"
 #include "runtime.h"
@@ -8745,6 +8751,15 @@ int golden_sun_conditional_branch(std::uint32_t pc, std::uint32_t original,
     }
     if (const int r = cheat_drop_branch(pc, original, out_decision); r >= 0)
         return r;
+    if (gs::wide_text() && pc == kDecodedCharPc) {
+        // Japan tests the decoded character where USA copies it: r0, kept in
+        // r10, against 0x1F (bls; config/ja/main.toml).
+        std::uint32_t value = g_cpu.R[0];
+        if (!golden_sun_thumb_alu_immediate(pc, value, &value)) return -1;
+        g_cpu.R[0] = g_cpu.R[10] = value;
+        *out_decision = value <= 0x1Fu ? 1 : 0;
+        return 1;
+    }
     if (const int r = gsr::save_files::tbs::branch(pc, original, out_decision); r >= 0)
         return r;
     if (gsr::walk_through_walls::is_branch(pc))
@@ -9022,9 +9037,10 @@ int main(int argc, char** argv) {
     options.conditional_branch_override = golden_sun_conditional_branch;
     options.keyinput_filter = cheat_menu_keyinput_filter;
     options.paused_overlay = cheat_menu_paint;
-    options.save_extension_bytes = gsr::save_files::tbs::kExtensionBytes;
+    options.save_extension_bytes = gsr::save_files::tbs::extension_bytes();
     gsr::qol::set_switches(kGameSwitches, kGameSwitchCount);
     install_quality_of_life();
+    gsr::japanese_rom = gs::japanese();
     // Localized and Portuguese ROMs get their own F1 menu and settings page two.
     if (gs::rom_version() == gs::RomVersion::Spain)
         gbarecomp::config_ui_set_translations(
@@ -9042,6 +9058,19 @@ int main(int argc, char** argv) {
         gbarecomp::config_ui_set_translations(
             gsr::german_menu::kTable,
             static_cast<int>(std::size(gsr::german_menu::kTable)));
+    else if (gs::japanese()) {
+        gbarecomp::config_ui_set_translations(gsr::japanese_menu::kTable,
+            static_cast<int>(std::size(gsr::japanese_menu::kTable)));
+        gbarecomp::config_ui_set_cjk_font(gsr::japanese_font::kData, gsr::japanese_font::kSize);
+        gsr::set_wide_font(gsr::japanese_menu_glyphs::kGlyphs);
+    }
+    else if (gs::chinese()) {
+        gbarecomp::config_ui_set_translations(
+            gsr::chinese_menu::kTable,
+            static_cast<int>(std::size(gsr::chinese_menu::kTable)));
+        gbarecomp::config_ui_set_cjk_font(gsr::chinese_font::kData, gsr::chinese_font::kSize);
+        gsr::set_wide_font(gsr::chinese_menu_glyphs::kGlyphs);
+    }
     else if (gs::portuguese())
         gbarecomp::config_ui_set_translations(
             gsr::portuguese_menu::kTable,

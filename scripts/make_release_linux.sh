@@ -264,7 +264,7 @@ done
 cp "$usa"/overlays/*.toml "$data/overlays/"
 # Every revision after USA/Europe in the revision list (the languages, then
 # patched ROMs such as Reloaded) has its own measured configs.
-later_revisions() { sed -n 's/^GSR_ROM_REVISION("\([a-z][a-z]\)".*/\1/p' "$1" | tail -n +2; }
+later_revisions() { sed -n 's/^GSR_ROM_REVISION("\([a-z]*\)".*/\1/p' "$1" | tail -n +2; }
 for language in $(later_revisions "$repo/src/rom_revisions.inc"); do
     localized=$repo/config/$language
     localized_data=$data/$language
@@ -457,6 +457,7 @@ cp "$out/THIRD_PARTY_NOTICES.txt" "$collection/"
 mkdir -p "$collection/licenses"
 cp "$engine/LICENSE" "$collection/licenses/ENGINE_LICENSE.txt"
 cp "$engine/THIRD_PARTY_ATTRIBUTION.md" "$collection/licenses/"
+cp "$collection_root"/licenses/*-OFL.txt "$collection/licenses/"  # the Chinese and Japanese letters
 printf '%s\n' 'The engine is copyright Matthew Stan and uses the PolyForm Noncommercial License 1.0.0. See ENGINE_LICENSE.txt and THIRD_PARTY_ATTRIBUTION.md.' > "$collection/licenses/README.txt"
 
 # Player notes: one copy for both platforms (scripts/release/).

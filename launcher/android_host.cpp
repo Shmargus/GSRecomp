@@ -20,17 +20,49 @@
 extern char** environ;
 
 namespace gsr_android {
+
+JavaVM* g_vm = nullptr;
+jobject g_activity = nullptr;
+
+void jni_attach() {
+    if (g_vm) return;
+    JNIEnv* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
+    if (!env) return;
+    env->GetJavaVM(&g_vm);
+    jobject activity = static_cast<jobject>(SDL_AndroidGetActivity());
+    if (activity) g_activity = env->NewGlobalRef(activity);
+}
+
 namespace {
 
-// ---- JNI: the activity's methods, called on the SDL thread ----
+// ---- JNI: the activity's methods, from any thread ----
+//
+// SDL's JNI environment and activity belong to its main thread, so a worker
+// (the Green Cape download, for one) must attach itself and work through a
+// global reference to the activity. jni_attach() records both once, from the
+// launcher's main thread.
 
 struct Jni {
-    JNIEnv* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
-    jobject activity = static_cast<jobject>(SDL_AndroidGetActivity());
-    jclass type = activity ? env->GetObjectClass(activity) : nullptr;
+    JNIEnv* env = nullptr;
+    jobject activity = g_activity;
+    jclass type = nullptr;
+    bool attached = false;
+    Jni() {
+        if (g_vm) {
+            if (g_vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
+                if (g_vm->AttachCurrentThread(&env, nullptr) == JNI_OK) attached = true;
+            }
+        } else {
+            env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
+            activity = static_cast<jobject>(SDL_AndroidGetActivity());
+        }
+        type = (env && activity) ? env->GetObjectClass(activity) : nullptr;
+    }
     ~Jni() {
-        if (type) env->DeleteLocalRef(type);
-        if (activity) env->DeleteLocalRef(activity);
+        if (type && env) env->DeleteLocalRef(type);
+        // Only the SDL fallback owns a local activity reference.
+        if (!g_vm && activity && env) env->DeleteLocalRef(activity);
+        if (attached && g_vm) g_vm->DetachCurrentThread();
     }
     jmethodID method(const char* name, const char* signature) {
         return type ? env->GetMethodID(type, name, signature) : nullptr;
@@ -375,21 +407,62 @@ void install_update() {
 }
 
 bool download_bytes(const std::string& url, int size, int timeout_ms, std::string& reply) {
+    // Read the URL through the standard library classes: the launcher's Java
+    // side may predate downloadBytes(), and java.net.URL is always present.
     Jni jni;
-    const auto method = jni.method("downloadBytes", "(Ljava/lang/String;II)[B");
-    if (!method) return false;
-    auto address = jni.string(url);
-    auto data = static_cast<jbyteArray>(jni.env->CallObjectMethod(
-        jni.activity, method, address, static_cast<jint>(size), static_cast<jint>(timeout_ms)));
-    jni.env->DeleteLocalRef(address);
-    if (!data) return false;
-    const bool exact = jni.env->GetArrayLength(data) == size;
-    if (exact) {
-        reply.resize(size);
-        jni.env->GetByteArrayRegion(data, 0, size, reinterpret_cast<jbyte*>(reply.data()));
+    JNIEnv* env = jni.env;
+    if (!env) return false;
+    const auto clear = [&] { if (env->ExceptionCheck()) env->ExceptionClear(); };
+    jclass url_class = env->FindClass("java/net/URL");
+    if (!url_class) { clear(); return false; }
+    jmethodID constructor = env->GetMethodID(url_class, "<init>", "(Ljava/lang/String;)V");
+    jmethodID open_connection = env->GetMethodID(url_class, "openConnection", "()Ljava/net/URLConnection;");
+    if (!constructor || !open_connection) { env->DeleteLocalRef(url_class); clear(); return false; }
+    jstring address = env->NewStringUTF(url.c_str());
+    jobject url_object = env->NewObject(url_class, constructor, address);
+    env->DeleteLocalRef(address);
+    env->DeleteLocalRef(url_class);
+    if (!url_object) { clear(); return false; }
+    jobject connection = env->CallObjectMethod(url_object, open_connection);
+    env->DeleteLocalRef(url_object);
+    if (!connection) { clear(); return false; }
+    bool ok = false;
+    jclass connection_class = env->GetObjectClass(connection);
+    jmethodID connect_timeout = env->GetMethodID(connection_class, "setConnectTimeout", "(I)V");
+    jmethodID read_timeout = env->GetMethodID(connection_class, "setReadTimeout", "(I)V");
+    jmethodID input_stream = env->GetMethodID(connection_class, "getInputStream", "()Ljava/io/InputStream;");
+    if (connect_timeout && read_timeout && input_stream) {
+        env->CallVoidMethod(connection, connect_timeout, static_cast<jint>(timeout_ms));
+        env->CallVoidMethod(connection, read_timeout, static_cast<jint>(timeout_ms));
+        jobject input = env->CallObjectMethod(connection, input_stream);
+        if (input) {
+            jclass input_class = env->FindClass("java/io/InputStream");
+            jmethodID read = input_class ? env->GetMethodID(input_class, "read", "([BII)I") : nullptr;
+            if (read) {
+                jbyteArray buffer = env->NewByteArray(static_cast<jsize>(size));
+                int total = 0;
+                while (total < size) {
+                    const int count = env->CallIntMethod(input, read, buffer, static_cast<jint>(total),
+                                                         static_cast<jint>(size - total));
+                    if (env->ExceptionCheck() || count <= 0) break;
+                    total += count;
+                }
+                if (total == size) {
+                    reply.resize(static_cast<std::size_t>(size));
+                    env->GetByteArrayRegion(buffer, 0, static_cast<jsize>(size),
+                                            reinterpret_cast<jbyte*>(reply.data()));
+                    ok = true;
+                }
+                env->DeleteLocalRef(buffer);
+            }
+            if (input_class) env->DeleteLocalRef(input_class);
+            env->DeleteLocalRef(input);
+        }
     }
-    jni.env->DeleteLocalRef(data);
-    return exact;
+    env->DeleteLocalRef(connection_class);
+    env->DeleteLocalRef(connection);
+    clear();
+    return ok;
 }
 
 int http_request(const std::string& url, const std::vector<std::string>& headers,
