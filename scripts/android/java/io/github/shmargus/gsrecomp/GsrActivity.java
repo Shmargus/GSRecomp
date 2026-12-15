@@ -1,7 +1,9 @@
 package io.github.shmargus.gsrecomp;
 
 import android.Manifest;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -9,6 +11,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Process;
 import android.provider.DocumentsContract;
 import android.provider.Settings;
 import android.text.InputFilter;
@@ -312,7 +315,32 @@ public abstract class GsrActivity extends SDLActivity {
     public void setExitCode(int code) {
         Intent data = new Intent();
         data.putExtra("exit", code);
+        data.putExtra("pid", Process.myPid());
         setResult(RESULT_OK, data);
+    }
+
+    // A child that reported its code has finished SDL_main, but Android
+    // destroys its activity (and onDestroy ends its process) only later. A
+    // child started before that, as Soft Reset and the handover to The Lost
+    // Age do at once, ran in the old process: the engine crashed on the last
+    // run's state or the late exit closed the new game. End the old process
+    // and wait until the system has noticed.
+    private void endChildProcess(int pid) {
+        Process.killProcess(pid);
+        ActivityManager manager = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+        for (;;) {
+            boolean running = false;
+            java.util.List<ActivityManager.RunningAppProcessInfo> all = manager.getRunningAppProcesses();
+            if (all != null)
+                for (ActivityManager.RunningAppProcessInfo process : all)
+                    if (process.pid == pid) running = true;
+            if (!running) return;
+            try {
+                Thread.sleep(10);
+            } catch (InterruptedException e) {
+                return;
+            }
+        }
     }
 
     private static Intent openDocumentIntent() {
@@ -504,8 +532,14 @@ public abstract class GsrActivity extends SDLActivity {
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request == REQUEST_CHILD) {
-            int code = data != null ? data.getIntExtra("exit", KILLED) : KILLED;
-            nativeChildExited(code);
+            final int code = data != null ? data.getIntExtra("exit", KILLED) : KILLED;
+            final int pid = data != null ? data.getIntExtra("pid", 0) : 0;
+            new Thread(new Runnable() {
+                public void run() {
+                    if (pid != 0) endChildProcess(pid);
+                    nativeChildExited(code);
+                }
+            }).start();
         } else if (request == REQUEST_PICK) {
             final Uri uri = (result == RESULT_OK && data != null) ? data.getData() : null;
             final String destination = pickDestination;
