@@ -19,7 +19,7 @@
 // - After B (r5 = -1), it restores the original save byte.
 // A new game asks "Hard Mode?" after naming (entry to Func_77f40) and stores
 // 2 or 0 to both places. Auto-Sleep's only effect, the 3-minute idle sleep in
-// the frame wait, is switched off by forcing the branch at kIdleBranchPc.
+// the frame wait, is gone with the rest of Sleep Mode (kSleepBranchPc).
 //
 // Enemy stats: Func_79460 copies an enemy's table data into the unit, then
 // calls Func_77428 (`bl` at 0x080795BC) which rebuilds every stat from the
@@ -34,8 +34,10 @@ constexpr std::uint32_t kSavedFlag = 0x0200046Au;
 constexpr std::uint8_t kHardModeValue = 2;
 // New game: Func_77f40 follows the naming loop; the prompt opens on entry.
 const std::uint32_t kNewGameEntryPc = gs::rom(0x08077F40u);
-// Frame wait Func_30f8: `beq 0x080031E4` skips the idle counter.
-const std::uint32_t kIdleBranchPc = gs::rom(0x080031BCu);
+// Frame wait Func_30f8: `bne` into Sleep Mode when its request [0x03001CC8]
+// is set, by 3 idle minutes or by holding exactly L and R for 3 seconds
+// (GitHub #53). Never taken: the game never sleeps.
+const std::uint32_t kSleepBranchPc = gs::rom(0x0800338Cu);
 
 const std::uint32_t kStatRecalcPc = gs::rom(0x08077428u);
 // LR after the `bl` at 0x080795BC in Func_79460 (compare with R[14] & ~1).

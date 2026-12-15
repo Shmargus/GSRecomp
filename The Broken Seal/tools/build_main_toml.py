@@ -62,7 +62,7 @@ REVIEWED_CONDITIONAL_BRANCH_OVERRIDES = (
     (0x0800C702, "Func_c62c lower-Y BLE: bypass the direct reject route"),
     (0x0800C708, "Func_c62c upper-Y BGT: bypass the direct reject route"),
     (0x0801CFC6, "Settings screen BLE: skip the icon bounce for Message speed Instant"),
-    (0x080031BC, "Frame wait auto-sleep BEQ: idle timer off (Hard Mode replaces Auto-Sleep)"),
+    (0x0800338C, "Frame wait sleep-request BNE: never sleep"),
     # Three sprite routines queue with Func_3dec only after an x+16 <= 255,
     # y >= -32 test. World-map towns vanish at the old right edge in one of
     # them.

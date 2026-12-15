@@ -86,6 +86,7 @@ struct ClassTable {
     std::uint32_t address;
     int count;
     bool wide_ability;
+    int pool_count;  // the first classes, whose abilities make up the pool
 };
 constexpr std::uint32_t kClassBytes = 0x54u, kLearnList = 0x10u;
 constexpr int kLearnEntries = 16;
@@ -299,8 +300,8 @@ inline std::vector<Grant> learn_list(const Game& g, const std::uint8_t* record) 
     return list;
 }
 
-// Every ability a character class teaches, by id, with the earliest level
-// any class teaches it, and the latest such level: read once from the
+// Every ability the pool's character classes teach, by id, with the earliest
+// level any of them teaches it, and the latest such level: read once from the
 // running ROM's class table. Empty without a ROM.
 struct Pool {
     std::vector<Spell> spells;
@@ -314,7 +315,7 @@ inline const Pool& pool(const Game& g) {
     const std::uint8_t* records = class_records(g);
     if (!records) return cached;
     std::map<std::uint16_t, int> earliest;
-    for (int c = 0; c < g.classes.count; ++c) {
+    for (int c = 0; c < g.classes.pool_count; ++c) {
         const std::uint8_t* record = class_record(records, c);
         const std::uint32_t type = class_type(record);
         if (type < 1 || type > 14) continue;

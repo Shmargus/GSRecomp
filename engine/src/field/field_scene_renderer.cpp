@@ -1640,7 +1640,8 @@ const char* kWindowFragment =
     "uniform vec2 u_camera;\n"
     "uniform int u_reveal_full;\n"     // Better Field Psy: Reveal fills the view
     // The iris wipe's ellipse: 1 fitted to the console's rows
-    // (fit_iris_window), used outside its screen only; 2 the game's own
+    // (fit_iris_window) or the game's own marked margins_only, used outside
+    // its screen only; 2 the game's own
     // (SceneMargins::iris), used everywhere, since the game's rows break
     // once the expanded camera puts the centre off the console's screen
     // (The Lost Age: WIN0 rows open above it). Centre in
@@ -4191,7 +4192,8 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
         const IrisWindow iris = margins_ && margins_->iris.found
             ? margins_->iris : fit_iris_window(scene);
         surface_->set_uniform_int(window_, "u_iris",
-            !iris.found ? 0 : margins_ && margins_->iris.found ? 2 : 1);
+            !iris.found ? 0
+            : margins_ && margins_->iris.found && !iris.margins_only ? 2 : 1);
         surface_->set_uniform_vec2(window_, "u_iris_centre", iris.cx, iris.cy);
         surface_->set_uniform_vec2(window_, "u_iris_axes", iris.a2, iris.b2);
     }

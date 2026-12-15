@@ -8347,15 +8347,16 @@ note = "settings: Speech value clear x 0xA0"
 addr = 0x08040350
 note = "settings: Auto-Sleep value clear x 0xA0"
 
-# Hard Mode in place of Auto-Sleep (src/tla_hard_mode.cpp). Frame routine
-# 0x08013606: `ldrb [0x03001200]` (live Auto-Sleep), `beq 0x08013642` skips
-# the idle count that sleeps at 0xA8 << 6 + 0x30 = 10800 frames. Settings
+# Hard Mode in place of Auto-Sleep, and no Sleep Mode (src/tla_hard_mode.cpp).
+# Frame routine: the request [0x030011D0] is set at 0xA8 << 6 + 0x30 = 10800
+# idle frames (0x08013640) or while exactly L, R and Select are held
+# (0x08013652); `bne 0x0801374A` at 0x08013746 sleeps. Settings
 # close 0x080404B0..0x080404D8: Auto-Sleep turned on shows text 0x1161 ("In
 # Sleep Mode, press Select and the L and R Buttons...") unless the screen's
 # value != 1 (`bne 0x080404DC`).
 [[conditional_branch_override]]
-addr = 0x08013616
-note = "beq past the auto-sleep idle count when [0x03001200] == 0"
+addr = 0x08013746
+note = "frame wait: bne into Sleep Mode when [0x030011D0] != 0"
 
 [[conditional_branch_override]]
 addr = 0x080404D2

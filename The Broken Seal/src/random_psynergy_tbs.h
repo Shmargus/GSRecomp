@@ -30,20 +30,29 @@
 
 namespace gsr::random_psynergy::tbs {
 
+// The class table: records 0..202 (202 is the last class name, text 0x741 +
+// class), read from the player's ROM; 203 on is other data. Its first 85 records are byte-identical in all five ROMs; each
+// revision's address is a reviewed override
+// (config/<lang>/address-overrides.toml).
+//
 // The pool: every ability classes 0..84 teach, with the earliest level any
-// of them teaches it (74 abilities, the latest at 54), read from the
-// player's ROM (shared_game/random_psynergy.h pool()). The class table is
-// byte-identical in all five ROMs; each revision's address is a reviewed
-// override (config/<lang>/address-overrides.toml).
-constexpr int kClasses = 85;
+// of them teaches it (74 abilities, the latest at 54). It stays at those
+// classes so that a seed keeps the spells it has always given. Until GitHub
+// #55 the table stopped there too, and a hero in a class past 84 (Ninja 90,
+// Seer 100, Medium 120, Pilgrim 130, Bard 151, Brute 160, Samurai 170, Hermit
+// 180 and their lines) learned nothing By class.
+constexpr int kClasses = 203, kPoolClasses = 85;
 
 // Fair Play's early heals, Cure 90 and Ply 93, are in this pool at level 1.
-// Frost, Whirlwind and Ply open puzzles (learned before they are needed, by
-// anyone who is there in time). Frost and Ply may go to any hero, Whirlwind
-// to one who joins no later than Ivan. Ply heals the statue at Mercury
+// Frost, Whirlwind, Ply and Growth open puzzles (learned before they are
+// needed, by anyone who is there in time). Whirlwind goes to one who joins no
+// later than Ivan, the others to any hero. Ply heals the statue at Mercury
 // Lighthouse's door; Mia joins just before it (player report, seed RS66 7GRS:
-// no one learned Ply). Appended last so Frost and Whirlwind keep their holders.
-constexpr Key kKeys[] = {{24, 0xFu}, {78, 0x7u}, {93, 0xFu}};
+// no one learned Ply). Growth 12 raises the vines on Crossbone Isle; only
+// classes past the pool teach it, so no hero ever learned it By hero, nor By
+// class without one of those classes (player report, December 2026).
+// Later keys are appended so the earlier ones keep their holders.
+constexpr Key kKeys[] = {{24, 0xFu}, {78, 0x7u}, {93, 0xFu}, {12, 0xFu}};
 
 // Enemy skills: enemy records live at
 // 0x08080EC8 + (id - 8) * 0x54, 0xFA of them (the getter 0x08077198 takes
@@ -78,7 +87,7 @@ inline const Game& game() {
     // (the new game's hero builder, 1, 1, 4, 10).
     static const Game g{
         0x02000030u, 0x02000500u, 0x14Cu, GS_ROM(0x08078BF0u), GS_ROM(0x0807B6A8u),
-        {GS_ROM(0x08084B1Cu), kClasses, false},
+        {GS_ROM(0x08084B1Cu), kClasses, false, kPoolClasses},
         4, {1, 1, 4, 10},
         kKeys, static_cast<int>(std::size(kKeys)),
         0x3u,  // Isaac and Garet, there from the start

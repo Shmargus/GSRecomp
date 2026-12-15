@@ -293,7 +293,7 @@ const rp::Game& rp_game() {
     // story levels (hero table +0x96).
     static const rp::Game g{
         0x02000030u, kRecords, kRecordSize, TLA_ROM(0x080AF4E4u), TLA_ROM(0x080B2364u),
-        {TLA_ROM(0x080C15F4u), kClasses, true},
+        {TLA_ROM(0x080C15F4u), kClasses, true, kClasses},
         8, {28, 28, 28, 28, 5, 5, 5, 18},
         kKeys, static_cast<int>(std::size(kKeys)),
         kStarters,  // Felix and Jenna, there from the first scene

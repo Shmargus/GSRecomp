@@ -42,8 +42,9 @@
 //   The runner shows Hard Mode in that byte while the screen is open and takes
 //   it back on that last call, so Auto-Sleep itself stays 0 (after B the byte
 //   still holds what setup showed, so nothing changes).
-//   - The idle count that sleeps after 10800 frames (0x08013610 `beq` on the
-//     live flag) is always skipped.
+//   - Sleep Mode is gone: the frame wait never takes its `bne` (0x08013746)
+//     on the request [0x030011D0], which 10800 idle frames or holding L, R
+//     and Select set.
 //   - The "In Sleep Mode..." notice (0x1161, shown when the row is turned on,
 //     0x080404D2) is never shown.
 //   - The row's label and help line are replaced (src/tla_text.cpp).
@@ -97,7 +98,7 @@ const uint32_t kSettingsCloseReturn = TLA_ROM(0x08040593u);
 const uint32_t kLevelQuestionGatePc = TLA_OVL("title", 0x020085B0u);
 constexpr uint32_t kLevelQuestionGateWords = 0xD0742B00u;
 
-const uint32_t kIdleBranchPc = TLA_ROM(0x08013616u);
+const uint32_t kSleepBranchPc = TLA_ROM(0x08013746u);
 const uint32_t kSleepNoticeBranchPc = TLA_ROM(0x080404D2u);
 
 const uint32_t kLabelText = TLA_TEXT(0x1143u);
@@ -125,8 +126,12 @@ int (*g_next_literal)(uint32_t, uint32_t, uint32_t*) = nullptr;
 int (*g_next_alu_immediate)(uint32_t, uint32_t, uint32_t*) = nullptr;
 
 int hard_mode_branch(uint32_t pc, uint32_t original, uint32_t* out_decision) {
-    if (pc == kIdleBranchPc || pc == kSleepNoticeBranchPc) {
-        *out_decision = 1u;  // taken: no idle count, no notice
+    if (pc == kSleepBranchPc) {
+        *out_decision = 0u;  // not taken: never sleep
+        return original != 0u;
+    }
+    if (pc == kSleepNoticeBranchPc) {
+        *out_decision = 1u;  // taken: no notice
         return original != 1u;
     }
     if (pc >= 0x02000000u && pc < 0x02040000u) {

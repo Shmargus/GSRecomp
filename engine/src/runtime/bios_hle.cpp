@@ -499,7 +499,11 @@ int dispatch(uint32_t swi) {
     case SWI_DIFF_8BIT_UNFILTER_WRAM: do_unFilter(1, 1); break;
     case SWI_DIFF_8BIT_UNFILTER_VRAM: do_unFilter(1, 2); break;
     case SWI_DIFF_16BIT_UNFILTER:     do_unFilter(2, 2); break;
-    case SWI_SOUND_BIAS:       wr16(REG_SOUNDBIAS, static_cast<uint16_t>(R(0) ? 0x200 : 0)); break;
+    case SWI_SOUND_BIAS:
+        // Only the level (bits 0-9) moves; GBATEK: the upper bits stay. They
+        // hold the output rate, which the host's audio relies on.
+        wr16(REG_SOUNDBIAS, static_cast<uint16_t>((rd16(REG_SOUNDBIAS) & ~0x3FFu) | (R(0) ? 0x200u : 0u)));
+        break;
     case SWI_MIDI_KEY_2_FREQ:  do_midi_key_2_freq(); break;
     default:
         return 0;  // fall through to the recompiled LLE BIOS

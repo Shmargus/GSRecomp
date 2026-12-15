@@ -35,6 +35,7 @@
 #include "field_scene.h"
 #include "obj_y_continuity.h"
 #include "parked_characters_tbs.h"
+#include "player_window_margins.h"
 #include "effect_capture.h"
 #include "unpacker_catch.h"
 #include "../../shared_game/unpacker_guard.h"
@@ -7613,14 +7614,19 @@ bool draw_gpu_field_capture(gsr::FieldSceneRenderer& renderer,
         gs::ram(0x03001EBCu)));
     // The storm's rain continues into every margin (rain_margins.h), and a
     // slow backdrop whose art repeats continues left of its art
-    // (backdrop_margins.h); any other scene draws with no margin data.
+    // (backdrop_margins.h). So does the window that follows the leader
+    // (player_window_margins.h); any other scene draws with no margin data.
     gsr::SceneMargins margins;
     const bool rain = golden_sun_rain_margins(capture.scene, margins,
                                               capture.vram);
     const bool backdrop = golden_sun_backdrop_margins(
         capture.scene, margins, capture.ewram.data(), capture.ewram.size(),
         static_cast<int>(width), static_cast<int>(height));
-    renderer.set_scene_margins(rain || backdrop ? &margins : nullptr);
+    const bool window = golden_sun_player_window_margins(
+        capture.scene, margins, capture.ewram.data(), capture.ewram.size(),
+        capture.iwram.data(), capture.iwram.size(), gs::ram(0x03001E70u),
+        gs::ram(0x03001EBCu));
+    renderer.set_scene_margins(rain || backdrop || window ? &margins : nullptr);
     bool drawn = false;
     if (side_picture) {
         renderer.set_world_compose({});
@@ -8755,10 +8761,10 @@ int golden_sun_conditional_branch(std::uint32_t pc, std::uint32_t original,
         r >= 0) {
         return r;
     }
-    if (pc == gsr::hard_mode::kIdleBranchPc) {
-        // Auto-Sleep's idle timer is gone: always skip the counter.
-        *out_decision = 1u;
-        return original != 1u;
+    if (pc == gsr::hard_mode::kSleepBranchPc) {
+        // Sleep Mode is gone: ignore every request.
+        *out_decision = 0u;
+        return original != 0u;
     }
     if (pc == kIconBounceBranchPc) {
         if (g_cpu.R[6] != kMessageSpeedRow ||
