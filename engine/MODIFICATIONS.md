@@ -360,6 +360,10 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
 - **Android floating controls.** Menu and speed-up positions share the
   on-screen button layout settings. Drag them during play or in the
   layout editor. At their default side positions, they tuck away when idle.
+- **Nvidia Shield remotes.** The Shield's virtual remotes (18D1:0100) are
+  used only when no other controller is attached, and a controller
+  connected later takes over from them. On Android TV the F1 menu listens
+  to every gamepad, as the launcher does.
 - **Controller disconnect.** The active pad closes on removal. The game
   clears its debounced trigger and stick states and opens the first
   compatible controller still attached.

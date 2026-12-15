@@ -1063,13 +1063,26 @@ HostWindow::~HostWindow() {
 
 bool HostWindow::is_available() { return true; }
 
+// The Nvidia Shield's remote services (virtual-search, IPControl_UPnP_
+// RemoteService, shield-ask-remote) list themselves as game controllers ahead
+// of a real one and never disconnect (GitHub #59).
+static bool is_shield_remote(Uint16 vendor, Uint16 product) {
+    return vendor == 0x18D1u && product == 0x0100u;
+}
+
+// The first real controller, else a Shield remote.
 static SDL_GameController* open_first_controller() {
-    for (int i = 0; i < SDL_NumJoysticks(); ++i) {
-        if (!SDL_IsGameController(i)) continue;
-        if (auto* pad = SDL_GameControllerOpen(i)) {
-            std::fprintf(stderr, "host_window: controller: %s\n",
-                         SDL_GameControllerName(pad));
-            return pad;
+    for (const bool remotes : {false, true}) {
+        for (int i = 0; i < SDL_NumJoysticks(); ++i) {
+            if (!SDL_IsGameController(i) ||
+                is_shield_remote(SDL_JoystickGetDeviceVendor(i),
+                                 SDL_JoystickGetDeviceProduct(i)) != remotes)
+                continue;
+            if (auto* pad = SDL_GameControllerOpen(i)) {
+                std::fprintf(stderr, "host_window: controller: %s\n",
+                             SDL_GameControllerName(pad));
+                return pad;
+            }
         }
     }
     return nullptr;
@@ -3772,7 +3785,13 @@ HostWindow::Events HostWindow::pump() {
         const bool active_pad_removed = e.type == SDL_CONTROLLERDEVICEREMOVED &&
             b->pad && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(b->pad)) ==
                           e.cdevice.which;
-        if (active_pad_removed) {
+        // A real controller takes over from a Shield remote.
+        const bool replaces_remote = e.type == SDL_CONTROLLERDEVICEADDED && b->pad &&
+            is_shield_remote(SDL_GameControllerGetVendor(b->pad),
+                             SDL_GameControllerGetProduct(b->pad)) &&
+            !is_shield_remote(SDL_JoystickGetDeviceVendor(e.cdevice.which),
+                              SDL_JoystickGetDeviceProduct(e.cdevice.which));
+        if (active_pad_removed || replaces_remote) {
             SDL_GameControllerClose(b->pad);
             b->pad = nullptr;
             b->trigger_left_down = b->trigger_right_down = false;

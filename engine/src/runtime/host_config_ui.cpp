@@ -1912,6 +1912,11 @@ bool config_ui_init(SDL_Window* window, SDL_Renderer* renderer,
         ImGui::DestroyContext();
         return false;
     }
+#ifdef __ANDROID__
+    // Android TV reports both the remote and a controller as gamepads; the
+    // menus listen to all of them, as the launcher's do.
+    if (SDL_IsAndroidTV()) ImGui_ImplSDL2_SetGamepadMode(ImGui_ImplSDL2_GamepadMode_AutoAll);
+#endif
     g_renderer = renderer;
     g_use_opengl = use_opengl;
     g_window = window;
