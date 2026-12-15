@@ -44,12 +44,15 @@ namespace gsr::random_psynergy::tbs {
 constexpr int kClasses = 203, kPoolClasses = 85;
 
 // Fair Play's early heals, Cure 90 and Ply 93, are in this pool at level 1.
-// Frost, Whirlwind and Ply open puzzles (learned before they are needed, by
-// anyone who is there in time). Frost and Ply may go to any hero, Whirlwind
-// to one who joins no later than Ivan. Ply heals the statue at Mercury
+// Frost, Whirlwind, Ply and Growth open puzzles (learned before they are
+// needed, by anyone who is there in time). Whirlwind goes to one who joins no
+// later than Ivan, the others to any hero. Ply heals the statue at Mercury
 // Lighthouse's door; Mia joins just before it (player report, seed RS66 7GRS:
-// no one learned Ply). Appended last so Frost and Whirlwind keep their holders.
-constexpr Key kKeys[] = {{24, 0xFu}, {78, 0x7u}, {93, 0xFu}};
+// no one learned Ply). Growth 12 raises the vines on Crossbone Isle; only
+// classes past the pool teach it, so no hero ever learned it By hero, nor By
+// class without one of those classes (player report, December 2026).
+// Later keys are appended so the earlier ones keep their holders.
+constexpr Key kKeys[] = {{24, 0xFu}, {78, 0x7u}, {93, 0xFu}, {12, 0xFu}};
 
 // Enemy skills: enemy records live at
 // 0x08080EC8 + (id - 8) * 0x54, 0xFA of them (the getter 0x08077198 takes
