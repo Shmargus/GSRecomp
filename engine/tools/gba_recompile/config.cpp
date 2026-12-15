@@ -142,6 +142,7 @@ bool parse_extra_funcs(const toml::array& arr,
         e.name = get_string_field(*t, "name", false, ok, err);
         e.note = get_string_field(*t, "note", false, ok, err);
         e.resume = (*t)["resume"].value_or(false);
+        e.overlaps_data = (*t)["overlaps_data"].value_or(false);
         out.push_back(std::move(e));
     }
     return true;
@@ -502,18 +503,28 @@ bool validate_cross_section(const Config& cfg) {
             }
         }
     }
-    // extra_func addr inside a data_range is also contradictory.
+    // A data range stays intact when an instruction also uses its bytes.
     for (const auto& ef : cfg.extra_funcs) {
+        const auto width = ef.mode == CpuMode::Thumb ? 2u : 4u;
+        bool overlaps = false;
         for (const auto& dr : cfg.data_ranges) {
-            if (ef.addr >= dr.start && ef.addr < dr.end) {
-                std::fprintf(stderr,
-                    "%s[[extra_func]] at 0x%08X falls inside "
-                    "[[data_range]] [0x%08X, 0x%08X)%s%s\n",
-                    kAbortHeader, ef.addr, dr.start, dr.end,
-                    dr.note.empty() ? "" : " — ",
-                    dr.note.c_str());
-                return false;
+            if (ef.addr < dr.start || ef.addr >= dr.end) continue;
+            if (ef.overlaps_data && ef.addr % width == 0 &&
+                static_cast<uint64_t>(ef.addr) + width <= dr.end &&
+                !ef.resume && ef.source_addr == 0 && !ef.note.empty()) {
+                overlaps = true;
+                continue;
             }
+            std::fprintf(stderr,
+                "%s[[extra_func]] at 0x%08X falls inside "
+                "[[data_range]] [0x%08X, 0x%08X) without a reviewed overlap\n",
+                kAbortHeader, ef.addr, dr.start, dr.end);
+            return false;
+        }
+        if (ef.overlaps_data && !overlaps) {
+            std::fprintf(stderr, "%s[[extra_func]] at 0x%08X has no data range to overlap\n",
+                         kAbortHeader, ef.addr);
+            return false;
         }
     }
     for (const auto& entry : cfg.runtime_code_entries) {

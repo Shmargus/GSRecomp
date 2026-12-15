@@ -123,7 +123,7 @@ bool replacement_character(uint32_t& wanted) {
         g_text.clear();
         g_active = replacement(id, g_text);
         if (!g_active) return false;
-        g_text = tla_menu_label(g_text.c_str());
+        g_text = gsr::native_text(g_text.c_str());
     }
     wanted = 0u;
     if (g_pos < g_text.size())
@@ -147,7 +147,8 @@ bool uses_glyph_range_hook() {
     switch (tla_rom::version()) {
     case tla_rom::Version::Italian:
     case tla_rom::Version::French:
-    case tla_rom::Version::German: return true;
+    case tla_rom::Version::German:
+    case tla_rom::Version::Japanese: return true;
     default: return false;
     }
 }
@@ -157,6 +158,12 @@ int text_conditional_branch(uint32_t pc, uint32_t original, uint32_t* out_value)
         return g_next_conditional_branch ? g_next_conditional_branch(pc, original, out_value) : 0;
     uint32_t wanted;
     if (!replacement_character(wanted)) return 0;
+    if (tla_rom::japanese()) {
+        // Japan: MOV R10,R0; CMP R0,#31; BLS (a control code).
+        g_cpu.R[0] = g_cpu.R[10] = wanted;
+        *out_value = wanted <= 0x1Fu ? 1u : 0u;
+        return 1;
+    }
     // Italy/France/Germany: MOV R4,R8; CMP R4,#255; BLS. Both the
     // decoded character and its range check must see our Latin-1 glyph.
     g_cpu.R[4] = g_cpu.R[8] = wanted;
@@ -174,12 +181,35 @@ void tla_publish_menu_art() {
     if (g_menu_art_loaded) return;
     gba::GbaBus* b = gbarecomp::active_bus();
     if (!b) return;
-    const uint32_t font = b->read32(TLA_ROM(0x08680000u) + 0x13u * 4u);
+    // The Chinese patch repoints asset 0x13 of that table (0x0868004C) at its
+    // own font (0x08075980), so the port's English menu labels would draw
+    // unrelated glyphs. Its original font data is untouched at the
+    // USA/Europe pointer; use that for the port's own menus so they read the
+    // same as in English (the width table 0x0805F484 is unchanged too).
+    constexpr uint32_t kUsaMenuFont = 0x08682010u;
+    const uint32_t font = tla_rom::chinese()
+        ? kUsaMenuFont
+        : b->read32(TLA_ROM(0x08680000u) + 0x13u * 4u);
     for (uint32_t i = 0; i < g_menu_tiles.size(); ++i) g_menu_tiles[i] = b->read8(font + i);
-    for (uint32_t i = 0; i < g_menu_widths.size(); ++i) g_menu_widths[i] = b->read8(TLA_ROM(0x0805F484u) + i);
+    // The Chinese patch's address table also moves this width table
+    // (0x0805F484 -> 0x0805F734), and the moved copy's advances belong to the
+    // patch's own font. The port draws with the original font, so it needs the
+    // original advances at the un-moved address (still intact).
+    const uint32_t widths = tla_rom::chinese() ? 0x0805F484u : TLA_ROM(0x0805F484u);
+    for (uint32_t i = 0; i < g_menu_widths.size(); ++i) g_menu_widths[i] = b->read8(widths + i);
+    gsr::complete_advances(g_menu_widths.data());
     gbarecomp::config_ui_set_menu_art(g_menu_tiles.data(), g_menu_widths.data(), kDefaultWindowPalette);
     g_menu_art_loaded = true;
 }
+
+namespace {
+// `label` as it is drawn, not translated again.
+uint32_t label_width(const std::string& label) {
+    tla_publish_menu_art();
+    return g_menu_art_loaded
+        ? static_cast<uint32_t>(gsr::menu_text_width(label, g_menu_widths.data())) : 0u;
+}
+}  // namespace
 
 uint8_t tla_menu_glyph(unsigned char code, int gx, int gy) {
     tla_publish_menu_art();
@@ -189,13 +219,7 @@ uint8_t tla_menu_glyph(unsigned char code, int gx, int gy) {
 }
 
 uint32_t tla_menu_text_width(const std::string& text) {
-    tla_publish_menu_art();
-    uint32_t width = 0;
-    for (const char c : tla_menu_label(text.c_str())) {
-        const auto code = static_cast<unsigned char>(c);
-        if (g_menu_art_loaded && code >= 0x20u) width += g_menu_widths[code - 0x20u];
-    }
-    return width;
+    return label_width(gsr::menu_text(text.c_str()));
 }
 
 // Letter and shadow pixels only; whatever is behind shows around them, as it
@@ -204,17 +228,8 @@ void tla_menu_draw_text(const std::string& text, int x, int y,
                         const std::function<void(int, int, uint8_t)>& put) {
     tla_publish_menu_art();
     if (!g_menu_art_loaded) return;
-    for (const char c : tla_menu_label(text.c_str())) {
-        const auto code = static_cast<unsigned char>(c);
-        if (code < 0x20u) continue;
-        for (int gy = 0; gy < 8; ++gy) {
-            for (int gx = 0; gx < 8; ++gx) {
-                const uint8_t v = tla_menu_glyph(code, gx, gy);
-                if (v == kTlaGlyphLetter || v == kTlaGlyphShadow) put(x + gx, y + gy, v);
-            }
-        }
-        x += g_menu_widths[code - 0x20u];
-    }
+    gsr::draw_menu_text(gsr::menu_text(text.c_str()), x, y, g_menu_widths.data(),
+                        kTlaGlyphLetter, kTlaGlyphShadow, tla_menu_glyph, put);
 }
 
 void tla_menu_paint_window(uint8_t* rgb, uint32_t width, uint32_t height,
@@ -249,7 +264,7 @@ void tla_menu_paint_text(uint8_t* rgb, uint32_t width, uint32_t height,
 }
 
 void TlaValueCaption::arm(uint32_t text_id, const char* word, bool selected) {
-    const std::string label = tla_menu_label(word);
+    const std::string label = gsr::native_text(word);
     text = selected ? gsr::instant_text::kArrowLeft + label + gsr::instant_text::kArrowRight
                     : label;
     id = text_id;
@@ -264,7 +279,7 @@ bool TlaValueCaption::take(uint32_t text_id, std::string& out) {
 }
 
 uint32_t TlaValueCaption::draw_x() const {
-    return kTlaValueCentreX - tla_menu_text_width(text) / 2u;
+    return kTlaValueCentreX - label_width(text) / 2u;
 }
 
 void tla_text_on_entry(uint32_t pc) {
@@ -273,8 +288,6 @@ void tla_text_on_entry(uint32_t pc) {
         g_line_id = g_cpu.R[1];
     }
 }
-
-std::string tla_menu_label(const char* english) { return gsr::menu_text(english); }
 
 // Chain in front of the relevant value hook already in RunOptions.
 void tla_install_text(gbarecomp::RunOptions& options) {

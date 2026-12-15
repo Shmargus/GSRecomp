@@ -81,6 +81,7 @@ void FunctionFinder::add_seed(const FunctionSeed& seed) {
                        (seed.mode == CpuMode::Thumb ? 1u : 0u);
         alias_candidate_keys_.insert(key);
     }
+    if (seed.overlaps_data) code_in_data_.insert(visit_key(seed.addr, seed.mode));
     seeds_.push_back(seed);
 }
 
@@ -164,6 +165,10 @@ bool FunctionFinder::addr_in_data_range(uint32_t addr) const {
 
 // The first declared range that contains addr: its note decides how a
 // collision is reported, so declaration order matters here.
+bool FunctionFinder::data_blocks_code(uint32_t addr, CpuMode mode) const {
+    return addr_in_data_range(addr) && !code_in_data_.contains(visit_key(addr, mode));
+}
+
 const DataRange* FunctionFinder::find_data_range(uint32_t addr) const {
     if (!addr_in_data_range(addr)) return nullptr;
     for (const auto& dr : data_ranges_) {
@@ -608,7 +613,7 @@ void FunctionFinder::discover_one(uint32_t entry_addr, CpuMode entry_mode,
             (target_mode == CpuMode::Thumb) ? 2u : 4u;
         if (target == 0 || !can_read_at(target, target_step)) return;
         if (is_runtime_code_entry(target, target_mode)) return;
-        if (addr_in_data_range(target)) {
+        if (data_blocks_code(target, target_mode)) {
             record_collision(target, fn.addr, fn.name, kind);
             return;
         }
@@ -927,7 +932,7 @@ void FunctionFinder::discover_one(uint32_t entry_addr, CpuMode entry_mode,
         // (unconditional B, plain fall-through from a non-call
         // instruction, an indirect call's "continuation", etc.) still
         // hard-errors exactly as before.
-        if (addr_in_data_range(pc)) {
+        if (data_blocks_code(pc, entry_mode)) {
             if (direct_call_continuation != 0 &&
                 pc == direct_call_continuation) {
                 ++stats_.long_branch_calls;
@@ -959,7 +964,7 @@ void FunctionFinder::discover_one(uint32_t entry_addr, CpuMode entry_mode,
             ins.branch_target != 0 && !thumb_bl_half) {
             if (is_runtime_code_entry(ins.branch_target, entry_mode)) {
                 // The emitted branch dispatches the runtime-produced target.
-            } else if (addr_in_data_range(ins.branch_target)) {
+            } else if (data_blocks_code(ins.branch_target, entry_mode)) {
                 record_collision(ins.branch_target, fn.addr,
                                   fn.name, "branch");
                 // Don't push the target as a target; the collision
@@ -979,7 +984,7 @@ void FunctionFinder::discover_one(uint32_t entry_addr, CpuMode entry_mode,
         // BL_suffix halves, which are handled by the dedicated BL-pair
         // block below instead.
         if (entry_mode == CpuMode::Arm && ins.is_call && !ins.is_indirect &&
-            addr_in_data_range(ins.pc + 4u)) {
+            data_blocks_code(ins.pc + 4u, entry_mode)) {
             direct_call_continuation = ins.pc + 4u;
         }
 
@@ -1017,7 +1022,7 @@ void FunctionFinder::discover_one(uint32_t entry_addr, CpuMode entry_mode,
                 if (full != 0 && can_read_at(full, step)) {
                     if (is_runtime_code_entry(full, entry_mode)) {
                         // The emitted call dispatches the runtime-produced target.
-                    } else if (addr_in_data_range(full)) {
+                    } else if (data_blocks_code(full, entry_mode)) {
                         record_collision(full, fn.addr, fn.name,
                                           "branch");
                     } else {
@@ -1045,7 +1050,7 @@ void FunctionFinder::discover_one(uint32_t entry_addr, CpuMode entry_mode,
                 // pc here is the suffix's own address, so pc+2 is the
                 // instruction after the pair (equivalently prefix_pc+4).
                 uint32_t return_pc = pc + 2u;
-                if (addr_in_data_range(return_pc)) {
+                if (data_blocks_code(return_pc, entry_mode)) {
                     direct_call_continuation = return_pc;
                 } else if (can_read_at(return_pc, 2)) {
                     enqueue_resolved_target(return_pc, entry_mode, "branch");
@@ -1803,7 +1808,7 @@ void FunctionFinder::run(std::size_t max_functions) {
     // is contradicting themselves; or a jump_table expanded onto
     // bytes that another data_range marked as "not code").
     for (const auto& s : seeds_) {
-        if (addr_in_data_range(s.addr)) {
+        if (data_blocks_code(s.addr, s.mode)) {
             record_collision(s.addr, 0, s.name, "seed");
         }
     }

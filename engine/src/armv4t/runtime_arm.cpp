@@ -3226,10 +3226,12 @@ extern "C" void runtime_swi(uint32_t swi_imm) {
         constexpr uint32_t kSwiRouteNoBios = 3u;
         constexpr uint32_t kSwiHalt = 0x02u;
         constexpr uint32_t kSwiStop = 0x03u;
+        constexpr uint32_t kSwiVBlankIntrWait = 0x05u;
         runtime_swi_log_record(log_cycles, swi_imm, return_address, log_r0,
                                log_r1, log_r2, log_lr, log_iwflags,
                                kSwiRouteNoBios);
-        if (swi_num == kSwiHalt || swi_num == kSwiStop) {
+        if (swi_num == kSwiHalt || swi_num == kSwiStop ||
+            swi_num == kSwiVBlankIntrWait) {
             // HALTCNT 0x00 halts, 0x80 stops (the I/O model wakes both on an
             // enabled IRQ; the keypad IRQ is what ends a Stop).
             runtime_tick(41u);

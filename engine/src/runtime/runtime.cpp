@@ -1578,7 +1578,8 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
     runtime_set_no_bios(args.no_bios ? 1 : 0);
     const bool boot_skip = args.bios_hle && !args.bios_hle_keep_intro &&
                            args.load_state.empty();
-    if (boot_skip) gba::bios_hle_boot_skip(0x08000000u);
+    if (boot_skip) gba::bios_hle_boot_skip(
+        opts.cart_entry ? opts.cart_entry : 0x08000000u);
     if (boot_skip && args.no_bios) {
         // What the BIOS leaves besides the CPU state: POSTFLG set, and the
         // protected-read value latched at its final `bx` to the cart

@@ -1061,6 +1061,7 @@ int main(int argc, char** argv) {
         for (const auto& ef : cfg.extra_funcs) {
             FunctionSeed seed{ef.addr, ef.mode, ef.name};
             seed.source_addr = ef.source_addr;
+            seed.overlaps_data = ef.overlaps_data;
             seed.alias_candidate = ef.resume;  // interior/resume seed -> alias
             finder.add_seed(seed);
         }

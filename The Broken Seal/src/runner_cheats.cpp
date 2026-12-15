@@ -92,8 +92,10 @@ bool seamless_mode_on() {
 bool file_goes_on_to_tla() { return gsr::challenge::current().size == 0; }
 
 // A hero's name for the picks: the game's own record (Isaac carries the
-// player's name), else the English name.
+// player's name), else the name in the menu's language. A ROM with wide text
+// keeps names in its own codes: kana are read, the Chinese patch's are not.
 std::string challenge_hero_name(unsigned id) {
+    if (gs::chinese()) return gsr::menu_text(gsr::field_character::kHeroes[id].name);
     std::string name;
     for (std::uint32_t i = 0; i < 14u; ++i) {
         const std::uint8_t c = bus_read_u8(gsr::challenge::record(id) + i);
@@ -101,7 +103,7 @@ std::string challenge_hero_name(unsigned id) {
         if (c < 0x20u) { name.clear(); break; }
         name += static_cast<char>(c);
     }
-    return name.empty() ? gsr::field_character::kHeroes[id].name : name;
+    return name.empty() ? gsr::menu_text(gsr::field_character::kHeroes[id].name) : gsr::rom_name(name);
 }
 
 gsr::new_game::Options flow_options() {
@@ -114,7 +116,7 @@ gsr::new_game::Options flow_options() {
     for (unsigned id = 0; id < static_cast<unsigned>(kChallengeHeroes); ++id) o.heroes.push_back(id);
     o.hero_name = challenge_hero_name;
     o.fresh_seed = [] { return gsr::random_psynergy::tbs::fresh_seed(); };
-    o.text = [](const char* s) { return settings_text(s); };
+    o.text = [](const char* s) { return gsr::menu_text(s); };
     o.ask_code = gsr::code_box::asker(o.text);
     return o;
 }
@@ -524,28 +526,14 @@ void paint_new_game_flow(std::uint8_t* rgb, std::uint32_t width, std::uint32_t h
         return static_cast<std::uint8_t>((b >> (4 * (gx & 1))) & 0xFu);
     };
     auto draw_text = [&](const std::string& text, int x, int y, int clip_left, int clip_right) {
-        for (const char c : text) {
-            const auto code = static_cast<unsigned char>(c);
-            if (code < 0x20u) continue;
-            for (int gy = 0; gy < 8; ++gy) {
-                for (int gx = 0; gx < 8; ++gx) {
-                    const std::uint8_t v = pixel_of(code, gx, gy);
-                    if (x + gx < clip_left || x + gx >= clip_right) continue;
-                    if (v == gsr::settings_page::kGlyphLetter ||
-                        v == gsr::settings_page::kGlyphShadow)
-                        put(x + gx, y + gy, v);
-                }
-            }
-            x += g_settings_font.widths[code - 0x20u];
-        }
+        gsr::draw_menu_text(text, x, y, g_settings_font.widths,
+            gsr::settings_page::kGlyphLetter, gsr::settings_page::kGlyphShadow, pixel_of,
+            [&](int px, int py, std::uint8_t v) {
+                if (px >= clip_left && px < clip_right) put(px, py, v);
+            });
     };
-    auto text_width = [&](const std::string& text) {
-        int total = 0;
-        for (const char c : text) {
-            const auto code = static_cast<unsigned char>(c);
-            if (code >= 0x20u) total += g_settings_font.widths[code - 0x20u];
-        }
-        return total;
+    auto text_width = [](const std::string& text) {
+        return gsr::menu_text_width(text, g_settings_font.widths);
     };
     gsr::new_game::paint_flow_ui(
         g_flow.view(), since,
@@ -554,7 +542,7 @@ void paint_new_game_flow(std::uint8_t* rgb, std::uint32_t width, std::uint32_t h
                               [](auto&, auto&, int, int, auto&) {});
         },
         draw_text, text_width, put,
-        [](const char* s) { return settings_text(s); },
+        [](const char* s) { return gsr::menu_text(s); },
         gsr::settings_page::kGlyphLetter, gsr::settings_page::kGlyphShadow,
         kWindowTileY, kWindowRows + 3, kLabelX);
 }

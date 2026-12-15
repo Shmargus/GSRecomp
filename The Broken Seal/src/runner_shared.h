@@ -562,33 +562,19 @@ void menu_window_paint(std::uint8_t* rgb, std::uint32_t width,
     }
     const int inner_x = (tile_x + 1) * 8;
     const int inner_y = (tile_y + 1) * 8;
-    auto text_width = [&](const std::string& text) {
-        int total = 0;
-        for (const char c : text) {
-            const auto code = static_cast<unsigned char>(c);
-            if (code >= 0x20u) total += g_settings_font.widths[code - 0x20u];
-        }
-        return total;
+    auto text_width = [](const std::string& text) {
+        return gsr::menu_text_width(text, g_settings_font.widths);
     };
-    // Letter and shadow pixels only; the window's own inside shows around
-    // them, as it does behind the game's text. Pixels outside columns
-    // [clip_left, clip_right) are left out (scrolling text).
+    // The window's own inside shows around the letters, as it does behind the
+    // game's text. Pixels outside columns [clip_left, clip_right) are left out
+    // (scrolling text).
     auto draw_text = [&](const std::string& text, int x, int y,
                          int clip_left = -0x7FFF, int clip_right = 0x7FFF) {
-        for (const char c : text) {
-            const auto code = static_cast<unsigned char>(c);
-            if (code < 0x20u) continue;
-            for (int gy = 0; gy < 8; ++gy) {
-                for (int gx = 0; gx < 8; ++gx) {
-                    const std::uint8_t v = pixel_of(code, gx, gy);
-                    if (x + gx < clip_left || x + gx >= clip_right) continue;
-                    if (v == gsr::settings_page::kGlyphLetter ||
-                        v == gsr::settings_page::kGlyphShadow)
-                        put(x + gx, y + gy, v);
-                }
-            }
-            x += g_settings_font.widths[code - 0x20u];
-        }
+        gsr::draw_menu_text(text, x, y, g_settings_font.widths,
+            gsr::settings_page::kGlyphLetter, gsr::settings_page::kGlyphShadow, pixel_of,
+            [&](int px, int py, std::uint8_t v) {
+                if (px >= clip_left && px < clip_right) put(px, py, v);
+            });
     };
     auto pixel = native_pixel_at(rgb, width, height);
     content(draw_text, text_width, inner_x, inner_y, pixel);

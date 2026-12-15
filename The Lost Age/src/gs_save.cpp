@@ -18,9 +18,19 @@ bool valid_sector(const std::uint8_t* p) {
     for (std::size_t i = kHeaderBytes; i < 0xFF8; ++i) sum += p[i];
     return (sum & 0xFFFF) == halfword(p + 8);
 }
+// The Chinese patch's letters: 0x2242..0x2E5E, low byte first, then 0.
+bool two_byte_name(const std::uint8_t* p) {
+    for (unsigned i = 0; i < 14; i += 2) {
+        const std::uint32_t code = halfword(p + i);
+        if (code == 0) return i != 0;
+        if (code < 0x2242 || code > 0x2E5E) return false;
+    }
+    return false;
+}
 bool character_name(const std::uint8_t* p) {
     // The Broken Seal's records start at +0x500; the Lost Age's at +0x520. Reject a
     // differently laid-out save rather than importing its preceding fields.
+    if (two_byte_name(p)) return true;
     if (p[0] == 0) return false;
     for (unsigned i = 0; i < 15; ++i) {
         if (p[i] == 0) return true;
@@ -44,10 +54,8 @@ void add_cleared(std::vector<ClearSlot>& out, unsigned number,
     ClearSlot slot{};
     slot.slot = number;
     slot.level = p[0x1C];
-    for (unsigned n = 0; n < 12 && p[0x10 + n]; ++n) {
-        const auto ch = p[0x10 + n];
-        slot.name += ch >= 0x20 && ch < 0x7F ? char(ch) : '?';
-    }
+    slot.two_byte_name = two_byte_name(p + 0x10);
+    for (unsigned n = 0; n < 12 && p[0x10 + n]; ++n) slot.name += char(p[0x10 + n]);
     // Exactly the Lost Age's link receiver (0x02008D0E): flags/coins keep their
     // Broken Seal offsets; the following block moves forward 0x20 bytes.
     // Its four character records then land at +0x520, as expected by

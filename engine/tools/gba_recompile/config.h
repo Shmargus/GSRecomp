@@ -66,6 +66,8 @@ struct ConfigExtraFunc {
     // (alternate dispatch target) instead of fragmenting the host. Used for
     // IRQ/SWI-return resume PCs (e.g. a WaitForVBlank busy-spin interior).
     bool        resume = false;
+    // This exact instruction also belongs to an immutable data range.
+    bool        overlaps_data = false;
 };
 
 // An explicitly reviewed interruptible host span. Every aligned instruction

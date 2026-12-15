@@ -62,6 +62,11 @@ struct RunOptions {
     int (*swi_override)(std::uint32_t return_pc,
                         std::uint32_t swi_num) = nullptr;
 
+    // Cart entry the boot HLE hands off to instead of 0x08000000. 0 keeps the
+    // cartridge's own reset vector. A game whose vector runs a loader before
+    // the actual code can set the address the loader would eventually reach.
+    std::uint32_t cart_entry = 0;
+
     // Optional game-owned pause request, polled once per host input pump
     // (same cadence as the Pause hotkey). Lets game-owned tooling (e.g. a
     // function-call tracer) drive the SAME host_paused gate the hotkey

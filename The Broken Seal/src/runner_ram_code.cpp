@@ -137,12 +137,19 @@ constexpr OverlayRow kGermanyOverlayRows[] = {
 #undef GSR_OVERLAY
 };
 
+constexpr OverlayRow kJapanOverlayRows[] = {
+#define GSR_OVERLAY(id, start, end, sha1) {#id, start, end, sha1},
+#include "../config/ja/overlay-registry.inc"
+#undef GSR_OVERLAY
+};
+
 OverlayRow overlay_row(const OverlayRow& usa) {
     if (gs::rom_version() == gs::RomVersion::Usa) return usa;
     const auto& rows = gs::rom_version() == gs::RomVersion::Germany
         ? kGermanyOverlayRows : gs::rom_version() == gs::RomVersion::France
         ? kFranceOverlayRows : gs::rom_version() == gs::RomVersion::Italy
-        ? kItalyOverlayRows : kSpainOverlayRows;
+        ? kItalyOverlayRows : gs::rom_version() == gs::RomVersion::Japan
+        ? kJapanOverlayRows : kSpainOverlayRows;
     for (const OverlayRow& row : rows)
         if (std::strcmp(row.id, usa.id) == 0) return row;
     std::fprintf(stderr, "[rom_version] overlay %s has no %s registry row\n",

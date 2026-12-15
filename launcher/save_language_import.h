@@ -20,7 +20,9 @@ inline std::optional<SaveLanguageImport> pending_save_language_import(
     if (language < 0 || language >= gsr_launcher::rom_revision_count(identity))
         throw std::runtime_error("Unknown language for save conversion.");
     // A patched revision (Reloaded) is its own game: no English save offered.
-    if (language == 0 || !gsr_launcher::rom_is_language(identity, language)) return std::nullopt;
+    // Nor for Japan: whether that game reads an English save is not measured.
+    if (language == 0 || !gsr_launcher::rom_is_language(identity, language) ||
+        std::string(identity.rom_codes[language]) == "ja") return std::nullopt;
     const auto target = managed_paths(collection, identity.stem, language);
     const auto source = managed_paths(collection, identity.stem, 0).save;
     const auto declined = target.root / "local" / "save-language-import" /
@@ -37,7 +39,7 @@ inline std::optional<SaveLanguageImport> pending_save_language_import(
 }
 
 inline std::string save_language_import_message(const SaveLanguageImport& offer) {
-    return popup_game_names(collection_popup_text(offer.language).save_question, offer.game);
+    return popup_game_names(save_popup_text(offer.game, offer.language).save_question, offer.game);
 }
 
 inline bool finish_save_language_import(const SaveLanguageImport& offer, bool convert,

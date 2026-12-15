@@ -44,6 +44,9 @@ constexpr std::size_t kChecksumBytes = 0xFE8;  // 0x08005AE0: all but the last 8
 constexpr int kHalves = 2;                      // blocks s and s + 3
 constexpr std::size_t kExtensionBytes =
     kHeaderBytes + (kFiles - kRows) * kHalves * kRecordBytes;
+// Japan's file box (USA 0x08020244) moves a cursor instead of redrawing the
+// rows, so that ROM keeps its own three files and gets no extension.
+inline std::size_t extension_bytes() { return gs::wide_text() ? 0u : kExtensionBytes; }
 
 inline std::uint8_t* record(int file, int half);
 inline Entry extension_entry(int file);

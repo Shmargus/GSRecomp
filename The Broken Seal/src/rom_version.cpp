@@ -19,6 +19,8 @@ constexpr rr::Revision kRevisions[] = {
 #include "rom_revisions.inc"
 #undef GSR_ROM_REVISION
 };
+static_assert(kRevisions[static_cast<unsigned>(RomVersion::Japan)].code[0] == 'j' &&
+              kRevisions[static_cast<unsigned>(RomVersion::Japan)].code[1] == 'a');
 constexpr bool kRomhacks[] = {
 #define GSR_ROM_REVISION(code, name, sha1, stamp_builder, stamp_allocator, language, romhack) romhack,
 #include "rom_revisions.inc"
@@ -32,9 +34,9 @@ using OverlayRow = rr::OverlayRowN<kColumns>;
 
 constexpr Row kRomAddrs[] = {
 #define GS_RAM_ADDR(usa, germany)
-#define GS_ROM_ADDR(usa, spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish) {usa, {spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish}},
-#define GS_OVL_ADDR(id, usa, spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish)
-#define GS_TEXT_ID(usa, spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish)
+#define GS_ROM_ADDR(usa, spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish, japan, chinese) {usa, {spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish, japan, chinese}},
+#define GS_OVL_ADDR(id, usa, spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish, japan, chinese)
+#define GS_TEXT_ID(usa, spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish, japan, chinese)
 #include "rom_addresses.inc"
 #undef GS_ROM_ADDR
 #undef GS_OVL_ADDR
@@ -43,9 +45,9 @@ constexpr Row kRomAddrs[] = {
 };
 constexpr OverlayRow kOvlAddrs[] = {
 #define GS_RAM_ADDR(usa, germany)
-#define GS_ROM_ADDR(usa, spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish)
-#define GS_OVL_ADDR(id, usa, spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish) {#id, usa, {spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish}},
-#define GS_TEXT_ID(usa, spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish)
+#define GS_ROM_ADDR(usa, spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish, japan, chinese)
+#define GS_OVL_ADDR(id, usa, spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish, japan, chinese) {#id, usa, {spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish, japan, chinese}},
+#define GS_TEXT_ID(usa, spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish, japan, chinese)
 #include "rom_addresses.inc"
 #undef GS_ROM_ADDR
 #undef GS_OVL_ADDR
@@ -54,9 +56,9 @@ constexpr OverlayRow kOvlAddrs[] = {
 };
 constexpr Row kTextIds[] = {
 #define GS_RAM_ADDR(usa, germany)
-#define GS_ROM_ADDR(usa, spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish)
-#define GS_OVL_ADDR(id, usa, spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish)
-#define GS_TEXT_ID(usa, spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish) {usa, {spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish}},
+#define GS_ROM_ADDR(usa, spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish, japan, chinese)
+#define GS_OVL_ADDR(id, usa, spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish, japan, chinese)
+#define GS_TEXT_ID(usa, spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish, japan, chinese) {usa, {spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish, japan, chinese}},
 #include "rom_addresses.inc"
 #undef GS_ROM_ADDR
 #undef GS_OVL_ADDR
@@ -92,6 +94,9 @@ bool jenna_edition() { return std::strcmp(kRevisions[revision()].code, "je") == 
 bool romhack() { return kRomhacks[revision()]; }
 bool portuguese() { return std::strcmp(kRevisions[revision()].code, "pt") == 0; }
 bool polish() { return std::strcmp(kRevisions[revision()].code, "pl") == 0; }
+bool japanese() { return std::strcmp(kRevisions[revision()].code, "ja") == 0; }
+bool chinese() { return std::strcmp(kRevisions[revision()].code, "cn") == 0; }
+bool wide_text() { return japanese() || chinese(); }
 bool usa_europe_rom() { return revision() == 0; }
 
 // Plain-text table addresses from the patched Func_15570 literals at ROM
@@ -135,9 +140,9 @@ std::uint32_t text(std::uint32_t usa_text_id) {
 std::uint32_t ram(std::uint32_t usa) {
     if (rom_version() != RomVersion::Germany) return usa;
     switch (usa) {
-#define GS_ROM_ADDR(usa, spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish)
-#define GS_OVL_ADDR(id, usa, spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish)
-#define GS_TEXT_ID(usa, spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish)
+#define GS_ROM_ADDR(usa, spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish, japan, chinese)
+#define GS_OVL_ADDR(id, usa, spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish, japan, chinese)
+#define GS_TEXT_ID(usa, spain, italy, france, germany, reloaded, portuguese, dawn_casual, dawn_veteran, jenna_modern, polish, japan, chinese)
 #define GS_RAM_ADDR(usa, germany) case usa: return germany;
 #include "rom_addresses.inc"
 #undef GS_ROM_ADDR

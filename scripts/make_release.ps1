@@ -72,7 +72,7 @@ try {
     # then patched ROMs such as Reloaded) ships its own builder configs.
     function Get-LaterRevisionCodes([string]$revisionList) {
         @(Get-Content -LiteralPath $revisionList | ForEach-Object {
-            if ($_ -match '^GSR_ROM_REVISION\("([a-z]{2})"') { $Matches[1] }
+            if ($_ -match '^GSR_ROM_REVISION\("([a-z]{2,4})"') { $Matches[1] }
         } | Select-Object -Skip 1)
     }
     # The shared engine lives at the collection root, beside both games.
@@ -649,6 +649,8 @@ $($packages -join "`r`n")
         New-Item -ItemType Directory -Force -Path $licenses | Out-Null
         Copy-Item -LiteralPath (Join-Path $engineRoot 'LICENSE') -Destination (Join-Path $licenses 'ENGINE_LICENSE.txt')
         Copy-Item -LiteralPath (Join-Path $engineRoot 'THIRD_PARTY_ATTRIBUTION.md') -Destination $licenses
+        # The Chinese and Japanese letters.
+        Copy-Item -Path (Join-Path $collectionRoot 'licenses\*-OFL.txt') -Destination $licenses
         'The engine is copyright Matthew Stan and uses the PolyForm Noncommercial License 1.0.0. See ENGINE_LICENSE.txt and THIRD_PARTY_ATTRIBUTION.md.' | Set-Content -LiteralPath (Join-Path $licenses 'README.txt') -Encoding ascii
 
         # Player notes: one copy for both platforms (scripts/release/).

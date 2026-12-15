@@ -1,0 +1,70 @@
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+// The original Japanese ROMs' one-byte text codes (both games).
+//   0x20..0x7F  ASCII
+//   0xA1..0xDF  katakana, in JIS X 0201 order
+//   0x86..0x8F, 0x91..0x9F, 0xE0..0xFD  hiragana
+//   0xDE, 0xDF  the voicing marks, drawn over the letter before them
+// Codes above 0xFF are kanji; names of people, items, Psynergy, Djinn and
+// enemies use none.
+namespace gsr {
+inline bool japanese_rom = false;  // set once by the game at start
+
+// `codes` as UTF-8, control codes (and all after a 0) left out.
+inline std::string kana_utf8(std::string_view codes) {
+    static constexpr const char16_t kKatakana[] =
+        u"。「」、・ヲァィゥェォャュョッーアイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン゛゜";
+    static constexpr const char16_t kSmall[] = u"をぁぃぅぇぉゃゅょっ";
+    static constexpr const char16_t kFirst[] = u"あいうえおかきくけこさしすせそ";
+    static constexpr const char16_t kSecond[] = u"たちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわん";
+    std::u16string letters;
+    for (const char raw : codes) {
+        const auto c = static_cast<unsigned char>(raw);
+        if (c == 0) break;
+        if (c < 0x20u) continue;
+        char16_t letter = u'?';
+        if (c < 0x80u) letter = c;
+        else if (c >= 0xA1u && c <= 0xDFu) letter = kKatakana[c - 0xA1u];
+        else if (c >= 0x86u && c <= 0x8Fu) letter = kSmall[c - 0x86u];
+        else if (c >= 0x91u && c <= 0x9Fu) letter = kFirst[c - 0x91u];
+        else if (c >= 0xE0u && c <= 0xFDu) letter = kSecond[c - 0xE0u];
+        if ((c == 0xDEu || c == 0xDFu) && !letters.empty()) {
+            // Unicode puts each voiced letter right after its plain one, and
+            // the half-voiced ハ row after that.
+            char16_t& last = letters.back();
+            const char16_t row = last >= u'ァ' ? static_cast<char16_t>(last - 0x60) : last;
+            const bool ha = row == u'は' || row == u'ひ' || row == u'ふ' || row == u'へ' || row == u'ほ';
+            if (c == 0xDEu && (ha || (row >= u'か' && row <= u'と'))) { ++last; continue; }
+            if (c == 0xDEu && last == u'ウ') { last = u'ヴ'; continue; }
+            if (c == 0xDFu && ha) { last = static_cast<char16_t>(last + 2); continue; }
+        }
+        letters += letter;
+    }
+    std::string out;
+    for (const char16_t c : letters) {
+        if (c < 0x80) { out += static_cast<char>(c); continue; }
+        out += static_cast<char>(0xE0 | (c >> 12));
+        out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+        out += static_cast<char>(0x80 | (c & 0x3F));
+    }
+    return out;
+}
+// A name read from the running game, for our own menus' painter.
+inline std::string rom_name(const std::string& name) {
+    return japanese_rom ? kana_utf8(name) : name;
+}
+
+// The menu font's advances, by code - 0x20 (224). The Japanese table ends at
+// code 0x7F: the glyph routine (The Broken Seal USA 0x0801DE5C, Japan
+// 0x0801E00A; The Lost Age Japan 0x080419DE) advances a kana by 8, and a
+// voicing mark steps back 3 and forward 3.
+inline void complete_advances(std::uint8_t* advances) {
+    if (!japanese_rom) return;
+    for (unsigned code = 0x80u; code < 0x100u; ++code)
+        advances[code - 0x20u] = code == 0xDEu || code == 0xDFu ? 0u : code >= 0xFEu ? 3u : 8u;
+}
+}  // namespace gsr

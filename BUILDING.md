@@ -133,22 +133,22 @@ scripts/build_dev.ps1 -CheckOnly         check dependencies; builds and writes n
 ```
 
 The Broken Seal builds for the language its launcher flag picks
-(`local/broken-seal-language.txt`; English, Spanish, Italian, French or German). Each
+(`local/broken-seal-language.txt`; English, Spanish, Italian, French, German or Japanese). Each
 language has its own ROM and saves: `ROMs/The Broken Seal.gba`, or the same
-name with ` (Spain)`, ` (Italy)`, ` (France)` or ` (Germany)` before `.gba`. USA/Europe uses
-`local/gs011`, Spain `local/es/gs011`, Italy `local/it/gs011`, France `local/fr/gs011`, and Germany
-`local/de/gs011`. `scripts/build_game.ps1` makes localized code with the player
-builder from `config/es`, `config/it`, `config/fr` or `config/de` the first time and whenever
+name with ` (Spain)`, ` (Italy)`, ` (France)`, ` (Germany)` or ` (Japan)` before `.gba`. USA/Europe uses
+`local/gs011`, Spain `local/es/gs011`, Italy `local/it/gs011`, France `local/fr/gs011`, Germany
+`local/de/gs011`, and Japan `local/ja/gs011`. `scripts/build_game.ps1` makes localized code with the player
+builder from `config/es`, `config/it`, `config/fr`, `config/de` or `config/ja` the first time and whenever
 the ROM, configs or gba_recompile change (`local/game_code_revision.txt`
 records the choice). Switching ROM recompiles all the game code.
 
-The Lost Age has the same five language flags, saved independently in
+The Lost Age has the same six language flags, saved independently in
 `local/lost-age-language.txt`. Localized ROMs use `ROMs/The Lost Age` with
-` (Spain)`, ` (Italy)`, ` (France)` or ` (Germany)` before `.gba`; each has its
+` (Spain)`, ` (Italy)`, ` (France)`, ` (Germany)` or ` (Japan)` before `.gba`; each has its
 own saves/states. Game code lives under `The Lost Age/local/es/tla`,
-`local/it/tla`, `local/fr/tla` or `local/de/tla`. Windows developer builds and
+`local/it/tla`, `local/fr/tla`, `local/de/tla` or `local/ja/tla`. Windows developer builds and
 Windows/Linux player builders use the corresponding `config/es`, `config/it`,
-`config/fr` or `config/de`. After changing launcher sources, close it and rebuild
+`config/fr`, `config/de` or `config/ja`. After changing launcher sources, close it and rebuild
 the launcher before selecting a new flag and building The Lost Age.
 
 The build-one/both question uses the flag of the game you selected. Save

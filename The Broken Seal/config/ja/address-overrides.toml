@@ -1,0 +1,246 @@
+# Reviewed Japan counterparts for USA addresses feature code names, where the
+# address map alone cannot give one (0xFFFFFFFF: the routine does not exist
+# in Japan, so the feature that names it stays off).
+# Read by tools/build_rom_address_table.py.
+
+[[rom]]
+usa = 0x0801D6B8
+japan = 0x0801D6A0
+evidence = "caption clear x: movs r1,#0xA8 (USA #0xA0) before the same window call"
+
+[[rom]]
+usa = 0x0801D6C6
+japan = 0x0801D6AE
+evidence = "caption draw x: movs r2,#0xA8 (USA #0xA0) before the same text call"
+
+[[rom]]
+usa = 0x0801D706
+japan = 0x0801D6EE
+evidence = "Auto-Sleep caption clear x: movs r1,#0xA8 (USA #0xA0) before the same window call"
+
+[[rom]]
+usa = 0x0801D716
+japan = 0x0801D6FE
+evidence = "Auto-Sleep caption draw x: movs r2,#0xA8 (USA #0xA0) before the same text call"
+
+[[rom]]
+usa = 0x080180D0
+japan = 0x08017E80
+evidence = "the decoded character test after bl 0x080072E8: r0 is saved to r10 at 0x08017E78, compared at 0x08017E7E and branched on here, so the hook is a branch decision, not an adds"
+
+[[rom]]
+usa = 0x08016E56
+japan = 0x08016DA4
+evidence = "Message speed delay-table load in the text printer: the same movs #0x83, lsls, adds, ldr =table, ldrb, ldrb, strh r3,[r6,#0x22] sequence"
+
+[[rom]]
+usa = 0x0800F670
+japan = 0x0800F5A4
+evidence = "return point after the mov ip,pc; bx r4 helper call: same instructions on both sides, r7 for r6"
+
+[[rom]]
+usa = 0x080000B8
+japan = 0x080000B8
+evidence = "Japanese cartridge header word reads zero"
+
+[[rom]]
+usa = 0x0800F32A
+japan = 0x0800F32A
+evidence = "X-axis speed store is unchanged except r7 carries the object pointer"
+
+[[rom]]
+usa = 0x0800F33C
+japan = 0x0800F33C
+evidence = "Y-axis speed store is unchanged except r7 carries the object pointer"
+
+[[rom]]
+usa = 0x080180C2
+japan = 0x08017E52
+evidence = "Return from the unique call to the mapped line starter 0x08019BA8"
+
+[[rom]]
+usa = 0x080370D4
+japan = 0x0803785C
+evidence = "menu glyph widths for codes 0x20..0x7F: the literal the glyph routine loads (slot USA 0x0801E170 / Japan 0x0801E174); 96 entries, wider capitals"
+
+[[rom]]
+usa = 0x08073808
+japan = 0x0806C1A0
+evidence = "Dialogue delay table selected by 0x08016DA4 literal load"
+
+[[rom]]
+usa = 0x080A8FCE
+japan = 0x0809FECA
+evidence = "The aligned cost load uses r2 instead of r1, still indexes with r11"
+
+[[rom]]
+usa = 0x080AD13C
+japan = 0x080A405A
+evidence = "Return from the aligned call to 0x08015080, followed by the same instruction block"
+
+[[rom]]
+usa = 0x0801FD98
+japan = 0xFFFFFFFF
+evidence = "no counterpart: the file box's OBJ palette-cycle routines (USA 0x0801FD34..0x0801FE2B, 248 bytes) do not exist in Japan; the neighbours on both sides are unchanged and 248 bytes closer"
+
+[[overlay]]
+overlay = "rom_7795e8"
+usa = 0x020096B2
+japan = 0x0200966E
+evidence = "naming loop halfword: the paired literal of the loop at USA 0x02008540 / Japan 0x0200850A"
+
+[[overlay]]
+overlay = "rom_77a7c8"
+usa = 0x020085D2
+japan = 0x020085D2
+evidence = "world-map town box, byte-matched at the same place"
+
+[[overlay]]
+overlay = "rom_77a7c8"
+usa = 0x020085D6
+japan = 0x020085D6
+evidence = "world-map town box, byte-matched at the same place"
+
+[[overlay]]
+overlay = "rom_77a7c8"
+usa = 0x020085E4
+japan = 0x020085E4
+evidence = "world-map town box, byte-matched at the same place"
+
+[[overlay]]
+overlay = "rom_77a7c8"
+usa = 0x020085E6
+japan = 0x020085E6
+evidence = "world-map town box, byte-matched at the same place"
+
+[[overlay]]
+overlay = "rom_78c76c"
+usa = 0x02008EEC
+japan = 0x02008EEC
+evidence = "byte-matched at the same place"
+
+[[overlay]]
+overlay = "rom_7ac2d8"
+usa = 0x0200CBE2
+japan = 0x0200CBCE
+evidence = "function moved by -0x14, same instruction"
+
+[[overlay]]
+overlay = "rom_7fb4a8"
+usa = 0x02008BE2
+japan = 0x02008BE2
+evidence = "arena receptionist handler, byte-matched at the same place but for its text base"
+
+[[overlay]]
+overlay = "rom_7fb4a8"
+usa = 0x02008BEA
+japan = 0x02008BEA
+evidence = "arena receptionist handler, byte-matched at the same place but for its text base"
+
+[[overlay]]
+overlay = "rom_7fb4a8"
+usa = 0x02008BF2
+japan = 0x02008BF2
+evidence = "arena receptionist handler, byte-matched at the same place but for its text base"
+
+[[overlay]]
+overlay = "rom_7fb4a8"
+usa = 0x02008C7A
+japan = 0x02008C7A
+evidence = "arena receptionist handler, byte-matched at the same place but for its text base"
+
+[[overlay]]
+overlay = "rom_7fb4a8"
+usa = 0x02008D48
+japan = 0x02008D48
+evidence = "receptionist text base literal, loaded at 0x02008B96 in both; holds 0x2AB9 (USA 0x2930)"
+
+[[text]]
+usa = 0x75
+japan = 0x75
+evidence = "paired literal loads in the mapped code; the decoded Japanese text at the ID is the same entry"
+
+[[text]]
+usa = 0x182
+japan = 0x182
+evidence = "paired literal loads in the mapped code; the decoded Japanese text at the ID is the same entry"
+
+[[text]]
+usa = 0x287
+japan = 0x287
+evidence = "paired literal loads in the mapped code; the decoded Japanese text at the ID is the same entry"
+
+[[text]]
+usa = 0x333
+japan = 0x333
+evidence = "paired literal loads in the mapped code; the decoded Japanese text at the ID is the same entry"
+
+[[text]]
+usa = 0x45F
+japan = 0x45F
+evidence = "paired literal loads in the mapped code; the decoded Japanese text at the ID is the same entry"
+
+[[text]]
+usa = 0x53A
+japan = 0x53A
+evidence = "paired literal loads in the mapped code; the decoded Japanese text at the ID is the same entry"
+
+[[text]]
+usa = 0x741
+japan = 0x741
+evidence = "paired literal loads in the mapped code; the decoded Japanese text at the ID is the same entry"
+
+[[text]]
+usa = 0xC0A
+japan = 0xD95
+evidence = "paired literal loads in the mapped code; the decoded Japanese text at the ID is the same entry"
+
+[[text]]
+usa = 0xC12
+japan = 0xD9B
+evidence = "paired literal loads in the mapped code; the decoded Japanese text at the ID is the same entry"
+
+[[text]]
+usa = 0xC13
+japan = 0xD9C
+evidence = "paired literal loads in the mapped code; the decoded Japanese text at the ID is the same entry"
+
+[[text]]
+usa = 0xC15
+japan = 0xD9E
+evidence = "paired literal loads in the mapped code; the decoded Japanese text at the ID is the same entry"
+
+[[text]]
+usa = 0xC19
+japan = 0xDA2
+evidence = "paired literal loads in the mapped code; the decoded Japanese text at the ID is the same entry"
+
+[[text]]
+usa = 0xC24
+japan = 0xDAD
+evidence = "paired literal loads in the mapped code; the decoded Japanese text at the ID is the same entry"
+
+[[text]]
+usa = 0xC28
+japan = 0xDB1
+evidence = "paired literal loads in the mapped code; the decoded Japanese text at the ID is the same entry"
+
+[[text]]
+usa = 0x2930
+japan = 0x2AB9
+evidence = "paired literal loads in the mapped code; the decoded Japanese text at the ID is the same entry"
+
+[[text]]
+usa = 0x2935
+japan = 0x2ABE
+evidence = "paired literal loads in the mapped code; the decoded Japanese text at the ID is the same entry"
+
+[[text]]
+usa = 0x2936
+japan = 0x2ABF
+evidence = "paired literal loads in the mapped code; the decoded Japanese text at the ID is the same entry"
+
+[[text]]
+usa = 0x2937
+japan = 0x2AC0
+evidence = "paired literal loads in the mapped code; the decoded Japanese text at the ID is the same entry"

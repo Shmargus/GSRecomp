@@ -52,6 +52,7 @@ struct FunctionSeed {
     // avoids mis-aliasing the thousands of real functions whose entries
     // happen to fall within another function's over-extending linear walk.
     bool alias_candidate = false;
+    bool overlaps_data = false;
 };
 
 // Output: one entry per discovered function.
@@ -314,6 +315,7 @@ private:
     std::vector<CodeCopyRange>       code_copies_;
     std::vector<RuntimeCodeEntry>    runtime_code_entries_;
     std::vector<DataRangeCollision>  collisions_;
+    std::unordered_set<uint64_t> code_in_data_;
     std::unordered_set<uint32_t>     excluded_;
     std::unordered_map<uint32_t, std::string> exclude_reasons_;
 
@@ -338,6 +340,7 @@ private:
     bool map_addr_to_source(uint32_t addr, uint32_t* source) const;
     bool can_read_at(uint32_t addr, uint32_t len) const;
     bool addr_in_data_range(uint32_t addr) const;
+    bool data_blocks_code(uint32_t addr, CpuMode mode) const;
     const DataRange* find_data_range(uint32_t addr) const;
     bool is_runtime_code_entry(uint32_t addr, CpuMode mode) const;
     void record_collision(uint32_t target,

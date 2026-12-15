@@ -23,6 +23,7 @@ BrokenSeal	The Broken Seal/config/es/overlay-registry.inc
 BrokenSeal	The Broken Seal/config/it/overlay-registry.inc
 BrokenSeal	The Broken Seal/config/fr/overlay-registry.inc
 BrokenSeal	The Broken Seal/config/de/overlay-registry.inc
+BrokenSeal	The Broken Seal/config/ja/overlay-registry.inc
 BrokenSeal	The Broken Seal/local/game_code_revision.txt
 BrokenSeal	The Broken Seal/local/{tbs_corpus}
 LostAge	The Lost Age/src

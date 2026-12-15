@@ -27,6 +27,7 @@
 
 #include "gba_bus.h"
 #include "gs_text_encode.h"
+#include "kana_text.h"
 #include "runtime.h"
 #include "runtime_bus_bridge.h"
 #include "trace_once.h"
@@ -97,6 +98,7 @@ inline unsigned limit(const Game& g, gba::GbaBus& b) {
     const std::uint32_t at = g.advances - 0x08000000u;
     if (!b.rom_ptr() || at + 224u > b.rom_size()) return 0;
     state.advances.assign(b.rom_ptr() + at, b.rom_ptr() + at + 224u);
+    complete_advances(state.advances.data());
     for (const std::uint16_t id : g.reference()) {
         std::string name;
         if (decode(g, b, g.name_text + id, name)) state.width = std::max(state.width, width_of(name));

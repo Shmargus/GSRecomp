@@ -440,6 +440,7 @@ cp "$out/THIRD_PARTY_NOTICES.txt" "$collection/"
 mkdir -p "$collection/licenses"
 cp "$engine/LICENSE" "$collection/licenses/ENGINE_LICENSE.txt"
 cp "$engine/THIRD_PARTY_ATTRIBUTION.md" "$collection/licenses/"
+cp "$collection_root"/licenses/*-OFL.txt "$collection/licenses/"  # the Chinese and Japanese letters
 printf '%s\n' 'The engine is copyright Matthew Stan and uses the PolyForm Noncommercial License 1.0.0. See ENGINE_LICENSE.txt and THIRD_PARTY_ATTRIBUTION.md.' > "$collection/licenses/README.txt"
 
 # Player notes: one copy for both platforms (scripts/release/).

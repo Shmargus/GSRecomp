@@ -99,6 +99,7 @@ inline void install(const Game& g) { state.game = &g; }
 // argument) and other control codes dropped, the font's Latin-1 letters
 // converted.
 inline std::string clean(const std::string& s) {
+    if (japanese_rom) return kana_utf8(s);
     std::string out;
     for (std::size_t i = 0; i < s.size(); ++i) {
         const auto c = static_cast<unsigned char>(s[i]);

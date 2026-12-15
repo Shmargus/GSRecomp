@@ -73,7 +73,7 @@ inline bool character(std::uint32_t id, std::uint32_t* out) {
     std::string label;
     if (!text(id, label)) { text_pos = 0; text_id = 0; return false; }
     if (id != text_id) { text_id = id; text_pos = 0; }
-    const auto native = menu_text(label.c_str());
+    const auto native = native_text(label.c_str());
     *out = text_pos < native.size() ? static_cast<unsigned char>(native[text_pos++]) : 0;
     if (!*out) text_pos = 0;
     return true;

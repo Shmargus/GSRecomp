@@ -982,11 +982,11 @@ inline bool description(const Game& g, bool allowed, std::uint32_t text_id, std:
     const std::size_t row = g.abilities.address - 0x08000000u + std::size_t{g.abilities.size} * id;
     if (row + g.abilities.size > b->rom_size()) return false;
     for (const Line& l : g.lines)
-        if (l.id == id) return out = menu_text(l.text), true;
+        if (l.id == id) return out = native_text(l.text), true;
     for (const Line& l : kLines)
-        if (l.id == id) return out = menu_text(l.text), true;
+        if (l.id == id) return out = native_text(l.text), true;
     out = describe(b->rom_ptr() + row);
-    if (!out.empty()) out = menu_text(out.c_str());
+    if (!out.empty()) out = native_text(out.c_str());
     return !out.empty();
 }
 

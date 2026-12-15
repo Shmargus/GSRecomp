@@ -28,6 +28,7 @@
 #include "random_weapons_plan.h"
 #include "gba_bus.h"
 #include "host_config_ui.h"
+#include "kana_text.h"
 #include "runtime.h"
 #include "runtime_bus_bridge.h"
 #ifdef GBARECOMP_HAVE_IMGUI
@@ -138,9 +139,11 @@ inline bool apply(const Game& g, const Config& c, const LocationStrengths& locat
     s.text.clear();
     s.text_pos = -1;
     if (c.seed != 0) {
-        const std::uint32_t widths = g.glyph_widths - 0x08000000u;
+        const auto widths = rom_of(*b).subspan(g.glyph_widths - 0x08000000u, 224);
+        std::vector<std::uint8_t> advances(widths.begin(), widths.end());
+        complete_advances(advances.data());
         const Texts t{g.text_table, g.tree_table, g.description_text, g.ability_name_text,
-                      rom_of(*b).subspan(widths, 224)};
+                      advances};
         s.text = descriptions(rom_of(*b), t, s.plan);
     }
     return true;

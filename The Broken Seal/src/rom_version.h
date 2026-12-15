@@ -3,7 +3,7 @@
 // Which Golden Sun ROM this build runs, and where an English address is in it.
 //
 // Feature code names USA/Europe ROM addresses. A localized ROM (Spain, Italy,
-// France, Germany) or a supported patched ROM (a romhack, Portuguese) is its
+// France, Germany, Japan) or a supported patched ROM (a romhack, Portuguese) is its
 // own revision, since most code moved and ~160 routines changed.
 //
 // Each language gets its own game library, generated from that ROM. The
@@ -38,7 +38,9 @@ namespace gs {
 // src/rom_revisions.inc. A patched revision (a romhack, Portuguese) reports
 // the language it is a patch of; gs::romhack() and gs::portuguese() tell
 // them apart.
-enum class RomVersion : std::uint8_t { Usa, Spain, Italy, France, Germany };
+// Japan is a language of its own but a later row, so the numbers the
+// launcher's flags store keep their meaning.
+enum class RomVersion : std::uint8_t { Usa, Spain, Italy, France, Germany, Japan = 11 };
 
 // The SHA-1 the game library was generated from (lower-case hex).
 const char* game_rom_sha1();
@@ -60,6 +62,15 @@ bool portuguese();
 // The Polish translation (a patch of USA/Europe; rom_version() is Usa,
 // addresses as USA). Our menus show in Polish.
 bool polish();
+// The original Japanese ROM itself, not the Chinese patch of it.
+bool japanese();
+// The Chinese patch of the Japanese ROM (rom_version() is Japan, addresses
+// as Japan).
+bool chinese();
+// Japanese or Chinese: the ROM's text is not one Latin-1 byte a letter, so
+// our own menus draw the wide glyph table and lines put into the game's own
+// screens stay in English (the font keeps its ASCII letters).
+bool wide_text();
 // The unmodified USA/Europe ROM itself (not a language or a patch of it).
 bool usa_europe_rom();
 // Where the loaded ROM keeps plain text (gsr::mods::PlainText), as ROM

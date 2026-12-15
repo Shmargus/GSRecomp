@@ -343,6 +343,8 @@ def payload(path: Path, llvm_build: Path) -> None:
     # Licences of what the app carries.
     add(ROOT / "engine" / "LICENSE", "licenses/ENGINE_LICENSE.txt")
     add(ROOT / "engine" / "THIRD_PARTY_ATTRIBUTION.md", "licenses/THIRD_PARTY_ATTRIBUTION.md")
+    for font in sorted((ROOT / "licenses").glob("*-OFL.txt")):  # the Chinese and Japanese letters
+        add(font, f"licenses/{font.name}")
     add(LLVM_SOURCE / "llvm" / "LICENSE.TXT", "licenses/LLVM_LICENSE.txt")
     add(SDL2_SOURCE / "LICENSE.txt", "licenses/SDL2_LICENSE.txt")
     add(NDK / "NOTICE", "licenses/ANDROID_NDK_NOTICE.txt")

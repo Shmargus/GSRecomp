@@ -172,6 +172,9 @@ int branch(std::uint32_t pc, std::uint32_t original, std::uint32_t* out_decision
 }  // namespace
 
 void tla_install_save_files(gbarecomp::RunOptions& options) {
+    // Japan's file box is another routine, and the Chinese patch draws its own
+    // slots: those ROMs keep the game's three files, without an extension.
+    if (tla_rom::wide_text()) return;
     options.save_extension_bytes = kExtensionBytes;
     // Area changes at the field button poll 0x08026E60 (radial Psynergy's
     // poll) while [0x0300006C] is set; room s16 0x02000420.
