@@ -68,10 +68,17 @@ if [[ -f $build/tools/CMakeCache.txt ]] && ! grep -qxF "CMAKE_HOME_DIRECTORY:INT
 fi
 cmake -S "$engine" -B "$build/tools" "${tools_fresh[@]}" "${cmake_args[@]}" -DGBARECOMP_LINK_BIOS=OFF
 cmake --build "$build/tools" --target gba_recompile --parallel "$jobs"
+# Made again when the ROM, the translator or its inputs change (the same rule
+# as scripts/build_game.ps1).
+made_from="$generated/generated-from.txt"
+sources=$(echo "rom $sha"; cd "$repo"; sha1sum "$build/tools/gba_recompile" | cut -d' ' -f1
+    find config tools -type f \( -name '*.toml' -o -name '*.py' \) -print0 | LC_ALL=C sort -z | xargs -0 sha1sum)
 if [[ $regenerate == 1 || ! -f $generated/main/dispatch_table.cpp || ! -f $generated/reloc/tla_reloc_images.inc ]] ||
-   ! grep -Fxq "$sha" "$generated/main/.complete"; then
+   [[ ! -f $made_from || $(<"$made_from") != "$sources" ]]; then
+    rm -f "$made_from"
     "$python" tools/tla_recompile.py --rom "$rom" \
         --recompile "$build/tools/gba_recompile" --out "$generated" --cache "$build/recomp_cache"
+    printf '%s\n' "$sources" > "$made_from"
 fi
 for part in main reloc; do
     "$python" "$repo/../scripts/block_timing.py" "$generated/$part" "$repo/local/tla_linux_block/$part"

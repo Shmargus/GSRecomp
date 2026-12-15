@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 // Each game's identity, in one table for the selector and the game sessions.
 // A game session runs in its own process (collection_main.cpp,
@@ -87,6 +88,17 @@ inline bool rom_is_romhack(const GameIdentity& game, int revision) {
 inline bool rom_has_flag(const GameIdentity& game, int revision) {
     return revision >= 0 && revision < rom_revision_count(game) &&
            std::string(game.rom_codes[revision]) != "dcd" && !game.rom_romhacks[revision];
+}
+
+// The flags in the order the launcher shows them: the original games'
+// languages, then the translation patches. (The revision lists' own order
+// cannot give this: it is the number the languages are stored under.)
+inline std::vector<int> flag_revisions(const GameIdentity& game) {
+    std::vector<int> list;
+    for (const bool language : {true, false})
+        for (int f = 0; f < rom_revision_count(game); ++f)
+            if (rom_has_flag(game, f) && rom_is_language(game, f) == language) list.push_back(f);
+    return list;
 }
 
 // Revisions the launcher draws as one flag: the Chinese patch and its

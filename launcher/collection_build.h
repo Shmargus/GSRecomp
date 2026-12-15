@@ -174,6 +174,23 @@ class CollectionBuild {
 #else
     pid_t pid_ = 0;
     std::map<int, std::uint64_t> cpu_by_process_;  // clock ticks per build process
+    // A limited build runs in a systemd scope of this name. ninja gives every
+    // compiler a process group of its own, so only the scope's control group
+    // holds the whole build. Empty until the build has entered it.
+    std::string scope_;
+    fs::path build_group() const {
+        if (!pid_ || scope_.empty()) return {};
+        std::ifstream in("/proc/" + std::to_string(pid_) + "/cgroup");
+        for (std::string line; std::getline(in, line);)
+            if (line.rfind("0::/", 0) == 0 && line.ends_with("/" + scope_))
+                return fs::path("/sys/fs/cgroup") / line.substr(4);
+        return {};
+    }
+    void kill_build() {
+        if (!pid_) return;
+        if (const auto group = build_group(); !group.empty()) std::ofstream(group / "cgroup.kill") << "1";
+        kill(-pid_, SIGKILL);
+    }
 #endif
     // Feedback (BuildSnapshot): when things last happened, this build's
     // steps and the last successful build's, all under mutex_.
@@ -235,7 +252,17 @@ class CollectionBuild {
         MEMORYSTATUSEX memory{}; memory.dwLength = sizeof(memory);
         if (GlobalMemoryStatusEx(&memory)) { state_.free_ram = memory.ullAvailPhys; state_.total_ram = memory.ullTotalPhys; }
 #else
-        if (pid_) {
+        if (const auto group = build_group(); !group.empty()) {
+            std::ifstream in(group / "cpu.stat");
+            std::uint64_t cpu = 0;
+            for (std::string key; in >> key && key != "usage_usec";) in.ignore(64, '\n');
+            if (in >> cpu) {
+                if (cpu_known_ && wall > 0 && cpu >= cpu_time_)
+                    state_.cpu_percent = static_cast<int>(std::min(100.0, (cpu - cpu_time_) / 1e6 / (wall * cpus) * 100 + 0.5));
+                if (!cpu_known_ || cpu > cpu_time_) last_cpu_ = now;
+                cpu_time_ = cpu; cpu_known_ = true;
+            }
+        } else if (pid_) {
             // Every process in the build's process group (start() makes one).
             std::uint64_t used = 0;
             std::map<int, std::uint64_t> seen;
@@ -305,6 +332,20 @@ class CollectionBuild {
             }
         }
         CloseHandle(list);
+    }
+#elif !defined(__ANDROID__)
+    // A build program running anywhere on this PC. Asked before a developer
+    // build starts: two at once have damaged each other's files.
+    static std::string running_build_tool() {
+        std::error_code ec;
+        for (const auto& entry : fs::directory_iterator("/proc", ec)) {
+            std::string name;
+            std::ifstream in(entry.path() / "comm");
+            if (!std::getline(in, name)) continue;
+            for (const char* tool : {"ninja", "cmake", "cc1plus", "cc1", "lto1", "ld", "gsr_builder", "gba_recompile"})
+                if (name == tool) return name;
+        }
+        return {};
     }
 #endif
     void sample_locked() {
@@ -429,7 +470,7 @@ class CollectionBuild {
             if (!pending.empty() && !discarding) line(pending);
             if (!exited_ok || (player && !done)) {
 #ifndef _WIN32
-                if (reported.empty() && reduced)
+                if (reported.empty() && reduced && player)
                     reported = "The limited build failed. It needs systemd 254+ with user CPU and memory controls. See local/collection-build.log.";
 #endif
                 finish(false, reported.empty() ? "The build failed. See local/collection-build.log." : std::move(reported));
@@ -557,13 +598,17 @@ class CollectionBuild {
             finish(false, "Could not secure the build output pipe."); return;
         }
         const std::string program = executable.string(), cwd = directory.string(), romarg = rom.string();
-        const auto resources = reduced ? build_resources() : BuildResources{};
-        if (reduced && (!resources.ram || !resources.cpus)) {
+        // The same limits as Build Studio: 90% of the PC for a developer build,
+        // none for a player's, half of it for either when asked.
+        const unsigned percent = reduced ? 50 : player ? 0 : 90;
+        const auto resources = percent ? build_resources() : BuildResources{};
+        if (percent && (!resources.ram || !resources.cpus)) {
             close(pipefd[0]); close(pipefd[1]); close(serial);
             finish(false, "Could not read CPU and RAM limits. The build was not started."); return;
         }
-        const std::string quota = "CPUQuota=" + std::to_string(std::uint64_t(resources.cpus) * 50) + "%";
-        const std::string memory = "MemoryMax=" + std::to_string(resources.ram / 2);
+        const std::string quota = "CPUQuota=" + std::to_string(std::uint64_t(resources.cpus) * percent) + "%";
+        const std::uint64_t memory_bytes = resources.ram / 100 * percent;
+        const std::string memory = "MemoryMax=" + std::to_string(memory_bytes);
         const pid_t parent = getpid();
         // "Skip the ROM check" (any_rom.h): the builder inherits it from here,
         // as it does from a game session.
@@ -589,6 +634,26 @@ class CollectionBuild {
         std::vector<char*> android_argv;
         for (auto& argument : android_args) android_argv.push_back(argument.data());
         android_argv.push_back(nullptr);
+#else
+        std::vector<std::string> arguments;
+        const std::string scope = "gsr-launcher-build-" + std::to_string(parent) + "-" +
+            std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".scope";
+        if (percent)
+            arguments = {"systemd-run", "--user", "--scope", "--quiet", "--collect", "--no-ask-password",
+                "--expand-environment=no", "--unit=" + scope, "--property", quota, "--property", memory, "--"};
+        if (player) {
+            arguments.insert(arguments.end(), {program, "--rom", romarg});
+            if (reduced) arguments.push_back("--low-resources");
+        } else if (choice == 0) {
+            arguments.insert(arguments.end(), {"bash", program, "broken-seal", romarg});
+        } else {
+            arguments.insert(arguments.end(), {"bash", program, "--rom", romarg});
+        }
+        std::vector<char*> argv;
+        for (auto& argument : arguments) argv.push_back(argument.data());
+        argv.push_back(nullptr);
+        const std::string jobs = std::to_string(std::max(1u, resources.cpus * percent / 100));
+        const std::string memory_mib = std::to_string(memory_bytes >> 20);
 #endif
         pid_t child = fork();
         if (child == 0) {
@@ -597,14 +662,14 @@ class CollectionBuild {
             dup2(pipefd[1], STDOUT_FILENO); dup2(pipefd[1], STDERR_FILENO); close(pipefd[1]);
             if (player) setenv(gbarecomp::kAnyRomEnv, any_rom ? "1" : "0", 1);
             if (chdir(cwd.c_str()) == 0) {
-                if (reduced) execlp("systemd-run", "systemd-run", "--user", "--scope", "--quiet", "--collect",
-                    "--no-ask-password", "--expand-environment=no", "--property", quota.c_str(),
-                    "--property", memory.c_str(), "--", program.c_str(), "--rom", romarg.c_str(),
-                    "--low-resources", static_cast<char*>(nullptr));
 #ifdef __ANDROID__
-                else execv(program.c_str(), android_argv.data());
+                execv(program.c_str(), android_argv.data());
 #else
-                else execl(program.c_str(), program.c_str(), "--rom", romarg.c_str(), static_cast<char*>(nullptr));
+                if (!player) {
+                    setenv("CMAKE_BUILD_PARALLEL_LEVEL", jobs.c_str(), 1);
+                    setenv("GSR_BUILD_MEMORY_MIB", memory_mib.c_str(), 1);
+                }
+                execvp(argv[0], argv.data());
 #endif
             }
             _exit(127);
@@ -612,7 +677,11 @@ class CollectionBuild {
         close(pipefd[1]);
         if (child < 0) { close(pipefd[0]); close(serial); finish(false, "Could not start the build process."); return; }
         setpgid(child, child);
-        { std::lock_guard<std::mutex> lock(mutex_); pid_ = child; if (cancelled_) kill(-child, SIGKILL); }
+        { std::lock_guard<std::mutex> lock(mutex_); pid_ = child;
+#ifndef __ANDROID__
+          scope_ = percent ? scope : std::string();
+#endif
+          if (cancelled_) kill_build(); }
         char buffer[4096]; ssize_t count;
         while ((count = read(pipefd[0], buffer, sizeof(buffer))) != 0) {
             if (count > 0) consume(buffer, static_cast<size_t>(count));
@@ -656,7 +725,7 @@ public:
 #ifdef _WIN32
         if (job_) TerminateJobObject(job_, 1);
 #else
-        if (pid_) kill(-pid_, SIGKILL);
+        kill_build();
 #endif
     }
     bool start(const fs::path& collection, int choice, const fs::path& rom, std::string& error, bool reduced = false) {
@@ -677,8 +746,14 @@ public:
                 if (!fs::is_regular_file(collection / "scripts" / "build_dev.ps1", ec)) { error = "scripts/build_dev.ps1 is missing."; return false; }
             }
 #else
-            if (!player) { error = "Developer builds from the collection launcher are supported on Windows only."; return false; }
             fs::path executable = root / "builder" / "gsr_builder";
+            if (!player) {
+                executable = choice ? root / "scripts" / "tla_build.sh" : collection / "scripts" / "build_linux.sh";
+                if (const auto other = running_build_tool(); !other.empty()) {
+                    error = "Another build is running (" + other + "). Wait for it to finish first.";
+                    return false;
+                }
+            }
 #endif
             if (!fs::is_regular_file(executable, ec)) { error = "The game builder is missing."; return false; }
             if (player && !fs::is_regular_file(rom, ec)) { error = "Choose a valid game ROM."; return false; }

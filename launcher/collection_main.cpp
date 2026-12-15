@@ -1251,12 +1251,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         refresh_builds();
     };
     const auto flag_revisions = [&](int game) {
-        std::vector<int> list;
-        const auto& identity = gsr_launcher::kGames[game];
-        const int count = gsr_launcher::rom_revision_count(identity);
-        for (int f = 0; f < count; ++f)
-            if (gsr_launcher::rom_has_flag(identity, f)) list.push_back(f);
-        return list;
+        return gsr_launcher::flag_revisions(gsr_launcher::kGames[game]);
     };
     const auto game_has_romhacks = [&](int game) {
         const auto& identity = gsr_launcher::kGames[game];
@@ -1909,12 +1904,9 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                     const float flag_y = 513 * scale;
                     const bool interactive = !settings_open && !notes_open && !music_prompt_open && !romhack_open;
                     const int revisions = gsr_launcher::rom_revision_count(identity);
-                    int flag_count = 0;
-                    bool has_romhacks = false;
-                    for (int f = 0; f < revisions; ++f) {
-                        if (gsr_launcher::rom_has_flag(identity, f)) ++flag_count;
-                        else if (gsr_launcher::rom_is_romhack(identity, f)) has_romhacks = true;
-                    }
+                    const auto shown_flags = flag_revisions(i);
+                    const int flag_count = static_cast<int>(shown_flags.size());
+                    const bool has_romhacks = game_has_romhacks(i);
                     const float row_left = x - (flag_count * flag_w + (flag_count - 1) * gap) / 2;
                     // The pulse of a chosen flag or romhack: a flag is small beside
                     // a cartridge, so three times the cartridge's (kFlagPulse).
@@ -1983,9 +1975,9 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                                     cape_download ? gsr_launcher::lt("Downloading sprites...") : green_cape_problem);
                         }
                     }
-                    for (int f = 0, slot = 0; f < revisions; ++f) {
-                        if (!gsr_launcher::rom_has_flag(identity, f)) continue;
-                        const float fx = row_left + slot++ * (flag_w + gap) + flag_w / 2;
+                    for (int slot = 0; slot < flag_count; ++slot) {
+                        const int f = shown_flags[slot];
+                        const float fx = row_left + slot * (flag_w + gap) + flag_w / 2;
                         flag_boxes[i][f] = {{fx - flag_w / 2 - 4 * scale, flag_y - flag_h / 2 - 4 * scale},
                                          {fx + flag_w / 2 + 4 * scale, flag_y + flag_h / 2 + 4 * scale}};
                         const bool hover = interactive &&
@@ -1995,10 +1987,12 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                         // A chosen flag's glow is brighter and wider than the
                         // cartridge's (kFlagGlowAlpha, kFlagGlowSpread).
                         constexpr float kFlagGlowAlpha = 1.6f, kFlagGlowSpread = 1.25f;
-                        const float grow = f == rom_language[i] ? chosen_grow : 1;
+                        // Either Chinese Lost Age lights up the one Chinese flag.
+                        const bool playing = gsr_launcher::rom_same_flag(identity, f, rom_language[i]);
+                        const float grow = playing ? chosen_grow : 1;
                         const art::Glow no_glow;
                         for (const art::Piece& piece : art::selected(0, fx, flag_y, flag_w * grow, flag_h * grow,
-                                 f == rom_language[i] && flag.glow ? flag.glow_info : no_glow, scale, seconds, 1)) {
+                                 playing && flag.glow ? flag.glow_info : no_glow, scale, seconds, 1)) {
                             if (piece.kind == art::Piece::Dot) {
                                 draw->AddCircleFilled({piece.x0, piece.y0}, piece.x1,
                                     IM_COL32(piece.r, piece.g, piece.b, piece.a), piece.segments);

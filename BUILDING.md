@@ -83,7 +83,8 @@ match. The inputs are listed in `scripts/developer_build_inputs.txt`:
 - `The Lost Age/` changes affect The Lost Age.
 
 The cartridge indicators track game builds. The launcher cog builds the
-selected game. After changing `launcher/`, close the launcher and use
+selected game, on Windows and Linux (Linux: the scripts and limits of
+Build Studio). After changing `launcher/`, close the launcher and use
 Build Studio's **Rebuild launcher**.
 
 Checks run once in the background when the launcher opens (**Checking
