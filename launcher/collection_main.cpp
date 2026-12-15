@@ -2253,7 +2253,9 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                     "Français", "Deutsch", "Português", "Polski", "中文", "日本語" };
                 static_assert(std::size(kLanguageNames) == gsr_launcher::kUiLanguages);
                 int language = static_cast<int>(gsr_launcher::g_language);
-                ImGui::SetNextItemWidth(200 * scale);
+                // As wide as its longest text, "Follow system" in most languages.
+                ImGui::SetNextItemWidth(std::max(200 * scale, ImGui::CalcTextSize(kLanguageNames[0]).x +
+                                                 ImGui::GetFrameHeight() + 2 * ImGui::GetStyle().FramePadding.x));
                 if (ImGui::Combo("##launcher_language", &language, kLanguageNames, gsr_launcher::kUiLanguages)) {
                     gsr_launcher::g_language = static_cast<gsr_launcher::UiLanguage>(language);
                     reload_fonts = true;

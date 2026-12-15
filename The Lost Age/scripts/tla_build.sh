@@ -29,8 +29,8 @@ python=${PYTHON:-python3}
 "$python" -c 'import unicorn, capstone'
 sha=$(sha1sum "$rom" | cut -d' ' -f1)
 case "$sha" in
-  b500663220cb9bf56b9f8e8c0c544f1d6fa3a824|63cea176cb7ad80b08cf5d2689e4f5939cdf6c42|f10e2d4cc6346783322b0de4e3607e67b086dbf7) ;;
-  *) echo 'Wrong ROM: expected Golden Sun: The Lost Age USA/Europe or its Chinese patch.' >&2; exit 1 ;;
+  b500663220cb9bf56b9f8e8c0c544f1d6fa3a824|63cea176cb7ad80b08cf5d2689e4f5939cdf6c42|f10e2d4cc6346783322b0de4e3607e67b086dbf7|4c79e60962299654981628ccd99b122ef27043f7) ;;
+  *) echo 'Wrong ROM: expected Golden Sun: The Lost Age USA/Europe, Japan or the Chinese patch.' >&2; exit 1 ;;
 esac
 for program in cmake ninja g++ git pkg-config flock; do
     command -v "$program" >/dev/null || { echo "Missing dependency: $program" >&2; exit 1; }
