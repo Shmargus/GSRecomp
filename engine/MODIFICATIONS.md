@@ -371,6 +371,8 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
 - **An outline font for the F1 menu.** `config_ui_set_cjk_font` replaces the
   ROM's 8x8 letters with an embedded TrueType/OpenType font, for languages
   those tiles cannot hold (Chinese, Japanese). From PR 56 by Tikily.
+  `config_ui_set_private_letters` adds 12x12 letters copied from the ROM, for
+  names written in a ROM's own character set.
 - **Android filter colours.** When screen filters are available on OpenGL ES,
   the CPU-rendered picture is uploaded as RGBA32. Raw filter shaders can
   sample its channels directly with the same order as GPU-rendered scenes.

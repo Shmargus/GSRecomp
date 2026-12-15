@@ -487,15 +487,10 @@ std::uint32_t g_args[4] = {};
 std::uint32_t g_return = 0;
 
 std::string hero_name(unsigned id) {
-    if (tla_rom::chinese()) return gsr::menu_text(kHeroNames[id]);  // its record has the patch's own codes
     gba::GbaBus* b = bus();
-    std::string name;
-    for (std::uint32_t i = 0; b && i < 14u; ++i) {
-        const std::uint8_t c = b->read8(record(id) + i);
-        if (c == 0) break;
-        if (c < 0x20u) { name.clear(); break; }
-        name += static_cast<char>(c);
-    }
+    const std::string name = gsr::record_name([&](std::size_t i) -> std::uint8_t {
+        return b ? b->read8(record(id) + static_cast<std::uint32_t>(i)) : std::uint8_t{0};
+    });
     return name.empty() ? gsr::menu_text(kHeroNames[id]) : gsr::rom_name(name);
 }
 

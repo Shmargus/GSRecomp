@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include "chinese_text.h"
 
 // The original Japanese ROMs' one-byte text codes (both games).
 //   0x20..0x7F  ASCII
@@ -53,16 +54,57 @@ inline std::string kana_utf8(std::string_view codes) {
     }
     return out;
 }
-// A name read from the running game, for our own menus' painter.
+// A name read from the running game, for our own menus' painter. (A Chinese
+// one already is UTF-8, chinese_text.h.)
 inline std::string rom_name(const std::string& name) {
     return japanese_rom ? kana_utf8(name) : name;
+}
+
+// The same as UTF-8 on every ROM, for the F1 window: the icon code (0x1D and
+// its argument) and other control codes dropped, Latin-1 letters converted.
+inline std::string rom_utf8(const std::string& name) {
+    if (japanese_rom) return kana_utf8(name);
+    std::string out;
+    for (std::size_t i = 0; i < name.size(); ++i) {
+        const auto c = static_cast<unsigned char>(name[i]);
+        if (c == 0x1Du) { ++i; continue; }
+        if (c < 0x20u) continue;
+        if (c < 0x80u || chinese_text::layout) { out += static_cast<char>(c); continue; }
+        out += static_cast<char>(0xC0u | (c >> 6));
+        out += static_cast<char>(0x80u | (c & 0x3Fu));
+    }
+    return out;
+}
+
+// A hero's name as the running game keeps it: 14 bytes of the ROM's own
+// codes, ended by 0. Empty when the record holds no name yet.
+template <class Byte>
+std::string record_name(Byte byte) {
+    const auto in_name = [&](std::size_t at) { return at < 14u ? unsigned(byte(at)) : 0u; };
+    std::string name;
+    if (chinese_text::layout) {
+        for (std::size_t at = 0;;) {
+            const unsigned code = chinese_text::next_code(in_name, at);
+            if (code == 0u) return name;
+            if (code < 0x20u || (code >= 0x80u && !chinese_text::picture(chinese_text::kLetters + code))) return {};
+            chinese_text::append(name, code);
+        }
+    }
+    for (std::size_t at = 0; const unsigned c = in_name(at); ++at) {
+        if (c < 0x20u) return {};
+        name += static_cast<char>(c);
+    }
+    return name;
 }
 
 // The menu font's advances, by code - 0x20 (224). The Japanese table ends at
 // code 0x7F: the glyph routine (The Broken Seal USA 0x0801DE5C, Japan
 // 0x0801E00A; The Lost Age Japan 0x080419DE) advances a kana by 8, and a
-// voicing mark steps back 3 and forward 3.
+// voicing mark steps back 3 and forward 3. A Chinese letter is 12 wide, all
+// of it on the first of its three UTF-8 bytes.
 inline void complete_advances(std::uint8_t* advances) {
+    if (chinese_text::layout)
+        for (unsigned code = 0x80u; code < 0x100u; ++code) advances[code - 0x20u] = code >= 0xE0u ? 12u : 0u;
     if (!japanese_rom) return;
     for (unsigned code = 0x80u; code < 0x100u; ++code)
         advances[code - 0x20u] = code == 0xDEu || code == 0xDFu ? 0u : code >= 0xFEu ? 3u : 8u;

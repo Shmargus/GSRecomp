@@ -389,6 +389,11 @@ void config_ui_set_translations(const UiTranslation* table, int count);
 // 8x8 tiles. `data` must stay valid for the program's lifetime; call it
 // before the menu art is handed over (config_ui_set_menu_art).
 void config_ui_set_cjk_font(const void* data, int size);
+// Letters the ROM itself draws, for names read from it: `count` 12x12 one-bit
+// pictures (12 rows of 2 bytes, left bit first) at the code points from
+// `first`, in a private-use range. Copied. Set before the menu art, with a
+// font from config_ui_set_cjk_font.
+void config_ui_set_private_letters(unsigned first, const uint8_t* pictures, int count);
 // `english` in the installed language. "Label##id" keeps its "##id" (and so
 // its ImGui id), "##id" alone is returned as is. The result lives as long as
 // the table.

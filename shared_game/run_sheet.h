@@ -95,33 +95,10 @@ inline State state;
 
 inline void install(const Game& g) { state.game = &g; }
 
-// A game text as UTF-8 for the F1 window: the icon code (0x1D and its
-// argument) and other control codes dropped, the font's Latin-1 letters
-// converted.
-inline std::string clean(const std::string& s) {
-    if (japanese_rom) return kana_utf8(s);
-    std::string out;
-    for (std::size_t i = 0; i < s.size(); ++i) {
-        const auto c = static_cast<unsigned char>(s[i]);
-        if (c == 0x1Du) { ++i; continue; }
-        if (c < 0x20u) continue;
-        if (c < 0x80u) { out += static_cast<char>(c); continue; }
-        out += static_cast<char>(0xC0u | (c >> 6));
-        out += static_cast<char>(0x80u | (c & 0x3Fu));
-    }
-    return out;
-}
-
 inline std::string hero_name(gba::GbaBus& b, const Game& g, unsigned id) {
-    std::string name;
     const std::uint32_t record = g.psynergy->records + id * g.psynergy->record_size;
-    for (std::uint32_t i = 0; i < 14u; ++i) {
-        const std::uint8_t c = b.read8(record + i);
-        if (c == 0) break;
-        if (c < 0x20u) { name.clear(); break; }
-        name += static_cast<char>(c);
-    }
-    if (!name.empty()) return clean(name);
+    const std::string name = record_name([&](std::size_t i) { return b.read8(record + static_cast<std::uint32_t>(i)); });
+    if (!name.empty()) return rom_utf8(name);
     return id < g.hero_names.size() ? g.hero_names[id] : std::to_string(id);
 }
 
@@ -136,7 +113,7 @@ inline Sheet write(gba::GbaBus& b, const Game& g, const random_psynergy::Config&
     mods::TextEncoder text({b.rom_ptr(), b.rom_size()}, eg.text_table, eg.tree_table);
     const auto line = [&](std::uint32_t n) {
         std::string s;
-        return text.decode(n, &s) ? clean(s) : std::string("?");
+        return text.decode(n, &s) ? rom_utf8(s) : std::string("?");
     };
     const auto spell = [&](std::uint16_t id) { return line(eg.ability_name_text + id); };
     const auto item = [&](std::uint16_t id) { return line(eg.item_name_text + id); };

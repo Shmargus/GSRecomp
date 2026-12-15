@@ -133,7 +133,7 @@ inline int last_first(const std::string& name, unsigned width) {
 inline void arm(std::uint32_t text_id, std::string text) {
     state.armed = true;
     state.armed_id = text_id;
-    state.armed_text = std::move(text);
+    state.armed_text = chinese_text::hook_line(text);
     state.armed_pos = -1;
 }
 

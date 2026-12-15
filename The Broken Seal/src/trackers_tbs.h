@@ -93,5 +93,5 @@ namespace gsr::trackers::tbs {
 inline const tracker_text::Config kText = {tracker_text::tbs_data::names,
     gs::rom(0x080736B8u) - 0x08000000u, gs::rom(0x0803842Cu) - 0x08000000u,
     gs::wide_text() ? 0u : static_cast<unsigned>(gs::rom_version()), gs::text(0x182u), 269u,
-    0u, !gs::chinese(), gs::japanese() ? 0x99Bu : ~0u};
+    0u, gs::wide_text() ? 0x99Bu : ~0u};
 }

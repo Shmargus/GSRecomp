@@ -75,10 +75,8 @@ const char* sha1() { return gsr_game_rom_sha1; }
 Version version() { return static_cast<Version>(language_row()); }
 bool romhack() { return kRomhacks[revision()]; }
 bool portuguese() { return std::strcmp(kRevisions[revision()].code, "pt") == 0; }
-bool chinese() {
-    const char* code = kRevisions[revision()].code;
-    return std::strcmp(code, "cn") == 0 || std::strcmp(code, "dcd") == 0;
-}
+bool chinese_perfect_edition() { return std::strcmp(kRevisions[revision()].code, "dcd") == 0; }
+bool chinese() { return std::strcmp(kRevisions[revision()].code, "cn") == 0 || chinese_perfect_edition(); }
 bool japanese() { return version() == Version::Japanese; }
 bool wide_text() { return japanese() || chinese(); }
 bool polish() {

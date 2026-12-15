@@ -55,7 +55,8 @@ public:
     // The reverse of encode: line `number`'s codes up to the terminating 0,
     // each as one char (control codes keep their value; a code above 0xFF,
     // which plain text never uses, becomes '?'). False if the bits match no
-    // code or run past max_chars.
+    // code or run past max_chars. A Chinese ROM's line is read from its own
+    // table instead, as UTF-8 (chinese_text.h).
     bool decode(std::uint32_t number, std::string* out,
                 std::size_t max_chars = 400);
 

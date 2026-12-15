@@ -1,4 +1,5 @@
 #include "gs_text_encode.h"
+#include "chinese_text.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -183,6 +184,7 @@ bool TextEncoder::line_bytes(std::uint32_t number, std::size_t* start,
 
 bool TextEncoder::decode(std::uint32_t number, std::string* out,
                          std::size_t max_chars) {
+    if (out && chinese_text::layout) return chinese_text::line(rom_, number, max_chars, out);
     std::size_t start, size;
     if (!out || !line_bytes(number, &start, &size)) return false;
     if (plain_.offsets) {

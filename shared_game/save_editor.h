@@ -112,7 +112,7 @@ inline void frame() {
         for (unsigned id = 1; id <= ig.last_item; ++id) {
             std::string raw;
             if (!text.decode(ig.item_name_text + id, &raw)) continue;
-            std::string name = run_sheet::clean(raw);
+            std::string name = rom_utf8(raw);
             if (name.empty() || name == "?") continue;
             names.emplace_back(static_cast<std::uint16_t>(id), std::move(name));
         }
@@ -121,7 +121,7 @@ inline void frame() {
             for (unsigned i = 0; i < g.djinn_per_element; ++i) {
                 std::string raw;
                 text.decode(g.djinn_name_text + e * 20u + i, &raw);
-                std::string name = run_sheet::clean(raw);
+                std::string name = rom_utf8(raw);
                 djinn_names.push_back(name.empty() ? std::string(kElementNames[e]) + " " + std::to_string(i + 1) : name);
             }
         std::lock_guard<std::mutex> hold(s.lock);
@@ -208,12 +208,7 @@ inline void frame() {
         }
         if (!((b->read8(g.joined_flags + (id >> 3)) >> (id & 7u)) & 1u)) continue;
         h.id = id;
-        for (std::uint32_t i = 0; i < 14u; ++i) {
-            const std::uint8_t c = b->read8(rec + i);
-            if (c == 0) break;
-            h.name += static_cast<char>(c);
-        }
-        h.name = run_sheet::clean(h.name);
+        h.name = rom_utf8(record_name([&](std::size_t i) { return b->read8(rec + static_cast<std::uint32_t>(i)); }));
         h.level = b->read8(rec + g.level_offset);
         h.exp = b->read32(rec + g.exp_offset);
         for (unsigned slot = 0; slot < random_weapons::kItemSlots; ++slot)

@@ -63,6 +63,12 @@ void prepare_rom_assets(std::vector<std::uint8_t>* rom) {
     // The launcher can also run arbitrary ROMs with Skip the ROM check on.
     const bool use_pack = (!frames.empty() || green_cape) &&
                           cape::matches(*rom, tla_rom::sha1());
+    if (tla_rom::chinese()) {
+        gsr::chinese_text::load(*rom, tla_rom::chinese_perfect_edition() ? gsr::chinese_text::kPerfectEdition
+                                                                        : gsr::chinese_text::kLostAge);
+        gbarecomp::config_ui_set_private_letters(gsr::chinese_text::kLetters + gsr::chinese_text::kFirst,
+            gsr::chinese_text::letters.front().data(), static_cast<int>(gsr::chinese_text::letters.size()));
+    }
     gsr::custom_battle::prepare_animation_assets(rom);
     if (use_pack && !cape::apply_frames(*rom, frames, green_cape) && green_cape)
         throw std::runtime_error("Green Cape Felix artwork is missing or invalid. Turn the option off and on in the launcher settings to download it again.");

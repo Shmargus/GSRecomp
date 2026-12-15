@@ -290,7 +290,7 @@ const Picture& picture(unsigned id) {
 void resume_her_script(std::uint32_t resume, const std::string* line) {
     g_cpu.R[14] = resume | 1u;
     if (line) {
-        g_line = *line + kPrompt;
+        g_line = chinese_text::hook_line(*line) + kPrompt;
         g_line_pos = 0;
         g_cpu.R[0] = g_game.question_text;
     } else {

@@ -92,17 +92,11 @@ bool seamless_mode_on() {
 bool file_goes_on_to_tla() { return gsr::challenge::current().size == 0; }
 
 // A hero's name for the picks: the game's own record (Isaac carries the
-// player's name), else the name in the menu's language. A ROM with wide text
-// keeps names in its own codes: kana are read, the Chinese patch's are not.
+// player's name), else the name in the menu's language.
 std::string challenge_hero_name(unsigned id) {
-    if (gs::chinese()) return gsr::menu_text(gsr::field_character::kHeroes[id].name);
-    std::string name;
-    for (std::uint32_t i = 0; i < 14u; ++i) {
-        const std::uint8_t c = bus_read_u8(gsr::challenge::record(id) + i);
-        if (c == 0) break;
-        if (c < 0x20u) { name.clear(); break; }
-        name += static_cast<char>(c);
-    }
+    const std::string name = gsr::record_name([&](std::size_t i) {
+        return bus_read_u8(gsr::challenge::record(id) + static_cast<std::uint32_t>(i));
+    });
     return name.empty() ? gsr::menu_text(gsr::field_character::kHeroes[id].name) : gsr::rom_name(name);
 }
 

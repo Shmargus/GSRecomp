@@ -8940,6 +8940,11 @@ int main(int argc, char** argv) {
         set_revision_identities(*rom);
         if (std::uint32_t offsets = 0, base = 0; gs::plain_text(&offsets, &base))
             gsr::mods::set_plain_text({offsets, base});
+        if (gs::chinese()) {
+            gsr::chinese_text::load(*rom, gsr::chinese_text::kBrokenSeal);
+            gbarecomp::config_ui_set_private_letters(gsr::chinese_text::kLetters + gsr::chinese_text::kFirst,
+                gsr::chinese_text::letters.front().data(), static_cast<int>(gsr::chinese_text::letters.size()));
+        }
         gsr::custom_battle::prepare_animation_assets(rom);
     };
     // No Nintendo code runs by default: our own stand-ins

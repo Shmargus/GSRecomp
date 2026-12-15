@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <vector>
 
 #include "gba_bus.h"
 #include "gba_ppu.h"
@@ -51,7 +52,7 @@ bool replacement(uint32_t text_id, std::string& out) {
 
 bool g_active = false;
 uint32_t g_id = 0;
-std::string g_text;
+std::vector<uint16_t> g_text;  // the game's own codes
 size_t g_pos = 0;
 
 int (*g_next_alu_immediate)(uint32_t, uint32_t, uint32_t*) = nullptr;
@@ -121,13 +122,16 @@ bool replacement_character(uint32_t& wanted) {
         g_id = id;
         g_pos = 0;
         g_text.clear();
-        g_active = replacement(id, g_text);
+        std::string text;
+        g_active = replacement(id, text);
         if (!g_active) return false;
-        g_text = gsr::native_text(g_text.c_str());
+        text = gsr::native_text(text.c_str());
+        if (gsr::chinese_text::layout) g_text = gsr::chinese_text::native_codes(text);
+        else for (const unsigned char c : text) g_text.push_back(c);
     }
     wanted = 0u;
     if (g_pos < g_text.size())
-        wanted = static_cast<unsigned char>(g_text[g_pos++]);
+        wanted = g_text[g_pos++];
     else
         g_active = false;
     return true;

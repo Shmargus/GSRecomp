@@ -145,6 +145,7 @@ inline bool apply(const Game& g, const Config& c, const LocationStrengths& locat
         const Texts t{g.text_table, g.tree_table, g.description_text, g.ability_name_text,
                       advances};
         s.text = descriptions(rom_of(*b), t, s.plan);
+        for (auto& [id, line] : s.text) line = chinese_text::hook_line(line);
     }
     return true;
 }

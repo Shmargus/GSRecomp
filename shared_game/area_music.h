@@ -268,7 +268,7 @@ private:
             std::string name;
             if (text->in_rom(name_base_ + id)) {
                 if (!decoder.decode(name_base_ + id, &name)) continue;
-                name = tracker_text::utf8(name);
+                name = rom_utf8(name);
             } else {
                 // Not a line of this ROM we can read: our own place name for
                 // this id, translated where the menu table has it.

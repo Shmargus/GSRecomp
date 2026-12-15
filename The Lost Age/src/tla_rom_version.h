@@ -26,6 +26,7 @@ bool portuguese();
 bool polish();
 // The Chinese patch (built on English; menus in Chinese, game text its own).
 bool chinese();
+bool chinese_perfect_edition();
 // The original Japanese game.
 bool japanese();
 // Japanese or Chinese: names and text in the ROM's own codes, our menus drawn

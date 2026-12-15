@@ -24,14 +24,10 @@ struct Config {
     std::size_t text_table, tree_table;
     unsigned language, item_text, item_count;
     unsigned ability_text = 0;
-    // False when the loaded ROM's text is not the measured English encoding
-    // (the Chinese patch): its name IDs would decode to unrelated glyphs, so
-    // the tracker UI keeps the English names instead.
-    bool decode_rom_names = true;
     // Name IDs from here up are other lines in the loaded ROM (Japan, whose
     // place names also use kanji): our own names, from the menu table.
     unsigned moved_names = ~0u;
-    bool in_rom(unsigned id) const { return decode_rom_names && id < moved_names; }
+    bool in_rom(unsigned id) const { return id < moved_names; }
 };
 inline const Config* config = nullptr;
 inline std::unordered_map<std::string, std::string> names;
@@ -47,27 +43,16 @@ template<class... Args> inline std::string format(const char* text, Args... args
     return result;
 }
 
-inline std::string utf8(const std::string& latin1) {
-    if (japanese_rom) return kana_utf8(latin1);
-    std::string result;
-    for (unsigned char c : latin1) {
-        if (c < 0x20u) continue;  // name-prefix and line-format control codes
-        if (c >= 0x80u) result += static_cast<char>(0xC0u | (c >> 6));
-        result += static_cast<char>(c < 0x80u ? c : 0x80u | (c & 0x3Fu));
-    }
-    return result;
-}
-
 // Called only while the initial name cache is private to the game thread.
 inline void add(mods::TextEncoder& decoder, const char* english, const Ids& ids) {
     const unsigned id = ids.language[config->language];
     if (!id || !config->in_rom(id)) return;
     std::string value;
-    if (!decoder.decode(id, &value) || utf8(value).empty()) {
+    if (!decoder.decode(id, &value) || rom_utf8(value).empty()) {
         std::fprintf(stderr, "[trackers] could not decode name text 0x%X\n", id);
         return;
     }
-    names.insert_or_assign(english, utf8(value));
+    names.insert_or_assign(english, rom_utf8(value));
 }
 
 inline std::string name(const char* english) {
@@ -97,7 +82,7 @@ inline std::string route(const char* english) {
 inline void add_reward(mods::TextEncoder& decoder, unsigned id) {
     std::string value;
     if (decoder.decode(id, &value)) {
-        value = utf8(value);
+        value = rom_utf8(value);
         if (!value.empty()) reward_names.try_emplace(id, std::move(value));
     }
 }

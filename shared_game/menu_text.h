@@ -60,11 +60,14 @@ inline unsigned next_letter(const std::string& text, std::size_t& at) {
     }
     return point;
 }
-inline const WideGlyph* wide_glyph(unsigned code) {
+// The 12x12 picture of a letter: the ROM's own for a name read from a Chinese
+// ROM, else our table's.
+inline const std::uint8_t* wide_glyph(unsigned code) {
+    if (const std::uint8_t* own = chinese_text::picture(code)) return own;
     const WideGlyph* end = wide_font.glyphs + wide_font.count;
     const WideGlyph* g = std::lower_bound(wide_font.glyphs, end, code,
         [](const WideGlyph& row, unsigned value) { return row.code < value; });
-    return g != end && g->code == code ? g : nullptr;
+    return g != end && g->code == code ? g->bits : nullptr;
 }
 
 constexpr int kWideAdvance = 12;
@@ -88,10 +91,10 @@ void draw_menu_text(const std::string& text, int x, int y, const std::uint8_t* w
     for (std::size_t at = 0; at < text.size();) {
         const unsigned code = next_letter(text, at);
         if (wide_text() && code >= 0x80u) {
-            if (const WideGlyph* g = wide_glyph(code)) {
+            if (const std::uint8_t* bits = wide_glyph(code)) {
                 const auto ink = [&](int gx, int gy) {
                     return gx >= 0 && gy >= 0 && gx < 12 && gy < 12 &&
-                           (g->bits[gy * 2 + gx / 8] >> (7 - gx % 8) & 1) != 0;
+                           (bits[gy * 2 + gx / 8] >> (7 - gx % 8) & 1) != 0;
                 };
                 for (int gy = 0; gy <= 12; ++gy)
                     for (int gx = 0; gx <= 12; ++gx)

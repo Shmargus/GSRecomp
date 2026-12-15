@@ -15,6 +15,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <type_traits>
+#include <vector>
 
 namespace gbarecomp {
 // Defined unconditionally (see host_config_ui.h) so a game runner can assign
@@ -32,6 +33,8 @@ std::mutex g_menu_art_mutex;
 std::array<uint8_t, 256 * 32> g_menu_tiles{};
 const void* g_cjk_font = nullptr;
 int g_cjk_font_size = 0;
+std::vector<uint8_t> g_private_letters;  // 24 bytes a letter
+unsigned g_private_first = 0;
 std::array<uint8_t, 224> g_menu_widths{};
 std::array<uint16_t, 16> g_menu_palette{};
 bool g_menu_art_pending = false;
@@ -46,6 +49,11 @@ void config_ui_set_cjk_font(const void* data, int size) {
     std::lock_guard<std::mutex> lock(g_menu_art_mutex);
     g_cjk_font = data;
     g_cjk_font_size = data ? size : 0;
+}
+void config_ui_set_private_letters(unsigned first, const uint8_t* pictures, int count) {
+    std::lock_guard<std::mutex> lock(g_menu_art_mutex);
+    g_private_first = first;
+    g_private_letters.assign(pictures, pictures + count * 24);
 }
 void config_ui_set_translations(const UiTranslation* table, int count) {
     g_translations.clear();
@@ -272,11 +280,15 @@ void apply_pending_menu_art() {
     std::array<uint16_t, 16> palette{};
     const void* cjk_font = nullptr;
     int cjk_font_size = 0;
+    std::vector<uint8_t> letters;
+    unsigned first_letter = 0;
     {
         std::lock_guard<std::mutex> lock(g_menu_art_mutex);
         if (!g_menu_art_pending) return;
         cjk_font = g_cjk_font;
         cjk_font_size = g_cjk_font_size;
+        letters = g_private_letters;
+        first_letter = g_private_first;
         tiles = g_menu_tiles;
         widths = g_menu_widths;
         palette = g_menu_palette;
@@ -320,6 +332,12 @@ void apply_pending_menu_art() {
         rects[i] = atlas->AddCustomRectFontGlyph(font,
             static_cast<ImWchar>(32 + i), 8, 8,
             static_cast<float>(widths[i]), ImVec2(0, 0));
+    // The ROM's own letters. The embedded font's 12-pixel letters start three
+    // rows down its 16-pixel line (measured on its atlas).
+    std::vector<int> letter_rects;
+    for (size_t i = 0; cjk && i < letters.size() / 24; ++i)
+        letter_rects.push_back(atlas->AddCustomRectFontGlyph(font,
+            static_cast<ImWchar>(first_letter + i), 12, 12, 12.0f, ImVec2(0, 3)));
     atlas->Build();
     unsigned char* pixels = nullptr;
     int atlas_w = 0, atlas_h = 0;
@@ -341,6 +359,15 @@ void apply_pending_menu_art() {
             } else {
                 pixels[out + 3] = 0;
             }
+        }
+    }
+    for (size_t i = 0; i < letter_rects.size(); ++i) {
+        const ImFontAtlasCustomRect* r = atlas->GetCustomRectByIndex(letter_rects[i]);
+        const uint8_t* rows = letters.data() + i * 24;
+        for (int y = 0; y < 12; ++y) for (int x = 0; x < 12; ++x) {
+            unsigned char* out = pixels + (static_cast<size_t>(r->Y + y) * atlas_w + r->X + x) * 4;
+            out[0] = out[1] = out[2] = 255;
+            out[3] = (rows[y * 2 + x / 8] >> (7 - x % 8)) & 1 ? 255 : 0;
         }
     }
     font->Scale = cjk ? 1.0f : 2.0f;
