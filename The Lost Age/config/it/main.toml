@@ -63,8 +63,8 @@ addr = 0x08014346
 note = "Measured Italy counterpart; English evidence: sprite memory: beq when the first fit found no room"
 
 [[conditional_branch_override]]
-addr = 0x08013642
-note = "Measured Italy counterpart; English evidence: beq past the auto-sleep idle count when [0x03001200] == 0"
+addr = 0x08013772
+note = "Measured Italy counterpart; English evidence: frame wait: bne into Sleep Mode when [0x030011D0] != 0"
 
 [[conditional_branch_override]]
 addr = 0x0804052a

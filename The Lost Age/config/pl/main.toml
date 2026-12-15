@@ -59,8 +59,8 @@ addr = 0x0801431a
 note = "Measured Polish 1.1c counterpart; English evidence: sprite memory: beq when the first fit found no room"
 
 [[conditional_branch_override]]
-addr = 0x08013616
-note = "Measured Polish 1.1c counterpart; English evidence: beq past the auto-sleep idle count when [0x03001200] == 0"
+addr = 0x08013746
+note = "Measured Polish 1.1c counterpart; English evidence: frame wait: bne into Sleep Mode when [0x030011D0] != 0"
 
 [[conditional_branch_override]]
 addr = 0x080404d2

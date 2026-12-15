@@ -68,8 +68,8 @@ addr = 0x0801cf62
 note = "Settings screen BLE: skip the icon bounce for Message speed Instant"
 
 [[conditional_branch_override]]
-addr = 0x080031fc
-note = "Frame wait auto-sleep BEQ: idle timer off (Hard Mode replaces Auto-Sleep)"
+addr = 0x080033cc
+note = "Frame wait sleep-request BNE: never sleep"
 
 [[conditional_branch_override]]
 addr = 0x08094948

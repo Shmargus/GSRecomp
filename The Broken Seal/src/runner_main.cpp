@@ -8761,10 +8761,10 @@ int golden_sun_conditional_branch(std::uint32_t pc, std::uint32_t original,
         r >= 0) {
         return r;
     }
-    if (pc == gsr::hard_mode::kIdleBranchPc) {
-        // Auto-Sleep's idle timer is gone: always skip the counter.
-        *out_decision = 1u;
-        return original != 1u;
+    if (pc == gsr::hard_mode::kSleepBranchPc) {
+        // Sleep Mode is gone: ignore every request.
+        *out_decision = 0u;
+        return original != 0u;
     }
     if (pc == kIconBounceBranchPc) {
         if (g_cpu.R[6] != kMessageSpeedRow ||
