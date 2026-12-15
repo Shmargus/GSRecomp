@@ -9,10 +9,15 @@ launcher's, the F1 menu's and the in-game menus') plus every kana:
   shared_game/japanese_menu_glyphs.h   12x12 one-bit letters, for the menus
                                        drawn inside the game picture
 
-The font is Noto Sans CJK JP (SIL OFL 1.1, licenses/noto-cjk-OFL.txt), as
-Linux distributions install it. Needs fonttools and Pillow:
+Both fonts are SIL OFL 1.1 (licenses/): the outlines are Noto Sans CJK JP, as
+Linux distributions install it, which stays smooth at any size; the one-bit
+letters are Fusion Pixel 12px, drawn for exactly that size
+(https://github.com/TakWolf/fusion-pixel-font/releases, unpacked to .ttf).
+Needs fonttools and Pillow:
 
-    python scripts/gen_japanese_fonts.py --fonts /usr/share/fonts/noto-cjk
+    python scripts/gen_japanese_fonts.py \
+        --outline /usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc \
+        --pixel fusion-pixel-12px-proportional-ja.ttf
 """
 import argparse
 import io
@@ -23,10 +28,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SHARED = ROOT / "shared_game"
 MENU = SHARED / "japanese_menu.h"
 LAUNCHER = ROOT / "launcher"
-JAPANESE_FACE = 0  # of the .ttc collection
+JAPANESE_FACE = 0  # of the Noto .ttc collection
 KANA = set(map(chr, range(0x3041, 0x3097))) | set(map(chr, range(0x30A1, 0x30FD)))
-# The one-bit letters: DemiLight keeps the small marks of が and ぱ apart.
-CELL, BASELINE, INK = 12, 10.4, 95
+CELL, BASELINE = 12, 10  # the one-bit letters, placed as chinese_menu_glyphs.h's
 
 
 def strings(text: str) -> set[str]:
@@ -60,18 +64,19 @@ def outline_font(source: Path, letters: list[str]) -> bytes:
 
 def cell(font, letter: str) -> list[int]:
     from PIL import Image, ImageDraw
-    image = Image.new("L", (CELL, CELL), 0)
-    ImageDraw.Draw(image).text((0, BASELINE), letter, 255, font=font, anchor="ls")
+    image = Image.new("1", (CELL, CELL), 0)
+    ImageDraw.Draw(image).text((0, BASELINE), letter, 1, font=font, anchor="ls")
     rows = []
     for y in range(CELL):
-        bits = sum((image.getpixel((x, y)) > INK) << (15 - x) for x in range(CELL))
+        bits = sum((image.getpixel((x, y)) != 0) << (15 - x) for x in range(CELL))
         rows += [bits >> 8, bits & 0xFF]
     return rows
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--fonts", required=True, type=Path, help="folder with NotoSansCJK-*.ttc")
+    parser.add_argument("--outline", required=True, type=Path, help="NotoSansCJK-Regular.ttc")
+    parser.add_argument("--pixel", required=True, type=Path, help="fusion-pixel-12px-proportional-ja.ttf")
     args = parser.parse_args()
     from PIL import ImageFont
 
@@ -84,7 +89,7 @@ def main() -> None:
         table = re.search(r"kJapaneseTexts\[\] = \{(.*?)\n\};", text, re.S)
         everything |= strings(table[1] if table else text)
     everything |= set("日本語")  # the language's own name in the launcher's list
-    data = outline_font(args.fonts / "NotoSansCJK-Regular.ttc", wide(everything))
+    data = outline_font(args.outline, wide(everything))
 
     lines = ["#pragma once", "",
              "// Noto Sans CJK JP (SIL OFL 1.1, licenses/noto-cjk-OFL.txt), only the",
@@ -103,9 +108,9 @@ def main() -> None:
     lines += ["};", "inline constexpr int kSize = sizeof(kData);", "", "}  // namespace gsr::japanese_font", ""]
     (SHARED / "japanese_font.h").write_text("\n".join(lines), encoding="utf-8")
 
-    face = ImageFont.truetype(str(args.fonts / "NotoSansCJK-DemiLight.ttc"), CELL, index=JAPANESE_FACE)
+    face = ImageFont.truetype(str(args.pixel), CELL)
     lines = ["#pragma once", "",
-             "// Noto Sans CJK JP (SIL OFL 1.1, licenses/noto-cjk-OFL.txt) as 12x12 one-bit",
+             "// Fusion Pixel 12px (SIL OFL 1.1, licenses/fusion-pixel-OFL.txt) as 12x12 one-bit",
              "// letters for the in-game menus. scripts/gen_japanese_fonts.py writes this.",
              '#include "menu_text.h"', "",
              "namespace gsr::japanese_menu_glyphs {", "inline constexpr WideGlyph kGlyphs[] = {"]
