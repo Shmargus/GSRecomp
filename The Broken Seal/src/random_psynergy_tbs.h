@@ -30,12 +30,18 @@
 
 namespace gsr::random_psynergy::tbs {
 
+// The class table: records 0..202 (202 is the last class name, text 0x741 +
+// class), read from the player's ROM; 203 on is other data. Its first 85 records are byte-identical in all five ROMs; each
+// revision's address is a reviewed override
+// (config/<lang>/address-overrides.toml).
+//
 // The pool: every ability classes 0..84 teach, with the earliest level any
-// of them teaches it (74 abilities, the latest at 54), read from the
-// player's ROM (shared_game/random_psynergy.h pool()). The class table is
-// byte-identical in all five ROMs; each revision's address is a reviewed
-// override (config/<lang>/address-overrides.toml).
-constexpr int kClasses = 85;
+// of them teaches it (74 abilities, the latest at 54). It stays at those
+// classes so that a seed keeps the spells it has always given. Until GitHub
+// #55 the table stopped there too, and a hero in a class past 84 (Ninja 90,
+// Seer 100, Medium 120, Pilgrim 130, Bard 151, Brute 160, Samurai 170, Hermit
+// 180 and their lines) learned nothing By class.
+constexpr int kClasses = 203, kPoolClasses = 85;
 
 // Fair Play's early heals, Cure 90 and Ply 93, are in this pool at level 1.
 // Frost, Whirlwind and Ply open puzzles (learned before they are needed, by
@@ -78,7 +84,7 @@ inline const Game& game() {
     // (the new game's hero builder, 1, 1, 4, 10).
     static const Game g{
         0x02000030u, 0x02000500u, 0x14Cu, GS_ROM(0x08078BF0u), GS_ROM(0x0807B6A8u),
-        {GS_ROM(0x08084B1Cu), kClasses, false},
+        {GS_ROM(0x08084B1Cu), kClasses, false, kPoolClasses},
         4, {1, 1, 4, 10},
         kKeys, static_cast<int>(std::size(kKeys)),
         0x3u,  // Isaac and Garet, there from the start
