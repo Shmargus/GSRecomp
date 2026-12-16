@@ -1,7 +1,7 @@
 // host_config_ui.h: Dear ImGui configuration UI for the host window.
 //
 // One Settings window with horizontal tabs (Video, Audio, optional Music, Controls,
-// Hotkeys, Speed, optional Game, Cheats and Help), usable by mouse,
+// Hotkeys, Speed, Savestates, optional Game, Cheats and Help), usable by mouse,
 // keyboard or controller. To bind, click a box then press a key or pad button.
 //
 // Strictly host-side. It runs at present time, after the guest frame has been
@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -121,6 +122,11 @@ struct DebugOverlayState {
     bool turbo_audio_uncapped = false;
 };
 
+// Savestate slots 1..9, the same files the F2..F10 keys use.
+inline constexpr int kSavestateSlots = 9;
+// When each slot was saved (Unix time); 0 = empty. Slot 1 is element 0.
+using SavestateTimes = std::array<std::int64_t, kSavestateSlots>;
+
 // Backend-provided choices keep the shared menu independent of each engine's
 // colour implementation. Missing choices leave the control visibly disabled.
 struct ConfigUiColourChoice {
@@ -195,6 +201,14 @@ struct ConfigUiState {
     float turbo_multiplier = 4.0f;  // fast-forward speed multiple; `uncapped` overrides it
     bool  uncapped = false;
     bool  mute_during_turbo = false;
+
+    // --- savestates ---------------------------------------------------------
+    SavestateTimes savestate_times{};
+    int   savestate_save = 0;       // slot the player chose, taken by pump()
+    int   savestate_load = 0;
+    enum class SavestateNote { None, Saved, SaveFailed, LoadFailed };
+    SavestateNote savestate_note = SavestateNote::None;
+    int   savestate_note_slot = 0;
 
     // --- optional enhancements --------------------------------------------
     bool  frame_interpolation_available = false;

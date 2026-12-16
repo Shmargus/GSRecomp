@@ -105,6 +105,7 @@ typedef struct rab_bridge {
 
     /* stall concealment (pitch-preserving loop of recent audio on starvation) */
     int    concealing;      /* currently looping to conceal a producer stall   */
+    int64_t conceal_frames; /* output frames looped in this stall              */
     double loop_start;      /* source-frame index: start of the looped region  */
     double loop_len;        /* looped region length in source frames           */
     double loop_pos;        /* fractional read cursor within the looped region */
@@ -122,7 +123,8 @@ int  rab_init(rab_bridge *b, const rab_config *cfg);
 void rab_free(rab_bridge *b);
 
 /* Drop queued source audio and restart the bridge at the current clock
- * settings. Used after a savestate load; filter/config allocations remain. */
+ * settings, priming at target_ms. Used after a savestate load, a pause and
+ * Turbo; filter/config allocations remain. */
 void rab_reset(rab_bridge *b);
 
 /* Set the source-clock multiplier used by the consumer. 1.0 is faithful
@@ -274,8 +276,9 @@ void rab_reset(rab_bridge *b) {
     b->cur_step = (b->cfg.source_rate / b->cfg.host_rate) * b->rate_scale;
     b->gain = 0.0;
     b->primed = 0;
-    b->prime_ms = (b->cfg.preroll_ms > b->cfg.target_ms)
-        ? b->cfg.preroll_ms : b->cfg.target_ms;
+    /* The boot pre-roll is for the boot only: in play, every queued
+     * millisecond is delay the servo needs many seconds to drain. */
+    b->prime_ms = b->cfg.target_ms;
     b->last_out[0] = b->last_out[1] = 0.0f;
     b->concealing = 0;
     b->loop_start = b->loop_len = b->loop_pos = 0.0;
@@ -444,9 +447,17 @@ void rab_pull(rab_bridge *b, int16_t *out, int frames) {
                 if (b->loop_start < (double)b->half) b->loop_start = (double)b->half;
                 b->loop_pos   = b->loop_start;
                 b->concealing = 1;
+                b->conceal_frames = 0;
                 b->stats.stretch_events++;
             }
             double loop_end = b->loop_start + b->loop_len;
+            if (b->conceal_frames++ >= b->cfg.target_ms * b->cfg.host_rate / 1000.0) {
+                /* Longer than one ring cushion: this is no hitch (the game is
+                 * in the background, or loading). Looping on would buzz, so
+                 * fade out and prime again once the producer is back. */
+                b->primed = 0;
+                b->prime_ms = b->cfg.target_ms;
+            }
             rab__sample_at(b, b->loop_pos, s);
             double into_xf = b->loop_pos - (loop_end - xf);
             if (into_xf > 0.0 && b->loop_len > xf) {   /* pitch-continuous wrap */

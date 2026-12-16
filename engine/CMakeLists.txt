@@ -716,6 +716,14 @@ add_executable(audio_drc_tests tests/audio_drc/test_main.cpp)
 target_include_directories(audio_drc_tests PRIVATE src/runtime)
 add_test(NAME audio_drc_tests COMMAND audio_drc_tests)
 
+add_executable(m4a_volume_tests
+    tests/m4a_volume/test_main.cpp
+    tests/codegen/stubs.cpp)
+target_include_directories(m4a_volume_tests PRIVATE
+    tests/codegen src/runtime src/armv4t)
+target_link_libraries(m4a_volume_tests PRIVATE gbarecomp_armv4t)
+add_test(NAME m4a_volume_tests COMMAND m4a_volume_tests)
+
 add_executable(ram_overlay_registry_tests
     tests/ram_overlay/registry_test.cpp
     tests/codegen/stubs.cpp)

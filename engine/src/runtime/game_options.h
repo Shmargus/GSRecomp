@@ -22,6 +22,10 @@ inline constexpr const char* kOptionDebugRooms = "DebugRoomsInRetreat";
 // Music mod (local recordings in place of the game's songs): launcher cog,
 // its first-run question and F1 > Audio. Absent until the player decides.
 inline constexpr const char* kOptionMusicMod = "MusicMod";
+// F1 > Audio: percent of the game's own level, 100 when absent.
+inline constexpr const char* kOptionMusicVolume = "MusicVolume";
+inline constexpr const char* kOptionEffectsVolume = "EffectsVolume";
+inline constexpr const char* kOptionSpeechVolume = "SpeechVolume";
 inline constexpr const char* kOptionAreaMusic = "AreaMusic";
 inline constexpr const char* kOptionConfirmQuit = "ConfirmQuit";
 

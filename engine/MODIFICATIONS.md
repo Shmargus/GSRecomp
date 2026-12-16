@@ -316,8 +316,29 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
   when `GSR_COVER_CARTRIDGE` names a 32-bit BMP (`GSR_COVER_CARTRIDGE_GAME` sets
   the glow colour), `draw_screen_veil` draws it centred over the black cover.
 
+### Savestates page
+
+- F1 > Savestates (`host_config_ui.cpp`, also a tile on the phone menu) lists
+  the nine F-key slots with their date and time. It sets the same
+  `Events::save_slot` / `load_slot` requests, asks before replacing or loading
+  a slot, and reports a failed save or load. A load that worked closes the menu.
+
 ### Audio and music mods
 
+- **Music, effects and speech volumes (#50).** F1 > Audio saves three percentages
+  in `game_options.ini`; `local_music_m4a.h` scales each voice's gain at the
+  Music mod's existing hooks, by the voice's m4a player. 100% leaves the
+  driver's own path untouched. Recordings follow the music volume.
+- **Sound while the game falls behind (#26).** The resampler's stall
+  concealment loops recent audio for at most one cushion (`target_ms`), then
+  fades to silence and primes again. It used to loop, buzzing, without end.
+- **Sound delay after Turbo.** Releasing Turbo empties the sound queue, which
+  Turbo left full (about 290 ms), and a reset in play primes at the steady
+  cushion (60 ms). Only the boot waits for the 250 ms pre-roll. The servo
+  needed about 40 s to drain either.
+- **Linux windows in the background (#26).** When the game window loses focus,
+  the host presents without waiting for VSync. A hidden window's synchronized
+  present blocks 50-100 ms, which slowed the game and starved the sound.
 - **Audio queue overflow.** The resampler advances its read cursor before
   an overflowing write would overwrite any sample in its interpolation
   window. This keeps the resumed playback from sampling newly wrapped data.
@@ -698,6 +719,14 @@ All null or off by default and installed by the game's runner. `RunOptions`:
   bars, flat-colour fades, Lighthouse beam glow, seamless world-map quakes, the
   zoomed R-button map and the 512x384 Select map are composed on the GPU for
   both PC and phones without copying pictures back to the CPU.
+
+- **World-map copy chosen per frame** (`src/runtime/world_map_source.*`
+  `match_screen`, replacing `restore_previous`): the map built from the
+  game's memory is used unless the one used before it matches the screen
+  better, decided anew each frame. A half-refilled tile table could pass the
+  old 80% test, become the fallback, and then stay for good. When both match
+  equally, a map from memory that still changes loses: the part outside the
+  screen is refilled last.
 
 ## What was left out of this copy
 

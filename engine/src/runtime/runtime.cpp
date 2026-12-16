@@ -2957,6 +2957,21 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         p.replace_extension(".state" + std::to_string(slot));
         return p.string();
     };
+    auto publish_savestates = [&]() {
+        SavestateTimes times{};
+        for (int slot = 1; slot <= kSavestateSlots; ++slot) {
+            std::error_code ec;
+            const auto written = std::filesystem::last_write_time(slot_path(slot), ec);
+            if (ec) continue;
+            // file_clock has no portable conversion: go through both clocks' now.
+            const auto age = std::filesystem::file_time_type::clock::now() - written;
+            times[slot - 1] = std::chrono::system_clock::to_time_t(
+                std::chrono::system_clock::now() -
+                std::chrono::duration_cast<std::chrono::system_clock::duration>(age));
+        }
+        win.set_savestate_times(times);
+    };
+    if (args.window) publish_savestates();
 
     uint64_t last_presented_frame = ppu.frame_count();
 
@@ -3170,6 +3185,9 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
             // next callback presents the current canonical endpoint.
             frame_interpolation.reset();
         }
+        // Turbo fills the sound queue to the brim, which would leave every
+        // sound late for the next half minute: start clean at normal speed.
+        if (fast_forward_active && !ev.fast_forward) win.reset_audio();
         fast_forward_active = ev.fast_forward;
         turbo_uncapped_active = ev.turbo_uncapped;
         turbo_multiplier_active = ev.turbo_multiplier;
@@ -3252,7 +3270,10 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         if (ev.save_slot) {
             std::string path = slot_path(ev.save_slot);
             std::string e;
-            if (do_savestate_save(path, e)) {
+            const bool ok = do_savestate_save(path, e);
+            win.savestate_finished(ev.save_slot, false, ok);
+            if (ok) {
+                publish_savestates();
                 std::printf("savestate_saved slot=%d path=\"%s\"\n",
                             ev.save_slot, path.c_str());
                 std::fflush(stdout);
@@ -3265,7 +3286,9 @@ int run_game(int argc, char** argv, const RunOptions& opts) {
         if (ev.load_slot) {
             std::string path = slot_path(ev.load_slot);
             std::string e;
-            if (do_savestate_load(path, e)) {
+            const bool ok = do_savestate_load(path, e);
+            win.savestate_finished(ev.load_slot, true, ok);
+            if (ok) {
                 discard_canonical_audio();
                 win.reset_audio();
                 std::printf("savestate_loaded slot=%d path=\"%s\" pc=0x%08x "

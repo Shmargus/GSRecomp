@@ -16,6 +16,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "host_config_ui.h"
+
 namespace gbarecomp {
 
 // Optional host-side music playback (music mods) from the recordings in
@@ -124,6 +126,10 @@ public:
     void adjust_scale(int delta);       // integer window scale, clamped 1..8
     void set_volume(int pct);           // 0..100, applied to pushed samples
     int  volume() const;
+    // F1 > Savestates: when each slot was saved, and how a save or load of a
+    // slot went. A load that worked closes the menu.
+    void set_savestate_times(const SavestateTimes& times);
+    void savestate_finished(int slot, bool load, bool ok);
     void set_fps_readout(bool on);      // presents-per-second in the title bar
     bool fps_readout() const;
     double display_refresh_hz() const;

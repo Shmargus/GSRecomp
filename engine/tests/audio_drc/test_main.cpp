@@ -2,6 +2,7 @@
 #include "recomp_audio_drc.h"
 #include "frame_timing.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -107,6 +108,58 @@ int main() {
         rab_pull(&bridge, resumed.data(), static_cast<int>(resumed.size()));
         for (const int16_t sample : resumed)
             expect(sample == level, "overflow mixed recently written samples into playback history");
+        rab_free(&bridge);
+    }
+
+    {
+        // A short stall is bridged by looping; a long one must go silent
+        // instead of buzzing, then resume once one cushion is queued again.
+        constexpr int kRate = 48000;
+        rab_config cfg = test_config(kRate, kRate);
+        cfg.target_ms = 60.0;
+        cfg.ring_ms = 1000.0;
+        rab_bridge bridge{};
+        expect(rab_init(&bridge, &cfg) == 0, "stall bridge did not initialize");
+        std::vector<int16_t> tone(kRate / 10);  // 100 ms of 440 Hz
+        for (std::size_t i = 0; i < tone.size(); ++i)
+            tone[i] = static_cast<int16_t>(
+                12000.0 * std::sin(2.0 * RAB_PI * 440.0 * static_cast<double>(i) / kRate));
+        const auto peak = [&](int ms) {
+            std::vector<int16_t> out(static_cast<std::size_t>(kRate / 1000 * ms));
+            rab_pull(&bridge, out.data(), static_cast<int>(out.size()));
+            int top = 0;
+            for (const int16_t v : out) top = std::max(top, std::abs(static_cast<int>(v)));
+            return top;
+        };
+        rab_push(&bridge, tone.data(), static_cast<int>(tone.size()));
+        expect(peak(100) > 10000, "tone did not play");
+        expect(peak(40) > 10000, "a short stall was not concealed");
+        peak(40);  // crosses the limit and fades
+        expect(peak(1000) == 0, "a long stall kept looping");
+        const int part = kRate / 1000 * 40;
+        rab_push(&bridge, tone.data(), part);
+        expect(peak(10) == 0, "playback resumed before the cushion was back");
+        rab_push(&bridge, tone.data() + part, part);
+        expect(peak(40) > 10000, "playback did not resume after the stall");
+        rab_free(&bridge);
+    }
+
+    {
+        // Only the boot waits for the pre-roll; a reset in play (savestate,
+        // pause, end of Turbo) resumes at the steady cushion.
+        rab_config cfg = test_config(1000.0, 1000.0);
+        cfg.target_ms = 60.0;
+        cfg.preroll_ms = 250.0;
+        rab_bridge bridge{};
+        expect(rab_init(&bridge, &cfg) == 0, "pre-roll bridge did not initialize");
+        std::vector<int16_t> source(100, 1000);
+        rab_push(&bridge, source.data(), 100);
+        pull_delta(bridge, 1);
+        expect(bridge.primed == 0, "the boot did not wait for the pre-roll");
+        rab_reset(&bridge);
+        rab_push(&bridge, source.data(), 100);
+        pull_delta(bridge, 1);
+        expect(bridge.primed == 1, "a reset in play waited for the boot pre-roll");
         rab_free(&bridge);
     }
 
