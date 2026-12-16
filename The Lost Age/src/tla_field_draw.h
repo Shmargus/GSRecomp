@@ -216,13 +216,11 @@ inline bool tla_field_draw(gsr::FieldSceneRenderer& renderer, gsr::FieldScene& s
     if (expanded && scene.video_mode == 2 &&
         state.world_map.update(in.ewram, in.ewram_bytes, in.iwram, in.iwram_bytes,
                                in.rom, in.rom_bytes)) {
+        state.world_map.match_screen([&](const std::vector<std::uint8_t>& tiles) {
+            return renderer.world_map_agreement(scene, tiles);
+        });
         renderer.upload_world_map(state.world_map.tiles().data(), state.world_map.generation());
         r.world_map_agreement = renderer.world_map_agreement(scene, &r.world_map_compared);
-        if (r.world_map_agreement >= 0 &&
-            r.world_map_agreement < gsr::FieldSceneRenderer::kRoomCheckMinAgreement &&
-            state.world_map.restore_previous())
-            renderer.upload_world_map(state.world_map.tiles().data(),
-                                      state.world_map.generation());
         r.world_map = true;
         tla_world_affine(scene, margins, in.iwram, in.iwram_bytes);
     } else {

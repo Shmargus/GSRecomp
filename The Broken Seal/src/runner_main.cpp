@@ -7531,23 +7531,11 @@ bool draw_gpu_field_capture(gsr::FieldSceneRenderer& renderer,
                              cap.iwram.data(), cap.iwram.size(),
                              cap.rom, cap.rom_bytes)) {
             g_world_map_source_ok = true;
-            static std::uint32_t checked_generation = 0;
+            world_map.match_screen([&](const std::vector<std::uint8_t>& tiles) {
+                return renderer.world_map_agreement(cap.scene, tiles);
+            });
             renderer.upload_world_map(world_map.tiles().data(),
                                       world_map.generation());
-            // A rebuild the screen does not agree with, when an earlier map
-            // exists: keep the earlier one. Checked on
-            // the first frame that can be compared (a mode 2 world frame).
-            if (world_map.generation() != checked_generation) {
-                const int agree =
-                    renderer.world_map_agreement(cap.scene, nullptr);
-                if (agree >= 0 &&
-                    agree < gsr::FieldSceneRenderer::kRoomCheckMinAgreement &&
-                    world_map.restore_previous()) {
-                    renderer.upload_world_map(world_map.tiles().data(),
-                                              world_map.generation());
-                }
-                if (agree >= 0) checked_generation = world_map.generation();
-            }
         } else {
             g_world_map_source_ok = false;
             renderer.upload_world_map(nullptr, 0);

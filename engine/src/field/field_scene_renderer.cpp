@@ -2415,8 +2415,9 @@ void FieldSceneRenderer::upload_world_cell_art(const std::uint8_t* cells,
 // margins would come out as scrambled tiles that the menu then held. So compare the decode with what
 // the console itself shows, as world_row in the shader samples it.
 int FieldSceneRenderer::world_map_agreement(const FieldScene& scene,
+                                            const std::vector<std::uint8_t>& tiles,
                                             int* compared) const {
-    return gbarecomp::world_map_agreement(world_tiles_, prof().world_map_side_tiles, vram_maps_,
+    return gbarecomp::world_map_agreement(tiles, prof().world_map_side_tiles, vram_maps_,
         scene, kRoomCheckMinTiles, compared);
 }
 

@@ -113,12 +113,14 @@ public:
     // draws one capture as the margin picture. When `target_ready` is true and
     // nothing visible in the margin picture changed since the last draw (e.g.
     // a paused menu over the world map), reuses the already-rendered target
-    // without redrawing or re-uploading VRAM. False: nothing held, or neither
-    // drew.
+    // without redrawing or re-uploading VRAM. False: nothing held, neither
+    // drew, or the console shows no layer at all (closing the R-button map):
+    // margins around a blank screen would flash.
     template <class Draw>
     bool draw_margin(const Capture& live, bool tint_background, Draw&& draw,
                      bool target_ready = false) {
         if (!settled_ || !settled_->valid) return false;
+        if (live.io.size() >= 2u && (live.io[1] & 0x1Fu) == 0u) return false;
         if (target_ready && cache_valid_ && cached_settled_ == settled_.get() &&
             cached_tint_ == tint_background && margin_inputs_match(live, tint_background)) {
             gbarecomp::frame_trace_note_held_scene(live.scene.frame,

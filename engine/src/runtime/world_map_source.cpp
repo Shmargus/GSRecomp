@@ -174,7 +174,15 @@ bool WorldMapSource::update(const std::uint8_t* ewram, std::size_t ewram_bytes,
     key = fnv(key, reinterpret_cast<const std::uint8_t*>(&directory), 4);
     key = fnv(key, grid, grid_bytes);
     key = fnv(key, entries, 0x10000);
-    if ((key == built_key_ || key == rejected_key_) && !tiles_.empty()) {
+    if (key == live_.key && !live_.tiles.empty()) {
+        valid_ = true;
+        return true;
+    }
+    if (key == kept_.key && !kept_.tiles.empty()) {
+        // The memory is back to what the kept map was built from.
+        std::swap(live_, kept_);
+        if (!use_kept_) ++generation_;
+        use_kept_ = false;
         valid_ = true;
         return true;
     }
@@ -212,26 +220,11 @@ bool WorldMapSource::update(const std::uint8_t* ewram, std::size_t ewram_bytes,
             }
         }
     }
-    previous_tiles_.swap(tiles_);
-    previous_attributes_.swap(attributes_);
-    previous_key_ = built_key_;
-    tiles_.swap(tiles);
-    attributes_.swap(attributes);
-    built_key_ = key;
+    if (!use_kept_) std::swap(kept_, live_);
+    live_ = {key, std::move(tiles), std::move(attributes)};
+    use_kept_ = false;
     ++generation_;
     valid_ = true;
-    return true;
-}
-
-bool WorldMapSource::restore_previous() {
-    if (previous_tiles_.empty()) return false;
-    tiles_.swap(previous_tiles_);
-    attributes_.swap(previous_attributes_);
-    previous_tiles_.clear();
-    previous_attributes_.clear();
-    rejected_key_ = built_key_;
-    built_key_ = previous_key_;
-    ++generation_;
     return true;
 }
 

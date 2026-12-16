@@ -118,7 +118,12 @@ public:
     // Percentage of sampled world-map pixels inside the 240x160 window
     // (mode 2 rows, BG2 and BG3) whose tile in the uploaded whole world map
     // equals the console's own affine map entry; -1 if too few compared.
-    int world_map_agreement(const FieldScene& scene, int* compared = nullptr) const;
+    int world_map_agreement(const FieldScene& scene, int* compared = nullptr) const {
+        return world_map_agreement(scene, world_tiles_, compared);
+    }
+    // The same for a map that is not uploaded (WorldMapSource::match_screen).
+    int world_map_agreement(const FieldScene& scene, const std::vector<std::uint8_t>& tiles,
+                            int* compared = nullptr) const;
     // Whether the last draw() drew the margins from the whole world map.
     bool world_map_used() const { return world_map_used_; }
     static constexpr int kRoomCheckMinTiles = 40;
