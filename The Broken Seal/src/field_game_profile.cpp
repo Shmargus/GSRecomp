@@ -47,7 +47,7 @@ const FieldGameProfile& field_game_profile() {
         p.altin_rest_maps[1] = 77;
         p.altin_striped_layers = true;
         p.solid_object_strips = true;
-        p.margin_scroll_rows = false;
+        p.margin_scroll_rows = true;
         p.agreement_autoscroll_wrap = false;
         p.hide_objects_off_room = true;
         return p;
