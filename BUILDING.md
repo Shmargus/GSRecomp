@@ -63,10 +63,10 @@ Differences from Windows:
   unpacked Windows player release for the bundled compiler in
   `local/windows/player-package` (or `GSR_WINDOWS_PLAYER_PACKAGE`), and Wine.
   **Build Windows developer version** writes to `local/build-studio/windows-dev`.
-- **Linux x64** uses this PC's GCC and glibc, so players need a glibc at least
-  as new as CachyOS's. Use Ubuntu 24.04 for the usual baseline.
-- **Linux ARM64** on an x64 PC needs rootless Podman and the QEMU AArch64
-  binfmt handler.
+- **Linux x64 and ARM64** packages are built inside an Ubuntu 24.04 container
+  (`scripts/build_linux_release_container.sh`), which needs rootless Podman and
+  internet. Built directly on CachyOS they need its newer glibc and an AVX2
+  processor. ARM64 on an x64 PC also needs the QEMU AArch64 binfmt handler.
 - **Android** tools go in `~/Android` (`Sdk`, `jdk-21`, `SDL2-2.32.10`,
   `llvm`), or set `ANDROID_HOME`, `JAVA_HOME` or
   `local/android/toolchain.txt`. Regenerate both games first. A release uses

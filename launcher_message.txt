@@ -3,4 +3,4 @@
 # GitHub; players see it the next time they start the launcher (GitHub can take
 # a few minutes to serve the new text). Lines starting with # are ignored.
 # Leave no other lines to show no message. Two lines fit; longer ends in "...".
-Thanks again for all the continued support! I'll keep fixing this and when I stop getting bug reports on the regular I'll close it up and release as 1.0!
+Thank you once more for all the reports, it's very helpful! Have a great holiday and new year! <3

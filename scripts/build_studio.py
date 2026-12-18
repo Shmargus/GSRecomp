@@ -397,7 +397,6 @@ class Studio(Gtk.Application):
                "GSR_BUILD_MEMORY_MIB": str(memory >> 20), "PYTHON": sys.executable, "PYTHONUNBUFFERED": "1"}
         env.setdefault("CC", "gcc")
         env.setdefault("CXX", "g++")
-        env.setdefault("GSR_LINUX_WORK", str(LOGS / "release-work"))
         unit = f"gsr-build-studio-{os.getpid()}-{time.monotonic_ns()}.scope"
         script = " && ".join(shlex.join(command) for command in commands)
         try:

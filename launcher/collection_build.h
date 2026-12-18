@@ -749,10 +749,12 @@ public:
             fs::path executable = root / "builder" / "gsr_builder";
             if (!player) {
                 executable = choice ? root / "scripts" / "tla_build.sh" : collection / "scripts" / "build_linux.sh";
+#ifndef __ANDROID__  // a phone only has player builds
                 if (const auto other = running_build_tool(); !other.empty()) {
                     error = "Another build is running (" + other + "). Wait for it to finish first.";
                     return false;
                 }
+#endif
             }
 #endif
             if (!fs::is_regular_file(executable, ec)) { error = "The game builder is missing."; return false; }

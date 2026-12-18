@@ -14,6 +14,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts"
 PLATFORMS = ("windows", "linux", "linux-arm64", "android")
+# Machine name and container architecture of each Linux package.
+LINUX_MACHINES = {"linux": ("x86_64", "amd64"), "linux-arm64": ("aarch64", "arm64")}
 
 
 def run(*command):
@@ -62,18 +64,13 @@ def recipes(args):
                 options.append("--no-test")
             if args.ashley_edition:
                 options.append("--ashley-edition")
-            if target == "linux-arm64" and platform.machine() != "aarch64":
-                require("podman")
-                if not Path("/proc/sys/fs/binfmt_misc/qemu-aarch64").is_file():
-                    raise ValueError("Enable the host's QEMU AArch64 binfmt handler for Linux ARM64.")
-                packages.append([
-                    "bash", SCRIPT / "build_arm64_release_container.sh", args.rom, args.tla_rom, *options
-                ])
-            else:
-                arm64_host = platform.machine() == "aarch64"
-                if arm64_host != (target == "linux-arm64"):
-                    raise ValueError(f"Select the Linux target matching this {platform.machine()} host.")
-                packages.append(["bash", SCRIPT / "make_release_linux.sh", *roms, *options])
+            require("podman")
+            machine, arch = LINUX_MACHINES[target]
+            if platform.machine() != machine and not Path(f"/proc/sys/fs/binfmt_misc/qemu-{machine}").is_file():
+                raise ValueError(f"Enable the host's QEMU {machine} binfmt handler for this Linux target.")
+            packages.append([
+                "bash", SCRIPT / "build_linux_release_container.sh", arch, args.rom, args.tla_rom, *options
+            ])
     if "android" in args.platform:
         mode = [] if args.developer else ["--release", "--release-progress"]
         checks.append(android + mode + ["--check-tools"])
@@ -109,7 +106,7 @@ def main():
         parser.error("Use a Linux ARM64 host for a native Linux ARM64 developer build.")
     if args.ashley_edition and (args.developer or args.launcher_only or set(args.platform) == {"android"}):
         parser.error("Ashley Edition requires a full desktop release.")
-    if not args.developer and set(args.platform) != {"linux-arm64"} and find_spec("numpy") is None:
+    if not args.developer and not set(args.platform) <= set(LINUX_MACHINES) and find_spec("numpy") is None:
         parser.error("Install NumPy for the release ROM scan.")
     checks, prepare, packages = recipes(args)
     for check in checks:

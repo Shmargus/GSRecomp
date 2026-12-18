@@ -691,7 +691,7 @@ void open_build_log(const fs::path& log) {
 // gsr_collection::LauncherMessage); this built-in one shows until it arrives
 // and when offline. An empty file shows no message.
 const std::string kBuiltInMessageFromJim =
-    "Thanks again for all the continued support! I'll keep fixing this and when I stop getting bug reports on the regular I'll close it up and release as 1.0!";
+    "Thank you once more for all the reports, it's very helpful! Have a great holiday and new year! <3";
 
 std::string message_from_jim(const std::string& words) {
     return words.empty() ? std::string() : std::string(gsr_launcher::lt("Message from Jim: ")) + "\"" + words + "\"";
