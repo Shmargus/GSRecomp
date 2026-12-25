@@ -186,7 +186,8 @@ bool load_program_uniforms() {
 #if defined(GBARECOMP_GLES)
     if (!gl_version_at_least(3, 1)) return false;
 #else
-    const char* extensions =
+    // A core context has no such string and records an error for asking.
+    const char* extensions = gl_version_at_least(4, 1) ? nullptr :
         reinterpret_cast<const char*>(glGetString(GL_EXTENSIONS));
     if (!gl_version_at_least(4, 1) &&
         !(extensions && std::strstr(extensions, "GL_ARB_separate_shader_objects")))

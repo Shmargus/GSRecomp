@@ -1176,13 +1176,19 @@ bool HostWindow::open(int scale, int base_w, int base_h, const char* title,
     // area to a corner of the screen, so the window is always fullscreen.
     window_flags |= static_cast<Uint32>(SDL_WINDOW_FULLSCREEN_DESKTOP);
 #endif
-#if defined(GBARECOMP_HAVE_IMGUI)
+#if defined(GBARECOMP_HAVE_IMGUI) && !defined(__APPLE__)
     // Real ImGui multi-viewport needs a GL-capable window: imgui_impl_opengl3
     // is the only backend among the ones we ship with viewport support
     // (imgui_impl_sdlrenderer2 has none upstream). The renderer driver
     // selection below tries "opengl" first and falls back to the historical
     // d3d11/software chain on the same window if that fails.
     window_flags |= static_cast<Uint32>(SDL_WINDOW_OPENGL);
+#endif
+#if defined(__APPLE__)
+    // Draw in the display's own pixels. Without this a Retina window counts
+    // two of them as one, and whole-pixel scaling has only half the steps: a
+    // 480-wide view stays at 1x in half the screen, with a thick black frame.
+    window_flags |= static_cast<Uint32>(SDL_WINDOW_ALLOW_HIGHDPI);
 #endif
     if (window_flags & SDL_WINDOW_OPENGL) {
         std::fprintf(stderr, "[host-window] graphics-startup=opengl\n");
@@ -1227,7 +1233,13 @@ bool HostWindow::open(int scale, int base_w, int base_h, const char* title,
     const Uint32 renderer_flags = SDL_RENDERER_ACCELERATED |
         (want_vsync ? static_cast<Uint32>(SDL_RENDERER_PRESENTVSYNC)
                     : Uint32{0});
-#if defined(GBARECOMP_HAVE_IMGUI)
+#if defined(__APPLE__)
+    // SDL's OpenGL renderer gets a 2.1 context on macOS, which cannot run the
+    // engine's GLSL 1.30 shaders: the window uses Metal, and the graphics
+    // card draws in a context of its own (offscreen_gl.h).
+    SDL_SetHintWithPriority(SDL_HINT_RENDER_DRIVER, "metal", SDL_HINT_DEFAULT);
+#endif
+#if defined(GBARECOMP_HAVE_IMGUI) && !defined(__APPLE__)
     // Real ImGui multi-viewport (panels torn into their own OS windows)
     // needs imgui_impl_opengl3, the only shipped backend with upstream
     // viewport support. Try the "opengl" SDL render driver first; if this
@@ -2932,7 +2944,21 @@ void HostWindow::resize_view_window() {
         (b->widescreen && view_aspect_dynamic(b->aspect))) return;
     if (SDL_GetWindowFlags(b->window) & SDL_WINDOW_MAXIMIZED)
         SDL_RestoreWindow(b->window);
-    SDL_SetWindowSize(b->window, b->base_w * b->scale, b->base_h * b->scale);
+    int scale = b->scale;
+#if defined(__APPLE__)
+    // macOS cuts a window that is taller than the screen instead of refusing
+    // it, and whole-pixel scaling then leaves a wide black frame. A wide view
+    // takes the largest size up to the chosen one that fits.
+    SDL_Rect usable{};
+    int title_bar = 0;
+    if (b->expanded_view &&
+        SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(b->window), &usable) == 0) {
+        SDL_GetWindowBordersSize(b->window, &title_bar, nullptr, nullptr, nullptr);
+        scale = std::clamp(std::min(usable.w / b->base_w,
+                                    (usable.h - title_bar) / b->base_h), 1, scale);
+    }
+#endif
+    SDL_SetWindowSize(b->window, b->base_w * scale, b->base_h * scale);
     SDL_SetWindowPosition(b->window, SDL_WINDOWPOS_CENTERED,
                           SDL_WINDOWPOS_CENTERED);
 }

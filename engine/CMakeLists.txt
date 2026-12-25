@@ -335,9 +335,13 @@ target_include_directories(gbarecomp_runtime PUBLIC src/runtime)
 # Bake the engine source root so the Stage-2 runtime compiler can find the
 # overlay shim headers (src/runtime + src/armv4t) when it invokes g++ or the
 # bundled tcc on a healed function. CMAKE_CURRENT_SOURCE_DIR is the engine
-# root even when a game project pulls us in via add_subdirectory.
+# root even when a game project pulls us in via add_subdirectory. A release
+# passes "." instead: its headers are beside the program, and the build
+# machine's folders stay out of it.
+set(GBARECOMP_SHIM_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}" CACHE STRING
+    "Engine source folder the runtime compiler looks in first")
 target_compile_definitions(gbarecomp_runtime PRIVATE
-    GBARECOMP_SRC_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    GBARECOMP_SRC_DIR="${GBARECOMP_SHIM_SOURCE_DIR}")
 target_link_libraries(gbarecomp_runtime PUBLIC
     gbarecomp_gba gbarecomp_debug gbarecomp_recompile_core
     gbarecomp_ram_overlay)

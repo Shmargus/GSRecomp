@@ -24,7 +24,7 @@ struct GameIdentity {
     const wchar_t* executable_w;
     const char* library;
     // The engine: on Windows a plug-in the program runs (one window for
-    // both games); on Linux the program itself.
+    // both games); on Linux and macOS the program itself.
     const char* engine;
     const char* build_stamp;
     const wchar_t* build_stamp_w;
@@ -124,6 +124,8 @@ inline bool rom_in_romhack_menu(const GameIdentity& game, int revision) {
 #elif defined(__ANDROID__)
 // On Android this path is a link to the engine in the app's library folder.
 #define GSR_GAME_BINARIES(exe, lib, engine, android) "lib" android ".so", L"lib" android ".so", "lib" lib ".so", "lib" android ".so"
+#elif defined(__APPLE__)
+#define GSR_GAME_BINARIES(exe, lib, engine, android) exe, L"" exe, "lib" lib ".dylib", exe
 #else
 #define GSR_GAME_BINARIES(exe, lib, engine, android) exe, L"" exe, "lib" lib ".so", exe
 #endif

@@ -338,6 +338,15 @@ std::shared_ptr<PickerResult> browse_for_save(SDL_Window* owner_window = nullptr
             }
 #else
             std::string command;
+#ifdef __APPLE__
+            // A program of its own: AppKit's file window needs the main thread.
+            command = "osascript -e 'on run argv' -e 'if (count of argv) > 1 then' "
+                "-e 'POSIX path of (choose file of type {\"sav\"} with prompt (item 1 of argv) "
+                "default location (POSIX file (item 2 of argv)))' -e else "
+                "-e 'POSIX path of (choose file of type {\"sav\"} with prompt (item 1 of argv))' "
+                "-e 'end if' -e 'end run' " + shell_quote(picker_title) +
+                (detected.empty() ? "" : " " + shell_quote(detected.parent_path().string())) + " 2>/dev/null";
+#else
             if (std::system("command -v zenity >/dev/null 2>&1") == 0)
                 command = "zenity --file-selection --title=" + shell_quote(picker_title) +
                     " --file-filter=" + shell_quote(save_filter + " | *.sav *.SAV") +
@@ -346,6 +355,7 @@ std::shared_ptr<PickerResult> browse_for_save(SDL_Window* owner_window = nullptr
                 command = "kdialog --getopenfilename " + shell_quote(detected.empty() ? "." : detected.string()) +
                     " " + shell_quote("*.sav *.SAV|" + save_filter) + " --title " + shell_quote(picker_title) + " 2>/dev/null";
             else result->error = "Install zenity or kdialog to browse.";
+#endif
             if (!command.empty()) {
                 if (FILE* pipe = popen(command.c_str(), "r")) {
                     std::string path;
