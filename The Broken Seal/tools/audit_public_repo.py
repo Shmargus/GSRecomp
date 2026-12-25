@@ -21,10 +21,10 @@ def _repository_root() -> Path:
     here = Path(__file__).resolve().parents[1]
     try:
         top = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"],
+            ["git", "rev-parse", "--show-cdup"],    # relative: MSYS2's Git would say /d/..., not D:/...
             cwd=here, capture_output=True, check=True, text=True,
         ).stdout.strip()
-        return Path(top).resolve() if top else here
+        return (here / top).resolve()
     except (OSError, subprocess.CalledProcessError):
         return here
 
