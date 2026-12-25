@@ -17,7 +17,8 @@
 //   left alone. Its room loads as map number 1, but the number then follows
 //   the highlighted save (it read 2 with a World Map save highlighted, and the
 //   inset moved the logo 60 left and 40 up). So the number is taken when the
-//   room loads, at the room clamp's store, and kept until the next room.
+//   room loads, at the room clamp's store, and kept until the next room. A
+//   loaded savestate gives it too (tla_widescreen_on_savestate_load).
 //
 // Characters
 //   0x08023940..0x08023958 skips a character whose screen position is outside
@@ -1199,6 +1200,19 @@ void tla_widescreen_frame(bool window_open) {
     gba::g_ws_obj_attr_x_provider = on ? tla_obj_x_provider : nullptr;
     gba::g_ws_obj_tile_provider =
         tla_sprite_memory_frame(on) ? tla_obj_tile_provider : nullptr;
+}
+
+// The camera rule needs the map number taken when the room was loaded. A state
+// loaded in a newly started game skips that, so the rule stayed off and the
+// view showed up to 120 px past the room's edge. Take the loaded game's number.
+// On the title it may already be the chosen save's, so there it is 1. The
+// title's code tells: the halfwords tla_hard_mode.cpp checks in all revisions.
+void tla_widescreen_on_savestate_load() {
+    gba::GbaBus* b = bus();
+    if (!b) return;
+    const uint32_t code = TLA_OVL("title", 0x020085B0u);
+    const bool title = b->read16(code - 2u) == 0x2B00u && b->read16(code) == 0xD074u;
+    g_room_map = title ? 1u : b->read16(kMapNumber);
 }
 
 // Chains in front of the hooks already installed.
