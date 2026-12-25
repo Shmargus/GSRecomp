@@ -17,7 +17,12 @@
 #include <initializer_list>
 #include <execinfo.h>
 #include <fcntl.h>
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#include <sys/ucontext.h>
+#else
 #include <ucontext.h>
+#endif
 #include <unistd.h>
 
 namespace gbarecomp {
@@ -104,6 +109,14 @@ void write_report(const char* what, const void* address, const void* ucontext) {
                       reinterpret_cast<void*>(uc->uc_mcontext.gregs[REG_RBP]));
         put(fd, line);
     }
+#elif defined(__APPLE__) && defined(__aarch64__)
+    if (ucontext) {
+        const auto& ss = static_cast<const ucontext_t*>(ucontext)->uc_mcontext->__ss;
+        std::snprintf(line, sizeof(line), "Instruction: %p  sp %p  fp %p  lr %p\n",
+                      reinterpret_cast<void*>(ss.__pc), reinterpret_cast<void*>(ss.__sp),
+                      reinterpret_cast<void*>(ss.__fp), reinterpret_cast<void*>(ss.__lr));
+        put(fd, line);
+    }
 #elif defined(__aarch64__)
     if (ucontext) {
         const auto* uc = static_cast<const ucontext_t*>(ucontext);
@@ -179,9 +192,14 @@ void crash_handler_install(const char* log_dir) {
         if (!getcwd(g_dir, sizeof(g_dir))) return;
 #else
         char exe[1024] = {};
+#if defined(__APPLE__)
+        uint32_t size = sizeof(exe);
+        if (_NSGetExecutablePath(exe, &size) != 0) return;
+#else
         const ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
         if (n <= 0) return;
         exe[n] = '\0';
+#endif
         if (char* slash = std::strrchr(exe, '/')) *slash = '\0';
         std::snprintf(g_dir, sizeof(g_dir), "%s", exe);
 #endif

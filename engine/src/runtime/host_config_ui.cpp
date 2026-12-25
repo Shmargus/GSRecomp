@@ -2904,7 +2904,17 @@ void config_ui_draw(ConfigUiState* st) {
             SDL_GL_MakeCurrent(backup_window, backup_context);
         }
     } else {
+        // ImGui lays out in window points; on a Retina display the renderer
+        // draws in pixels, so its shapes are scaled up here.
+        float scale_x = 1.0f, scale_y = 1.0f;
+        SDL_RenderGetScale(g_renderer, &scale_x, &scale_y);
+        const ImVec2 pixels = ImGui::GetIO().DisplayFramebufferScale;
+        SDL_RenderSetScale(g_renderer, pixels.x, pixels.y);
         ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), g_renderer);
+        SDL_RenderSetScale(g_renderer, scale_x, scale_y);
+        // ImGui put the viewport and clip back in points: use the whole output.
+        SDL_RenderSetViewport(g_renderer, nullptr);
+        SDL_RenderSetClipRect(g_renderer, nullptr);
     }
 }
 

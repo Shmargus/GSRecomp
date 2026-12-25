@@ -20,7 +20,16 @@
 #  if defined(_WIN32)
 #    include <windows.h>  // GL/gl.h needs WINGDIAPI and APIENTRY
 #  endif
-#  include <GL/gl.h>
+#  if defined(__APPLE__)
+#    define GL_SILENCE_DEPRECATION 1
+#    include <OpenGL/gl.h>
+#    include <OpenGL/glext.h>
+#    ifndef APIENTRY
+#      define APIENTRY
+#    endif
+#  else
+#    include <GL/gl.h>
+#  endif
 #endif
 
 namespace gbarecomp {
@@ -81,7 +90,12 @@ inline std::string gl_shader_source(const char* source) {
         s.replace(0, sizeof(kDesktop) - 1, kEs);
 #else
     static const char kDesktopPreamble[] =
+#if defined(__APPLE__)
+        // A core context there takes no GLSL older than 1.40 (offscreen_gl.h).
+        "#version 410 core\n"
+#else
         "#version 130\n"
+#endif
         "#define gsr_raw_fetch texelFetch\n";
     if (s.compare(0, sizeof(kDesktop) - 1, kDesktop) == 0)
         s.replace(0, sizeof(kDesktop) - 1, kDesktopPreamble);

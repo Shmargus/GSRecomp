@@ -10,6 +10,9 @@
 #include "overlay_emit.h"   // emit_overlay_c
 #include "crc32.h"          // gba::crc32
 
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
 #ifdef _WIN32
 #  define WIN32_LEAN_AND_MEAN
 #  include <windows.h>
@@ -115,7 +118,14 @@ std::string exe_dir() {
     if (n > 0 && n < sizeof(buf)) return fs::path(buf).parent_path().string();
 #else
     std::error_code ec;
+#if defined(__APPLE__)
+    char buf[4096];
+    uint32_t size = sizeof(buf);
+    if (_NSGetExecutablePath(buf, &size) != 0) return "";
+    const fs::path self = fs::canonical(buf, ec);
+#else
     const fs::path self = fs::read_symlink("/proc/self/exe", ec);
+#endif
     if (!ec) return self.parent_path().string();
 #endif
     return "";
@@ -147,6 +157,9 @@ std::string gxx_path() {
     }
 #ifdef _WIN32
     return "C:/msys64/mingw64/bin/g++.exe";
+#elif defined(__APPLE__)
+    // Apple's compiler, which built the game code too (player_builder/).
+    return "/usr/bin/clang++";
 #else
     return "g++";
 #endif

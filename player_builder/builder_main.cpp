@@ -33,7 +33,7 @@
 //   - <root>/builder/gsr_builder.exe, with data/, engine/ and
 //     gba_recompile.exe beside it.
 //   - The compiler is the shared games/mingw64 (bundled_toolchain.h). On
-//     Linux it is builder/toolchain/.
+//     Linux it is builder/toolchain/, on macOS Apple's own (mac_compiler.h).
 //   - The DLL goes to <root>.
 #ifdef _WIN32
 #include <windows.h>
@@ -41,7 +41,11 @@
 #include <fcntl.h>
 #include <sched.h>
 #include <signal.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#else
 #include <sys/prctl.h>
+#endif
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -71,6 +75,7 @@
 #include "guest_call.h"
 #include "sha1.h"
 #include "any_rom.h"
+#include "mac_compiler.h"
 #include "../launcher/build_resources.h"
 #ifdef _WIN32
 #include "bundled_toolchain.h"
@@ -117,8 +122,8 @@ constexpr const char* kBuilderName = "gsr_builder";
 #endif
 #undef GSR_ROM_REVISION
 
-// File names that differ between the Windows and Linux releases. The engine
-// is a plug-in beside the game program on Windows, the program on Linux.
+// File names that differ between the releases. The engine is a plug-in
+// beside the game program on Windows, the program on Linux and macOS.
 #ifdef _WIN32
 constexpr const char* kExeSuffix = ".exe";
 #ifdef GSR_BUILDER_TLA
@@ -138,6 +143,15 @@ constexpr const char* kEngineFile = "libtla_engine.so";
 #else
 constexpr const char* kGameLibrary = "libGoldenSunGame.so";
 constexpr const char* kEngineFile = "libgs_engine.so";
+#endif
+#elif defined(__APPLE__)
+constexpr const char* kExeSuffix = "";
+#ifdef GSR_BUILDER_TLA
+constexpr const char* kGameLibrary = "libTLAGame.dylib";
+constexpr const char* kEngineFile = "TLARecomp";
+#else
+constexpr const char* kGameLibrary = "libGoldenSunGame.dylib";
+constexpr const char* kEngineFile = "GoldenSunRecomp";
 #endif
 #else
 constexpr const char* kExeSuffix = "";
@@ -314,7 +328,8 @@ void set_child_path(const fs::path& toolchain_bin) {
 
 // Run exe with args; stdout/stderr go to `log` (appended). Returns the exit
 // code, or -1 if it could not start. Every child is killed if the builder
-// dies (PR_SET_PDEATHSIG), as the Windows job object does.
+// dies (PR_SET_PDEATHSIG), as the Windows job object does. macOS has no such
+// signal: the launcher ends the builder's whole process group.
 int run_process(const fs::path& exe, const std::vector<std::string>& args,
                 const fs::path& log, const fs::path& cwd = {}) {
     // Everything the child needs is built before fork: the builder runs
@@ -332,7 +347,9 @@ int run_process(const fs::path& exe, const std::vector<std::string>& args,
     const pid_t pid = fork();
     if (pid < 0) return -1;
     if (pid == 0) {
+#ifndef __APPLE__
         prctl(PR_SET_PDEATHSIG, SIGKILL);
+#endif
         if (getppid() != parent) _exit(127);
         const int fd = open(log_s.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
         if (fd >= 0) {
@@ -1093,7 +1110,13 @@ std::string build_inputs_sha1(const Setup& s, const std::string& rom_sha1,
             add_file(label + " " + f.lexically_relative(root).generic_string(), f);
     };
     // Hash the compiler driver and g++'s compiler executable.
+#ifdef __APPLE__
+    // The one that kCompiler runs, so an update of Apple's tools counts.
+    (void)compiler;
+    add_file("compiler", gsr_mac::installed_compiler());
+#else
     add_file("compiler", compiler);
+#endif
     {
         std::vector<fs::path> parts;
         std::error_code ec;
@@ -1150,21 +1173,33 @@ bool compile_and_link(const Setup& s, const std::string& rom_sha1,
         "-I" + (gen / "main").string(),
         "-I" + (s.engine / "include").string()};
 #else
+#ifdef __APPLE__
+    const fs::path gxx = gsr_mac::kCompiler;
+#else
     const fs::path gxx = s.toolchain / "bin" / (std::string("g++") + kExeSuffix);
+#endif
     std::vector<std::string> base = {
         "-O2", "-g", "-DNDEBUG", "-std=c++20", "-Og", "-g0",
         // A broken setup fails in seconds instead of printing errors for
         // an hour per file.
+#ifdef __APPLE__
+        "-ferror-limit=20",
+#else
         "-fmax-errors=20",
+#endif
         "-DGBARECOMP_OUTLINE_BUS=1",
 #ifndef _WIN32
         // A shared library on Linux must be position-independent; calls
-        // between game functions bind inside it (with -Bsymbolic below).
-        "-fPIC", "-fno-semantic-interposition",
+        // between game functions bind inside it (with -Bsymbolic below), as
+        // they always do on a Mac.
+        "-fPIC",
+#ifndef __APPLE__
+        "-fno-semantic-interposition",
+#endif
 #endif
         "-I" + (gen / "main").string(),
         "-I" + (s.engine / "include").string()};
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__APPLE__)
     // The bundled compiler brings the C library headers and link stubs it
     // needs (a Steam Deck has none installed); a system compiler has its own.
     const fs::path sysroot = s.toolchain / "sysroot";
@@ -1322,9 +1357,17 @@ bool compile_and_link(const Setup& s, const std::string& rom_sha1,
     // What it calls in the engine is found in the game program when the game
     // loads it. (The linker exports each engine symbol that the build's own
     // copy of this library called, and this one calls the same ones.)
+#ifdef __APPLE__
+    // The same in Apple's terms (scripts/macos_engine_link.cmake). The engine
+    // looks for the library by this name.
+    std::vector<std::string> link = {"-dynamiclib", "-Wl,-undefined,dynamic_lookup",
+                                     "-install_name", std::string("@rpath/") + kGameLibrary,
+                                     "-o", dll_tmp.string(), "@" + rsp.string()};
+#else
     std::vector<std::string> link = {"-shared", "-Wl,-Bsymbolic", "-o", dll_tmp.string(),
                                      "@" + rsp.string()};
     if (fs::is_directory(sysroot)) link.push_back("--sysroot=" + sysroot.string());
+#endif
     const int rc = run_process(gxx, link, log);
 #endif
     if (rc != 0) {
@@ -1366,6 +1409,12 @@ fs::path exe_dir() {
     wchar_t buf[MAX_PATH];
     GetModuleFileNameW(nullptr, buf, MAX_PATH);
     return fs::path(buf).parent_path();
+#elif defined(__APPLE__)
+    char buf[4096];
+    std::uint32_t size = sizeof(buf);
+    std::error_code ec;
+    if (_NSGetExecutablePath(buf, &size) != 0) return {};
+    return fs::canonical(buf, ec).parent_path();
 #else
     std::error_code ec;
     return fs::read_symlink("/proc/self/exe", ec).parent_path();
@@ -1462,6 +1511,8 @@ int main(int argc, char** cargv) {
     s.engine = here / "engine";
 #ifdef _WIN32
     s.toolchain = bundled_toolchain(here.parent_path());
+#elif defined(__APPLE__)
+    s.toolchain = "/usr";
 #else
     s.toolchain = here / "toolchain";
 #endif
@@ -1564,6 +1615,11 @@ int main(int argc, char** cargv) {
         return fail("The app did not pass its compiler and engine (--llvm, --engine-library).");
     for (const fs::path& need : {s.engine_library, android_resource_dir(s)})
         if (!fs::exists(need)) return fail("Missing part of the app: " + need.string());
+#elif defined(__APPLE__)
+    const fs::path compiler = gsr_mac::kCompiler;
+    if (!s.generate_only && gsr_mac::installed_compiler().empty())
+        return fail("Apple's Command Line Tools are not installed. Install them with "
+                    "\"xcode-select --install\", then build again.");
 #else
     const fs::path compiler = s.toolchain / "bin" / (std::string("g++") + kExeSuffix);
 #endif

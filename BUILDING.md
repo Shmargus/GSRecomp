@@ -321,6 +321,30 @@ and the SDL2/zlib development packages makes
 makes a launcher-only update. Players need a glibc at least as new as the
 build machine's (2.38 on Ubuntu 24.04).
 
+<a id="macos"></a>
+**macOS (Apple Silicon)**, on a Mac:
+
+```text
+xcode-select --install
+brew install cmake ninja pkg-config sdl2-compat sdl3
+python3 -m venv local/venv && local/venv/bin/pip install capstone unicorn numpy
+PYTHON=local/venv/bin/python scripts/make_release_macos.sh --rom <tbs.gba> --tla-rom <tla.gba>
+```
+
+This makes `Releases/macos/Golden Sun Recompiled.app` and a zip of it. The
+script builds both games' engines, the launcher and the player builders,
+bundles SDL, signs the app ad hoc, checks that no file contains ROM bytes and
+runs both packaged builders on your ROMs (`--no-test` skips that last step).
+The Mac needs the cartridge pictures in `assets/`, as the other packages do.
+The app runs on the macOS version of the Mac that made it (or the one its SDL
+was built for, if that is newer) and later.
+
+The app holds no compiler: the launcher uses Apple's Command Line Tools and
+asks the player to install them. On first start it copies the games' tools to
+`~/Library/Application Support/Golden Sun Recompiled`, where the game code,
+ROMs and saves also go, so the signed app is never changed. As on Linux, the
+engine is the program itself.
+
 **Linux ARM64** (select it in the window, or use `-LinuxArm64`):
 `scripts/make_release_linux_arm64.sh` runs the same Linux script inside an
 ARM Ubuntu 24.04 that QEMU emulates in WSL, so the launcher, engines,

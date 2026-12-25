@@ -107,7 +107,12 @@ inline bool request_get(const char* host, const std::string& path, const char* a
 inline bool request_get(const char* host, const std::string& path, const char* accept,
                         std::string& reply) {
     int descriptors[2];
+#ifdef __APPLE__  // no pipe2
+    if (pipe(descriptors) != 0) return false;
+    for (const int descriptor : descriptors) fcntl(descriptor, F_SETFD, FD_CLOEXEC);
+#else
     if (pipe2(descriptors, O_CLOEXEC) != 0) return false;
+#endif
     posix_spawn_file_actions_t actions;
     if (posix_spawn_file_actions_init(&actions) != 0) {
         close(descriptors[0]);

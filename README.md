@@ -2,7 +2,8 @@
 
 Native PC ports of **Golden Sun** (The Broken Seal) and **Golden Sun: The Lost
 Age** for the Game Boy Advance, made by static recompilation, for Windows,
-Linux (including the Steam Deck) and Android (phones, tablets and Android TV).
+Linux (including the Steam Deck), macOS (Apple Silicon) and Android (phones,
+tablets and Android TV).
 Each game's ARM/Thumb code is translated ahead of time into C++ by the shared
 engine in `engine/` (an edited copy of gbarecomp), then compiled into native
 code without requiring a GBA BIOS. Code first discovered during play can
@@ -25,7 +26,7 @@ launcher checks each ROM's SHA-1 unless you enable **Skip the ROM check**.
    [Releases](https://github.com/Shmargus/GSRecomp/releases) and unzip it.
    On Android 9 or newer (phones, tablets and Android TV), install the `.apk`
    from the same page instead; the Android app works like the PC launcher and
-   builds the game on the device.
+   builds the game on the device. On a Mac, see [macOS](#macos) below.
 2. Start `GoldenSunLauncher` (`GoldenSunLauncher.exe` on Windows), pick The
    Broken Seal or The Lost Age, and choose that game's ROM. It remembers each.
 3. On first start, and after an update, the launcher builds the game code from
@@ -34,6 +35,24 @@ launcher checks each ROM's SHA-1 unless you enable **Skip the ROM check**.
 4. Select the cartridge to play. Settings are in the launcher's gold cog and
    in-game on F1. When a new version comes out, the launcher notifies you and
    can download and install the update directly.
+
+### macOS
+
+You need a Mac with Apple Silicon and at least the macOS version the package
+was made on. If the releases have no Mac
+download, make one from the source: [BUILDING.md](BUILDING.md#macos).
+
+- Unzip `Golden Sun Recompiled.app` and open it. The app has no Apple
+  Developer ID, so macOS blocks the first start: go to System Settings,
+  Privacy & Security, and choose **Open Anyway**.
+- The game code is built with Apple's Command Line Tools. If they are missing,
+  the launcher offers to install them.
+- ROMs, saves and settings are in `~/Library/Application Support/Golden Sun
+  Recompiled`. The launcher's settings have an **Open files folder** button.
+- New versions are announced in the launcher, but you download them yourself
+  and replace the app. Your files stay where they are.
+- Screen filters and F1 panels in their own windows are not available: they
+  need OpenGL, and the Mac version draws with Metal.
 
 If something goes wrong, press **F12** in the game right after it: the game
 keeps the last two seconds, and the launcher packs a bug report you can send

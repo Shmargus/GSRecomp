@@ -901,7 +901,10 @@ if(GSR_BUILD_LOCAL_RUNNER)
     else()
         target_compile_options(GoldenSunRecomp PRIVATE
             -ffunction-sections -fdata-sections)
-        if(GSR_SPLIT_GAME_CODE)
+        if(APPLE)
+            include("${CMAKE_SOURCE_DIR}/../scripts/macos_engine_link.cmake")
+            gsr_macos_engine_link(GoldenSunRecomp ${GSR_SPLIT_GAME_CODE})
+        elseif(GSR_SPLIT_GAME_CODE)
             # Every engine function the game code might call has to be in
             # the exe even when the engine itself never calls it.
             target_link_libraries(GoldenSunRecomp PRIVATE
@@ -916,11 +919,13 @@ if(GSR_BUILD_LOCAL_RUNNER)
                 gbarecomp_armv4t
                 "-Wl,--end-group")
         endif()
-        target_link_options(GoldenSunRecomp PRIVATE -Wl,--gc-sections)
+        if(NOT APPLE)
+            target_link_options(GoldenSunRecomp PRIVATE -Wl,--gc-sections)
+        endif()
         if(MINGW OR WIN32)
             target_link_options(GoldenSunRecomp PRIVATE -Wl,--stack,16777216)
         endif()
-        if(GSR_IPO_SUPPORTED AND GSR_LTO_JOBS)
+        if(GSR_IPO_SUPPORTED AND GSR_LTO_JOBS AND NOT APPLE)
             # -flto=N here overrides the plain -flto that
             # INTERPROCEDURAL_OPTIMIZATION already put on this link line,
             # asking GCC to run LTRANS across N parallel processes. See the
@@ -950,9 +955,10 @@ if(GSR_BUILD_LOCAL_RUNNER)
         endif()
     endif()
 
-    if(GSR_SPLIT_GAME_CODE AND UNIX AND NOT APPLE)
+    if(GSR_SPLIT_GAME_CODE AND UNIX)
         # Linux: the engine is GoldenSunRecomp and the game code is
-        # libGoldenSunGame.so beside it. ELF needs none of the Windows
+        # libGoldenSunGame.so beside it (macOS: the same, as a .dylib, see
+        # ../scripts/macos_engine_link.cmake). ELF needs none of the Windows
         # export/import lists below: the engine links against the library
         # (the player's builder later replaces it with one built from their
         # ROM, with the same symbols), and every engine symbol the library
@@ -972,8 +978,9 @@ if(GSR_BUILD_LOCAL_RUNNER)
             "Optimisation flag for the game code in a split build")
         # -fno-semantic-interposition and -Bsymbolic: calls between game
         # functions bind inside the library instead of through the PLT.
-        target_compile_options(gsr_game_objects PRIVATE
-            ${GSR_GAME_CODE_OPT} -g0 -fno-semantic-interposition)
+        # They always do on a Mac.
+        target_compile_options(gsr_game_objects PRIVATE ${GSR_GAME_CODE_OPT} -g0
+            $<$<NOT:$<PLATFORM_ID:Darwin>>:-fno-semantic-interposition>)
         target_include_directories(gsr_game_objects PRIVATE
             "${GSR_GENERATED_DIR}"
             "${GBARECOMP_ROOT}/src/armv4t"
@@ -985,7 +992,11 @@ if(GSR_BUILD_LOCAL_RUNNER)
         set_target_properties(GoldenSunGame PROPERTIES
             INTERPROCEDURAL_OPTIMIZATION FALSE
             LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-        target_link_options(GoldenSunGame PRIVATE -Wl,-Bsymbolic)
+        if(APPLE)
+            gsr_macos_game_link(GoldenSunGame)
+        else()
+            target_link_options(GoldenSunGame PRIVATE -Wl,-Bsymbolic)
+        endif()
         if(ANDROID)
             # The reverse of Linux: the game library needs the engine
             # plug-in, as the phone's own build links it (player_builder).
@@ -1003,9 +1014,11 @@ if(GSR_BUILD_LOCAL_RUNNER)
         # ones), so nothing the engine defines can interpose on the system's
         # graphics drivers. libstdc++ and libgcc are linked in, so the
         # engine runs on distros with an older GCC.
-        set_target_properties(GoldenSunRecomp PROPERTIES
-            BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "$ORIGIN")
-        target_link_options(GoldenSunRecomp PRIVATE -static-libstdc++ -static-libgcc)
+        if(NOT APPLE)
+            set_target_properties(GoldenSunRecomp PROPERTIES
+                BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "$ORIGIN")
+            target_link_options(GoldenSunRecomp PRIVATE -static-libstdc++ -static-libgcc)
+        endif()
         endif()
     elseif(GSR_SPLIT_GAME_CODE AND NOT MSVC)
         # The game code: no LTO (it calls shared engine helpers, which is
@@ -1143,6 +1156,14 @@ if(GSR_BUILD_LOCAL_RUNNER OR GSR_BUILD_DESKTOP_TOOLS)
                 "${GSR_LAUNCHER_DIR}/android_host.cpp")
             set_target_properties(GoldenSunCollection PROPERTIES OUTPUT_NAME main)
             target_link_libraries(GoldenSunCollection PRIVATE android log)
+        elseif(APPLE)
+            enable_language(OBJCXX)
+            add_executable(GoldenSunCollection ${GSR_COLLECTION_SOURCES}
+                "${GSR_LAUNCHER_DIR}/mac_host.mm")
+            set_source_files_properties("${GSR_LAUNCHER_DIR}/mac_host.mm" PROPERTIES
+                COMPILE_OPTIONS "-fobjc-arc")
+            target_link_libraries(GoldenSunCollection PRIVATE
+                "-framework Cocoa" "-framework UniformTypeIdentifiers")
         else()
             add_executable(GoldenSunCollection ${GSR_COLLECTION_SOURCES})
         endif()
@@ -1178,8 +1199,10 @@ if(GSR_BUILD_LOCAL_RUNNER OR GSR_BUILD_DESKTOP_TOOLS)
         else()
             find_package(Threads REQUIRED)
             target_link_libraries(GoldenSunCollection PRIVATE Threads::Threads)
-            target_link_options(GoldenSunCollection PRIVATE
-                -static-libstdc++ -static-libgcc)
+            if(NOT APPLE)
+                target_link_options(GoldenSunCollection PRIVATE
+                    -static-libstdc++ -static-libgcc)
+            endif()
         endif()
         set_target_properties(GoldenSunCollection PROPERTIES
             INTERPROCEDURAL_OPTIMIZATION FALSE)
@@ -1198,17 +1221,19 @@ if(GSR_BUILD_LOCAL_RUNNER OR GSR_BUILD_DESKTOP_TOOLS)
                 INTERPROCEDURAL_OPTIMIZATION FALSE)
             target_link_options(gsr_builder PRIVATE -municode -static)
         endif()
-    elseif(UNIX AND NOT APPLE)
+    elseif(UNIX)
         # Linux release: the same builder, producing libGoldenSunGame.so.
         # libstdc++ and libgcc are linked in so it runs on any glibc distro.
+        # macOS: the same again, producing libGoldenSunGame.dylib.
         add_executable(gsr_builder ${GSR_BUILDER_SOURCES})
         target_include_directories(gsr_builder PRIVATE
             "${GBARECOMP_ROOT}/src/armv4t"
             "${GBARECOMP_ROOT}/src/gba")
         set_target_properties(gsr_builder PROPERTIES
             INTERPROCEDURAL_OPTIMIZATION FALSE)
-        target_link_options(gsr_builder PRIVATE -static-libstdc++ -static-libgcc)
-
+        if(NOT APPLE)
+            target_link_options(gsr_builder PRIVATE -static-libstdc++ -static-libgcc)
+        endif()
     endif()
 
 endif()

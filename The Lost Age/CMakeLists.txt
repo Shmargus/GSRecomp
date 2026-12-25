@@ -163,8 +163,8 @@ set(TLA_GAME_INCLUDE_DIRS
 # below) and the exe exports everything the game code calls. OFF builds one
 # exe.
 option(TLA_SPLIT_GAME_CODE "Build translated game code as a separate library" ON)
-if(TLA_SPLIT_GAME_CODE AND NOT (MINGW OR CMAKE_SYSTEM_NAME STREQUAL "Linux" OR ANDROID))
-    message(FATAL_ERROR "TLA_SPLIT_GAME_CODE requires MinGW, Linux or Android.")
+if(TLA_SPLIT_GAME_CODE AND NOT (MINGW OR CMAKE_SYSTEM_NAME STREQUAL "Linux" OR ANDROID OR APPLE))
+    message(FATAL_ERROR "TLA_SPLIT_GAME_CODE requires MinGW, Linux, macOS or Android.")
 endif()
 if(TLA_SPLIT_GAME_CODE)
     # Both platforms compile the player's code separately from the LTO engine.
@@ -256,7 +256,10 @@ if(MSVC)
     target_link_options(TLARecomp PRIVATE /STACK:16777216)
 else()
     target_compile_options(TLARecomp PRIVATE -ffunction-sections -fdata-sections)
-    if(TLA_SPLIT_GAME_CODE)
+    if(APPLE)
+        include("${CMAKE_SOURCE_DIR}/../scripts/macos_engine_link.cmake")
+        gsr_macos_engine_link(TLARecomp ${TLA_SPLIT_GAME_CODE})
+    elseif(TLA_SPLIT_GAME_CODE)
         # Every engine function the game code might call has to be in the
         # exe even when the engine itself never calls it.
         target_link_libraries(TLARecomp PRIVATE
@@ -269,11 +272,13 @@ else()
             gbarecomp_runtime gbarecomp_debug gbarecomp_gba gbarecomp_armv4t
             "-Wl,--end-group")
     endif()
-    target_link_options(TLARecomp PRIVATE -Wl,--gc-sections)
+    if(NOT APPLE)
+        target_link_options(TLARecomp PRIVATE -Wl,--gc-sections)
+    endif()
     if(MINGW OR WIN32)
         target_link_options(TLARecomp PRIVATE -Wl,--stack,16777216)
     endif()
-    if(TLA_IPO_SUPPORTED AND TLA_LTO_JOBS)
+    if(TLA_IPO_SUPPORTED AND TLA_LTO_JOBS AND NOT APPLE)
         # Overrides the plain -flto INTERPROCEDURAL_OPTIMIZATION put on this
         # link line: LTRANS across N processes.
         target_link_options(TLARecomp PRIVATE -flto=${TLA_LTO_JOBS})
@@ -293,16 +298,22 @@ else()
     endif()
 endif()
 
-if(TLA_SPLIT_GAME_CODE AND (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR ANDROID))
+if(TLA_SPLIT_GAME_CODE AND (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR ANDROID OR APPLE))
     # GSRecomp's ELF split: PIC table access avoids executable copy relocations.
+    # macOS builds the same two parts (../scripts/macos_engine_link.cmake).
     target_compile_options(TLARecomp PRIVATE -fPIC)
     set_target_properties(tla_game_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
-    target_compile_options(tla_game_objects PRIVATE -fno-semantic-interposition)
+    target_compile_options(tla_game_objects PRIVATE
+        $<$<NOT:$<PLATFORM_ID:Darwin>>:-fno-semantic-interposition>)
     add_library(TLAGame SHARED $<TARGET_OBJECTS:tla_game_objects>)
     set_target_properties(TLAGame PROPERTIES
         INTERPROCEDURAL_OPTIMIZATION FALSE
         LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-    target_link_options(TLAGame PRIVATE -Wl,-Bsymbolic)
+    if(APPLE)
+        gsr_macos_game_link(TLAGame)
+    else()
+        target_link_options(TLAGame PRIVATE -Wl,-Bsymbolic)
+    endif()
     if(ANDROID)
         # The reverse of Linux: the game library needs the engine plug-in,
         # as the phone's own build links it (player_builder).
@@ -313,8 +324,10 @@ if(TLA_SPLIT_GAME_CODE AND (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR ANDROID))
             -fno-rtti -fno-unwind-tables -fno-asynchronous-unwind-tables)
     else()
         target_link_libraries(TLARecomp PRIVATE TLAGame)
-        set_target_properties(TLARecomp PROPERTIES
-            BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "$ORIGIN")
+        if(NOT APPLE)
+            set_target_properties(TLARecomp PROPERTIES
+                BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "$ORIGIN")
+        endif()
     endif()
 elseif(TLA_SPLIT_GAME_CODE)
     set(TLA_GAME_TABLE_FILES ${TLA_GAME_SOURCES})
@@ -370,7 +383,7 @@ if(EXISTS "${GSR_PLAYER_BUILDER_DIR}/builder_main.cpp")
     set_target_properties(tla_builder PROPERTIES INTERPROCEDURAL_OPTIMIZATION FALSE)
     if(WIN32)
         target_link_options(tla_builder PRIVATE -municode -static)
-    else()
+    elseif(NOT APPLE)
         target_link_options(tla_builder PRIVATE -static-libstdc++ -static-libgcc)
     endif()
 endif()

@@ -269,12 +269,14 @@ inline const Json* read_newest_release(const std::string& reply, Json* root, Rel
     return &rel;
 }
 
-enum class ReleasePlatform { Windows, Linux, LinuxArm64, Android };
+enum class ReleasePlatform { Windows, Linux, LinuxArm64, Android, MacOS };
 
 #if defined(__ANDROID__)
 inline constexpr auto kReleasePlatform = ReleasePlatform::Android;
 #elif defined(_WIN32)
 inline constexpr auto kReleasePlatform = ReleasePlatform::Windows;
+#elif defined(__APPLE__)
+inline constexpr auto kReleasePlatform = ReleasePlatform::MacOS;
 #elif defined(__aarch64__)
 inline constexpr auto kReleasePlatform = ReleasePlatform::LinuxArm64;
 #else
@@ -320,8 +322,12 @@ inline bool parse_newest_release(const std::string& reply, ReleasePlatform platf
         const bool linux = lower.find("-linux") != std::string::npos;
         const bool arm = lower.find("-arm64") != std::string::npos;
         const bool android = lower.find("-android") != std::string::npos;
+        const bool mac = lower.find("-macos") != std::string::npos;
+        if (mac != (platform == ReleasePlatform::MacOS)) continue;
         if (platform == ReleasePlatform::Android) {
             if (launcher_only || !android || !lower.ends_with(".apk")) continue;
+        } else if (mac) {
+            if (!lower.ends_with(".zip")) continue;
         } else {
             if (android || !lower.ends_with(".zip")) continue;
             if (linux != (platform != ReleasePlatform::Windows) ||
@@ -347,7 +353,8 @@ inline bool parse_newest_release(const std::string& reply, ReleasePlatform platf
 // Legacy standalone game sessions still offer manual downloads.
 inline bool parse_newest_release(const std::string& reply, bool linux_build, Release* out,
                                  std::string* error) {
-    const auto platform = linux_build
+    const auto platform = kReleasePlatform == ReleasePlatform::MacOS ? kReleasePlatform
+        : linux_build
         ? (kArmLinuxBuild ? ReleasePlatform::LinuxArm64 : ReleasePlatform::Linux)
         : ReleasePlatform::Windows;
     if (!parse_newest_release(reply, platform, false, out, error)) return false;

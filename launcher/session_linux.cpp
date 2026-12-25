@@ -71,6 +71,10 @@
 #include "android_host.h"
 #include "../shared_game/android_text_box.h"
 #endif
+#ifdef __APPLE__
+#include "mac_host.h"
+#include "mac_system.h"
+#endif
 
 namespace fs = std::filesystem;
 using namespace gsr_launcher;
@@ -182,6 +186,9 @@ std::string pick_rom_with_dialog(const std::string& start_dir, bool* no_dialog) 
     return gsr_android::pick_file(session_game().rom_prompt,
                                   gsr_android::storage_root() / "local" / "picked-rom.gba");
 #endif
+#ifdef __APPLE__
+    return gsr_mac::pick_file(session_game().rom_prompt, start_dir, {"gba"}).string();
+#endif
     std::string cmd;
     if (have_program("zenity")) {
         cmd = "zenity --file-selection --title=" +
@@ -234,7 +241,11 @@ struct SessionLog {
         if (fd < 0) return;
         const std::string out = std::string(tag) + text + "\n";
         if (write(fd, out.data(), out.size()) < 0) {}
+#ifdef __APPLE__
+        fsync(fd);  // no fdatasync
+#else
         fdatasync(fd);
+#endif
     }
 };
 
@@ -508,6 +519,9 @@ std::string os_release_name() {
 #ifdef __ANDROID__
     return gsr_android::system_name();
 #endif
+#ifdef __APPLE__
+    return gsr_mac::system_name();
+#endif
     std::istringstream in(read_text("/etc/os-release"));
     std::string line;
     while (std::getline(in, line)) {
@@ -527,11 +541,16 @@ namespace gsr_launcher {
 // (/home/name/... becomes /home/<user>/...), so a report never shows who
 // sent it.
 std::string scrub_user_name(std::string text) {
+#ifdef __APPLE__
+    const std::string kHomes = "/Users/";
+#else
+    const std::string kHomes = "/home/";
+#endif
     std::vector<std::pair<std::string, std::string>> swaps;
     if (const char* home = std::getenv("HOME"); home && std::strlen(home) > 1)
-        swaps.emplace_back(home, "/home/<user>");
+        swaps.emplace_back(home, kHomes + "<user>");
     if (const char* user = std::getenv("USER"); user && *user)
-        swaps.emplace_back(std::string("/home/") + user, "/home/<user>");
+        swaps.emplace_back(kHomes + user, kHomes + "<user>");
     return scrub_paths(std::move(text), swaps);
 }
 
@@ -553,6 +572,8 @@ std::vector<fs::path> make_bug_report(const GameResult& game) {
          g_collection_root.empty() ? fs::path() : g_collection_root / "Controls"},
 #ifdef __ANDROID__
         report_info_text("System: Android, " + os_release_name(), game.new_rewinds.size(),
+#elif defined(__APPLE__)
+        report_info_text("System: " + os_release_name(), game.new_rewinds.size(),
 #else
         report_info_text(std::string("System: Linux") +
                              (gsr_online::kArmLinuxBuild ? " ARM64, " : ", ") + os_release_name(),
@@ -727,7 +748,11 @@ std::string send_reports(const std::vector<fs::path>& reports, const std::string
         std::vector<std::string> command = {
             "curl", "-sS", "-m", "300", "-X", "POST",
             "-H", "X-GSR-Client: GoldenSunLauncher",
+#ifdef __APPLE__
+            "-H", "X-GSR-Platform: macos",
+#else
             "-H", "X-GSR-Platform: linux",
+#endif
             "-H", "X-GSR-Game: " + gsr_online::percent_encode(session_game().stem),
             "-H", std::string("X-GSR-Launcher: ") + gsr_online::kReleaseVersion + " " + __DATE__,
             "-H", "X-GSR-File: " + gsr_online::percent_encode(reports[i].filename().string(), 120),
@@ -774,7 +799,12 @@ void open_with_desktop(const std::string& target) {
     if (target.rfind("https://", 0) == 0) gsr_android::open_url(target);
     return;
 #endif
-    const std::string cmd = "xdg-open " + shell_quote(target) + " >/dev/null 2>&1 &";
+#ifdef __APPLE__
+    const std::string open = "open ";
+#else
+    const std::string open = "xdg-open ";
+#endif
+    const std::string cmd = open + shell_quote(target) + " >/dev/null 2>&1 &";
     if (std::system(cmd.c_str()) != 0) {}
 }
 
@@ -829,6 +859,7 @@ void load_fonts(ImGuiIO& io) {
     // A system font when there is one (DejaVu and Noto ship with almost
     // every desktop, the Steam Deck included); ImGui's own otherwise.
     for (const char* path : {"/system/fonts/Roboto-Regular.ttf",  // Android
+                             "/System/Library/Fonts/SFNS.ttf",    // macOS
                              "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
                              "/usr/share/fonts/TTF/DejaVuSans.ttf",
                              "/usr/share/fonts/dejavu/DejaVuSans.ttf",
@@ -836,8 +867,12 @@ void load_fonts(ImGuiIO& io) {
                              "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
                              "/usr/share/fonts/google-noto/NotoSans-Regular.ttf"}) {
         std::error_code ec;
+        ImFontConfig config;
+#ifdef __APPLE__
+        config.RasterizerDensity = 2.0f;  // a Retina display's pixels per point
+#endif
         if (fs::is_regular_file(path, ec) &&
-            io.Fonts->AddFontFromFileTTF(path, 18.0f * g_touch_scale))
+            io.Fonts->AddFontFromFileTTF(path, 18.0f * g_touch_scale, &config))
             return;
     }
     ImFontConfig config;
@@ -1130,6 +1165,11 @@ int gsr_session_main(int game, int argc, char** argv) {
         window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     if (!renderer) renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
 
+#ifdef __APPLE__
+    // The Dock icon comes and goes with this session's window.
+    if (g_collection_play) gsr_mac::show_in_dock(false);
+#endif
+
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
@@ -1368,8 +1408,13 @@ int gsr_session_main(int game, int argc, char** argv) {
             g_update_found = false;
             g_ui.dialog = Dialog::Update;
         }
-        if (g_collection_play && (build_running || g_ui.dialog != Dialog::None))
+        if (g_collection_play && (build_running || g_ui.dialog != Dialog::None) &&
+            (SDL_GetWindowFlags(window) & SDL_WINDOW_HIDDEN)) {
+#ifdef __APPLE__
+            gsr_mac::show_in_dock(true);
+#endif
             SDL_ShowWindow(window);
+        }
         if (g_ui.dialog != Dialog::None && !ImGui::IsPopupOpen("##dialog"))
             ImGui::OpenPopup("##dialog");
         ImGui::SetNextWindowPos(ImVec2(size.x * 0.5f, size.y * 0.5f), ImGuiCond_Always,
@@ -1568,7 +1613,16 @@ int gsr_session_main(int game, int argc, char** argv) {
         ImGui::Render();
         SDL_SetRenderDrawColor(renderer, 0x1b, 0x14, 0x26, 0xff);
         SDL_RenderClear(renderer);
+#ifdef __APPLE__
+        // ImGui lays out in window points; the renderer draws in pixels.
+        SDL_RenderSetScale(renderer, io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
+#endif
         ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), renderer);
+#ifdef __APPLE__
+        SDL_RenderSetScale(renderer, 1, 1);
+        SDL_RenderSetViewport(renderer, nullptr);
+        SDL_RenderSetClipRect(renderer, nullptr);
+#endif
         SDL_RenderPresent(renderer);
 
         // Work picked this frame, done outside ImGui's frame.
@@ -1605,6 +1659,9 @@ int gsr_session_main(int game, int argc, char** argv) {
                     continue;
                 }
                 SDL_HideWindow(window);
+#ifdef __APPLE__
+                gsr_mac::show_in_dock(false);
+#endif
                 const GameResult game = run_game(pending.substr(6));
                 if (game.started && game.storage_error.empty() &&
                     game.exit_code == gbarecomp::soft_reset::kExitCode) {
