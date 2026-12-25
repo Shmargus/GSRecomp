@@ -20,6 +20,13 @@ SteamOS and most desktop distributions). If the launcher does not open,
 install your distribution's SDL2 package (libsdl2-2.0-0 on Debian/Ubuntu,
 sdl2 on Arch, SDL2 on Fedora).
 
+On a Mac you need Apple Silicon. Open Golden Sun Recompiled. The first time,
+macOS blocks it: go to System Settings, Privacy & Security, and choose Open
+Anyway. The launcher offers to install Apple's Command Line Tools if they are
+missing; they build the game code. Your files are in
+~/Library/Application Support/Golden Sun Recompiled (Open files folder in the
+launcher's settings). To update, download the new version and replace the app.
+
 Settings
 --------
 The gold cogwheel in the launcher, and F1 in the game.
