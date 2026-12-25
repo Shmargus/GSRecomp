@@ -28,11 +28,16 @@
 #include <csignal>
 #include <fcntl.h>
 #include <sys/file.h>
+#ifndef __APPLE__
 #include <sys/prctl.h>
+#endif
 #include <sys/wait.h>
 #include <unistd.h>
 #ifdef __ANDROID__
 #include "android_host.h"
+#endif
+#ifdef __APPLE__
+#include "mac_system.h"
 #endif
 #endif
 
@@ -266,6 +271,15 @@ class CollectionBuild {
             // Every process in the build's process group (start() makes one).
             std::uint64_t used = 0;
             std::map<int, std::uint64_t> seen;
+            const auto count = [&](int process, std::uint64_t ticks) {
+                const auto before = cpu_by_process_.find(process);
+                used += before == cpu_by_process_.end() ? ticks : ticks - std::min(ticks, before->second);
+                seen[process] = ticks;
+            };
+#ifdef __APPLE__
+            for (const auto& [process, time] : gsr_mac::group_cpu_time(pid_)) count(process, time);
+            const long tick = 1000000000;  // nanoseconds
+#else
             std::error_code ec;
             for (const auto& entry : fs::directory_iterator("/proc", ec)) {
                 const auto name = entry.path().filename().string();
@@ -284,19 +298,20 @@ class CollectionBuild {
                     if (ok && i) try { value[i] = std::stoull(field); } catch (const std::exception&) { ok = false; }
                 }
                 if (!ok || static_cast<pid_t>(value[2]) != pid_) continue;
-                const int process = std::stoi(name);
-                const std::uint64_t ticks = value[11] + value[12];
-                const auto before = cpu_by_process_.find(process);
-                used += before == cpu_by_process_.end() ? ticks : ticks - std::min(ticks, before->second);
-                seen[process] = ticks;
+                count(std::stoi(name), value[11] + value[12]);
             }
-            cpu_by_process_ = std::move(seen);
             const long tick = sysconf(_SC_CLK_TCK);
+#endif
+            cpu_by_process_ = std::move(seen);
             if (cpu_known_ && wall > 0 && tick > 0)
                 state_.cpu_percent = static_cast<int>(std::min(100.0, double(used) / tick / (wall * cpus) * 100 + 0.5));
             if (!cpu_known_ || used) last_cpu_ = now;
             cpu_known_ = true;
         }
+#ifdef __APPLE__
+        const auto memory = gsr_mac::memory();
+        state_.free_ram = memory.free; state_.total_ram = memory.total;
+#else
         std::ifstream meminfo("/proc/meminfo");
         for (std::string key; meminfo >> key;) {
             std::uint64_t kb = 0;
@@ -305,6 +320,7 @@ class CollectionBuild {
             if (key == "MemTotal:") state_.total_ram = kb * 1024;
             else if (key == "MemAvailable:") state_.free_ram = kb * 1024;
         }
+#endif
 #endif
     }
 #ifdef _WIN32
@@ -333,7 +349,7 @@ class CollectionBuild {
         }
         CloseHandle(list);
     }
-#elif !defined(__ANDROID__)
+#elif !defined(__ANDROID__) && !defined(__APPLE__)
     // A build program running anywhere on this PC. Asked before a developer
     // build starts: two at once have damaged each other's files.
     static std::string running_build_tool() {
@@ -657,7 +673,10 @@ class CollectionBuild {
 #endif
         pid_t child = fork();
         if (child == 0) {
-            if (prctl(PR_SET_PDEATHSIG, SIGTERM) != 0 || getppid() != parent) _exit(127);
+#ifndef __APPLE__  // there a build whose launcher is gone ends at its next line of output
+            if (prctl(PR_SET_PDEATHSIG, SIGTERM) != 0) _exit(127);
+#endif
+            if (getppid() != parent) _exit(127);
             setpgid(0, 0); close(pipefd[0]);
             dup2(pipefd[1], STDOUT_FILENO); dup2(pipefd[1], STDERR_FILENO); close(pipefd[1]);
             if (player) setenv(gbarecomp::kAnyRomEnv, any_rom ? "1" : "0", 1);
@@ -748,8 +767,12 @@ public:
 #else
             fs::path executable = root / "builder" / "gsr_builder";
             if (!player) {
+#ifdef __APPLE__
+                error = "On a Mac the launcher builds games only inside its app: scripts/make_release_macos.sh makes it.";
+                return false;
+#endif
                 executable = choice ? root / "scripts" / "tla_build.sh" : collection / "scripts" / "build_linux.sh";
-#ifndef __ANDROID__  // a phone only has player builds
+#if !defined(__ANDROID__) && !defined(__APPLE__)  // these only have player builds
                 if (const auto other = running_build_tool(); !other.empty()) {
                     error = "Another build is running (" + other + "). Wait for it to finish first.";
                     return false;

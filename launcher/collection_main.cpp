@@ -40,6 +40,10 @@
 #include "android_host.h"
 #include "../engine/src/runtime/android_display.h"
 #endif
+#ifdef __APPLE__
+#include "mac_host.h"
+#include "mac_system.h"
+#endif
 #include "../engine/src/runtime/touch_ui.h"
 
 #include <algorithm>
@@ -159,6 +163,8 @@ fs::path executable_file() {
     std::vector<wchar_t> buffer(32768);
     const DWORD length = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
     return length && length < buffer.size() ? fs::path(std::wstring(buffer.data(), length)) : fs::path{};
+#elif defined(__APPLE__)
+    return gsr_mac::executable_file();
 #else
     std::error_code ec;
     const auto executable = fs::read_symlink("/proc/self/exe", ec);
@@ -321,6 +327,9 @@ std::vector<fs::path> asset_directories(const fs::path& root) {
 fs::path collection_root() {
 #ifdef __ANDROID__
     return gsr_android::storage_root();
+#endif
+#ifdef __APPLE__
+    if (!gsr_mac::packaged_collection().empty()) return gsr_mac::storage_root();
 #endif
     const auto directory = executable_directory();
     for (auto at = directory; !at.empty(); at = at.parent_path()) {
@@ -671,10 +680,10 @@ Box wrapped_centered_text(ImDrawList* draw, ImFont* font, float size, float cent
     return box;
 }
 
-// Opens the build log (collection_build.h) in the system's viewer.
-void open_build_log(const fs::path& log) {
-    if (log.empty()) return;
-    const auto path = log.generic_u8string();
+// Opens a file or folder in the system's viewer.
+void open_in_system(const fs::path& target) {
+    if (target.empty()) return;
+    const auto path = target.generic_u8string();
     std::string url = "file://";
     if (!path.empty() && path.front() != u8'/') url += '/';
     for (const char8_t c : path) {
@@ -900,6 +909,8 @@ InsertionPose insertion_pose(float progress, float drop, float scale) {
 
 // Phones enlarge the launcher's dialogs (touch_ui.h); 1 on desktop.
 float g_touch_scale = 1.0f;
+// Pixels per window point: 2 on a Mac's Retina display, 1 elsewhere.
+float g_pixel_density = 1.0f;
 
 // The launcher's own fonts: one the system has, then the embedded letters. Of
 // merged fonts, ImGui keeps a letter's first one.
@@ -911,6 +922,10 @@ ImFont* load_font(ImGuiIO& io, bool heading) {
 #elif defined(__ANDROID__)
     // Every Android has these (the system's serif and sans fonts).
     const fs::path paths[] = {fs::path("/system/fonts") / (heading ? "NotoSerif-Bold.ttf" : "Roboto-Regular.ttf")};
+#elif defined(__APPLE__)
+    const fs::path paths[] = {heading ? "/System/Library/Fonts/Supplemental/Georgia Bold.ttf"
+                                      : "/System/Library/Fonts/SFNS.ttf",
+                              "/System/Library/Fonts/Supplemental/Arial.ttf"};
 #else
     // Debian and Ubuntu, Arch, Fedora.
     const char* name = heading ? "DejaVuSerif-Bold.ttf" : "DejaVuSans.ttf";
@@ -926,15 +941,18 @@ ImFont* load_font(ImGuiIO& io, bool heading) {
         0,
     };
     ImFont* font = nullptr;
+    ImFontConfig file_config;
+    file_config.RasterizerDensity = g_pixel_density;
     std::error_code ec;
     for (const auto& path : paths)
         if (!font && fs::is_regular_file(path, ec))
-            font = io.Fonts->AddFontFromFileTTF(path.string().c_str(), size, nullptr, kLatinRanges);
+            font = io.Fonts->AddFontFromFileTTF(path.string().c_str(), size, &file_config, kLatinRanges);
     const auto embedded = [&](const unsigned char* data, int bytes, float pixels, const ImWchar* ranges) {
         ImFontConfig config;
         config.MergeMode = font != nullptr;
         config.FontDataOwnedByAtlas = false;
         config.PixelSnapH = false;
+        config.RasterizerDensity = g_pixel_density;
         ImFont* added = io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(data), bytes, pixels, &config, ranges);
         if (!font) font = added;
     };
@@ -1010,6 +1028,12 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     ImGuiIO& io = ImGui::GetIO(); io.IniFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
     g_touch_scale = gbarecomp::touch_ui::scale(window, 20.0f);
+#ifdef __APPLE__
+    int pixels = 0, points = 0;
+    SDL_GetWindowSize(window, &points, nullptr);
+    if (SDL_GetRendererOutputSize(renderer, &pixels, nullptr) == 0 && points > 0)
+        g_pixel_density = std::max(1.0f, float(pixels) / points);
+#endif
     ImFont* body = load_font(io, false);
     ImFont* heading = load_font(io, true);
     bool reload_fonts = false;
@@ -1458,6 +1482,9 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Seamless mode", error.c_str(), window);
             }
             SDL_SetWindowOpacity(window, 1); window_opacity = 1;
+#ifdef __APPLE__
+            gsr_mac::show_in_dock(true);
+#endif
             hidden = false; SDL_ShowWindow(window); SDL_RaiseWindow(window);
             axis_direction = 0; axis_y_direction = 0;
             SDL_FlushEvents(SDL_KEYDOWN, SDL_KEYUP);
@@ -1507,13 +1534,13 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             if (build.running || building_choice >= 0) {
                 if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT &&
                     build_log_box.contains(float(event.button.x), float(event.button.y)))
-                    open_build_log(build.log);
+                    open_in_system(build.log);
                 if (build_log_box.max.x > build_log_box.min.x &&
                     ((event.type == SDL_KEYDOWN && !event.key.repeat &&
                       (event.key.keysym.sym == SDLK_RETURN || event.key.keysym.sym == SDLK_KP_ENTER ||
                        event.key.keysym.sym == SDLK_SPACE)) ||
                      (event.type == SDL_CONTROLLERBUTTONDOWN && event.cbutton.button == SDL_CONTROLLER_BUTTON_A)))
-                    open_build_log(build.log);
+                    open_in_system(build.log);
                 if ((event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) ||
                     (event.type == SDL_CONTROLLERBUTTONDOWN && event.cbutton.button == SDL_CONTROLLER_BUTTON_B))
                     { builder.cancel(); play_after_build = false; then_build = -1; }
@@ -1771,6 +1798,12 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             const int finished = built_previous; built_previous = -1;
             fs::path rom, clean;
             error.clear();
+#ifdef __APPLE__
+            if (!gsr_mac::developer_tools_ready(window)) {
+                play_after_build = false; then_build = play_game = -1;
+                continue;
+            }
+#endif
             // "Skip the ROM check": the clean ROM is asked for first, the
             // played ROM after; the build uses the clean one.
             if (gsr_collection::clean_build_rom(window, root, choice, clean, error) &&
@@ -1798,7 +1831,12 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         if (insertion_choice >= 0 && elapsed - insertion_started >= transition_duration) {
             const int choice = insertion_choice;
             insertion_choice = -1;
-            if (child.start(root, choice, error, &settings[choice])) { hidden = true; SDL_HideWindow(window); }
+            if (child.start(root, choice, error, &settings[choice])) {
+                hidden = true; SDL_HideWindow(window);
+#ifdef __APPLE__
+                gsr_mac::show_in_dock(false);
+#endif
+            }
         }
         if (hidden) {
             // A game plays: sleep until it ends or an event arrives.
@@ -2475,6 +2513,11 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 }
             }
 #endif
+#ifdef __APPLE__
+            // The ROMs, Saves and Music folders are inside the hidden Library.
+            ImGui::SameLine();
+            if (ImGui::Button(gsr_launcher::lt("Open files folder"))) open_in_system(root);
+#endif
             ImGui::SameLine();
             if (ImGui::Button(gsr_launcher::lt("Done"), {90 * scale, 0})) { settings_open = false; ImGui::CloseCurrentPopup(); }
             if (!phone_settings) { ImGui::SameLine(); ImGui::TextDisabled("%s", gsr_launcher::lt("Esc / B to return")); }
@@ -2497,7 +2540,10 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                     text.build_question : text.build_single_question, confirm_build);
                 ImGui::TextWrapped("%s", message.c_str());
                 ImGui::Spacing();
-#ifndef __ANDROID__
+#ifdef __APPLE__
+                // The limits below are Windows job objects / Linux cgroups; a
+                // Mac has neither.
+#elif !defined(__ANDROID__)
                 // The limits are Windows job objects / Linux cgroups; a phone
                 // has neither (the build would refuse to start).
                 ImGui::Checkbox(text.build_less_resources, &reduced_build);
@@ -2693,7 +2739,16 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         ImGui::PopFont(); ImGui::PopStyleColor(10);
         ImGui::Render();
         SDL_SetRenderDrawColor(renderer, 10, 22, 32, 255); SDL_RenderClear(renderer);
+#ifdef __APPLE__
+        // ImGui lays out in window points; the renderer draws in pixels.
+        SDL_RenderSetScale(renderer, io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
+#endif
         ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), renderer);
+#ifdef __APPLE__
+        SDL_RenderSetScale(renderer, 1, 1);
+        SDL_RenderSetViewport(renderer, nullptr);
+        SDL_RenderSetClipRect(renderer, nullptr);
+#endif
         // Compositors without window opacity still get a smooth fade to black.
         // Preview captures use this same fallback without touching desktop opacity.
         if (!native_fade && opacity < 1) {
@@ -2786,6 +2841,9 @@ int main(int argc, char** argv) {
                                           // The whole screen, under no status bar.
                                           | SDL_WINDOW_FULLSCREEN_DESKTOP
 #endif
+#ifdef __APPLE__
+                                          | SDL_WINDOW_ALLOW_HIGHDPI
+#endif
                                           );
     if (!window) { std::fprintf(stderr, "%s\n", SDL_GetError()); SDL_Quit(); return 1; }
     SDL_SetWindowMinimumSize(window, 640, 470);
@@ -2795,6 +2853,13 @@ int main(int argc, char** argv) {
     SDL_Renderer* renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     if (!renderer) renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
     if (!renderer) { std::fprintf(stderr, "%s\n", SDL_GetError()); SDL_DestroyWindow(window); SDL_Quit(); return 1; }
+#ifdef __APPLE__
+    if (std::string error; !gsr_mac::packaged_collection().empty() && !gsr_mac::prepare_collection(&error)) {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Golden Sun Recompiled", error.c_str(), window);
+        SDL_DestroyRenderer(renderer); SDL_DestroyWindow(window); SDL_Quit();
+        return 1;
+    }
+#endif
     const auto root = collection_root();
 #ifndef __ANDROID__
     if (finished_update && collection_update::desktop::packaged_install(root, executable_file())) {

@@ -29,6 +29,9 @@
 #include "android_file_picker.h"
 #include "android_host.h"
 #endif
+#ifdef __APPLE__
+#include "mac_host.h"
+#endif
 
 namespace gsr_launcher {
 bool sha1_file(const std::filesystem::path&, std::string*);
@@ -180,6 +183,10 @@ inline bool pick(SDL_Window* window, const fs::path& folder, int choice, int lan
     if (picked.empty()) return false;
     selected = fs::path(picked);
     return true;
+#elif defined(__APPLE__)
+    (void)window;
+    selected = gsr_mac::pick_file(title, folder, kind.extensions);
+    return !selected.empty();
 #else
     (void)window;
     std::string output;

@@ -1156,6 +1156,14 @@ if(GSR_BUILD_LOCAL_RUNNER OR GSR_BUILD_DESKTOP_TOOLS)
                 "${GSR_LAUNCHER_DIR}/android_host.cpp")
             set_target_properties(GoldenSunCollection PROPERTIES OUTPUT_NAME main)
             target_link_libraries(GoldenSunCollection PRIVATE android log)
+        elseif(APPLE)
+            enable_language(OBJCXX)
+            add_executable(GoldenSunCollection ${GSR_COLLECTION_SOURCES}
+                "${GSR_LAUNCHER_DIR}/mac_host.mm")
+            set_source_files_properties("${GSR_LAUNCHER_DIR}/mac_host.mm" PROPERTIES
+                COMPILE_OPTIONS "-fobjc-arc")
+            target_link_libraries(GoldenSunCollection PRIVATE
+                "-framework Cocoa" "-framework UniformTypeIdentifiers")
         else()
             add_executable(GoldenSunCollection ${GSR_COLLECTION_SOURCES})
         endif()
