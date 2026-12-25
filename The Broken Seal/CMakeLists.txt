@@ -1133,7 +1133,7 @@ if(GSR_BUILD_LOCAL_RUNNER OR GSR_BUILD_DESKTOP_TOOLS)
         if(WIN32)
             add_executable(GoldenSunCollection WIN32 ${GSR_COLLECTION_SOURCES})
             target_compile_definitions(GoldenSunCollection PRIVATE
-                UNICODE _UNICODE NOMINMAX)
+                UNICODE _UNICODE NOMINMAX _WIN32_WINNT=0x0A00)  # Windows 10; handover.h needs Vista or newer
         elseif(ANDROID)
             # Android: the app's main library. SDL's Java activities load
             # libmain.so and call SDL_main (launcher/android_main.cpp), which
