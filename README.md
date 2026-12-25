@@ -105,8 +105,6 @@ version changed; updating can make the launcher prepare your game code again.
   beacon stops short of the top of the wider view.
 - TLA: walking can occasionally stutter; we haven't reproduced it yet.
 - TBS: Kolima's pond scenery doesn't follow the water as it drains.
-- TBS: in the Debug room's "Increase Level and Items" area, talking to the
-  bottom-right NPC freezes the game.
 - Performance is still being worked on for both games, including Turbo speed
   in TLA.
 

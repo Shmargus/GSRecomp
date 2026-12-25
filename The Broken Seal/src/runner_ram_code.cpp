@@ -2035,6 +2035,13 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
         return;
     }
     if (gsr::qol::on_entry(entry_pc)) return;
+    // Closing a window: Func_16418(window, at once), which ignores 0. The Debug
+    // room's Psynergy list also closes a second window it never made. Its
+    // pointer is r9, which the talk routine leaves at -1, and clearing that
+    // "window's" sprite list never ends. No window lies outside work RAM.
+    if (entry_pc == GS_ROM(0x08016418u) && (g_cpu.R[0] >> 24) != 0x02u &&
+        (g_cpu.R[0] >> 24) != 0x03u)
+        g_cpu.R[0] = 0u;
     // Autosave notes the field poll before the radial may answer it.
     gsr::autosave::on_entry(entry_pc);
     // The radial first: it notes every dispatcher entry, Retreat's included.
