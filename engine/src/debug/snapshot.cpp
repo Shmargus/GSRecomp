@@ -52,6 +52,9 @@ constexpr uint32_t TAG_AFFINE = fourcc('A', 'F', 'R', 'F');
 constexpr uint32_t TAG_META  = fourcc('M', 'E', 'T', 'A');
 constexpr uint32_t TAG_OBJX  = fourcc('O', 'B', 'J', 'X');
 constexpr uint32_t TAG_SAVX  = fourcc('S', 'A', 'V', 'X');
+constexpr uint32_t TAG_HOST  = fourcc('H', 'O', 'S', 'T');
+
+HostSection g_host_section;
 
 constexpr std::size_t kRomSha1Len = 40;
 
@@ -117,7 +120,8 @@ void build_state(const SnapshotContext& ctx, SnapshotWriter& w) {
     w.u32(kSnapshotVersion);
     w.bytes(sha1, kRomSha1Len);
     const bool has_save_ext = ctx.bus->save().extension_size() > 0;
-    w.u32(has_save_ext ? 10 : 9);  // section_count
+    const bool has_host = static_cast<bool>(g_host_section.save);
+    w.u32(9u + (has_save_ext ? 1u : 0u) + (has_host ? 1u : 0u));  // section_count
 
     add_section(w, TAG_CPU,   [&](SnapshotWriter& s) { serialize_cpu(s); });
     add_section(w, TAG_BUS,   [&](SnapshotWriter& s) { ctx.bus->serialize(s); });
@@ -142,6 +146,7 @@ void build_state(const SnapshotContext& ctx, SnapshotWriter& w) {
             s.bytes(sv.extension_data(), sv.extension_size());
         });
     }
+    if (has_host) add_section(w, TAG_HOST, g_host_section.save);
 }
 
 struct Span { std::size_t off; std::size_t len; };
@@ -261,10 +266,22 @@ bool apply_state(const std::vector<uint8_t>& blob, const SectionMap& sections,
         if (len > 0) r.bytes(sv.extension_data(), len);
         if (r.ok()) sv.mark_extension_dirty();
     });
+    if (g_host_section.load) {
+        // Never fails the load: the machine itself is whole without it.
+        const auto it = sections.find(TAG_HOST);
+        if (it == sections.end()) {
+            g_host_section.load(nullptr);
+        } else {
+            SnapshotReader r(blob.data() + it->second.off, it->second.len);
+            g_host_section.load(&r);
+        }
+    }
     return ok;
 }
 
 }  // namespace
+
+void set_host_section(HostSection section) { g_host_section = std::move(section); }
 
 std::vector<uint8_t> capture_state(const SnapshotContext& ctx) {
     SnapshotWriter writer;

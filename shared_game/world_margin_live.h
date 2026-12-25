@@ -97,12 +97,21 @@ public:
         settled_ = settled;
         palette_.save(settled->pal);
         cache_valid_ = false;
+        restored_ = false;
+    }
+    // The held frame, for a savestate; null when there is none.
+    const Capture* settled() const { return settled_.get(); }
+    // One that came with a savestate (room_behind_menu.h).
+    void restore(const std::shared_ptr<const Capture>& settled) {
+        remember(settled);
+        restored_ = true;
     }
     // Off the world map, or a savestate load: the held view is stale.
     void forget() {
         settled_ = {};
         palette_ = {};
         cache_valid_ = false;
+        restored_ = false;
     }
     // Whether a spell has recoloured the map's own palette since it settled.
     bool changes_background(const std::vector<std::uint8_t>& pal) const {
@@ -127,6 +136,10 @@ public:
                                                    settled_->scene.frame);
             return true;
         }
+        // After a load, draw the saved view once first: WorldMapSource then has
+        // a good tile table to fall back on if the menu wrote over the live one.
+        if (restored_) draw(*settled_);
+        restored_ = false;
         static Capture mix;
         const bool mixed_ok =
             live_world_margin_capture(*settled_, live, mix, tint_background);
@@ -267,6 +280,7 @@ private:
     std::shared_ptr<const Capture> settled_;
     HeldPaletteEffect palette_;
     bool cache_valid_ = false;
+    bool restored_ = false;  // from a savestate, not drawn yet
     const Capture* cached_settled_ = nullptr;
     bool cached_tint_ = false;
     bool cached_1d_ = false;

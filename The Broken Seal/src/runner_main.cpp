@@ -24,6 +24,7 @@
 #include <memory>
 #include "frame_capture.h"
 #include "snapshot_pool.h"
+#include "../../shared_game/room_behind_menu.h"
 #include "frame_history.h"
 #include "texture_readback_queue.h"
 #include "gpu_present.h"
@@ -7267,6 +7268,75 @@ gbarecomp::TextureReadbackQueue<GpuPresentation> g_gpu_readback;
 // The settled world-map view held in the margins under menus (see below).
 gsr::WorldMarginHold<gsr::GpuFieldCapture> g_world_hold;
 
+// The room or map behind an open menu goes into savestates
+// (shared_game/room_behind_menu.h): the copy build_room_vram keeps and, on the
+// world map, the held view.
+struct RoomBehindMenu {
+    std::vector<std::uint8_t> chars;
+    std::vector<std::uint16_t> palette, previous;
+    std::uint16_t menu_banks = 0;
+    int closed_frames = 0;
+    std::shared_ptr<gsr::GpuFieldCapture> world;
+};
+RoomBehindMenu g_loaded_room;
+
+void save_room_behind_menu(gbarecomp::debug::SnapshotWriter& w) {
+    namespace rb = gsr::room_behind_menu;
+    w.u32(rb::kVersion);
+    const bool room = g_room_char_copy.size() == kBgAreaBytes &&
+                      g_room_palette_copy.size() == kBgPaletteEntries &&
+                      g_room_palette_previous.size() == kBgPaletteEntries;
+    w.boolean(room);
+    if (room) {
+        rb::write_tiles(w, g_room_char_copy);
+        rb::write_colours(w, g_room_palette_copy);
+        rb::write_colours(w, g_room_palette_previous);
+        w.u16(g_room_palette_menu_banks);
+        w.u32(static_cast<std::uint32_t>(g_room_copy_closed_frames));
+    }
+    // Without a menu the next frame draws the map afresh.
+    const gba::GbaBus* bus = gbarecomp::active_bus();
+    const bool covered = bus && (game_window_open() || (bus->io().raw()[0] & 7u) != 2u);
+    rb::write_world(w, covered ? g_world_hold.settled() : nullptr);
+}
+
+// Null: the state has none.
+void load_room_behind_menu(gbarecomp::debug::SnapshotReader* r) {
+    namespace rb = gsr::room_behind_menu;
+    g_loaded_room = {};
+    if (!r || r->u32() != rb::kVersion) return;
+    RoomBehindMenu in;
+    if (r->boolean()) {
+        rb::read_tiles(*r, &in.chars);
+        rb::read_colours(*r, &in.palette);
+        rb::read_colours(*r, &in.previous);
+        in.menu_banks = r->u16();
+        in.closed_frames = static_cast<int>(
+            std::min<std::uint32_t>(r->u32(), kRoomCopySettleFrames));
+    }
+    in.world = rb::read_world<gsr::GpuFieldCapture>(*r);
+    if (r->ok()) g_loaded_room = std::move(in);
+}
+
+// From the savestate-load hook: the loaded game is in memory.
+void take_loaded_room() {
+    RoomBehindMenu in = std::move(g_loaded_room);
+    g_loaded_room = {};
+    if (!in.chars.empty()) {
+        g_room_char_copy = std::move(in.chars);
+        g_room_palette_copy = std::move(in.palette);
+        g_room_palette_previous = std::move(in.previous);
+        g_room_palette_menu_banks = in.menu_banks;
+        g_room_copy_closed_frames = in.closed_frames;
+    }
+    g_world_hold.forget();
+    const gba::GbaBus* bus = gbarecomp::active_bus();
+    if (!in.world || !bus) return;
+    gsr::room_behind_menu::complete_world(*in.world, bus->ewram_ptr(), bus->iwram_ptr(),
+                                          bus->rom_ptr(), bus->rom_size());
+    g_world_hold.restore(in.world);
+}
+
 bool draw_gpu_field_capture(gsr::FieldSceneRenderer& renderer,
                             const gsr::GpuFieldCapture& capture,
                             std::uint32_t width, std::uint32_t height,
@@ -8988,6 +9058,7 @@ int main(int argc, char** argv) {
     gsr::radial_psynergy::tbs::install(load_menu_font);
     gsr::save_files::tbs::install_autosave();
     gsr::intro_music::choices.install();
+    gbarecomp::debug::set_host_section({save_room_behind_menu, load_room_behind_menu});
     // gbarecomp keeps one savestate-load hook.
     gbarecomp::set_savestate_load_hook([] {
         gsr::retreat_travel::reset();
@@ -9003,7 +9074,7 @@ int main(int argc, char** argv) {
         gsr::intro_music::music.update(true);
         g_gpu_readback.invalidate();
         g_history.clear();
-        g_world_hold.forget();
+        take_loaded_room();
         g_gpu_field_capture.reset();
         g_settings_screen_text = false;
         g_hard_prompt_open = false;

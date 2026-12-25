@@ -553,6 +553,12 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
   flush, the pre-update save backup, `debug::save_state` and the game options
   file use it. Replaces upstream's remove-then-rename fallback, which could
   lose both copies. `game_option_set` skips unchanged values.
+- **A host section in savestates.** `debug::set_host_section` lets the game's
+  runner keep what it needs beside the machine in an optional, last section.
+  Builds without one skip it, and a state without one tells the runner so. Both
+  games store the room or world map behind an open menu there
+  (`shared_game/room_behind_menu.h`): the expanded view's margins showed
+  garbage or black when a newly started game loaded such a state.
 - **All-or-nothing savestate loads.** `debug::load_state` checks framing
   first, then serializes the running machine to memory before applying the
   file; if any section reader runs short it re-applies that copy and fails.
