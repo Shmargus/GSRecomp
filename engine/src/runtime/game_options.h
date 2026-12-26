@@ -19,6 +19,7 @@ inline constexpr const char* kOptionCoinMultiplier = "CoinMultiplier";
 inline constexpr const char* kOptionDropMultiplier = "DropMultiplier";
 // F1 > Cheats: the games' leftover test rooms join overworld Retreat's list.
 inline constexpr const char* kOptionDebugRooms = "DebugRoomsInRetreat";
+inline constexpr const char* kOptionWalkThroughWalls = "WalkThroughWalls";
 // Music mod (local recordings in place of the game's songs): launcher cog,
 // its first-run question and F1 > Audio. Absent until the player decides.
 inline constexpr const char* kOptionMusicMod = "MusicMod";
@@ -26,16 +27,16 @@ inline constexpr const char* kOptionMusicMod = "MusicMod";
 inline constexpr const char* kOptionMusicVolume = "MusicVolume";
 inline constexpr const char* kOptionEffectsVolume = "EffectsVolume";
 inline constexpr const char* kOptionSpeechVolume = "SpeechVolume";
+// F1 > Music: the player's own area and battle tracks. On when absent.
 inline constexpr const char* kOptionAreaMusic = "AreaMusic";
 inline constexpr const char* kOptionConfirmQuit = "ConfirmQuit";
 
 void game_options_load(const std::string& path);
 int game_option_get(const char* key, int fallback);
 void game_option_set(const char* key, int value);
-// Remove one feature's saved choices in a single file replacement.
-void game_option_reset_prefix(const char* prefix);
 struct GameOptionValue { std::string key; int value; };
-// One locked transaction and file replacement for related edits.
+// One locked transaction and file replacement for related edits. Every saved
+// key that starts with one of `reset_prefixes` is removed first.
 void game_options_update(std::span<const GameOptionValue> values,
                          std::span<const char* const> reset_prefixes = {});
 

@@ -127,7 +127,7 @@ bool replacement_character(uint32_t& wanted) {
         if (!g_active) return false;
         text = gsr::native_text(text.c_str());
         if (gsr::chinese_text::layout) g_text = gsr::chinese_text::native_codes(text);
-        else for (const unsigned char c : text) g_text.push_back(c);
+        else for (const unsigned char c : gsr::arabic_text::to_game(text)) g_text.push_back(c);
     }
     wanted = 0u;
     if (g_pos < g_text.size())
@@ -162,7 +162,7 @@ int text_conditional_branch(uint32_t pc, uint32_t original, uint32_t* out_value)
         return g_next_conditional_branch ? g_next_conditional_branch(pc, original, out_value) : 0;
     uint32_t wanted;
     if (!replacement_character(wanted)) return 0;
-    if (tla_rom::japanese()) {
+    if (tla_rom::japanese_code()) {
         // Japan: MOV R10,R0; CMP R0,#31; BLS (a control code).
         g_cpu.R[0] = g_cpu.R[10] = wanted;
         *out_value = wanted <= 0x1Fu ? 1u : 0u;
@@ -202,6 +202,7 @@ void tla_publish_menu_art() {
     const uint32_t widths = tla_rom::chinese() ? 0x0805F484u : TLA_ROM(0x0805F484u);
     for (uint32_t i = 0; i < g_menu_widths.size(); ++i) g_menu_widths[i] = b->read8(widths + i);
     gsr::complete_advances(g_menu_widths.data());
+    gsr::arabic_text::complete_tiles(g_menu_tiles.data(), kTlaGlyphLetter, kTlaGlyphShadow);
     gbarecomp::config_ui_set_menu_art(g_menu_tiles.data(), g_menu_widths.data(), kDefaultWindowPalette);
     g_menu_art_loaded = true;
 }
@@ -272,18 +273,21 @@ void TlaValueCaption::arm(uint32_t text_id, const char* word, bool selected) {
     text = selected ? gsr::instant_text::kArrowLeft + label + gsr::instant_text::kArrowRight
                     : label;
     id = text_id;
-    armed = true;
+    // The Arabic patch reads the line twice: to measure it, then to draw it.
+    armed = tla_rom::arabic() ? 2u : 1u;
 }
 
 bool TlaValueCaption::take(uint32_t text_id, std::string& out) {
     if (!armed || text_id != id) return false;
-    armed = false;
+    --armed;
     out = text;
     return true;
 }
 
 uint32_t TlaValueCaption::draw_x() const {
-    return kTlaValueCentreX - label_width(text) / 2u;
+    const uint32_t half = label_width(text) / 2u;
+    // Mirrored, the game takes the line's right edge.
+    return tla_rom::arabic() ? kTlaMirroredCentreX + half : kTlaValueCentreX - half;
 }
 
 void tla_text_on_entry(uint32_t pc) {

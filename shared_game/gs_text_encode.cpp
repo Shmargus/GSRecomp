@@ -1,7 +1,7 @@
 #include "gs_text_encode.h"
+#include "arabic_text.h"
 #include "chinese_text.h"
 
-#include <algorithm>
 #include <cstdio>
 
 namespace gsr::mods {
@@ -12,10 +12,6 @@ std::uint32_t rd32(std::span<const std::uint8_t> r, std::size_t p) {
            (static_cast<std::uint32_t>(r[p + 1]) << 8) |
            (static_cast<std::uint32_t>(r[p + 2]) << 16) |
            (static_cast<std::uint32_t>(r[p + 3]) << 24);
-}
-
-void wr32(std::vector<std::uint8_t>& r, std::size_t p, std::uint32_t v) {
-    for (int i = 0; i < 4; ++i) r[p + i] = static_cast<std::uint8_t>(v >> (8 * i));
 }
 
 // Reads a preorder tree bit string LSB first.
@@ -212,67 +208,13 @@ bool TextEncoder::decode(std::uint32_t number, std::string* out,
         }
         const std::uint32_t c = code->second;
         if (c == 0) {
-            *out = std::move(text);
+            *out = arabic_text::from_game(text);
             return true;
         }
         text.push_back(c <= 0xFF ? static_cast<char>(c) : '?');
         prev = c;
     }
     return false;
-}
-
-bool rebuild_text_block(std::vector<std::uint8_t>* rom, std::uint32_t block,
-                        const std::map<std::uint32_t,
-                                       std::vector<std::uint8_t>>& edited,
-                        std::string* why) {
-    auto fail = [&](const char* m) {
-        if (why) *why = m;
-        return false;
-    };
-    if (!rom) return fail("no rom");
-    if (g_plain_text.offsets) return fail("this ROM stores plain text, not Huffman blocks");
-    const std::uint32_t first = block * 256u;
-    if (first > kLastTextLine) return fail("block is past the real text");
-    const std::uint32_t lines =
-        std::min<std::uint32_t>(256u, kLastTextLine + 1u - first);
-    const std::size_t entry = kTextTable + block * 8u;
-    if (entry + 8 > rom->size()) return fail("text table entry out of range");
-
-    std::vector<std::uint8_t> data, lengths;
-    {
-        TextEncoder reader(*rom);
-        for (std::uint32_t i = 0; i < lines; ++i) {
-            const std::uint32_t number = first + i;
-            const auto edit = edited.find(number);
-            std::size_t size;
-            if (edit != edited.end()) {
-                data.insert(data.end(), edit->second.begin(),
-                            edit->second.end());
-                size = edit->second.size();
-            } else {
-                std::size_t start;
-                if (!reader.line_bytes(number, &start, &size))
-                    return fail("could not read an existing line");
-                data.insert(data.end(), rom->begin() + start,
-                            rom->begin() + start + size);
-            }
-            std::size_t left = size;
-            while (left >= 0xFF) { lengths.push_back(0xFF); left -= 0xFF; }
-            lengths.push_back(static_cast<std::uint8_t>(left));
-        }
-    }
-
-    auto align4 = [](std::size_t v) { return (v + 3) & ~std::size_t(3); };
-    const std::size_t data_at = align4(rom->size());
-    const std::size_t lengths_at = align4(data_at + data.size());
-    const std::size_t end = lengths_at + lengths.size();
-    if (end > kMaxRomBytes) return fail("ROM extension would exceed 16 MB");
-    rom->resize(end, 0);
-    std::copy(data.begin(), data.end(), rom->begin() + data_at);
-    std::copy(lengths.begin(), lengths.end(), rom->begin() + lengths_at);
-    wr32(*rom, entry, kRomBase + static_cast<std::uint32_t>(data_at));
-    wr32(*rom, entry + 4, kRomBase + static_cast<std::uint32_t>(lengths_at));
-    return true;
 }
 
 }  // namespace gsr::mods

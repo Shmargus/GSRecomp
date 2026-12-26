@@ -227,75 +227,20 @@ void test_payload_free_dma_descriptor_observer() {
     check_eq("dma_descriptor_control", descriptor_event.control, 0x8400u);
     check_eq("dma_descriptor_start_mode", descriptor_event.start_mode, 1u);
     gba::vram_trace::set_dma_descriptor_observer(nullptr);
-
-    unsigned rearms = 0;
-    while (gba::vram_trace::rearm_bounded_window()) ++rearms;
-    check_eq("vram_trace_bounded_rearms", rearms, 15u);
-    check_eq("vram_trace_rearm_stays_exhausted",
-             gba::vram_trace::rearm_bounded_window(), 0u);
 }
 
-void test_payload_free_oam_handoff_trace() {
+void test_oam_shadow_attr0_provenance() {
     TestBus bus;
     gba::vram_trace::reset_oam_trace_window();
-    // One enabled, non-empty sprite and one explicitly disabled slot. The
-    // trace reads only post-DMA attributes to produce counters; it does not
-    // retain or print these values.
-    bus.write16(0x07000000u, 0x0000u);
-    bus.write16(0x07000002u, 10u);
-    bus.write16(0x07000004u, 1u);
-    bus.write16(0x07000008u, 0x0200u);
-    gba::vram_trace::trace_oam_dma(
-        &bus, 3, 0x080036A4u, 0x02010000u, 0x07000000u, 16u, 0x8000u, 0);
-
-    gba::vram_trace::OamDmaTraceStats dma{};
-    gba::vram_trace::get_oam_dma_trace_stats(&dma);
-    check_eq("oam_dma_transfer_count", static_cast<uint32_t>(dma.transfers), 1u);
-    check_eq("oam_dma_used_slots", dma.last_used_slots, 1u);
-    check_eq("oam_dma_visible_slots", dma.last_visible_slots, 1u);
-    check_eq("oam_dma_nonzero_slots", dma.last_nonzero_slots, 2u);
-    check_eq("oam_dma_raw_x_count", dma.last_raw_x_ge_240, 0u);
-    check_eq("oam_dma_raw_y_count", dma.last_raw_y_ge_160, 0u);
-
-    gba::vram_trace::trace_oam_shadow_write(
-        0x08001234u, 0x0300347Cu, 8u);
-    gba::vram_trace::trace_oam_shadow_write(
-        0x08001236u, 0x0300347Cu, 8u);
-    gba::vram_trace::trace_oam_shadow_dma(
-        nullptr, 3, 0x080036A4u, 0x02010000u, 0x03003484u, 8u, 0x8000u, 0);
-    gba::vram_trace::OamShadowTraceStats shadow{};
-    gba::vram_trace::get_oam_shadow_trace_stats(&shadow);
-    check_eq("oam_shadow_all_write_calls",
-             static_cast<uint32_t>(shadow.write_calls), 3u);
-    check_eq("oam_shadow_unique_slots",
-             static_cast<uint32_t>(shadow.unique_slots), 2u);
-    check_eq("oam_shadow_slot_overwrites",
-             static_cast<uint32_t>(shadow.slot_overwrite_events), 1u);
-    check_eq("oam_shadow_overwritten_slots",
-             static_cast<uint32_t>(shadow.overwritten_slots), 1u);
-    check_eq("oam_shadow_dma_write_calls",
-             static_cast<uint32_t>(shadow.dma_write_calls), 1u);
-
     // Exact measured producer + handoff: the 708-byte producer covers shadow
     // slots 0..88, then the final 1024-byte shadow->OAM DMA presents all 128
-    // slots. A raw-192 candidate in unseen slot 89 must remain unseen.
-    gba::vram_trace::reset_oam_trace_window();
+    // slots. Slot 89, outside the producer span, must remain unseen.
     gba::vram_trace::trace_oam_shadow_dma(
         &bus, 3, 0x0800C674u, 0x08009BB8u, 0x0300347Cu, 708u,
         0x8400u, 0);
-    bus.write16(0x07000000u, 192u);
-    bus.write16(0x07000008u, 193u);
-    bus.write16(0x070002C8u, 192u);  // slot 89, outside the producer span
     gba::vram_trace::trace_oam_dma(
         &bus, 3, 0x080036A4u, 0x0300347Cu, 0x07000000u, 1024u,
         0x8400u, 0);
-    gba::vram_trace::OamAttr0TraceStats attr0{};
-    gba::vram_trace::get_oam_attr0_trace_stats(&attr0);
-    check_eq("oam_attr0_exact_copy", static_cast<uint32_t>(attr0.post_copies), 1u);
-    check_eq("oam_attr0_candidates", static_cast<uint32_t>(attr0.candidate_slots), 3u);
-    check_eq("oam_attr0_exact_192", static_cast<uint32_t>(attr0.exact_192_slots), 2u);
-    check_eq("oam_attr0_other", static_cast<uint32_t>(attr0.other_slots), 1u);
-    check_eq("oam_attr0_unseen", static_cast<uint32_t>(attr0.unseen_slots), 1u);
     gba::vram_trace::OamAttr0Provenance provenance{};
     check_eq("oam_attr0_provenance_slot0",
           gba::vram_trace::get_oam_attr0_provenance(0u, &provenance) &&
@@ -312,61 +257,24 @@ void test_payload_free_oam_handoff_trace() {
           1u);
 }
 
-void test_mode0_field_map_trace_scope() {
-    gba::GbaIo io;
-
-    // Mode 0, BG1 enabled with a 256x256 map at screenblock 3.
-    io.write16(gba::IoReg::DISPCNT, 1u << 9);
-    // Priority/color fields are intentionally non-zero; map size lives in
-    // bits 14..15, not in the low priority bits.
-    io.write16(gba::IoReg::BG1CNT, 0x0709u);
-    check_eq("map_trace_bg1_start",
-             gba::vram_trace::overlaps_active_mode0_bg123(
-                 io.raw(), 0x06003800u, 2u), 1u);
-    check_eq("map_trace_bg1_next_block",
-             gba::vram_trace::overlaps_active_mode0_bg123(
-                 io.raw(), 0x06004000u, 2u), 0u);
-
-    // A vertical 512x256 map uses screenblocks N and N+2.
-    io.write16(gba::IoReg::DISPCNT, 1u << 10);
-    io.write16(gba::IoReg::BG2CNT, (5u << 8) | (2u << 14));
-    check_eq("map_trace_bg2_vertical_second",
-             gba::vram_trace::overlaps_active_mode0_bg123(
-                 io.raw(), 0x06003800u, 2u), 1u);
-    check_eq("map_trace_bg2_vertical_gap",
-             gba::vram_trace::overlaps_active_mode0_bg123(
-                 io.raw(), 0x06003000u, 2u), 0u);
-
-    // DMA scope uses the same live screenblocks and catches a range crossing
-    // the map boundary without retaining any transfer payload.
-    check_eq("map_trace_dma_crossing",
-             gba::vram_trace::dma_overlaps_active_mode0_bg123(
-                 io.raw(), 0x06003FFCu, 4u, 2u, 0u), 1u);
-    check_eq("map_trace_dma_outside",
-             gba::vram_trace::dma_overlaps_active_mode0_bg123(
-                 io.raw(), 0x06004000u, 4u, 2u, 0u), 0u);
-}
-
 }  // namespace
 
 int main() {
     set_gs1_test_layout();
-    // Arm the opt-in payload-free trace before any DMA path can cache the
-    // environment decision. The production runner leaves this unset unless
-    // the WIDE-01 diagnostics toggle is selected.
+    // Arm the OAM shadow trace before any DMA path can cache the environment
+    // decision. The launcher sets this with its Sprite recorder.
 #if defined(_WIN32)
-    _putenv_s("GBARECOMP_VRAM_MAP_TRACE", "1");
+    _putenv_s("GSR_OAM_SHADOW_TRACE", "1");
 #else
-    setenv("GBARECOMP_VRAM_MAP_TRACE", "1", 1);
+    setenv("GSR_OAM_SHADOW_TRACE", "1", 1);
 #endif
     test_immediate_word_alignment();
     test_immediate_halfword_alignment();
     test_timed_word_alignment();
     test_probe_detects_partial_immediate_dma();
     test_probe_detects_split_timed_dma();
-    test_mode0_field_map_trace_scope();
     test_payload_free_dma_descriptor_observer();
-    test_payload_free_oam_handoff_trace();
+    test_oam_shadow_attr0_provenance();
     if (failures) {
         std::printf("dma_tests: %d failure(s)\n", failures);
         return 1;

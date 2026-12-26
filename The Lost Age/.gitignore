@@ -16,7 +16,6 @@ CMakeCache.txt
 
 # Generated recompilation output and caches
 generated/*
-!generated/README.md
 recomp_cache/
 recomp_coverage*
 recomp_master_misses*
@@ -44,7 +43,6 @@ recomp_seed_proposals*
 *.tga
 *.gif
 roms/*
-!roms/README.md
 private/
 traces/
 snapshots/
@@ -172,13 +170,11 @@ BLOG_POST*.html
 /docs/
 /symbols/
 /assets/*
-!/assets/launcher_logo.png
 /generated/
 /roms/
 /tests/*
 !/tests/cpp/
 /scripts/*
-!/scripts/build_lto.ps1
 !/scripts/tla_recompile.ps1
 !/scripts/tla_build.sh
 /tools/*
@@ -192,8 +188,6 @@ BLOG_POST*.html
 !/tools/tla_battle_blitters.py
 !/tools/tla_selfpatch_rom.py
 !/tools/tla_rom_revisions.py
-!/tools/slim_corpus.py
-!/tools/block_timing.py
 
 # Local player releases (make_release.bat) and the script that makes them.
 /GSRecomp-Release/

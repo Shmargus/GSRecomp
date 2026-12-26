@@ -672,6 +672,8 @@ $($packages -join "`r`n")
 
         if (-not $NoTest) {
             Start-Step 'Windows: test builds of both games'
+            & $python (Join-Path $PSScriptRoot 'check_rom_versions.py') $outDir --cxx (Join-Path $mingw 'g++.exe') --nm (Join-Path $mingw 'nm.exe') | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw 'A supported ROM version cannot be built with this release; see above.' }
             $testRom = Get-ReleaseTestRom $repo
             $testDir = Join-Path $releaseRoot 'release-test'
             Remove-ReleaseTree $testDir

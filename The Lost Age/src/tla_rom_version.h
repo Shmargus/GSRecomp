@@ -27,10 +27,15 @@ bool polish();
 // The Chinese patch (built on English; menus in Chinese, game text its own).
 bool chinese();
 bool chinese_perfect_edition();
-// The original Japanese game.
+// The original Japanese game, not a patch of it.
 bool japanese();
-// Japanese or Chinese: names and text in the ROM's own codes, our menus drawn
-// from the 12x12 letters (shared_game/menu_text.h).
+// The Arabic patch of the Japanese game (addresses as Japan but for the four
+// the patch moved). Our menus show in English, its names in its own letters
+// (shared_game/arabic_text.h); its Settings screen is mirrored.
+bool arabic();
+// Japanese or a patch of it: that game's code and numbering.
+bool japanese_code();
+// Japanese, Arabic or Chinese: names and text in the ROM's own codes.
 bool wide_text();
 // Where the loaded ROM keeps plain text (gsr::mods::PlainText), as ROM
 // offsets; false when its text is the game's own Huffman format.

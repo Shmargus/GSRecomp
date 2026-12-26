@@ -111,6 +111,9 @@ def generate(rom, recompiler, output, cache):
     for folder in (main, reloc):
         run(sys.executable, ROOT.parent / "scripts/slim_corpus.py", folder)
     (main / ".complete").write_text(rom_sha1 + "\n", encoding="ascii")
+    # Keep only the newest replaced output: each is about 450 MB.
+    for old in sorted(archive.parent.glob("[0-9]*-[0-9]*-[0-9]*"))[:-1]:
+        shutil.rmtree(old)
     print(f"Generated {len(lines) - 1} RAM image entries in {reloc}")
 
 

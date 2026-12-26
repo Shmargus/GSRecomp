@@ -43,11 +43,6 @@ inline void set(Part p, bool value) {
     save();
 }
 
-inline void set_all(bool value) {
-    for (auto& part : g_on) part.store(value);
-    save();
-}
-
 inline int count_on() {
     int n = 0;
     for (const auto& part : g_on) n += part.load() ? 1 : 0;

@@ -56,10 +56,6 @@ void game_option_set(const char* key, int value) {
     game_options_update({&change, 1});
 }
 
-void game_option_reset_prefix(const char* prefix) {
-    game_options_update({}, {&prefix, 1});
-}
-
 void game_options_update(std::span<const GameOptionValue> values,
                          std::span<const char* const> reset_prefixes) {
     std::lock_guard<std::mutex> lock(g_mutex);

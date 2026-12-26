@@ -385,15 +385,9 @@ extern std::uint32_t g_golden_sun_wide_extra_left;
 extern std::uint32_t g_golden_sun_wide_extra_top;
 extern unsigned long long g_relocatable_resident_hashes;
 extern unsigned long long g_relocatable_resident_hash_bytes;
-extern unsigned long long g_func1dc8_writer_hashes;
-extern std::uint64_t g_golden_sun_func1dc8_writer_recognized;
-extern std::uint64_t g_golden_sun_func1dc8_writer_identity_mismatch;
-extern std::uint64_t g_golden_sun_func1dc8_writer_unknown_variant;
-extern unsigned g_golden_sun_func1dc8_writer_logs;
-extern std::uint32_t g_golden_sun_func1dc8_last_base;
-extern std::uint64_t g_golden_sun_func1dc8_last_generation;
 extern std::uint32_t g_decoder_text_id;
 extern gsr::TileRingRedraw g_tile_ring_redraw;
+bool golden_sun_expanded_obj_view_active();
 
 // ---- Variables defined in runner_settings.cpp ----
 extern SettingsPageFont g_settings_font;
@@ -426,7 +420,6 @@ extern unsigned long long g_stamp_identity_hashes;
 
 // ---- Functions defined in runner_main.cpp ----
 void golden_sun_obj_f0_entry_capture(std::uint32_t entry_pc);
-bool golden_sun_wide_diagnostics_enabled();
 void golden_sun_obj_staging_handoff( std::uint32_t entry_pc, std::uint32_t staging_address_override = 0u, std::uint32_t destination_override = 0u);
 void golden_sun_note_projected_obj_placement(std::uint32_t entry_pc);
 void record_golden_sun_obj_boulder_calc_entry(std::uint32_t entry_pc);
@@ -462,7 +455,6 @@ bool battle_spell_position_pending(const gba::GbaPpu& ppu);
 // ---- Functions defined in runner_ram_code.cpp ----
 void init_ram_code_page_masks();
 void set_revision_identities(const std::vector<std::uint8_t>& rom);
-void reset_golden_sun_func1dc8_writer_diagnostics();
 bool golden_sun_func1dc8_writer_pc(std::uint32_t pc, gsr::Func1dc8WriterRoute route);
 void challenge_spare_for_lesson();
 void golden_sun_function_entry_observer(std::uint32_t entry_pc);

@@ -48,10 +48,14 @@ def digest(path):
         return hashlib.file_digest(stream, "sha1").hexdigest()
 
 
-def wine(wine_exe, path, *args):
+def wine_environment():
     env = os.environ | {"WINEDEBUG": "-all", "DISPLAY": "", "WAYLAND_DISPLAY": ""}
     env.setdefault("WINEPREFIX", str(ROOT / "local/build-studio/windows-wine"))
-    run(wine_exe, path, *args, cwd=path.parent, env=env)
+    return env
+
+
+def wine(wine_exe, path, *args):
+    run(wine_exe, path, *args, cwd=path.parent, env=wine_environment())
 
 
 def wine_path(path):
@@ -230,6 +234,8 @@ def main():
         wine(wine_exe, bundle / "GoldenSunLauncher.exe", "--check-update-package")
         release_scan(rom, tla_rom, bundle)
         if not args.launcher_only and not args.skip_builder_tests:
+            run(sys.executable, ROOT / "scripts/check_rom_versions.py", bundle, "--cxx", cxx,
+                "--nm", nm, "--wine", wine_exe, env=wine_environment())
             for index, (test_rom, library) in enumerate(((rom, "GoldenSunGame.dll"), (tla_rom, "TLAGame.dll"))):
                 test = root / f"test-{index}"
                 test.mkdir()

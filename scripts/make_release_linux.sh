@@ -483,6 +483,7 @@ rom=$(resolve_test_rom "$repo" "$rom")
 tla_rom=$(resolve_test_rom "$tla_repo" "$tla_rom")
 if [ "$test_build" = 1 ]; then
     release_stage 'testing both packaged builders'
+    python3 "$collection_root/scripts/check_rom_versions.py" "$collection" --cxx "$cxx"
     scratch=$work/test
     safe_remove "$scratch"; mkdir -p "$scratch"
     # Hide the system compiler: its programs, headers and libgcc.

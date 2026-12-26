@@ -247,12 +247,6 @@ void self_heal_set_program_identity(const char* title, const char* code,
     g_prog_sha1  = sha1 ? sha1 : "";
 }
 
-bool self_heal_any_misses() { return !g_misses.empty(); }
-
-std::uint32_t self_heal_distinct_misses() {
-    return static_cast<std::uint32_t>(g_misses.size());
-}
-
 std::uint64_t self_heal_interpreted_insns() { return g_interp_insns; }
 
 void self_heal_write_report(const char* frag_path) {

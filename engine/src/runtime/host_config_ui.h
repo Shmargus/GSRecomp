@@ -408,10 +408,16 @@ void config_ui_set_cjk_font(const void* data, int size);
 // `first`, in a private-use range. Copied. Set before the menu art, with a
 // font from config_ui_set_cjk_font.
 void config_ui_set_private_letters(unsigned first, const uint8_t* pictures, int count);
+// One of them, for the second screen. False when there is none at `code`.
+bool config_ui_private_letter(unsigned code, uint8_t (&picture)[24]);
 // `english` in the installed language. "Label##id" keeps its "##id" (and so
 // its ImGui id), "##id" alone is returned as is. The result lives as long as
 // the table.
 const char* ui_text(const char* english);
+// "Slot 3", and how the last save or load of a slot went ("Slot 3: Saved.";
+// empty when there is nothing to say), translated.
+std::string savestate_slot_name(int slot);
+std::string savestate_note_text(const ConfigUiState& st);
 // F1's window border in the game's own pieces (menu font tiles 16..23,
 // 16 pixels each), drawn into the current ImGui window, so a game-owned
 // window looks like the F1 menu. Draws nothing before the menu art arrives.

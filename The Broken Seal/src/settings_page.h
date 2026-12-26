@@ -111,8 +111,8 @@ constexpr int kEncounterRateCount = 4;
 // This is redone at the end of every game frame (the frame routine's wait,
 // 0x08003318), after the game's own drawing for that frame.
 const std::uint32_t kWindowBlockSlot = gs::ram(0x03001E8Cu);
-constexpr std::uint32_t kTileUsageOffset = 0xDA0u;
-constexpr std::uint32_t kTileBankFlagOffset = 0xEA2u;
+const std::uint32_t kTileUsageOffset = gs::window_field(0xDA0u);
+const std::uint32_t kTileBankFlagOffset = gs::window_field(0xEA2u);
 
 // The game's sound effect call 0x080F9010(id). The settings screen plays
 // 0x6F for Up, Down, Left and Right (0x0801D7D8, 0x0801D7F4, 0x0801D80C,

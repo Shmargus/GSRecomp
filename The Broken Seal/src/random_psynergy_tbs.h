@@ -128,7 +128,7 @@ inline const name_scroll::Game& scroll_game() {
                                           GS_ROM(0x080A8FECu), GS_ROM(0x080AD13Cu), GS_ROM(0x08025BEEu)};
     static const name_scroll::Game g{
         GS_ROM(0x0801E7C0u), sites, static_cast<int>(std::size(sites)),
-        gs::ram(0x03001E8Cu), 0x0u, 0xEA7u, 0xEAEu,
+        gs::ram(0x03001E8Cu), 0x0u, gs::window_field(0xEA7u), gs::window_field(0xEAEu),
         gs::rom(0x080736B8u) - 0x08000000u, gs::rom(0x0803842Cu) - 0x08000000u, GS_ROM(0x080370D4u),
         gs::text(0x333u),
         [](std::uint16_t id) { return random_psynergy::scrolls(game(), id); },

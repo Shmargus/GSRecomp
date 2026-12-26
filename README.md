@@ -11,7 +11,7 @@ temporarily run through an interpreter while it is compiled into native code.
 No game data is in this repository or in the releases. You supply your own
 legally obtained ROMs; the game code is generated from them on your machine.
 English (USA/Europe), Spanish, Italian, French, German and Japanese ROMs are
-supported, along with the Brazilian Portuguese and Polish fan translations, Chinese
+supported, along with the Brazilian Portuguese, Polish and Arabic fan translations, Chinese
 fan translations for both games and several romhacks (listed below). The
 launcher checks each ROM's SHA-1 unless you enable **Skip the ROM check**.
 
@@ -33,7 +33,11 @@ launcher checks each ROM's SHA-1 unless you enable **Skip the ROM check**.
    OpenGL from the system.
 4. Select the cartridge to play. Settings are in the launcher's gold cog and
    in-game on F1. When a new version comes out, the launcher notifies you and
-   can download and install the update directly.
+   can download and install the update directly, which keeps all your files.
+   If you unzip a new version into its own folder instead, the launcher asks
+   for the folder of your older version on the first start and copies your
+   ROMs, saves, music, controls and settings from it. You can also do this
+   later from the gold cog.
 
 If something goes wrong, press **F12** in the game right after it: the game
 keeps the last two seconds, and the launcher packs a bug report you can send
@@ -63,7 +67,7 @@ version changed; updating can make the launcher prepare your game code again.
 ## Features
 
 - **Languages and romhacks.** English, Spanish, Italian, French, German and
-  Japanese ROMs, plus the Brazilian Portuguese and Polish fan translations and Chinese
+  Japanese ROMs, plus the Brazilian Portuguese, Polish and Arabic fan translations and Chinese
   fan translations for both games (flags under each cartridge). The **Romhack**
   button takes Golden Sun Reloaded, Dawn of Djinn, Jenna Edition, Maheo Hack
   and Polish Balance Age from a patched ROM. Each has its own saves.
@@ -150,6 +154,8 @@ code regeneration and releases.
   recompiler this project's engine is built on (see License).
 - **David Reid**, for [dr_flac](https://github.com/mackron/dr_libs), which
   plays the music mods' FLAC files.
+- **[ethubert](https://github.com/ethubert)**, for the second screen on
+  dual-screen Android handhelds.
 
 ## License
 

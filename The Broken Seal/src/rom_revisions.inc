@@ -26,3 +26,4 @@ GSR_ROM_REVISION("je", "Jenna Edition 1.0.0 Modern", "1ad46b64768c3d14eb5871512a
 GSR_ROM_REVISION("pl", "Polish v1", "882d49db7bdbc131bc1d06f9163582efc5bef6f6", 0x080ED408u, 0x080048B0u, "en", false)
 GSR_ROM_REVISION("ja", "Japan", "35ef9e4c9f38183ebd6a3e3923a11ce9a4333718", 0x080E4408u, 0x080048B0u, "ja", false)
 GSR_ROM_REVISION("cn", "Chinese v1.0", "a4691c9983395d70047d571419a199d699d8b809", 0x080E4408u, 0x080048B0u, "ja", false)
+GSR_ROM_REVISION("ar", "Arabic v2", "bda1488f50b2f35ab2a1668cef83b1398eb00238", 0x080E4408u, 0x080048B0u, "ja", false)

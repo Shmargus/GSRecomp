@@ -6,7 +6,6 @@
 #include <iterator>
 #include <string_view>
 #include "djinn_tracker.h"
-#include "developer_session.h"
 #include "enemy_hp_bar.h"
 #include "host_config_ui.h"
 #include "seamless_labels.h"
@@ -44,6 +43,24 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
      "Diesen Savestate laden? Das Spiel kehrt zu diesem Moment zurück, dein Spielstand ebenfalls."},
     {"Replace this savestate? The old one is lost.",
      "Diesen Savestate ersetzen? Der alte geht verloren."},
+    // The second screen of a dual-screen handheld (companion_screen.h).
+    {"Second screen", "Zweiter Bildschirm"},
+    {"Shows the party, Djinn, items, Psynergy and savestates on the second screen.",
+     "Zeigt Gruppe, Dschinns, Gegenstände, Psynergie und Savestates auf dem zweiten Bildschirm."},
+    {"Load a file to see your party here.", "Lade eine Datei, um deine Gruppe hier zu sehen."},
+    {"Use", "Nutzen"},
+    {"Standby", "Standby"},
+    {"Who?", "Auf wen?"},
+    {"Wait until you can walk around.", "Warte, bis du herumlaufen kannst."},
+    {"Nobody has enough PP.", "Niemand hat genug PP."},
+    {"No effect.", "Keine Wirkung."},
+    {"HP is already full.", "Die KP sind schon voll."},
+    {"PP is already full.", "Die PP sind schon voll."},
+    {"Downed.", "Kampfunfähig."},
+    {"Revived.", "Wiederbelebt."},
+    {"That item moved. Try again.", "Dieser Gegenstand wurde verschoben. Versuche es noch einmal."},
+    {"HP", "KP"},
+    {"PP", "PP"},
     {"Help", "Hilfe"},
     {"Back", "Zurück"},
     {"Save capture", "Aufnahme speichern"},
@@ -473,8 +490,6 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {gsr::auto_field_psynergy::kSwitchCaption, "Drücke A vor etwas, das auf Psynergie reagiert, etwa eine Säule für Bewegen, um sie zu wirken. Sprechen und Untersuchen haben weiter Vorrang, und die Psynergie kostet wie gewohnt PP."},
     {gsr::select_menu::kSwitchLabel, "Menü nur mit Select"},
     {gsr::select_menu::kSwitchCaption, "A öffnet das Menü nicht mehr, wenn es niemanden zum Ansprechen und nichts zum Untersuchen gibt; Select öffnet es weiterhin. A funktioniert weiter zum Sprechen, Untersuchen und für alles andere."},
-    {gbarecomp::walk_through_walls::kSwitchLabel, "Durch Wände gehen"},
-    {gbarecomp::walk_through_walls::kSwitchCaption, "Entwickler-Cheat. Gehe durch Wände, Klippen und Personen auf Karten. Nur in Entwicklerversionen sichtbar."},
     {"Battle cheats", "Kampf-Cheats"},
     {"Infinite HP", "Unendlich KP"},
     {"Infinite PP", "Unendlich PP"},
@@ -488,6 +503,9 @@ inline constexpr gbarecomp::UiTranslation kTable[] = {
     {"Debug rooms in Retreat", "Testräume bei Rückzug"},
     {"The game's leftover test rooms join the travel list Retreat opens on the world map.",
      "Die im Spiel verbliebenen Testräume erscheinen in der Reiseliste, die Rückzug auf der Weltkarte öffnet."},
+    {"Walk through walls", "Durch Wände gehen"},
+    {"Walk through walls, cliffs and people on field maps. Save first: you can get stuck or skip story events.",
+     "Gehe auf Karten durch Wände, Klippen und Personen. Speichere vorher: Du kannst stecken bleiben oder Ereignisse der Geschichte überspringen."},
     {"Quality of Life", "Komfortoptionen"},
     {"Change Quality of Life settings.", "Komfortoptionen ändern."},
     {"Walking speed", "Gehtempo"},

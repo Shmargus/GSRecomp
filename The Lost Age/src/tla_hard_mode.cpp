@@ -159,7 +159,7 @@ int hard_mode_literal(uint32_t pc, uint32_t original, uint32_t* out_value) {
 
 int hard_mode_alu_immediate(uint32_t pc, uint32_t original, uint32_t* out_value) {
     if (pc == kTlaAutoSleepClearXPc || pc == kValueDrawXPc) {
-        *out_value = pc == kTlaAutoSleepClearXPc ? kTlaValueClearX : g_caption.draw_x();
+        *out_value = pc == kTlaAutoSleepClearXPc ? tla_value_clear_x() : g_caption.draw_x();
         return 1;
     }
     return g_next_alu_immediate ? g_next_alu_immediate(pc, original, out_value) : 0;

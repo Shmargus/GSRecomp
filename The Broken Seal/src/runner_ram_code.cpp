@@ -53,6 +53,7 @@
 #include "random_psynergy_tbs.h"
 #include "random_weapons_tbs.h"
 #include "save_editor_tbs.h"
+#include "companion_screen_tbs.h"
 #include "treasure_randomizer_tbs.h"
 #include "../../shared_game/held_palette_effect.h"
 #include "host_config_ui.h"
@@ -67,8 +68,6 @@
 #include "relocatable_identity.h"
 #include "relocatable_writer_policy.h"
 #include "player_speed_cheat.h"
-#include "walk_through_walls.h"
-#include "developer_session.h"
 #include "text_speed_cheat.h"
 #include "settings_page.h"
 #include "../../shared_game/settings_help.h"
@@ -143,9 +142,17 @@ constexpr OverlayRow kJapanOverlayRows[] = {
 #undef GSR_OVERLAY
 };
 
+// As Japan's but for the title overlay, which the patch changed.
+constexpr OverlayRow kArabicOverlayRows[] = {
+#define GSR_OVERLAY(id, start, end, sha1) {#id, start, end, sha1},
+#include "../config/ar/overlay-registry.inc"
+#undef GSR_OVERLAY
+};
+
 OverlayRow overlay_row(const OverlayRow& usa) {
     if (gs::rom_version() == gs::RomVersion::Usa) return usa;
-    const auto& rows = gs::rom_version() == gs::RomVersion::Germany
+    const auto& rows = gs::arabic() ? kArabicOverlayRows
+        : gs::rom_version() == gs::RomVersion::Germany
         ? kGermanyOverlayRows : gs::rom_version() == gs::RomVersion::France
         ? kFranceOverlayRows : gs::rom_version() == gs::RomVersion::Italy
         ? kItalyOverlayRows : gs::rom_version() == gs::RomVersion::Japan
@@ -1005,6 +1012,11 @@ void set_revision_identities(const std::vector<std::uint8_t>& rom) {
     };
     for (auto& image : kTransientCodeImages) {
         if (image.rom_start == 0u) continue;
+        // The Arabic patch puts a decoder of its own (0x2D0 bytes) in front
+        // of Func_2808 and copies the two together: size literal 0x7BC at ROM
+        // 0x080053DC, beside the source literal.
+        if (gs::arabic() && image.rom_start == gs::rom(0x08002808u))
+            image.end = image.start + 0x7BCu;
         const std::uint32_t size = image.end - image.start;
         const std::uint8_t* bytes = rom_bytes(image.rom_start, size, image.name);
         image.sha1 = storage.emplace_back(gba::sha1(bytes, size).hex()).c_str();
@@ -1021,132 +1033,11 @@ void set_revision_identities(const std::vector<std::uint8_t>& rom) {
                          .c_str();
     }
 }
-}  // namespace gsr_runner
-namespace {
 
-struct GoldenSunFunc1dc8WriterCache {
-    bool valid = false;
-    bool image_verified = false;
-    std::uint32_t base = 0;
-    std::uint64_t generation = 0;
-    std::array<unsigned int, 64> page_epochs{};
-};
-std::array<GoldenSunFunc1dc8WriterCache, 4>
-    g_golden_sun_func1dc8_writer_cache{};
-
-}  // namespace
-namespace gsr_runner {
-void reset_golden_sun_func1dc8_writer_diagnostics() {
-    g_golden_sun_func1dc8_writer_cache.fill({});
-    g_golden_sun_func1dc8_writer_recognized = 0;
-    g_golden_sun_func1dc8_writer_identity_mismatch = 0;
-    g_golden_sun_func1dc8_writer_unknown_variant = 0;
-    g_golden_sun_func1dc8_writer_logs = 0;
-    g_golden_sun_func1dc8_last_base = 0;
-    g_golden_sun_func1dc8_last_generation = 0;
-}
-}  // namespace gsr_runner
-namespace {
-
-const char* golden_sun_func1dc8_writer_route_name(
-    gsr::Func1dc8WriterRoute route) {
-    switch (route) {
-        case gsr::Func1dc8WriterRoute::D4: return "D4";
-        case gsr::Func1dc8WriterRoute::EC: return "EC";
-        case gsr::Func1dc8WriterRoute::F0: return "F0";
-        case gsr::Func1dc8WriterRoute::Count: break;
-    }
-    return "unknown";
-}
-
-}  // namespace
-namespace gsr_runner {
+// The fixed-base image's entries only.
 bool golden_sun_func1dc8_writer_pc(std::uint32_t pc,
                                    gsr::Func1dc8WriterRoute route) {
-    const bool diagnostics = golden_sun_wide_diagnostics_enabled();
-    // With diagnostics off, use the fixed-base route only. The identity work
-    // below is strictly observational and must not affect gameplay.
-    if (!diagnostics) {
-        const std::uint32_t fixed =
-            gsr::kFunc1dc8KnownFixedBase + gsr::writer_offset(route);
-        return pc == fixed;
-    }
-
-    const std::uint32_t offset = gsr::writer_offset(route);
-    if (offset == 0u || pc < offset) {
-        ++g_golden_sun_func1dc8_writer_unknown_variant;
-        return false;
-    }
-    const std::uint32_t base = pc - offset;
-    if (base < 0x02000000u ||
-        base + gsr::kFunc1dc8ImageSize > 0x04000000u ||
-        (base & 3u) != 0u) {
-        ++g_golden_sun_func1dc8_writer_unknown_variant;
-        return false;
-    }
-
-    const RelocatableCodeImage* image = nullptr;
-    for (const auto& candidate : kRelocatableCodeImages) {
-        if (std::strcmp(candidate.name, "Func_1dc8_relocatable") == 0) {
-            image = &candidate;
-            break;
-        }
-    }
-    if (!image) {
-        ++g_golden_sun_func1dc8_writer_unknown_variant;
-        return false;
-    }
-
-    auto& cache = g_golden_sun_func1dc8_writer_cache[
-        static_cast<std::size_t>(route)];
-    const bool current = cache.valid && cache.base == base &&
-        gsr::ram_range_pages_current(
-            base, base + *image->size, cache.page_epochs,
-            ram_code_page_epoch);
-    bool verified = false;
-    if (current) {
-        verified = cache.image_verified;
-    } else {
-        bool prefix_passed = false;
-        ++g_func1dc8_writer_hashes;
-        verified = relocatable_resident_at(*image, base, &prefix_passed);
-        cache = {};
-        cache.valid = true;
-        cache.image_verified = verified;
-        cache.base = base;
-        cache.generation = g_ram_write_epoch;
-        gsr::ram_range_register_mask(
-            base, base + *image->size, &g_ram_code_page_mask_iwram,
-            &g_ram_code_page_mask_ewram_lo, &g_ram_code_page_mask_ewram_hi);
-        gsr::save_ram_range_page_epochs(
-            base, base + *image->size, cache.page_epochs,
-            ram_code_page_epoch);
-    }
-    const gsr::Func1dc8WriterIdentity identity{
-        verified, gsr::kFunc1dc8ImageKey, base, cache.generation};
-    const auto resolved = gsr::resolve_func1dc8_writer(
-        pc, route, gsr::kFunc1dc8ImageKey, cache.generation, identity);
-    if (!resolved.recognized) {
-        if (resolved.identity_mismatch)
-            ++g_golden_sun_func1dc8_writer_identity_mismatch;
-        else
-            ++g_golden_sun_func1dc8_writer_unknown_variant;
-        return false;
-    }
-    ++g_golden_sun_func1dc8_writer_recognized;
-    g_golden_sun_func1dc8_last_base = resolved.base;
-    g_golden_sun_func1dc8_last_generation = cache.generation;
-    if (g_golden_sun_func1dc8_writer_logs < 64u) {
-        ++g_golden_sun_func1dc8_writer_logs;
-        std::fprintf(stderr,
-            "[wide-obj-writer] frame=%llu route=%s pc=0x%08x base=0x%08x "
-            "image_key=0x%08x generation=%llu verified=1\n",
-            static_cast<unsigned long long>(runtime_current_frame()),
-            golden_sun_func1dc8_writer_route_name(route), pc, resolved.base,
-            gsr::kFunc1dc8ImageKey,
-            static_cast<unsigned long long>(cache.generation));
-    }
-    return true;
+    return pc == gsr::kFunc1dc8KnownFixedBase + gsr::writer_offset(route);
 }
 }  // namespace gsr_runner
 namespace {
@@ -2097,6 +1988,7 @@ void golden_sun_function_entry_observer(std::uint32_t entry_pc) {
         gsr::random_psynergy::tbs::scroll_frame();
         question_hold_frame_entry();
         gsr::save_editor::frame();  // F1 > Cheats > Save editor
+        gsr::companion_screen::frame();
     }
     if (entry_pc == GS_ROM(0x08010000u)) g_tile_ring_redraw.on_follow_entry();  // Func_10000
     golden_sun_note_projected_obj_placement(entry_pc);

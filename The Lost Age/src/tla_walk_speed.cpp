@@ -37,8 +37,7 @@
 // The multiplier is the engine's (F1 menu Cheats -> Player -> Walking speed,
 // saved in config.ini), in halves: 2 = 1x, 3 = 1.5x, 4 = 2x, 6 = 3x.
 //
-// Walk through walls (developer F1 cheat, engine/src/runtime/
-// developer_session.h). The field routine 0x08027064 tests each step with
+// Walk through walls (F1 > Cheats, shared_game/walk_through_walls.h). The field routine 0x08027064 tests each step with
 // 0x0802D87C (2: wall tile, 1: ground over 8 px higher, -1: over 12 px lower)
 // and the other objects. Before those tests the developers left a path that
 // skips them all: when the debug byte [0x03001238] is set and L is held
@@ -51,13 +50,13 @@
 #include <cstdint>
 #include <cstdio>
 
-#include "developer_session.h"
 #include "host_config_ui.h"
 #include "gba_bus.h"
 #include "runtime.h"
 #include "runtime_arm.h"
 #include "runtime_bus_bridge.h"
 #include "../../shared_game/auto_field_psynergy_labels.h"
+#include "../../shared_game/walk_through_walls.h"
 #include "../../shared_game/autosave.h"
 #include "../../shared_game/enemy_hp_bar.h"
 #include "../../shared_game/trackers.h"
@@ -190,13 +189,12 @@ int (*g_next_branch)(uint32_t, uint32_t, uint32_t*) = nullptr;
 int walk_through_walls_branch(uint32_t pc, uint32_t original,
                               uint32_t* out_decision) {
     if (pc == kDebugByteBranchPc || pc == kDebugKeyBranchPc)
-        return gbarecomp::walk_through_walls::decide_branch(original, out_decision);
+        return gsr::walk_through_walls::decide_branch(original, out_decision);
     return g_next_branch ? g_next_branch(pc, original, out_decision) : 0;
 }
 
 // F1's Game page: the Enemy HP bar (tla_enemy_hp_bar.cpp) and the
-// trackers (tla_trackers.cpp); developer sessions also list walking through
-// walls.
+// trackers (tla_trackers.cpp).
 const gbarecomp::GameOptionSwitch kGameSwitches[] = {
     {gsr::auto_field_psynergy::kSwitchLabel, gsr::auto_field_psynergy::kSwitchCaption,
      gsr::auto_field_psynergy::kOptionKey},
@@ -213,10 +211,7 @@ const gbarecomp::GameOptionSwitch kGameSwitches[] = {
      gsr::treasure_tracker::kOptionKey},
 #endif
     {gsr::select_menu::kSwitchLabel, gsr::select_menu::kSwitchCaption,
-     gsr::select_menu::kOptionKey},
-    {gbarecomp::walk_through_walls::kSwitchLabel,
-     gbarecomp::walk_through_walls::kSwitchCaption,
-     gbarecomp::walk_through_walls::kOptionKey}};
+     gsr::select_menu::kOptionKey}};
 
 }  // namespace
 
@@ -231,7 +226,6 @@ void tla_install_walk_speed(gbarecomp::RunOptions& options) {
     options.thumb_literal_override = climb_down_test;
 }
 
-// The F1 Game page lists the switch in developer sessions only.
 void tla_install_walk_through_walls(gbarecomp::RunOptions& options) {
     g_next_branch = options.conditional_branch_override;
     options.conditional_branch_override = walk_through_walls_branch;

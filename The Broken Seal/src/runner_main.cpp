@@ -56,6 +56,7 @@
 #include "random_psynergy_tbs.h"
 #include "random_weapons_tbs.h"
 #include "save_editor_tbs.h"
+#include "companion_screen_tbs.h"
 #include "treasure_randomizer_tbs.h"
 #include "../../shared_game/held_palette_effect.h"
 #include "host_config_ui.h"
@@ -71,7 +72,6 @@
 #include "relocatable_writer_policy.h"
 #include "player_speed_cheat.h"
 #include "walk_through_walls.h"
-#include "developer_session.h"
 #include "text_speed_cheat.h"
 #include "settings_page.h"
 #include "../../shared_game/settings_help.h"
@@ -182,8 +182,6 @@ struct GoldenSunBattleBackdrop {
 };
 GoldenSunBattleBackdrop g_golden_sun_battle_backdrop_state;
 
-// Declared here because the diagnostics-only B328 candidate table is defined
-// before the staging-record helpers below.
 struct GoldenSunObjStagingProvenance;
 bool read_golden_sun_obj_staging_attrs(std::uint32_t address,
                                        std::uint16_t* attr0,
@@ -195,20 +193,6 @@ bool golden_sun_func1dc8_d4_store_pc(std::uint32_t pc);
 void remember_golden_sun_obj_b328_authorization(
     std::uint32_t record_base, std::uint16_t attr0, std::uint16_t attr1,
     std::uint16_t attr2);
-// WIDE-01 body/shadow identity trace (see the full definition and comment
-// near kGoldenSunObjCommitOrderLimit below); forward-declared so the EC/F0
-// Func_1dc8 route observers above can call it.
-enum class GoldenSunObjCommitOrderRoute : std::uint8_t { D4, EC, F0 };
-// Record slots 0..5 at 0x03002000 count as sampled bodies on the EC and F0
-// routes (case (b) in the WIDE-01 trace comments below).
-constexpr std::uint32_t kGoldenSunObjCommitOrderBodySlotLimit = 6u;
-void note_golden_sun_obj_commit_order(GoldenSunObjCommitOrderRoute route,
-                                      std::uint32_t source, int slot,
-                                      std::uint16_t attr0,
-                                      std::uint16_t attr1,
-                                      std::uint16_t attr2, bool x_valid,
-                                      std::int16_t logical_x, bool y_valid,
-                                      std::int16_t logical_y);
 void record_golden_sun_obj_d4_event(
     const char* reason, int slot, std::uint32_t staging_address,
     std::uint32_t destination,
@@ -216,18 +200,10 @@ void record_golden_sun_obj_d4_event(
 }  // namespace
 namespace gsr_runner {
 // Whole-image SHA-1 checks relocatable_resident_at ran (all callers) and the
-// bytes they covered; the Func_1dc8 writer path's share separately. Printed
-// with relocatable_cache_stats: the host profiler put SHA-1 at 11% of the
-// heaviest Ragnarok frames without naming the caller.
+// bytes they covered. Printed with relocatable_cache_stats: the host profiler
+// put SHA-1 at 11% of the heaviest Ragnarok frames without naming the caller.
 unsigned long long g_relocatable_resident_hashes = 0;
 unsigned long long g_relocatable_resident_hash_bytes = 0;
-unsigned long long g_func1dc8_writer_hashes = 0;
-std::uint64_t g_golden_sun_func1dc8_writer_recognized = 0;
-std::uint64_t g_golden_sun_func1dc8_writer_identity_mismatch = 0;
-std::uint64_t g_golden_sun_func1dc8_writer_unknown_variant = 0;
-unsigned g_golden_sun_func1dc8_writer_logs = 0;
-std::uint32_t g_golden_sun_func1dc8_last_base = 0;
-std::uint64_t g_golden_sun_func1dc8_last_generation = 0;
 }  // namespace gsr_runner
 namespace {
 struct GoldenSunObjPlacementProvenance {
@@ -431,7 +407,6 @@ std::array<std::uint64_t,
            gsr::widescreen::kGoldenSunOamShadowSlotCount>
     g_golden_sun_obj_y_canonical_last_frame{};
 unsigned g_golden_sun_obj_y_alias_logs_in_epoch = 0;
-std::uint64_t g_golden_sun_obj_y_alias_logs_dropped = 0;
 std::array<GoldenSunObjSignedCullObservation, 4>
     g_golden_sun_obj_signed_cull_observations{};
 std::uint64_t g_golden_sun_obj_signed_cull_sequence = 0;
@@ -456,329 +431,7 @@ struct GoldenSunObjYCorrelationKey {
 };
 std::array<GoldenSunObjYCorrelationKey, 64>
     g_golden_sun_obj_y_correlation_keys{};
-// B328 can reject the final Y before a staging handoff exists. Keep a
-// separate, payload-free decision trace for those calls so the B27E parent
-// decision and the B328 decision can be compared using the transient staging
-// record identity and the register/call context. This is diagnostics-only.
-struct GoldenSunObjYCullDecisionKey {
-    bool valid = false;
-    std::uint32_t branch_pc = 0;
-    std::uint32_t staging_address = 0;
-    std::uint64_t frame = UINT64_MAX;
-    std::int32_t operand = 0;
-    std::uint32_t original_decision = 0;
-    std::uint32_t final_decision = 0;
-    std::uint32_t r1 = 0;
-    std::uint32_t r3 = 0;
-    std::uint32_t r11 = 0;
-};
-std::array<GoldenSunObjYCullDecisionKey, 64>
-    g_golden_sun_obj_y_cull_decision_keys{};
-unsigned g_golden_sun_obj_y_cull_decision_logs_in_frame = 0;
-std::uint64_t g_golden_sun_obj_y_cull_decision_frame = UINT64_MAX;
-std::uint64_t g_golden_sun_obj_y_cull_decision_logs_dropped = 0;
-constexpr unsigned kGoldenSunObjB328ClassificationSampleLimit = 32u;
 
-enum class GoldenSunObjB328ParentClassification : std::uint8_t {
-    ExactCurrent = 0,
-    SameStagingMismatch,
-    NoParent,
-    Count,
-};
-
-const char* golden_sun_obj_b328_parent_classification_name(
-    GoldenSunObjB328ParentClassification classification) {
-    switch (classification) {
-        case GoldenSunObjB328ParentClassification::ExactCurrent:
-            return "exact-current";
-        case GoldenSunObjB328ParentClassification::SameStagingMismatch:
-            return "same-staging-mismatch";
-        case GoldenSunObjB328ParentClassification::NoParent:
-            return "no-parent";
-        case GoldenSunObjB328ParentClassification::Count:
-            break;
-    }
-    return "unknown";
-}
-
-constexpr unsigned kB328ParentMismatchFrame = 1u << 0;
-constexpr unsigned kB328ParentMismatchCallDepth = 1u << 1;
-constexpr unsigned kB328ParentMismatchReturnPc = 1u << 2;
-
-struct GoldenSunObjB328ClassificationSample {
-    bool valid = false;
-    GoldenSunObjB328ParentClassification classification =
-        GoldenSunObjB328ParentClassification::NoParent;
-    unsigned mismatch_flags = 0;
-    std::uint64_t frame = UINT64_MAX;
-    std::uint32_t staging_address = 0;
-    std::int32_t operand = 0;
-    std::uint64_t parent_frame = UINT64_MAX;
-    std::uint32_t parent_call_depth = 0;
-    std::uint32_t parent_return_pc = 0;
-};
-
-enum class GoldenSunObjB328WriterOutcome : std::uint8_t {
-    Pending = 0,
-    Consumed,
-    Unrelated,
-    IdentityUnproven,
-    Expired,
-    ContextMismatch,
-    AttrMismatch,
-    Count,
-};
-
-struct GoldenSunObjB328AcceptedCandidate {
-    bool valid = false;
-    bool handoff_seen = false;
-    GoldenSunObjB328ParentClassification classification =
-        GoldenSunObjB328ParentClassification::NoParent;
-    std::uint32_t staging_address = 0;
-    std::uint64_t frame = UINT64_MAX;
-    std::uint64_t auth_epoch = 0;
-    std::int32_t operand = 0;
-    std::uint32_t call_depth = 0;
-    std::uint32_t call_return_pc = 0;
-    bool attr_identity_valid = false;
-    std::uint16_t expected_attr0 = 0;
-    std::uint16_t expected_attr1 = 0;
-    std::uint16_t expected_attr2 = 0;
-    GoldenSunObjB328WriterOutcome f0_outcome =
-        GoldenSunObjB328WriterOutcome::Pending;
-    bool f0_writer_seen = false;
-    std::uint64_t f0_writer_frame = UINT64_MAX;
-    std::uint32_t f0_writer_depth = 0;
-    std::uint32_t f0_writer_return_pc = 0;
-    std::uint32_t f0_target_address = 0;
-    int f0_slot = -1;
-    std::uint16_t f0_attr0 = 0;
-    std::uint16_t f0_attr1 = 0;
-    std::uint16_t f0_attr2 = 0;
-    std::uint32_t f0_register_mask = 0;
-    bool f0_entry_seen = false;
-    std::uint64_t f0_entry_frame = UINT64_MAX;
-    std::uint32_t f0_entry_depth = 0;
-    std::uint32_t f0_entry_return_pc = 0;
-    std::uint32_t f0_entry_staging = 0;
-};
-
-enum class GoldenSunObjB328WriterRoute : std::uint8_t {
-    D4 = 0,
-    F0,
-    Count,
-};
-
-const char* golden_sun_obj_b328_writer_route_name(
-    GoldenSunObjB328WriterRoute route) {
-    return route == GoldenSunObjB328WriterRoute::D4 ? "D4" : "F0";
-}
-
-const char* golden_sun_obj_b328_writer_outcome_name(
-    GoldenSunObjB328WriterOutcome outcome) {
-    switch (outcome) {
-        case GoldenSunObjB328WriterOutcome::Pending: return "pending";
-        case GoldenSunObjB328WriterOutcome::Consumed: return "consumed";
-        case GoldenSunObjB328WriterOutcome::Unrelated: return "unrelated";
-        case GoldenSunObjB328WriterOutcome::IdentityUnproven:
-            return "identity-unproven";
-        case GoldenSunObjB328WriterOutcome::Expired: return "expired";
-        case GoldenSunObjB328WriterOutcome::ContextMismatch:
-            return "context-mismatch";
-        case GoldenSunObjB328WriterOutcome::AttrMismatch:
-            return "attr-mismatch";
-        case GoldenSunObjB328WriterOutcome::Count: break;
-    }
-    return "unknown";
-}
-
-struct GoldenSunObjB328RejectedRoute {
-    GoldenSunObjB328WriterOutcome outcome =
-        GoldenSunObjB328WriterOutcome::Pending;
-    bool writer_seen = false;
-    std::uint64_t writer_frame = UINT64_MAX;
-    std::uint32_t writer_depth = 0;
-    std::uint32_t writer_return_pc = 0;
-    std::uint32_t target_address = 0;
-    std::uint32_t writer_staging = 0;
-    int slot = -1;
-    std::uint16_t attr0 = 0;
-    std::uint16_t attr1 = 0;
-    std::uint16_t attr2 = 0;
-    std::uint32_t f0_register_mask = 0;
-    bool f0_entry_seen = false;
-    std::uint64_t f0_entry_frame = UINT64_MAX;
-    std::uint32_t f0_entry_depth = 0;
-    std::uint32_t f0_entry_return_pc = 0;
-    std::uint32_t f0_entry_staging = 0;
-};
-
-struct GoldenSunObjB328RejectedCandidate {
-    bool valid = false;
-    GoldenSunObjB328ParentClassification classification =
-        GoldenSunObjB328ParentClassification::NoParent;
-    unsigned mismatch_flags = 0;
-    std::uint64_t frame = UINT64_MAX;
-    std::uint64_t auth_epoch = 0;
-    std::uint32_t staging_address = 0;
-    std::int32_t operand = 0;
-    std::uint32_t call_depth = 0;
-    std::uint32_t call_return_pc = 0;
-    bool attr_identity_valid = false;
-    std::uint16_t expected_attr0 = 0;
-    std::uint16_t expected_attr1 = 0;
-    std::uint16_t expected_attr2 = 0;
-    std::array<GoldenSunObjB328RejectedRoute,
-               static_cast<std::size_t>(GoldenSunObjB328WriterRoute::Count)>
-        routes{};
-};
-
-struct GoldenSunObjB328RejectedSample {
-    bool valid = false;
-    GoldenSunObjB328WriterRoute route = GoldenSunObjB328WriterRoute::D4;
-    GoldenSunObjB328WriterOutcome outcome =
-        GoldenSunObjB328WriterOutcome::Expired;
-    GoldenSunObjB328ParentClassification classification =
-        GoldenSunObjB328ParentClassification::NoParent;
-    unsigned mismatch_flags = 0;
-    std::uint64_t frame = UINT64_MAX;
-    std::uint64_t writer_frame = UINT64_MAX;
-    std::uint64_t auth_epoch = 0;
-    std::uint32_t staging_address = 0;
-    std::uint32_t writer_staging = 0;
-    std::int32_t operand = 0;
-    std::uint32_t call_depth = 0;
-    std::uint32_t call_return_pc = 0;
-    std::uint32_t writer_depth = 0;
-    std::uint32_t writer_return_pc = 0;
-    std::uint32_t f0_register_mask = 0;
-    bool f0_entry_seen = false;
-    std::uint64_t f0_entry_frame = UINT64_MAX;
-    std::uint32_t f0_entry_depth = 0;
-    std::uint32_t f0_entry_return_pc = 0;
-    std::uint32_t f0_entry_staging = 0;
-    std::uint16_t expected_attr0 = 0;
-    std::uint16_t expected_attr1 = 0;
-    std::uint16_t expected_attr2 = 0;
-    int slot = -1;
-    std::uint16_t attr0 = 0;
-    std::uint16_t attr1 = 0;
-    std::uint16_t attr2 = 0;
-};
-
-struct GoldenSunObjB328AcceptedF0Sample {
-    bool valid = false;
-    GoldenSunObjB328WriterOutcome outcome =
-        GoldenSunObjB328WriterOutcome::Expired;
-    GoldenSunObjB328ParentClassification classification =
-        GoldenSunObjB328ParentClassification::NoParent;
-    std::uint64_t frame = UINT64_MAX;
-    std::uint64_t writer_frame = UINT64_MAX;
-    std::uint64_t auth_epoch = 0;
-    std::uint32_t staging_address = 0;
-    std::int32_t operand = 0;
-    std::uint32_t call_depth = 0;
-    std::uint32_t call_return_pc = 0;
-    std::uint32_t writer_depth = 0;
-    std::uint32_t writer_return_pc = 0;
-    std::uint32_t target_address = 0;
-    bool f0_entry_seen = false;
-    std::uint64_t f0_entry_frame = UINT64_MAX;
-    std::uint32_t f0_entry_depth = 0;
-    std::uint32_t f0_entry_return_pc = 0;
-    std::uint32_t f0_entry_staging = 0;
-    std::uint32_t f0_register_mask = 0;
-    std::uint16_t expected_attr0 = 0;
-    std::uint16_t expected_attr1 = 0;
-    std::uint16_t expected_attr2 = 0;
-    int slot = -1;
-    std::uint16_t attr0 = 0;
-    std::uint16_t attr1 = 0;
-    std::uint16_t attr2 = 0;
-};
-
-struct GoldenSunObjB328Diagnostics {
-    std::array<std::uint64_t, static_cast<std::size_t>(
-        GoldenSunObjB328ParentClassification::Count)> classifications{};
-    std::uint64_t mismatch_frame = 0;
-    std::uint64_t mismatch_call_depth = 0;
-    std::uint64_t mismatch_return_pc = 0;
-    std::array<GoldenSunObjB328ClassificationSample,
-               kGoldenSunObjB328ClassificationSampleLimit> samples{};
-    std::size_t sample_count = 0;
-    std::uint64_t samples_dropped = 0;
-    std::array<std::uint64_t, static_cast<std::size_t>(
-        GoldenSunObjB328ParentClassification::Count)> accepted{};
-    std::array<std::uint64_t, static_cast<std::size_t>(
-        GoldenSunObjB328ParentClassification::Count)> handoffs{};
-    std::array<std::uint64_t, static_cast<std::size_t>(
-        GoldenSunObjB328ParentClassification::Count)> no_handoff{};
-    std::uint64_t accepted_tracking_dropped = 0;
-    std::array<GoldenSunObjB328AcceptedCandidate, 256> candidates{};
-    std::uint64_t rejected_total = 0;
-    std::array<std::array<std::uint64_t,
-                          static_cast<std::size_t>(
-                              GoldenSunObjB328WriterOutcome::Count)>,
-               static_cast<std::size_t>(GoldenSunObjB328WriterRoute::Count)>
-        rejected_outcomes{};
-    std::array<GoldenSunObjB328RejectedCandidate, 256> rejected{};
-    std::uint64_t rejected_tracking_dropped = 0;
-    std::array<GoldenSunObjB328RejectedSample, 32> rejected_samples{};
-    std::size_t rejected_sample_count = 0;
-    std::uint64_t rejected_samples_dropped = 0;
-    std::array<std::uint64_t, static_cast<std::size_t>(
-        GoldenSunObjB328WriterOutcome::Count)> accepted_f0_outcomes{};
-    std::uint64_t accepted_f0_tracking_dropped = 0;
-    std::array<GoldenSunObjB328AcceptedF0Sample, 32> accepted_f0_samples{};
-    std::size_t accepted_f0_sample_count = 0;
-    std::uint64_t accepted_f0_samples_dropped = 0;
-
-    void reset() { *this = {}; }
-};
-GoldenSunObjB328Diagnostics g_golden_sun_obj_b328_diagnostics{};
-
-// A bounded handoff token for the legitimate-looking parentless B328 route.
-// It is diagnostic-only: the branch decision remains unchanged.
-constexpr std::size_t kGoldenSunObjB328ParentlessTokenLimit = 64u;
-struct GoldenSunObjB328ParentlessToken {
-    bool valid = false;
-    std::uint64_t sequence = 0;
-    std::uint64_t frame = UINT64_MAX;
-    std::uint64_t auth_epoch = 0;
-    std::uint32_t staging = 0;
-    std::int32_t operand = 0;
-    std::uint32_t r6 = 0;
-    std::uint32_t r7 = 0;
-    std::uint32_t call_depth = 0;
-    std::uint32_t return_pc = 0;
-    std::uint32_t entry_pc = GS_ROM(0x0800B328u);
-    bool attr_valid = false;
-    std::uint16_t attr0 = 0;
-    std::uint16_t attr1 = 0;
-    std::uint16_t attr2 = 0;
-    bool ec_seen = false;
-    std::uint32_t ec_entry_pc = 0;
-    std::uint32_t ec_r6 = 0;
-    std::uint32_t ec_r7 = 0;
-    std::uint32_t ec_source = 0;
-    const char* ec_reason = "not-seen";
-    bool f0_seen = false;
-    std::uint32_t f0_entry_pc = 0;
-    std::uint32_t f0_r6 = 0;
-    std::uint32_t f0_r7 = 0;
-    std::uint32_t f0_source = 0;
-    std::uint32_t f0_target = 0;
-    int f0_slot = -1;
-    std::uint16_t f0_attr0 = 0;
-    std::uint16_t f0_attr1 = 0;
-    std::uint16_t f0_attr2 = 0;
-    const char* f0_reason = "not-seen";
-};
-std::array<GoldenSunObjB328ParentlessToken,
-           kGoldenSunObjB328ParentlessTokenLimit>
-    g_golden_sun_obj_b328_parentless_tokens{};
-std::uint64_t g_golden_sun_obj_b328_parentless_sequence = 0;
-std::uint64_t g_golden_sun_obj_b328_parentless_dropped = 0;
 struct GoldenSunObjYAcceptedState {
     bool valid = false;
     std::uint8_t raw_y = 0;
@@ -797,21 +450,14 @@ std::array<GoldenSunObjYAcceptedState,
 std::array<gsr::widescreen::GoldenSunObjYEdgeAliasState,
            gsr::widescreen::kGoldenSunOamShadowSlotCount>
     g_golden_sun_obj_y_edge_alias_state{};
-std::uint64_t g_golden_sun_obj_y_edge_alias_activations = 0;
 unsigned g_golden_sun_obj_y_jump_logs_in_epoch = 0;
 std::uint64_t g_golden_sun_obj_y_jump_logs_dropped = 0;
 std::uint64_t g_golden_sun_field_auth_epoch = 0;
-constexpr unsigned kGoldenSunObjYProvenanceLogLimitPerEpoch = 128u;
 constexpr unsigned kGoldenSunObjYAliasLogLimitPerEpoch = 64u;
 constexpr unsigned kGoldenSunObjYJumpLogLimitPerEpoch = 64u;
 constexpr unsigned kGoldenSunObjYCorrelationLogLimitPerEpoch = 64u;
 constexpr unsigned kGoldenSunObjYCorrelationPerSlotLimit = 4u;
 constexpr unsigned kGoldenSunObjYCorrelationPerStagingLimit = 2u;
-constexpr unsigned kGoldenSunObjYCullDecisionPerStagingLimit = 4u;
-// The cull decision stream reuses the correlation log bound but resets its
-// dedupe window each guest frame (see trace_golden_sun_obj_y_cull_decision).
-constexpr unsigned kGoldenSunObjYCullDecisionLogLimitPerFrame =
-    kGoldenSunObjYCorrelationLogLimitPerEpoch;
 // Payload-free production seam census. These counters distinguish a missing
 // fast-IWRAM callback from a writer-identity or source-identity rejection in
 // a normal Enhanced run without enabling the full recorder.
@@ -824,56 +470,6 @@ std::uint64_t g_golden_sun_obj_f0_placed = 0;
 std::uint64_t g_golden_sun_obj_f0_placed_prev_frame = 0;
 
 bool golden_sun_experimental_fixes_enabled();
-bool golden_sun_expanded_obj_view_active();
-
-enum class GoldenSunObjYOutcome : std::uint8_t {
-    CoordinateRejected = 0,
-    ProvenanceMissing,
-    ProvenanceStaleFrame,
-    ProvenanceStaleEpoch,
-    ProvenanceYMismatch,
-    AcceptedProvenance,
-    OutputUnavailable,
-    Count,
-};
-
-const char* golden_sun_obj_y_outcome_name(GoldenSunObjYOutcome outcome) {
-    switch (outcome) {
-        case GoldenSunObjYOutcome::CoordinateRejected: return "coordinate-rejected";
-        case GoldenSunObjYOutcome::ProvenanceMissing: return "provenance-missing";
-        case GoldenSunObjYOutcome::ProvenanceStaleFrame: return "provenance-stale-frame";
-        case GoldenSunObjYOutcome::ProvenanceStaleEpoch: return "provenance-stale-epoch";
-        case GoldenSunObjYOutcome::ProvenanceYMismatch: return "provenance-y-mismatch";
-        case GoldenSunObjYOutcome::AcceptedProvenance: return "accepted-provenance";
-        case GoldenSunObjYOutcome::OutputUnavailable: return "output-unavailable";
-        case GoldenSunObjYOutcome::Count: break;
-    }
-    return "unknown";
-}
-
-struct GoldenSunObjYSlotDiagnostics {
-    std::uint64_t calls = 0;
-    std::uint64_t raw_160_191 = 0;
-    std::uint64_t raw_192 = 0;
-    std::uint64_t raw_193_199 = 0;
-    std::uint64_t raw_200_255 = 0;
-    std::array<std::uint64_t,
-               static_cast<std::size_t>(GoldenSunObjYOutcome::Count)>
-        outcomes{};
-};
-std::array<GoldenSunObjYSlotDiagnostics,
-           gsr::widescreen::kGoldenSunOamShadowSlotCount>
-    g_golden_sun_obj_y_slot_diagnostics{};
-
-// Pixel-relevant provider seam diagnostics. This is deliberately separate
-// from the older steady-state counters: those counters only answer how often
-// a slot was queried and conflate several canonical fallbacks. Keep the
-// aggregate uncapped, while samples are first/change-per-slot and bounded.
-enum class GoldenSunObjYTransitionResolution : std::uint8_t {
-    Signed = 0,
-    Canonical,
-    Count,
-};
 
 enum class GoldenSunObjYTransitionReason : std::uint8_t {
     NoProvenance = 0,
@@ -885,107 +481,7 @@ enum class GoldenSunObjYTransitionReason : std::uint8_t {
     Attr1Mismatch,
     Attr2Mismatch,
     Accepted,
-    OutputUnavailable,
-    Count,
 };
-
-enum class GoldenSunObjYTransitionRegion : std::uint8_t {
-    Top = 0,
-    Native,
-    Bottom,
-    Offscreen,
-    Count,
-};
-
-// Keep the three evidence questions independent. A flood of canonical
-// top-wrap records must not consume the budget needed for accepted bottom
-// candidates or canonical<->signed transitions.
-constexpr unsigned kGoldenSunObjYTransitionSampleLimit = 128u;
-constexpr unsigned kGoldenSunObjYTransitionBucketCount = 3u;
-
-enum class GoldenSunObjYTransitionBucket : std::uint8_t {
-    ActiveCandidateCanonical = 0,
-    SignedBottom,
-    OutcomeTransition,
-    Count,
-};
-
-struct GoldenSunObjYTransitionSample {
-    bool valid = false;
-    std::uint64_t frame = UINT64_MAX;
-    int slot = -1;
-    int raw_y = 0;
-    int canonical_y = 0;
-    int output_y = 0;
-    GoldenSunObjYTransitionResolution resolution =
-        GoldenSunObjYTransitionResolution::Canonical;
-    GoldenSunObjYTransitionReason reason =
-        GoldenSunObjYTransitionReason::NoProvenance;
-    GoldenSunObjYTransitionRegion region =
-        GoldenSunObjYTransitionRegion::Offscreen;
-    std::uint16_t attr0 = 0;
-    std::uint16_t attr1 = 0;
-    std::uint16_t attr2 = 0;
-    std::uint16_t expected_attr0 = 0;
-    std::uint16_t expected_attr1 = 0;
-    std::uint16_t expected_attr2 = 0;
-    std::uint32_t expected_target = 0;
-    std::uint64_t provenance_frame = UINT64_MAX;
-    std::uint64_t provenance_epoch = 0;
-    std::uint32_t target_address = 0;
-    std::uint32_t writer_pc = 0;
-    std::uint64_t writer_generation = 0;
-};
-
-struct GoldenSunObjYTransitionIdentity {
-    bool valid = false;
-    int slot = -1;
-    std::uint32_t target = 0;
-    std::uint16_t attr0 = 0;
-    std::uint16_t attr1 = 0;
-    std::uint16_t attr2 = 0;
-    std::uint16_t expected_attr0 = 0;
-    std::uint16_t expected_attr1 = 0;
-    std::uint16_t expected_attr2 = 0;
-};
-
-struct GoldenSunObjYTransitionOutcomeState {
-    bool valid = false;
-    int slot = -1;
-    std::uint32_t target = 0;
-    GoldenSunObjYTransitionResolution resolution =
-        GoldenSunObjYTransitionResolution::Canonical;
-};
-
-std::array<std::array<std::array<std::uint64_t,
-                                 static_cast<std::size_t>(
-                                     GoldenSunObjYTransitionResolution::Count)>,
-                              static_cast<std::size_t>(
-                                  GoldenSunObjYTransitionRegion::Count)>,
-                     static_cast<std::size_t>(
-                         GoldenSunObjYTransitionReason::Count)>
-    g_golden_sun_obj_y_transition_counts{};
-std::array<std::array<GoldenSunObjYTransitionSample,
-                      kGoldenSunObjYTransitionSampleLimit>,
-           kGoldenSunObjYTransitionBucketCount>
-    g_golden_sun_obj_y_transition_samples{};
-std::array<unsigned, kGoldenSunObjYTransitionBucketCount>
-    g_golden_sun_obj_y_transition_sample_counts{};
-std::array<std::uint64_t, kGoldenSunObjYTransitionBucketCount>
-    g_golden_sun_obj_y_transition_samples_dropped{};
-std::array<std::array<GoldenSunObjYTransitionIdentity,
-                      kGoldenSunObjYTransitionSampleLimit>,
-           2>
-    g_golden_sun_obj_y_transition_seen{};
-std::array<unsigned, 2> g_golden_sun_obj_y_transition_seen_counts{};
-std::array<GoldenSunObjYTransitionOutcomeState, 256>
-    g_golden_sun_obj_y_transition_outcome_states{};
-
-const char* golden_sun_obj_y_transition_resolution_name(
-    GoldenSunObjYTransitionResolution resolution) {
-    return resolution == GoldenSunObjYTransitionResolution::Signed
-        ? "signed" : "canonical";
-}
 
 const char* golden_sun_obj_y_transition_reason_name(
     GoldenSunObjYTransitionReason reason) {
@@ -999,48 +495,8 @@ const char* golden_sun_obj_y_transition_reason_name(
         case GoldenSunObjYTransitionReason::Attr1Mismatch: return "attr1-mismatch";
         case GoldenSunObjYTransitionReason::Attr2Mismatch: return "attr2-mismatch";
         case GoldenSunObjYTransitionReason::Accepted: return "accepted";
-        case GoldenSunObjYTransitionReason::OutputUnavailable:
-            return "output-unavailable";
-        case GoldenSunObjYTransitionReason::Count: break;
     }
     return "unknown";
-}
-
-const char* golden_sun_obj_y_transition_region_name(
-    GoldenSunObjYTransitionRegion region) {
-    switch (region) {
-        case GoldenSunObjYTransitionRegion::Top: return "top";
-        case GoldenSunObjYTransitionRegion::Native: return "native";
-        case GoldenSunObjYTransitionRegion::Bottom: return "bottom";
-        case GoldenSunObjYTransitionRegion::Offscreen: return "offscreen";
-        case GoldenSunObjYTransitionRegion::Count: break;
-    }
-    return "unknown";
-}
-
-const char* golden_sun_obj_y_transition_bucket_name(
-    GoldenSunObjYTransitionBucket bucket) {
-    switch (bucket) {
-        case GoldenSunObjYTransitionBucket::ActiveCandidateCanonical:
-            return "active-candidate-canonical";
-        case GoldenSunObjYTransitionBucket::SignedBottom:
-            return "signed-bottom";
-        case GoldenSunObjYTransitionBucket::OutcomeTransition:
-            return "outcome-transition";
-        case GoldenSunObjYTransitionBucket::Count:
-            break;
-    }
-    return "unknown";
-}
-
-GoldenSunObjYTransitionRegion golden_sun_obj_y_transition_region(int output_y) {
-    // Expanded logical rows are -40..199. Keep rows outside that actual
-    // output envelope distinct from top/bottom margin rows.
-    if (output_y < -40 || output_y >= 200)
-        return GoldenSunObjYTransitionRegion::Offscreen;
-    if (output_y < 0) return GoldenSunObjYTransitionRegion::Top;
-    if (output_y < 160) return GoldenSunObjYTransitionRegion::Native;
-    return GoldenSunObjYTransitionRegion::Bottom;
 }
 
 int golden_sun_obj_oam_truncated(int logical, int bits);
@@ -1070,33 +526,12 @@ GoldenSunObjYTransitionReason classify_golden_sun_obj_y_transition(
     return GoldenSunObjYTransitionReason::Accepted;
 }
 
-bool golden_sun_obj_y_steady_state() {
-    return golden_sun_wide_diagnostics_enabled() &&
-           golden_sun_expanded_obj_view_active();
-}
-
-void record_golden_sun_obj_y_outcome(int slot, int raw_y,
-                                     GoldenSunObjYOutcome outcome) {
-    if (!golden_sun_obj_y_steady_state() || slot < 0 ||
-        static_cast<std::size_t>(slot) >= g_golden_sun_obj_y_slot_diagnostics.size() ||
-        raw_y < 160 || raw_y > 255) return;
-    auto& stat = g_golden_sun_obj_y_slot_diagnostics[static_cast<std::size_t>(slot)];
-    ++stat.calls;
-    if (raw_y <= 191) ++stat.raw_160_191;
-    else if (raw_y == 192) ++stat.raw_192;
-    else if (raw_y <= 199) ++stat.raw_193_199;
-    else ++stat.raw_200_255;
-    ++stat.outcomes[static_cast<std::size_t>(outcome)];
-}
-
 void reset_golden_sun_obj_y_alias_diagnostics() {
     g_golden_sun_obj_y_alias_last_frame.fill(UINT64_MAX);
     g_golden_sun_obj_y_canonical_last_frame.fill(UINT64_MAX);
     g_golden_sun_obj_y_alias_logs_in_epoch = 0;
-    g_golden_sun_obj_y_alias_logs_dropped = 0;
     g_golden_sun_obj_y_accepted_state = {};
     g_golden_sun_obj_y_edge_alias_state = {};
-    g_golden_sun_obj_y_edge_alias_activations = 0;
     g_golden_sun_obj_y_jump_logs_in_epoch = 0;
     g_golden_sun_obj_y_jump_logs_dropped = 0;
     g_golden_sun_obj_signed_cull_observations = {};
@@ -1105,24 +540,7 @@ void reset_golden_sun_obj_y_alias_diagnostics() {
     g_golden_sun_obj_y_correlation_logs_dropped = 0;
     g_golden_sun_obj_y_correlation_slot_logs = {};
     g_golden_sun_obj_y_correlation_keys = {};
-    g_golden_sun_obj_y_cull_decision_keys = {};
-    g_golden_sun_obj_y_cull_decision_logs_in_frame = 0;
-    g_golden_sun_obj_y_cull_decision_frame = UINT64_MAX;
-    g_golden_sun_obj_y_cull_decision_logs_dropped = 0;
-    g_golden_sun_obj_b328_diagnostics.reset();
     g_golden_sun_obj_b27e_parent_routes = {};
-    g_golden_sun_obj_b328_parentless_tokens = {};
-    g_golden_sun_obj_b328_parentless_sequence = 0;
-    g_golden_sun_obj_b328_parentless_dropped = 0;
-    if (golden_sun_wide_diagnostics_enabled()) {
-        g_golden_sun_obj_y_transition_counts = {};
-        g_golden_sun_obj_y_transition_samples = {};
-        g_golden_sun_obj_y_transition_sample_counts = {};
-        g_golden_sun_obj_y_transition_samples_dropped = {};
-        g_golden_sun_obj_y_transition_seen = {};
-        g_golden_sun_obj_y_transition_seen_counts = {};
-        g_golden_sun_obj_y_transition_outcome_states = {};
-    }
 }
 
 std::uint32_t golden_sun_obj_call_return_pc(std::uint32_t depth) {
@@ -1180,475 +598,6 @@ const GoldenSunObjB27EParentRoute* find_golden_sun_current_b27e_parent(
         }
     }
     return nullptr;
-}
-
-const GoldenSunObjB27EParentRoute* find_golden_sun_any_b27e_parent(
-    std::uint32_t staging_address) {
-    for (const auto& route : g_golden_sun_obj_b27e_parent_routes) {
-        if (route.valid && route.staging_address == staging_address)
-            return &route;
-    }
-    return nullptr;
-}
-
-struct GoldenSunObjB328ClassificationResult {
-    GoldenSunObjB328ParentClassification classification =
-        GoldenSunObjB328ParentClassification::NoParent;
-    unsigned mismatch_flags = 0;
-    const GoldenSunObjB27EParentRoute* parent = nullptr;
-};
-
-GoldenSunObjB328ClassificationResult classify_golden_sun_b328_parent(
-    std::uint32_t staging_address, std::uint64_t frame,
-    std::uint32_t call_depth, std::uint32_t call_return_pc) {
-    GoldenSunObjB328ClassificationResult result{};
-    result.parent = find_golden_sun_any_b27e_parent(staging_address);
-    if (!result.parent) return result;
-    if (result.parent->frame != frame)
-        result.mismatch_flags |= kB328ParentMismatchFrame;
-    if (result.parent->call_depth != call_depth)
-        result.mismatch_flags |= kB328ParentMismatchCallDepth;
-    if (result.parent->call_return_pc != call_return_pc)
-        result.mismatch_flags |= kB328ParentMismatchReturnPc;
-    result.classification = result.mismatch_flags == 0u
-        ? GoldenSunObjB328ParentClassification::ExactCurrent
-        : GoldenSunObjB328ParentClassification::SameStagingMismatch;
-    return result;
-}
-
-void record_golden_sun_b328_classification(
-    std::int32_t operand, const GoldenSunObjB328ClassificationResult& result,
-    std::uint32_t staging_address, std::uint64_t frame,
-    std::uint32_t call_depth, std::uint32_t call_return_pc) {
-    if (!golden_sun_wide_diagnostics_enabled() ||
-        !golden_sun_expanded_obj_view_active() || operand < 160 ||
-        operand > 199) return;
-    auto& stats = g_golden_sun_obj_b328_diagnostics;
-    const auto class_index = static_cast<std::size_t>(result.classification);
-    ++stats.classifications[class_index];
-    if (result.mismatch_flags & kB328ParentMismatchFrame)
-        ++stats.mismatch_frame;
-    if (result.mismatch_flags & kB328ParentMismatchCallDepth)
-        ++stats.mismatch_call_depth;
-    if (result.mismatch_flags & kB328ParentMismatchReturnPc)
-        ++stats.mismatch_return_pc;
-
-    for (std::size_t i = 0; i < stats.sample_count; ++i) {
-        const auto& sample = stats.samples[i];
-        if (sample.classification == result.classification &&
-            sample.mismatch_flags == result.mismatch_flags &&
-            sample.staging_address == staging_address &&
-            sample.frame == frame && sample.operand == operand) return;
-    }
-    if (stats.sample_count >= stats.samples.size()) {
-        ++stats.samples_dropped;
-        return;
-    }
-    auto& sample = stats.samples[stats.sample_count++];
-    sample.valid = true;
-    sample.classification = result.classification;
-    sample.mismatch_flags = result.mismatch_flags;
-    sample.frame = frame;
-    sample.staging_address = staging_address;
-    sample.operand = operand;
-    if (result.parent) {
-        sample.parent_frame = result.parent->frame;
-        sample.parent_call_depth = result.parent->call_depth;
-        sample.parent_return_pc = result.parent->call_return_pc;
-    }
-    (void)call_depth;
-    (void)call_return_pc;
-}
-
-void record_golden_sun_b328_accepted_candidate(
-    std::int32_t operand,
-    GoldenSunObjB328ParentClassification classification,
-    std::uint32_t staging_address, std::uint64_t frame,
-    std::uint32_t call_depth, std::uint32_t call_return_pc) {
-    if (!golden_sun_wide_diagnostics_enabled() ||
-        !golden_sun_expanded_obj_view_active() || operand < 160 ||
-        operand > 199) return;
-    auto& stats = g_golden_sun_obj_b328_diagnostics;
-    const auto class_index = static_cast<std::size_t>(classification);
-    ++stats.accepted[class_index];
-    for (auto& candidate : stats.candidates) {
-        if (!candidate.valid) {
-            candidate.valid = true;
-            candidate.handoff_seen = false;
-            candidate.classification = classification;
-            candidate.staging_address = staging_address;
-            candidate.frame = frame;
-            candidate.auth_epoch = g_golden_sun_field_auth_epoch;
-            candidate.operand = operand;
-            candidate.call_depth = call_depth;
-            candidate.call_return_pc = call_return_pc;
-            candidate.attr_identity_valid = read_golden_sun_obj_staging_attrs(
-                staging_address, &candidate.expected_attr0,
-                &candidate.expected_attr1, &candidate.expected_attr2);
-            return;
-        }
-    }
-    ++stats.accepted_tracking_dropped;
-    ++stats.accepted_f0_tracking_dropped;
-}
-
-void record_golden_sun_b328_parentless_token(
-    std::uint64_t frame, std::uint32_t staging, std::int32_t operand,
-    std::uint32_t depth, std::uint32_t return_pc) {
-    if (!golden_sun_wide_diagnostics_enabled() ||
-        !golden_sun_expanded_obj_view_active()) return;
-    for (const auto& token : g_golden_sun_obj_b328_parentless_tokens) {
-        if (token.valid && token.frame == frame && token.auth_epoch ==
-            g_golden_sun_field_auth_epoch && token.staging == staging &&
-            token.operand == operand) return;
-    }
-    GoldenSunObjB328ParentlessToken* token = nullptr;
-    for (auto& candidate : g_golden_sun_obj_b328_parentless_tokens) {
-        if (!candidate.valid) {
-            token = &candidate;
-            break;
-        }
-    }
-    if (!token) {
-        ++g_golden_sun_obj_b328_parentless_dropped;
-        return;
-    }
-    *token = {};
-    token->valid = true;
-    token->sequence = ++g_golden_sun_obj_b328_parentless_sequence;
-    token->frame = frame;
-    token->auth_epoch = g_golden_sun_field_auth_epoch;
-    token->staging = staging;
-    token->operand = operand;
-    token->r6 = g_cpu.R[6];
-    token->r7 = g_cpu.R[7];
-    token->call_depth = depth;
-    token->return_pc = return_pc;
-    token->attr_valid = read_golden_sun_obj_staging_attrs(
-        staging, &token->attr0, &token->attr1, &token->attr2);
-}
-
-void link_golden_sun_b328_parentless_ec(
-    std::uint64_t frame, std::uint32_t staging, std::uint32_t depth,
-    std::uint32_t return_pc, std::uint32_t entry_pc) {
-    if (!golden_sun_wide_diagnostics_enabled()) return;
-    GoldenSunObjB328ParentlessToken* found = nullptr;
-    for (auto& token : g_golden_sun_obj_b328_parentless_tokens) {
-        if (!token.valid || token.frame != frame || token.auth_epoch !=
-            g_golden_sun_field_auth_epoch || token.staging != staging) continue;
-        if (found) {
-            found->ec_reason = "ambiguous-token";
-            return;
-        }
-        found = &token;
-    }
-    if (!found) return;
-    found->ec_entry_pc = entry_pc;
-    found->ec_r6 = g_cpu.R[6];
-    found->ec_r7 = g_cpu.R[7];
-    found->ec_source = staging;
-    if (found->call_depth != depth || found->return_pc != return_pc) {
-        found->ec_reason = "context-mismatch";
-        return;
-    }
-    found->ec_seen = true;
-    found->ec_reason = "exact-token";
-}
-
-void link_golden_sun_b328_parentless_f0(
-    std::uint64_t frame, std::uint32_t depth, std::uint32_t return_pc,
-    std::uint32_t entry_pc, std::uint32_t target, int slot,
-    std::uint16_t attr0, std::uint16_t attr1, std::uint16_t attr2) {
-    if (!golden_sun_wide_diagnostics_enabled()) return;
-    GoldenSunObjB328ParentlessToken* found = nullptr;
-    GoldenSunObjB328ParentlessToken* context_match = nullptr;
-    bool context_ambiguous = false;
-    for (auto& token : g_golden_sun_obj_b328_parentless_tokens) {
-        if (!token.valid || token.frame != frame || token.auth_epoch !=
-            g_golden_sun_field_auth_epoch || token.call_depth != depth ||
-            token.return_pc != return_pc) continue;
-        if (context_match) {
-            context_ambiguous = true;
-        } else {
-            context_match = &token;
-        }
-        if (!token.attr_valid || token.attr0 != attr0 ||
-            token.attr1 != attr1 || token.attr2 != attr2) continue;
-        if (found) {
-            found->f0_reason = "ambiguous-token";
-            return;
-        }
-        found = &token;
-    }
-    if (context_ambiguous) {
-        if (found) found->f0_reason = "ambiguous-token";
-        return;
-    }
-    if (!found) {
-        if (context_match && context_match->ec_seen)
-            context_match->f0_reason = "attr-mismatch";
-        return;
-    }
-    found->f0_seen = true;
-    found->f0_entry_pc = entry_pc;
-    found->f0_r6 = g_cpu.R[6];
-    found->f0_r7 = g_cpu.R[7];
-    found->f0_source = found->staging;
-    found->f0_target = target;
-    found->f0_slot = slot;
-    found->f0_attr0 = attr0;
-    found->f0_attr1 = attr1;
-    found->f0_attr2 = attr2;
-    found->f0_reason = "exact-token";
-}
-
-void record_golden_sun_b328_rejected_candidate(
-    std::int32_t operand,
-    GoldenSunObjB328ParentClassification classification,
-    unsigned mismatch_flags, std::uint32_t staging_address,
-    std::uint64_t frame, std::uint32_t call_depth,
-    std::uint32_t call_return_pc) {
-    if (!golden_sun_wide_diagnostics_enabled() ||
-        !golden_sun_expanded_obj_view_active() || operand < 160 ||
-        operand > 199) return;
-    auto& stats = g_golden_sun_obj_b328_diagnostics;
-    ++stats.rejected_total;
-    for (auto& candidate : stats.rejected) {
-        if (!candidate.valid) {
-            candidate.valid = true;
-            candidate.classification = classification;
-            candidate.mismatch_flags = mismatch_flags;
-            candidate.frame = frame;
-            candidate.auth_epoch = g_golden_sun_field_auth_epoch;
-            candidate.staging_address = staging_address;
-            candidate.operand = operand;
-            candidate.call_depth = call_depth;
-            candidate.call_return_pc = call_return_pc;
-            candidate.attr_identity_valid = read_golden_sun_obj_staging_attrs(
-                staging_address, &candidate.expected_attr0,
-                &candidate.expected_attr1, &candidate.expected_attr2);
-            return;
-        }
-    }
-    // The aggregate remains uncapped; only the short-lived correlation table
-    // can overflow.
-    ++stats.rejected_tracking_dropped;
-}
-
-void record_golden_sun_b328_rejected_sample(
-    const GoldenSunObjB328RejectedCandidate& candidate,
-    GoldenSunObjB328WriterRoute route,
-    const GoldenSunObjB328RejectedRoute& result) {
-    auto& stats = g_golden_sun_obj_b328_diagnostics;
-    if (stats.rejected_sample_count >= stats.rejected_samples.size()) {
-        ++stats.rejected_samples_dropped;
-        return;
-    }
-    auto& sample = stats.rejected_samples[stats.rejected_sample_count++];
-    sample.valid = true;
-    sample.route = route;
-    sample.outcome = result.outcome;
-    sample.classification = candidate.classification;
-    sample.mismatch_flags = candidate.mismatch_flags;
-    sample.frame = candidate.frame;
-    sample.writer_frame = result.writer_frame;
-    sample.auth_epoch = candidate.auth_epoch;
-    sample.staging_address = candidate.staging_address;
-    sample.writer_staging = result.writer_staging;
-    sample.operand = candidate.operand;
-    sample.call_depth = candidate.call_depth;
-    sample.call_return_pc = candidate.call_return_pc;
-    sample.writer_depth = result.writer_depth;
-    sample.writer_return_pc = result.writer_return_pc;
-    sample.f0_register_mask = result.f0_register_mask;
-    sample.f0_entry_seen = result.f0_entry_seen;
-    sample.f0_entry_frame = result.f0_entry_frame;
-    sample.f0_entry_depth = result.f0_entry_depth;
-    sample.f0_entry_return_pc = result.f0_entry_return_pc;
-    sample.f0_entry_staging = result.f0_entry_staging;
-    sample.expected_attr0 = candidate.expected_attr0;
-    sample.expected_attr1 = candidate.expected_attr1;
-    sample.expected_attr2 = candidate.expected_attr2;
-    sample.slot = result.slot;
-    sample.attr0 = result.attr0;
-    sample.attr1 = result.attr1;
-    sample.attr2 = result.attr2;
-}
-
-void record_golden_sun_b328_rejected_writer(
-    GoldenSunObjB328WriterRoute route, std::uint32_t writer_staging,
-    int slot, std::uint16_t attr0, std::uint16_t attr1, std::uint16_t attr2,
-    std::uint64_t writer_frame, std::uint32_t writer_depth,
-    std::uint32_t writer_return_pc, std::uint32_t f0_register_mask) {
-    if (!golden_sun_wide_diagnostics_enabled() ||
-        !golden_sun_expanded_obj_view_active()) return;
-    auto& stats = g_golden_sun_obj_b328_diagnostics;
-    const std::size_t route_index = static_cast<std::size_t>(route);
-    for (auto& candidate : stats.rejected) {
-        if (!candidate.valid || candidate.auth_epoch !=
-            g_golden_sun_field_auth_epoch) continue;
-        auto& result = candidate.routes[route_index];
-        if (result.outcome != GoldenSunObjB328WriterOutcome::Pending)
-            continue;
-        const bool same_frame = candidate.frame == writer_frame;
-        const bool same_context = same_frame &&
-            candidate.call_depth == writer_depth &&
-            candidate.call_return_pc == writer_return_pc;
-        std::uint32_t observed_f0_register_mask = f0_register_mask;
-        if (route == GoldenSunObjB328WriterRoute::F0) {
-            observed_f0_register_mask = 0u;
-            for (unsigned reg = 0; reg < 16u; ++reg) {
-                if (g_cpu.R[reg] == candidate.staging_address)
-                    observed_f0_register_mask |= 1u << reg;
-            }
-        }
-        const bool same_staging = route == GoldenSunObjB328WriterRoute::D4 &&
-            candidate.staging_address == writer_staging;
-        const bool f0_entry_identity = route == GoldenSunObjB328WriterRoute::F0 &&
-            result.f0_entry_seen &&
-            result.f0_entry_staging == candidate.staging_address;
-        const bool f0_entry_context = f0_entry_identity &&
-            result.f0_entry_frame == candidate.frame &&
-            result.f0_entry_depth == candidate.call_depth &&
-            result.f0_entry_return_pc == candidate.call_return_pc &&
-            same_context;
-        result.writer_seen = true;
-        result.writer_frame = writer_frame;
-        result.writer_depth = writer_depth;
-        result.writer_return_pc = writer_return_pc;
-        result.writer_staging = route == GoldenSunObjB328WriterRoute::F0 &&
-                result.f0_entry_seen ? result.f0_entry_staging : writer_staging;
-        result.slot = slot;
-        result.attr0 = attr0;
-        result.attr1 = attr1;
-        result.attr2 = attr2;
-        result.f0_register_mask = observed_f0_register_mask;
-        if (route == GoldenSunObjB328WriterRoute::D4 && same_staging &&
-            same_context) {
-            result.outcome = GoldenSunObjB328WriterOutcome::Consumed;
-        } else if (route == GoldenSunObjB328WriterRoute::F0 &&
-                   f0_entry_context) {
-            const bool attrs_match = candidate.attr_identity_valid &&
-                candidate.expected_attr0 == attr0 &&
-                candidate.expected_attr1 == attr1 &&
-                candidate.expected_attr2 == attr2;
-            result.outcome = attrs_match
-                ? GoldenSunObjB328WriterOutcome::Consumed
-                : GoldenSunObjB328WriterOutcome::AttrMismatch;
-        } else if (route == GoldenSunObjB328WriterRoute::F0 &&
-                   f0_entry_identity) {
-            result.outcome = GoldenSunObjB328WriterOutcome::ContextMismatch;
-        } else if (route == GoldenSunObjB328WriterRoute::F0 && same_frame) {
-            // A writer with no matching 030038EC entry is retained as
-            // observational evidence only.
-            result.outcome = GoldenSunObjB328WriterOutcome::IdentityUnproven;
-        } else if (same_frame || same_staging) {
-            result.outcome = GoldenSunObjB328WriterOutcome::Unrelated;
-        } else {
-            continue;
-        }
-        ++stats.rejected_outcomes[route_index][static_cast<std::size_t>(
-            result.outcome)];
-        record_golden_sun_b328_rejected_sample(candidate, route, result);
-    }
-}
-
-void record_golden_sun_b328_accepted_f0_sample(
-    const GoldenSunObjB328AcceptedCandidate& candidate) {
-    auto& stats = g_golden_sun_obj_b328_diagnostics;
-    if (stats.accepted_f0_sample_count >= stats.accepted_f0_samples.size()) {
-        ++stats.accepted_f0_samples_dropped;
-        return;
-    }
-    auto& sample = stats.accepted_f0_samples[
-        stats.accepted_f0_sample_count++];
-    sample.valid = true;
-    sample.outcome = candidate.f0_outcome;
-    sample.classification = candidate.classification;
-    sample.frame = candidate.frame;
-    sample.writer_frame = candidate.f0_writer_frame;
-    sample.auth_epoch = candidate.auth_epoch;
-    sample.staging_address = candidate.staging_address;
-    sample.operand = candidate.operand;
-    sample.call_depth = candidate.call_depth;
-    sample.call_return_pc = candidate.call_return_pc;
-    sample.writer_depth = candidate.f0_writer_depth;
-    sample.writer_return_pc = candidate.f0_writer_return_pc;
-    sample.target_address = candidate.f0_target_address;
-    sample.f0_entry_seen = candidate.f0_entry_seen;
-    sample.f0_entry_frame = candidate.f0_entry_frame;
-    sample.f0_entry_depth = candidate.f0_entry_depth;
-    sample.f0_entry_return_pc = candidate.f0_entry_return_pc;
-    sample.f0_entry_staging = candidate.f0_entry_staging;
-    sample.f0_register_mask = candidate.f0_register_mask;
-    sample.expected_attr0 = candidate.expected_attr0;
-    sample.expected_attr1 = candidate.expected_attr1;
-    sample.expected_attr2 = candidate.expected_attr2;
-    sample.slot = candidate.f0_slot;
-    sample.attr0 = candidate.f0_attr0;
-    sample.attr1 = candidate.f0_attr1;
-    sample.attr2 = candidate.f0_attr2;
-}
-
-void record_golden_sun_b328_accepted_f0_writer(
-    std::uint32_t target_address, int slot, std::uint16_t attr0,
-    std::uint16_t attr1,
-    std::uint16_t attr2, std::uint64_t writer_frame,
-    std::uint32_t writer_depth, std::uint32_t writer_return_pc) {
-    if (!golden_sun_wide_diagnostics_enabled() ||
-        !golden_sun_expanded_obj_view_active()) return;
-    auto& stats = g_golden_sun_obj_b328_diagnostics;
-    for (auto& candidate : stats.candidates) {
-        if (!candidate.valid || candidate.auth_epoch !=
-            g_golden_sun_field_auth_epoch || candidate.f0_outcome !=
-            GoldenSunObjB328WriterOutcome::Pending) continue;
-        const bool same_frame = candidate.frame == writer_frame;
-        const bool same_context = same_frame &&
-            candidate.call_depth == writer_depth &&
-            candidate.call_return_pc == writer_return_pc;
-        std::uint32_t register_mask = 0u;
-        for (unsigned reg = 0; reg < 16u; ++reg) {
-            if (g_cpu.R[reg] == candidate.staging_address)
-                register_mask |= 1u << reg;
-        }
-        const bool entry_identity = candidate.f0_entry_seen &&
-            candidate.f0_entry_staging == candidate.staging_address;
-        const bool entry_context = entry_identity &&
-            candidate.f0_entry_frame == candidate.frame &&
-            candidate.f0_entry_depth == candidate.call_depth &&
-            candidate.f0_entry_return_pc == candidate.call_return_pc &&
-            same_context;
-        candidate.f0_writer_seen = true;
-        candidate.f0_writer_frame = writer_frame;
-        candidate.f0_writer_depth = writer_depth;
-        candidate.f0_writer_return_pc = writer_return_pc;
-        candidate.f0_target_address = target_address;
-        candidate.f0_slot = slot;
-        candidate.f0_attr0 = attr0;
-        candidate.f0_attr1 = attr1;
-        candidate.f0_attr2 = attr2;
-        candidate.f0_register_mask = register_mask;
-        if (entry_context) {
-            const bool attrs_match = candidate.attr_identity_valid &&
-                candidate.expected_attr0 == attr0 &&
-                candidate.expected_attr1 == attr1 &&
-                candidate.expected_attr2 == attr2;
-            candidate.f0_outcome = attrs_match
-                ? GoldenSunObjB328WriterOutcome::Consumed
-                : GoldenSunObjB328WriterOutcome::AttrMismatch;
-        } else if (entry_identity) {
-            candidate.f0_outcome =
-                GoldenSunObjB328WriterOutcome::ContextMismatch;
-        } else if (same_frame) {
-            candidate.f0_outcome = GoldenSunObjB328WriterOutcome::Unrelated;
-        } else {
-            candidate.f0_writer_seen = false;
-            continue;
-        }
-        ++stats.accepted_f0_outcomes[static_cast<std::size_t>(
-            candidate.f0_outcome)];
-        record_golden_sun_b328_accepted_f0_sample(candidate);
-    }
 }
 
 void record_golden_sun_shadow_cpu_writes(
@@ -2374,12 +1323,10 @@ void record_golden_sun_obj_boulder_commit(
 namespace gsr_runner {
 void golden_sun_obj_f0_entry_capture(std::uint32_t entry_pc) {
     // EC is the exact generated entry immediately before the LDM that
-    // destroys R6. The relocation-aware resolver authenticates its image and
-    // base before capture; rendering and guest state are never modified.
+    // destroys R6. Rendering and guest state are never modified.
     if (!golden_sun_func1dc8_writer_pc(
             entry_pc, gsr::Func1dc8WriterRoute::EC) ||
-        (!golden_sun_wide_diagnostics_enabled() &&
-         !golden_sun_experimental_fixes_enabled() &&
+        (!golden_sun_experimental_fixes_enabled() &&
          !gsr::obj_recorder_enabled()) ||
         !golden_sun_expanded_obj_view_active()) return;
     const std::uint64_t frame = runtime_current_frame();
@@ -2387,8 +1334,6 @@ void golden_sun_obj_f0_entry_capture(std::uint32_t entry_pc) {
     const std::uint32_t return_pc = golden_sun_obj_call_return_pc(depth);
     const std::uint32_t staging = g_cpu.R[6];
     observe_golden_sun_obj_f0_source(entry_pc, frame, depth, return_pc, staging);
-    link_golden_sun_b328_parentless_ec(
-        frame, staging, depth, return_pc, entry_pc);
     if (golden_sun_experimental_fixes_enabled() ||
         gsr::obj_recorder_enabled()) {
         std::uint16_t attr0 = 0, attr1 = 0, attr2 = 0;
@@ -2411,71 +1356,6 @@ void golden_sun_obj_f0_entry_capture(std::uint32_t entry_pc) {
                     frame, depth, return_pc, staging, attr0, attr1, attr2);
             }
         }
-    }
-    // WIDE-01 body/shadow identity trace (see note_golden_sun_obj_commit_order).
-    // EC fires on every active object every frame (D4 only fires on a gated,
-    // successful commit), and the ATTR-shaped bytes at this seam are still
-    // mid-update from other writers; logging every EC entry flooded the cap
-    // and stalled scene transitions. So only two bounded cases are admitted,
-    // everything else is not recorded at all:
-    //  (a) the shadow-candidate signature (tile=0, shape=1, size=0);
-    //  (b) the first kGoldenSunObjCommitOrderBodySlotLimit record slots,
-    //      computed from `staging` (a body event, so `staging` is the record
-    //      base, no +0x0C offset). They give independent body-sprite ground
-    //      truth for the scroll-transform check, which D4's own
-    //      attrs cannot, since D4 reads them from the same record.
-    // Slot is only known later, at F0, so this reports slot=-1. Signed logical
-    // X/Y would need the D4 staging-provenance lookup; it is left invalid.
-    {
-        std::uint16_t ec_attr0 = 0, ec_attr1 = 0, ec_attr2 = 0;
-        if (read_golden_sun_obj_staging_attrs(staging, &ec_attr0, &ec_attr1,
-                                              &ec_attr2)) {
-            const std::uint16_t ec_tile = ec_attr2 & 0x3FFu;
-            const std::uint16_t ec_shape =
-                static_cast<std::uint16_t>((ec_attr0 >> 14) & 0x3u);
-            const std::uint16_t ec_size =
-                static_cast<std::uint16_t>((ec_attr1 >> 14) & 0x3u);
-            const bool ec_is_shadow_signature =
-                ec_tile == 0u && ec_shape == 1u && ec_size == 0u;
-            constexpr std::uint32_t kBodyRecordBase = 0x03002000u;
-            constexpr std::uint32_t kBodyRecordStride = 0x38u;
-            const bool ec_is_sampled_body_slot =
-                staging >= kBodyRecordBase &&
-                ((staging - kBodyRecordBase) % kBodyRecordStride) == 0u &&
-                ((staging - kBodyRecordBase) / kBodyRecordStride) <
-                    kGoldenSunObjCommitOrderBodySlotLimit;
-            if (ec_is_shadow_signature || ec_is_sampled_body_slot) {
-                note_golden_sun_obj_commit_order(
-                    GoldenSunObjCommitOrderRoute::EC, staging, -1, ec_attr0,
-                    ec_attr1, ec_attr2, false, 0, false, 0);
-            }
-        }
-    }
-    auto& stats = g_golden_sun_obj_b328_diagnostics;
-    for (auto& candidate : stats.candidates) {
-        if (!candidate.valid || candidate.auth_epoch !=
-            g_golden_sun_field_auth_epoch || candidate.f0_entry_seen ||
-            candidate.f0_outcome != GoldenSunObjB328WriterOutcome::Pending ||
-            candidate.staging_address != staging) continue;
-        candidate.f0_entry_seen = true;
-        candidate.f0_entry_frame = frame;
-        candidate.f0_entry_depth = depth;
-        candidate.f0_entry_return_pc = return_pc;
-        candidate.f0_entry_staging = staging;
-    }
-    for (auto& candidate : stats.rejected) {
-        if (!candidate.valid || candidate.auth_epoch !=
-            g_golden_sun_field_auth_epoch) continue;
-        auto& result = candidate.routes[static_cast<std::size_t>(
-            GoldenSunObjB328WriterRoute::F0)];
-        if (result.outcome != GoldenSunObjB328WriterOutcome::Pending ||
-            result.f0_entry_seen || candidate.staging_address != staging)
-            continue;
-        result.f0_entry_seen = true;
-        result.f0_entry_frame = frame;
-        result.f0_entry_depth = depth;
-        result.f0_entry_return_pc = return_pc;
-        result.f0_entry_staging = staging;
     }
 }
 }  // namespace gsr_runner
@@ -2528,20 +1408,16 @@ void golden_sun_oam_shadow_write_observer(std::uint32_t writer_pc,
     // F0's register identity is captured at the authenticated EC entry,
     // before its LDM overwrites R6. D4's STM is the second instruction after
     // its entry; on a resumed call the entry hook is skipped, so use only a
-    // same-frame source pointer captured before that LDM. Both routes remain
-    // image- and identity-authenticated.
+    // same-frame source pointer captured before that LDM.
     // This function also feeds the F0 placement lookup below, so it must run
-    // when diagnostics, the Enhanced Options fixes
-    // (GBARECOMP_EXPERIMENTAL_FIXES) or the recorder is on -- not diagnostics
-    // alone. All diagnostics-only work inside self-gates on
-    // golden_sun_wide_diagnostics_enabled() independently.
+    // when the Enhanced Options fixes (GBARECOMP_EXPERIMENTAL_FIXES) or the
+    // recorder is on.
     const bool d4_store = size != 0u &&
         golden_sun_func1dc8_d4_store_pc(writer_pc);
     const bool f0_store = !d4_store &&
         golden_sun_func1dc8_writer_pc(
             writer_pc, gsr::Func1dc8WriterRoute::F0);
-    if ((!golden_sun_wide_diagnostics_enabled() &&
-         !golden_sun_experimental_fixes_enabled() &&
+    if ((!golden_sun_experimental_fixes_enabled() &&
          !gsr::obj_recorder_enabled()) ||
         !golden_sun_expanded_obj_view_active() ||
         (!d4_store && !f0_store) || size == 0u) return;
@@ -2615,15 +1491,6 @@ void golden_sun_oam_shadow_write_observer(std::uint32_t writer_pc,
     const auto source_observation = consume_golden_sun_obj_f0_source(
         slot, slot_address, writer_pc, writer_frame, writer_depth,
         writer_return_pc, committed_attr0, committed_attr1, committed_attr2);
-    if (golden_sun_wide_diagnostics_enabled()) {
-        // Capture the committed ATTR payload as the guest wrote it; diagnostics
-        // must describe the guest write, not any later presentation-only change.
-        link_golden_sun_b328_parentless_f0(
-            writer_frame, writer_depth, writer_return_pc, writer_pc,
-            slot_address, slot, bus_read_u16(slot_address),
-            bus_read_u16(slot_address + 2u),
-            bus_read_u16(slot_address + 4u));
-    }
     // Placement lookup, shared by the GSR_OBJ_RECORD census and the Enhanced
     // Options sprite placement. The census has to run without the fixes being
     // on -- it measures, it must not change what is drawn -- so the gate is
@@ -2741,326 +1608,6 @@ void golden_sun_oam_shadow_write_observer(std::uint32_t writer_pc,
             }
         }
     }
-    record_golden_sun_b328_accepted_f0_writer(
-        slot_address, slot, bus_read_u16(slot_address),
-        bus_read_u16(slot_address + 2u),
-        bus_read_u16(slot_address + 4u), writer_frame, writer_depth,
-        writer_return_pc);
-    record_golden_sun_b328_rejected_writer(
-        GoldenSunObjB328WriterRoute::F0, 0u, slot,
-        bus_read_u16(slot_address), bus_read_u16(slot_address + 2u),
-        bus_read_u16(slot_address + 4u), writer_frame, writer_depth,
-        writer_return_pc, 0u);
-    // WIDE-01 body/shadow identity trace; same two-case admission as the EC
-    // route (see golden_sun_obj_f0_entry_capture). F0 fires on every committed
-    // OAM-shadow write and ATTR0/ATTR1 carry the live raw Y/X, so an
-    // unfiltered trace changes nearly every frame for every moving object.
-    // Case (b) here is the first kGoldenSunObjCommitOrderBodySlotLimit
-    // destination OAM slots. OAM slots are reused independently of record
-    // slots, so they do not pair 1:1 with EC's record slots; only frames where
-    // both admit the same object serve the cross-check, found empirically in
-    // WIDE-01_NPC_IDENTITY.md. The source record is not resolved at this seam
-    // (only EC captured it), so source=0. Signed logical X/Y is not available
-    // either: the ATTR bytes are already truncated to hardware width.
-    {
-        const std::uint16_t f0_attr0 = bus_read_u16(slot_address);
-        const std::uint16_t f0_attr1 = bus_read_u16(slot_address + 2u);
-        const std::uint16_t f0_attr2 = bus_read_u16(slot_address + 4u);
-        const std::uint16_t f0_tile = f0_attr2 & 0x3FFu;
-        const std::uint16_t f0_shape =
-            static_cast<std::uint16_t>((f0_attr0 >> 14) & 0x3u);
-        const std::uint16_t f0_size =
-            static_cast<std::uint16_t>((f0_attr1 >> 14) & 0x3u);
-        const bool f0_is_shadow_signature =
-            f0_tile == 0u && f0_shape == 1u && f0_size == 0u;
-        const bool f0_is_sampled_body_slot =
-            static_cast<std::uint32_t>(slot) <
-                kGoldenSunObjCommitOrderBodySlotLimit;
-        if (f0_is_shadow_signature || f0_is_sampled_body_slot) {
-            note_golden_sun_obj_commit_order(
-                GoldenSunObjCommitOrderRoute::F0, 0u, slot, f0_attr0,
-                f0_attr1, f0_attr2, false, 0, false, 0);
-        }
-    }
-}
-
-void expire_golden_sun_b328_rejected_candidates() {
-    auto& stats = g_golden_sun_obj_b328_diagnostics;
-    for (auto& candidate : stats.rejected) {
-        if (!candidate.valid) continue;
-        for (std::size_t route = 0; route < candidate.routes.size(); ++route) {
-            auto& result = candidate.routes[route];
-            if (result.outcome != GoldenSunObjB328WriterOutcome::Pending)
-                continue;
-            result.outcome = GoldenSunObjB328WriterOutcome::Expired;
-            ++stats.rejected_outcomes[route][static_cast<std::size_t>(
-                result.outcome)];
-            record_golden_sun_b328_rejected_sample(
-                candidate, static_cast<GoldenSunObjB328WriterRoute>(route),
-                result);
-        }
-        candidate.valid = false;
-    }
-    for (auto& candidate : stats.candidates) {
-        if (!candidate.valid) continue;
-        if (candidate.f0_outcome == GoldenSunObjB328WriterOutcome::Pending) {
-            candidate.f0_outcome = GoldenSunObjB328WriterOutcome::Expired;
-            ++stats.accepted_f0_outcomes[static_cast<std::size_t>(
-                candidate.f0_outcome)];
-            record_golden_sun_b328_accepted_f0_sample(candidate);
-        }
-        candidate.valid = false;
-    }
-}
-
-void record_golden_sun_b328_handoff(std::uint32_t staging_address,
-                                    std::uint64_t frame,
-                                    bool attr_identity_valid) {
-    if (!golden_sun_wide_diagnostics_enabled() ||
-        !golden_sun_expanded_obj_view_active() || !attr_identity_valid) return;
-    auto& stats = g_golden_sun_obj_b328_diagnostics;
-    for (auto it = stats.candidates.rbegin(); it != stats.candidates.rend();
-         ++it) {
-        if (!it->valid || it->handoff_seen ||
-            it->staging_address != staging_address || it->frame != frame ||
-            it->auth_epoch != g_golden_sun_field_auth_epoch) continue;
-        it->handoff_seen = true;
-        ++stats.handoffs[static_cast<std::size_t>(it->classification)];
-        return;
-    }
-}
-
-void report_golden_sun_b328_parentless_tokens(std::uint64_t frame,
-                                              const char* reason) {
-    if (!golden_sun_wide_diagnostics_enabled() || !reason) return;
-    for (const auto& token : g_golden_sun_obj_b328_parentless_tokens) {
-        if (!token.valid) continue;
-        std::fprintf(
-            stderr,
-            "[wide-obj-y-parentless-token] frame=%llu auth_epoch=%llu "
-            "reason=%s sequence=%llu b328_entry_pc=0x%08x "
-            "staging=0x%08x operand=%d r6=0x%08x r7=0x%08x depth=%u "
-            "return_pc=0x%08x attr_valid=%u attr0=0x%04x attr1=0x%04x "
-            "attr2=0x%04x ec_seen=%u ec_entry_pc=0x%08x ec_r6=0x%08x "
-            "ec_r7=0x%08x ec_source=0x%08x ec_reason=%s f0_seen=%u "
-            "f0_entry_pc=0x%08x f0_r6=0x%08x f0_r7=0x%08x "
-            "f0_source=0x%08x target=0x%08x slot=%d f0_attr0=0x%04x "
-            "f0_attr1=0x%04x f0_attr2=0x%04x raw_y=%u f0_reason=%s\n",
-            static_cast<unsigned long long>(frame),
-            static_cast<unsigned long long>(token.auth_epoch), reason,
-            static_cast<unsigned long long>(token.sequence), token.entry_pc,
-            token.staging, token.operand, token.r6, token.r7,
-            token.call_depth, token.return_pc, token.attr_valid ? 1u : 0u,
-            static_cast<unsigned>(token.attr0),
-            static_cast<unsigned>(token.attr1),
-            static_cast<unsigned>(token.attr2), token.ec_seen ? 1u : 0u,
-            token.ec_entry_pc, token.ec_r6, token.ec_r7, token.ec_source,
-            token.ec_reason, token.f0_seen ? 1u : 0u, token.f0_entry_pc,
-            token.f0_r6, token.f0_r7, token.f0_source, token.f0_target,
-            token.f0_slot, static_cast<unsigned>(token.f0_attr0),
-            static_cast<unsigned>(token.f0_attr1),
-            static_cast<unsigned>(token.f0_attr2),
-            static_cast<unsigned>(token.f0_attr0 & 0xFFu), token.f0_reason);
-    }
-    std::fprintf(stderr,
-                 "[wide-obj-y-parentless-token-summary] frame=%llu "
-                 "auth_epoch=%llu reason=%s dropped=%llu\n",
-                 static_cast<unsigned long long>(frame),
-                 static_cast<unsigned long long>(g_golden_sun_field_auth_epoch),
-                 reason,
-                 static_cast<unsigned long long>(
-                     g_golden_sun_obj_b328_parentless_dropped));
-}
-
-void report_golden_sun_obj_b328_diagnostics(std::uint64_t frame,
-                                            const char* reason) {
-    if (!golden_sun_wide_diagnostics_enabled()) return;
-    auto& stats = g_golden_sun_obj_b328_diagnostics;
-    report_golden_sun_b328_parentless_tokens(frame, reason);
-    expire_golden_sun_b328_rejected_candidates();
-    for (auto& candidate : stats.candidates) {
-        if (!candidate.valid) continue;
-        if (!candidate.handoff_seen) {
-            ++stats.no_handoff[static_cast<std::size_t>(
-                candidate.classification)];
-        }
-        candidate.valid = false;
-    }
-    std::fprintf(stderr,
-                 "[wide-obj-y-b328-summary] frame=%llu auth_epoch=%llu "
-                 "reason=%s candidates=%llu exact=%llu mismatch=%llu "
-                 "no_parent=%llu mismatch_frame=%llu mismatch_depth=%llu "
-                 "mismatch_return=%llu accepted_exact=%llu accepted_mismatch=%llu "
-                 "accepted_no_parent=%llu handoff_exact=%llu "
-                 "handoff_mismatch=%llu handoff_no_parent=%llu "
-                 "no_handoff_exact=%llu no_handoff_mismatch=%llu "
-                 "no_handoff_no_parent=%llu tracking_dropped=%llu "
-                 "samples=%zu samples_dropped=%llu\n",
-                 static_cast<unsigned long long>(frame),
-                 static_cast<unsigned long long>(g_golden_sun_field_auth_epoch),
-                 reason,
-                 static_cast<unsigned long long>(stats.classifications[0] +
-                                                 stats.classifications[1] +
-                                                 stats.classifications[2]),
-                 static_cast<unsigned long long>(stats.classifications[0]),
-                 static_cast<unsigned long long>(stats.classifications[1]),
-                 static_cast<unsigned long long>(stats.classifications[2]),
-                 static_cast<unsigned long long>(stats.mismatch_frame),
-                 static_cast<unsigned long long>(stats.mismatch_call_depth),
-                 static_cast<unsigned long long>(stats.mismatch_return_pc),
-                 static_cast<unsigned long long>(stats.accepted[0]),
-                 static_cast<unsigned long long>(stats.accepted[1]),
-                 static_cast<unsigned long long>(stats.accepted[2]),
-                 static_cast<unsigned long long>(stats.handoffs[0]),
-                 static_cast<unsigned long long>(stats.handoffs[1]),
-                 static_cast<unsigned long long>(stats.handoffs[2]),
-                 static_cast<unsigned long long>(stats.no_handoff[0]),
-                 static_cast<unsigned long long>(stats.no_handoff[1]),
-                 static_cast<unsigned long long>(stats.no_handoff[2]),
-                 static_cast<unsigned long long>(stats.accepted_tracking_dropped),
-                 stats.sample_count,
-                 static_cast<unsigned long long>(stats.samples_dropped));
-    std::fprintf(
-        stderr,
-        "[wide-obj-y-b328-writer-summary] frame=%llu auth_epoch=%llu "
-        "rejected=%llu d4_consumed=%llu d4_unrelated=%llu "
-        "d4_expired=%llu f0_consumed=%llu f0_unrelated=%llu "
-        "f0_identity_unproven=%llu f0_expired=%llu "
-        "f0_context_mismatch=%llu f0_attr_mismatch=%llu tracking_dropped=%llu "
-        "samples=%zu samples_dropped=%llu\n",
-        static_cast<unsigned long long>(frame),
-        static_cast<unsigned long long>(g_golden_sun_field_auth_epoch),
-        static_cast<unsigned long long>(stats.rejected_total),
-        static_cast<unsigned long long>(stats.rejected_outcomes[0][1]),
-        static_cast<unsigned long long>(stats.rejected_outcomes[0][2]),
-        static_cast<unsigned long long>(stats.rejected_outcomes[0][4]),
-        static_cast<unsigned long long>(stats.rejected_outcomes[1][1]),
-        static_cast<unsigned long long>(stats.rejected_outcomes[1][2]),
-        static_cast<unsigned long long>(stats.rejected_outcomes[1][3]),
-        static_cast<unsigned long long>(stats.rejected_outcomes[1][4]),
-        static_cast<unsigned long long>(stats.rejected_outcomes[1][5]),
-        static_cast<unsigned long long>(stats.rejected_outcomes[1][6]),
-        static_cast<unsigned long long>(stats.rejected_tracking_dropped),
-        stats.rejected_sample_count,
-        static_cast<unsigned long long>(stats.rejected_samples_dropped));
-    for (std::size_t i = 0; i < stats.rejected_sample_count; ++i) {
-        const auto& sample = stats.rejected_samples[i];
-        std::fprintf(
-            stderr,
-            "[wide-obj-y-b328-writer-sample] frame=%llu writer_frame=%llu "
-            "auth_epoch=%llu route=%s outcome=%s classification=%s "
-            "mismatch_flags=0x%x "
-            "staging=0x%08x writer_staging=0x%08x operand=%d "
-            "depth=%u return_pc=0x%08x writer_depth=%u "
-            "writer_return_pc=0x%08x slot=%d attr0=0x%04x attr1=0x%04x "
-            "attr2=0x%04x f0_register_mask=0x%04x "
-            "f0_entry_seen=%u f0_entry_frame=%llu f0_entry_depth=%u "
-            "f0_entry_return_pc=0x%08x f0_entry_staging=0x%08x "
-            "expected_attr0=0x%04x expected_attr1=0x%04x expected_attr2=0x%04x\n",
-            static_cast<unsigned long long>(sample.frame),
-            static_cast<unsigned long long>(sample.writer_frame),
-            static_cast<unsigned long long>(sample.auth_epoch),
-            golden_sun_obj_b328_writer_route_name(sample.route),
-            golden_sun_obj_b328_writer_outcome_name(sample.outcome),
-            golden_sun_obj_b328_parent_classification_name(
-                sample.classification), sample.mismatch_flags,
-            sample.staging_address,
-            sample.writer_staging, sample.operand, sample.call_depth,
-            sample.call_return_pc, sample.writer_depth,
-            sample.writer_return_pc, sample.slot,
-            static_cast<unsigned>(sample.attr0),
-            static_cast<unsigned>(sample.attr1),
-            static_cast<unsigned>(sample.attr2),
-            static_cast<unsigned>(sample.f0_register_mask),
-            sample.f0_entry_seen ? 1u : 0u,
-            static_cast<unsigned long long>(sample.f0_entry_frame),
-            sample.f0_entry_depth, sample.f0_entry_return_pc,
-            sample.f0_entry_staging,
-            static_cast<unsigned>(sample.expected_attr0),
-            static_cast<unsigned>(sample.expected_attr1),
-            static_cast<unsigned>(sample.expected_attr2));
-    }
-    std::fprintf(
-        stderr,
-        "[wide-obj-y-b328-accepted-f0-summary] frame=%llu "
-        "auth_epoch=%llu accepted=%llu consumed=%llu unrelated=%llu "
-        "expired=%llu context_mismatch=%llu attr_mismatch=%llu "
-        "tracking_dropped=%llu samples=%zu samples_dropped=%llu\n",
-        static_cast<unsigned long long>(frame),
-        static_cast<unsigned long long>(g_golden_sun_field_auth_epoch),
-        static_cast<unsigned long long>(stats.accepted_f0_outcomes[1] +
-                                         stats.accepted_f0_outcomes[2] +
-                                         stats.accepted_f0_outcomes[4] +
-                                         stats.accepted_f0_outcomes[5] +
-                                         stats.accepted_f0_outcomes[6]),
-        static_cast<unsigned long long>(stats.accepted_f0_outcomes[1]),
-        static_cast<unsigned long long>(stats.accepted_f0_outcomes[2]),
-        static_cast<unsigned long long>(stats.accepted_f0_outcomes[4]),
-        static_cast<unsigned long long>(stats.accepted_f0_outcomes[5]),
-        static_cast<unsigned long long>(stats.accepted_f0_outcomes[6]),
-        static_cast<unsigned long long>(stats.accepted_f0_tracking_dropped),
-        stats.accepted_f0_sample_count,
-        static_cast<unsigned long long>(stats.accepted_f0_samples_dropped));
-    for (std::size_t i = 0; i < stats.accepted_f0_sample_count; ++i) {
-        const auto& sample = stats.accepted_f0_samples[i];
-        std::fprintf(
-            stderr,
-            "[wide-obj-y-b328-accepted-f0-sample] frame=%llu "
-            "writer_frame=%llu auth_epoch=%llu outcome=%s "
-            "classification=%s staging=0x%08x operand=%d "
-            "depth=%u return_pc=0x%08x writer_depth=%u "
-            "writer_return_pc=0x%08x target=0x%08x slot=%d "
-            "attr0=0x%04x attr1=0x%04x "
-            "attr2=0x%04x f0_register_mask=0x%04x f0_entry_seen=%u "
-            "f0_entry_frame=%llu f0_entry_depth=%u "
-            "f0_entry_return_pc=0x%08x f0_entry_staging=0x%08x "
-            "expected_attr0=0x%04x expected_attr1=0x%04x "
-            "expected_attr2=0x%04x\n",
-            static_cast<unsigned long long>(sample.frame),
-            static_cast<unsigned long long>(sample.writer_frame),
-            static_cast<unsigned long long>(sample.auth_epoch),
-            golden_sun_obj_b328_writer_outcome_name(sample.outcome),
-            golden_sun_obj_b328_parent_classification_name(
-            sample.classification), sample.staging_address, sample.operand,
-            sample.call_depth, sample.call_return_pc, sample.writer_depth,
-            sample.writer_return_pc, sample.target_address, sample.slot,
-            static_cast<unsigned>(sample.attr0),
-            static_cast<unsigned>(sample.attr1),
-            static_cast<unsigned>(sample.attr2), sample.f0_register_mask,
-            sample.f0_entry_seen ? 1u : 0u,
-            static_cast<unsigned long long>(sample.f0_entry_frame),
-            sample.f0_entry_depth, sample.f0_entry_return_pc,
-            sample.f0_entry_staging,
-            static_cast<unsigned>(sample.expected_attr0),
-            static_cast<unsigned>(sample.expected_attr1),
-            static_cast<unsigned>(sample.expected_attr2));
-    }
-    static constexpr const char* kMismatchNames[] = {
-        "frame", "call-depth", "return-pc"};
-    for (std::size_t i = 0; i < stats.sample_count; ++i) {
-        const auto& sample = stats.samples[i];
-        std::fprintf(stderr,
-                     "[wide-obj-y-b328-sample] frame=%llu auth_epoch=%llu "
-                     "classification=%s staging=0x%08x operand=%d "
-                     "mismatch=",
-                     static_cast<unsigned long long>(sample.frame),
-                     static_cast<unsigned long long>(g_golden_sun_field_auth_epoch),
-                     golden_sun_obj_b328_parent_classification_name(
-                         sample.classification), sample.staging_address,
-                     sample.operand);
-        bool first = true;
-        for (unsigned bit = 0; bit < 3u; ++bit) {
-            if ((sample.mismatch_flags & (1u << bit)) == 0u) continue;
-            std::fprintf(stderr, "%s%s", first ? "" : ",",
-                         kMismatchNames[bit]);
-            first = false;
-        }
-        if (first) std::fputs("none", stderr);
-        std::fprintf(stderr,
-                     " parent_frame=%llu parent_depth=%u parent_return_pc=0x%08x\n",
-                     static_cast<unsigned long long>(sample.parent_frame),
-                     sample.parent_call_depth, sample.parent_return_pc);
-    }
 }
 
 bool read_golden_sun_obj_stack_word(std::uint32_t sp, std::uint32_t offset,
@@ -3148,165 +1695,6 @@ GoldenSunObjYCorrelation capture_golden_sun_obj_y_correlation(
         }
     }
     return result;
-}
-
-void trace_golden_sun_obj_y_cull_decision(
-    std::uint32_t branch_pc, std::uint32_t original_decision,
-    std::uint32_t final_decision, bool overridden, std::int32_t operand) {
-    // B27E/B328 are the reviewed object-record Y routes. The signed-Y
-    // precull routes are retained in the existing four-entry correlation
-    // table, where their decisions can be joined to a later B328 object.
-    // This is diagnostics-only: no cull result or fallback path is changed.
-    const bool object_y_route = branch_pc == GS_ROM(0x0800B27Eu) ||
-        branch_pc == GS_ROM(0x0800B328u);
-    if (!object_y_route) return;
-    const auto policy_lower = static_cast<std::int32_t>(
-        gsr::widescreen::kNativeHeight);
-    const auto policy_upper = static_cast<std::int32_t>(
-        gsr::widescreen::kNativeHeight + g_golden_sun_wide_extra_bottom);
-    const bool in_policy_band = operand >= policy_lower && operand < policy_upper;
-    const bool outside_policy_band = operand >= policy_upper;
-    if (!golden_sun_wide_diagnostics_enabled() ||
-        !golden_sun_expanded_obj_view_active() ||
-        (!in_policy_band && !outside_policy_band)) return;
-    const std::uint64_t frame = runtime_current_frame();
-    // The dedupe window is per guest frame: a stationary object must not
-    // consume the whole log budget before its later bottom crossing.
-    if (g_golden_sun_obj_y_cull_decision_frame != frame) {
-        g_golden_sun_obj_y_cull_decision_keys = {};
-        g_golden_sun_obj_y_cull_decision_logs_in_frame = 0;
-        g_golden_sun_obj_y_cull_decision_frame = frame;
-    }
-    const auto correlation = branch_pc == GS_ROM(0x0800B328u) && in_policy_band
-        ? capture_golden_sun_obj_y_correlation(operand)
-        : GoldenSunObjYCorrelation{};
-    const std::uint32_t staging_address = g_cpu.R[7];
-    GoldenSunObjYCullDecisionKey key{};
-    key.branch_pc = branch_pc;
-    key.staging_address = staging_address;
-    key.frame = frame;
-    key.operand = operand;
-    key.original_decision = original_decision;
-    key.final_decision = final_decision;
-    key.r1 = g_cpu.R[1];
-    key.r3 = g_cpu.R[3];
-    key.r11 = g_cpu.R[11];
-    for (const auto& seen : g_golden_sun_obj_y_cull_decision_keys) {
-        if (seen.valid && seen.branch_pc == key.branch_pc &&
-            seen.staging_address == key.staging_address &&
-            seen.frame == key.frame && seen.operand == key.operand &&
-            seen.original_decision == key.original_decision &&
-            seen.final_decision == key.final_decision && seen.r1 == key.r1 &&
-            seen.r3 == key.r3 && seen.r11 == key.r11) return;
-    }
-    unsigned staging_records = 0;
-    for (const auto& seen : g_golden_sun_obj_y_cull_decision_keys) {
-        if (seen.valid && seen.branch_pc == key.branch_pc &&
-            seen.staging_address == key.staging_address)
-            ++staging_records;
-    }
-    if (g_golden_sun_obj_y_cull_decision_logs_in_frame >=
-            kGoldenSunObjYCullDecisionLogLimitPerFrame ||
-        staging_records >= kGoldenSunObjYCullDecisionPerStagingLimit) {
-        ++g_golden_sun_obj_y_cull_decision_logs_dropped;
-        return;
-    }
-    for (auto& seen : g_golden_sun_obj_y_cull_decision_keys) {
-        if (!seen.valid) {
-            seen = key;
-            seen.valid = true;
-            break;
-        }
-    }
-    ++g_golden_sun_obj_y_cull_decision_logs_in_frame;
-    const auto& parent = correlation.parent;
-    std::uint32_t record_base = 0;
-    bool shadow = false;
-    // Gate the only guest-memory read below with the existing measured actor
-    // record identity predicate. The words are a same-hook staging snapshot;
-    // they are not an authenticated current/committed dimension claim.
-    const bool record_identity_valid = object_y_route &&
-        golden_sun_obj_record_identity(staging_address, &record_base, &shadow);
-    std::uint16_t attr0 = 0;
-    std::uint16_t attr1 = 0;
-    std::uint16_t attr2 = 0;
-    const bool staging_snapshot_valid = record_identity_valid &&
-        read_golden_sun_obj_staging_attrs(
-            staging_address, &attr0, &attr1, &attr2);
-    const unsigned snapshot_shape = staging_snapshot_valid
-        ? static_cast<unsigned>((attr0 >> 14) & 0x3u) : 0u;
-    const unsigned snapshot_size = staging_snapshot_valid
-        ? static_cast<unsigned>((attr1 >> 14) & 0x3u) : 0u;
-    int snapshot_width = 0;
-    int snapshot_height = 0;
-    const bool staging_snapshot_dimensions_valid = staging_snapshot_valid &&
-        gsr::widescreen::golden_sun_obj_dimensions(
-            snapshot_shape, snapshot_size, &snapshot_width, &snapshot_height);
-    const GoldenSunObjStagingProvenance* staged = object_y_route
-        ? find_golden_sun_obj_staging(staging_address) : nullptr;
-    const bool stage_valid = staged && staged->valid;
-    const bool stage_current = stage_valid &&
-        staged->frame == key.frame && staged->auth_epoch ==
-            g_golden_sun_field_auth_epoch;
-    const bool position_x_valid = stage_current && staged->x_valid;
-    const bool position_y_valid = object_y_route;
-    const int position_x = position_x_valid ? staged->logical_x : 0;
-    const int position_y = position_y_valid ? operand : 0;
-    const bool stage_x_valid = stage_current && staged->x_valid;
-    const bool stage_y_valid = stage_current && staged->y_valid;
-    const int stage_x = stage_x_valid ? staged->logical_x : 0;
-    const int stage_y = stage_y_valid ? staged->logical_y : 0;
-    std::fprintf(
-        stderr,
-        "[wide-obj-y-cull-decision] frame=%llu auth_epoch=%llu "
-        "branch_pc=0x%08x staging=0x%08x operand=%d original=%u final=%u "
-        "overridden=%u position_x_valid=%u position_x=%d "
-        "position_y_valid=%u position_y=%d staging_snapshot_valid=%u "
-        "staging_snapshot_attr0=0x%04x staging_snapshot_attr1=0x%04x "
-        "staging_snapshot_attr2=0x%04x staging_snapshot_shape=%u "
-        "staging_snapshot_size=%u staging_snapshot_affine=%u "
-        "staging_snapshot_affine_double=%u "
-        "staging_snapshot_dimensions_valid=%u "
-        "staging_snapshot_pixels=%dx%d "
-        "record_identity_valid=%u record_base=0x%08x shadow=%u "
-        "stage_valid=%u stage_current=%u stage_frame=%llu stage_epoch=%llu "
-        "stage_x_valid=%u stage_x=%d stage_y_valid=%u stage_y=%d "
-        "r1=0x%08x r3=0x%08x r6=0x%08x r7=0x%08x r10=0x%08x "
-        "r11=0x%08x sp=0x%08x lr=0x%08x depth=%u return_pc=0x%08x "
-        "stack_valid=%u stack_sp4=0x%08x stack_sp18=0x%08x "
-        "parent_valid=%u parent_frame=%llu parent_operand=%d "
-        "parent_original=%u parent_final=%u parent_overridden=%u "
-        "parent_r7=0x%08x dropped=%llu\n",
-        static_cast<unsigned long long>(runtime_current_frame()),
-        static_cast<unsigned long long>(g_golden_sun_field_auth_epoch),
-        branch_pc, key.staging_address, operand, original_decision,
-        final_decision, overridden ? 1u : 0u, position_x_valid ? 1u : 0u,
-        position_x, position_y_valid ? 1u : 0u, position_y,
-        staging_snapshot_valid ? 1u : 0u, static_cast<unsigned>(attr0),
-        static_cast<unsigned>(attr1), static_cast<unsigned>(attr2),
-        snapshot_shape, snapshot_size,
-        staging_snapshot_valid && (attr0 & 0x0100u) ? 1u : 0u,
-        staging_snapshot_valid && (attr0 & 0x0300u) == 0x0300u ? 1u : 0u,
-        staging_snapshot_dimensions_valid ? 1u : 0u,
-        snapshot_width, snapshot_height,
-        record_identity_valid ? 1u : 0u, record_base, shadow ? 1u : 0u,
-        stage_valid ? 1u : 0u, stage_current ? 1u : 0u,
-        stage_valid ? static_cast<unsigned long long>(staged->frame)
-                    : static_cast<unsigned long long>(UINT64_MAX),
-        stage_valid ? static_cast<unsigned long long>(staged->auth_epoch) : 0ull,
-        stage_x_valid ? 1u : 0u, stage_x, stage_y_valid ? 1u : 0u, stage_y,
-        g_cpu.R[1], g_cpu.R[3], g_cpu.R[6], g_cpu.R[7], g_cpu.R[10], g_cpu.R[11],
-        g_cpu.R[13], g_cpu.R[14],
-        runtime_call_stack_depth(),
-        golden_sun_obj_call_return_pc(runtime_call_stack_depth()),
-        correlation.stack_inputs_valid ? 1u : 0u,
-        correlation.b328_stack_sp_plus4, correlation.b328_stack_sp_plus18,
-        parent.valid ? 1u : 0u,
-        static_cast<unsigned long long>(parent.frame), parent.operand,
-        parent.original_decision, parent.final_decision,
-        parent.overridden ? 1u : 0u, parent.r7,
-        static_cast<unsigned long long>(
-            g_golden_sun_obj_y_cull_decision_logs_dropped));
 }
 
 void trace_golden_sun_obj_y_correlation(
@@ -3491,9 +1879,8 @@ void trace_golden_sun_obj_y_alias(
     const GoldenSunObjPlacementProvenance& provenance,
     std::uint16_t attr0, std::uint16_t attr1, std::uint16_t attr2,
     bool canonical_rejection) {
-    // This is the one bounded diagnostic that must remain visible even when
-    // the broad WIDE-01 probe is off. Keep it tied strictly to the geometry
-    // whose signed-Y path it diagnoses, with no scene/authentication gate.
+    // Always on and bounded. Keep it tied strictly to the geometry whose
+    // signed-Y path it diagnoses, with no scene/authentication gate.
     if (!golden_sun_expanded_obj_view_active() || slot < 0 ||
         static_cast<std::size_t>(slot) >=
             g_golden_sun_obj_y_alias_last_frame.size() ||
@@ -3507,10 +1894,7 @@ void trace_golden_sun_obj_y_alias(
     if (last_frame == frame) return;
     last_frame = frame;
     if (g_golden_sun_obj_y_alias_logs_in_epoch >=
-        kGoldenSunObjYAliasLogLimitPerEpoch) {
-        ++g_golden_sun_obj_y_alias_logs_dropped;
-        return;
-    }
+        kGoldenSunObjYAliasLogLimitPerEpoch) return;
     ++g_golden_sun_obj_y_alias_logs_in_epoch;
     std::fprintf(
         stderr,
@@ -3528,35 +1912,7 @@ void trace_golden_sun_obj_y_alias(
         static_cast<unsigned>(attr2));
 }
 
-void trace_golden_sun_obj_y_edge_alias(
-    int slot, std::uint32_t target_address, std::uint64_t frame,
-    std::uint64_t auth_epoch, std::uint16_t attr0, std::uint16_t attr1,
-    std::uint16_t attr2) {
-    ++g_golden_sun_obj_y_edge_alias_activations;
-    if (!golden_sun_wide_diagnostics_enabled()) return;
-    std::fprintf(stderr,
-                 "[wide-obj-y-edge-alias] frame=%llu auth_epoch=%llu "
-                 "slot=%d target=0x%08x raw_y=159 logical_y=-97 "
-                 "attr0=0x%04x attr1=0x%04x attr2=0x%04x activations=%llu\n",
-                 static_cast<unsigned long long>(frame),
-                 static_cast<unsigned long long>(auth_epoch), slot,
-                 target_address, static_cast<unsigned>(attr0),
-                 static_cast<unsigned>(attr1), static_cast<unsigned>(attr2),
-                 static_cast<unsigned long long>(
-                     g_golden_sun_obj_y_edge_alias_activations));
-}
-
 }  // namespace
-namespace gsr_runner {
-// GBARECOMP_VRAM_MAP_TRACE enables this payload-free map and sprite
-// investigation; it is off unless set.
-bool golden_sun_wide_diagnostics_enabled() {
-    static const bool enabled = [] {
-        return gbarecomp::env_flag("GBARECOMP_VRAM_MAP_TRACE");
-    }();
-    return enabled;
-}
-}  // namespace gsr_runner
 namespace {
 
 // Enhanced Options: the launcher sets GBARECOMP_EXPERIMENTAL_FIXES to 1 on
@@ -3569,353 +1925,11 @@ bool golden_sun_experimental_fixes_enabled() {
     return enabled;
 }
 
-unsigned g_golden_sun_obj_y_provenance_logs_in_epoch = 0;
-
-// WIDE-01 entity-producer census: bounded IWRAM write census for the 0x38-stride
-// object staging records at 0x03002000..0x030022E0. The commit identity rule
-// admits the N=15 body beyond this range, but its producer writes have not
-// been measured, so the census stops here. Diagnostics-only, deduped by
-// (address, pc, size), capped per epoch, and reset at the same auth-epoch
-// boundaries as the field producer trace above. Produces nothing unless
-// widescreen diagnostics are enabled; never consulted by gameplay/render code.
-constexpr std::uint32_t kGoldenSunObjRecordCensusStart = 0x03002000u;
-constexpr std::uint32_t kGoldenSunObjRecordCensusEnd = 0x030022E0u;
 // CRASH-03 pool-LDM probe's stack window [base,end), 16 words. It is passed to
 // the engine probe as its layout at startup and also used by the fast-IWRAM
 // write watch.
 constexpr std::uint32_t kGoldenSunPoolLdmWindowBase = 0x03007E00u;
 constexpr std::uint32_t kGoldenSunPoolLdmWindowEnd = 0x03007E40u;
-// A 64-entry cap overflowed (Bilibin ~20005, Palace ~2912 write events; the
-// overflow counts rejected writes, not distinct keys). The range is 0x2E0 = 736
-// bytes. Worst measured case: one writer identity per byte (Palace's
-// sequential fill); steady-state field has a handful of (pc,size) writers per
-// byte. 4096 covers 736 bytes x ~5 identities with headroom, and the linear
-// scan only runs for writes inside this window, never the rest of guest memory.
-constexpr std::size_t kGoldenSunObjRecordCensusLimit = 4096u;
-struct GoldenSunObjRecordCensusStat {
-    bool used = false;
-    std::uint32_t address = 0;
-    std::uint32_t pc = 0;
-    std::uint32_t size = 0;
-    std::uint64_t writes = 0;
-    std::uint64_t first_frame = UINT64_MAX;
-    std::uint64_t last_frame = UINT64_MAX;
-};
-std::array<GoldenSunObjRecordCensusStat, kGoldenSunObjRecordCensusLimit>
-    g_golden_sun_obj_record_census{};
-unsigned g_golden_sun_obj_record_census_overflow = 0;
-
-void reset_golden_sun_obj_record_census() {
-    g_golden_sun_obj_record_census = {};
-    g_golden_sun_obj_record_census_overflow = 0;
-}
-
-void note_golden_sun_obj_record_write(std::uint32_t pc, std::uint32_t address,
-                                      std::uint32_t size) {
-    if (size == 0u) return;
-    const std::uint64_t first = address;
-    const std::uint64_t last = static_cast<std::uint64_t>(address) + size;
-    if (last <= kGoldenSunObjRecordCensusStart ||
-        first >= kGoldenSunObjRecordCensusEnd) return;
-    const std::uint64_t frame = runtime_current_frame();
-    GoldenSunObjRecordCensusStat* stat = nullptr;
-    for (auto& candidate : g_golden_sun_obj_record_census) {
-        if (candidate.used && candidate.address == address &&
-            candidate.pc == pc && candidate.size == size) {
-            stat = &candidate;
-            break;
-        }
-    }
-    if (!stat) {
-        for (auto& candidate : g_golden_sun_obj_record_census) {
-            if (!candidate.used) {
-                candidate = {};
-                candidate.used = true;
-                candidate.address = address;
-                candidate.pc = pc;
-                candidate.size = size;
-                stat = &candidate;
-                break;
-            }
-        }
-    }
-    if (!stat) {
-        ++g_golden_sun_obj_record_census_overflow;
-        return;
-    }
-    ++stat->writes;
-    stat->first_frame = std::min(stat->first_frame, frame);
-    stat->last_frame = stat->writes == 1u ? frame
-                                          : std::max(stat->last_frame, frame);
-}
-
-void report_golden_sun_obj_record_census(const char* reason) {
-    if (!golden_sun_wide_diagnostics_enabled() || !reason) return;
-    for (const auto& stat : g_golden_sun_obj_record_census) {
-        if (!stat.used) continue;
-        std::fprintf(
-            stderr,
-            "[wide-obj-record-writer] auth_epoch=%llu reason=%s "
-            "addr=0x%08x pc=0x%08x size=%u writes=%llu frames=%llu..%llu\n",
-            static_cast<unsigned long long>(g_golden_sun_field_auth_epoch),
-            reason, stat.address, stat.pc, stat.size,
-            static_cast<unsigned long long>(stat.writes),
-            static_cast<unsigned long long>(stat.first_frame),
-            static_cast<unsigned long long>(stat.last_frame));
-    }
-    if (g_golden_sun_obj_record_census_overflow != 0u) {
-        std::fprintf(stderr,
-                     "[wide-obj-record-writer-overflow] auth_epoch=%llu "
-                     "reason=%s overflow=%u\n",
-                     static_cast<unsigned long long>(
-                         g_golden_sun_field_auth_epoch),
-                     reason, g_golden_sun_obj_record_census_overflow);
-    }
-}
-
-// WIDE-01 entity-producer census: bounded value-event trace for the same
-// 0x38-stride record, restricted to relative offsets 0x00..0x13 of each
-// slot -- the region under test for a signed X/Y correlation against
-// [wide-obj-stage]/[wide-obj-handoff]. The offset window is layout-relative
-// (not tied to any specific map), so it applies unchanged to a different
-// town using the same record shape. Values logged here are decoded guest
-// game state (small integers/coordinates), not ROM/asset payload bytes.
-// Diagnostics-only, capped, and reset with the same epoch boundary as the
-// rest of this census.
-constexpr std::uint32_t kGoldenSunObjRecordValueOffsetEnd = 0x14u;
-constexpr std::size_t kGoldenSunObjRecordValueLimit = 4096u;
-struct GoldenSunObjRecordValueEvent {
-    std::uint64_t frame = 0;
-    std::uint32_t address = 0;
-    std::uint32_t pc = 0;
-    std::uint32_t size = 0;
-    std::uint32_t value = 0;
-};
-std::array<GoldenSunObjRecordValueEvent, kGoldenSunObjRecordValueLimit>
-    g_golden_sun_obj_record_value_events{};
-std::size_t g_golden_sun_obj_record_value_count = 0;
-std::uint64_t g_golden_sun_obj_record_value_dropped = 0;
-
-void reset_golden_sun_obj_record_value_events() {
-    g_golden_sun_obj_record_value_count = 0;
-    g_golden_sun_obj_record_value_dropped = 0;
-}
-
-void note_golden_sun_obj_record_value(std::uint32_t pc, std::uint32_t address,
-                                      std::uint32_t size) {
-    if (address < kGoldenSunObjRecordCensusStart) return;
-    if (address >= kGoldenSunObjRecordCensusEnd) return;
-    const std::uint32_t offset_in_slot =
-        (address - kGoldenSunObjRecordCensusStart) % 0x38u;
-    if (offset_in_slot >= kGoldenSunObjRecordValueOffsetEnd) return;
-    if (g_golden_sun_obj_record_value_count >=
-            kGoldenSunObjRecordValueLimit) {
-        ++g_golden_sun_obj_record_value_dropped;
-        return;
-    }
-    std::uint32_t value = 0;
-    switch (size) {
-        case 1u: value = bus_read_u8(address); break;
-        case 2u: value = bus_read_u16(address); break;
-        case 4u: value = bus_read_u32(address); break;
-        default: return;
-    }
-    auto& event = g_golden_sun_obj_record_value_events[
-        g_golden_sun_obj_record_value_count++];
-    event.frame = runtime_current_frame();
-    event.address = address;
-    event.pc = pc;
-    event.size = size;
-    event.value = value;
-}
-
-void report_golden_sun_obj_record_values(const char* reason) {
-    if (!golden_sun_wide_diagnostics_enabled() || !reason) return;
-    for (std::size_t i = 0; i < g_golden_sun_obj_record_value_count; ++i) {
-        const auto& event = g_golden_sun_obj_record_value_events[i];
-        std::fprintf(
-            stderr,
-            "[wide-obj-record-value] auth_epoch=%llu reason=%s frame=%llu "
-            "addr=0x%08x pc=0x%08x size=%u value=0x%08x\n",
-            static_cast<unsigned long long>(g_golden_sun_field_auth_epoch),
-            reason, static_cast<unsigned long long>(event.frame),
-            event.address, event.pc, event.size, event.value);
-    }
-    if (g_golden_sun_obj_record_value_dropped != 0u) {
-        std::fprintf(stderr,
-                     "[wide-obj-record-value-overflow] auth_epoch=%llu "
-                     "reason=%s dropped=%llu\n",
-                     static_cast<unsigned long long>(
-                         g_golden_sun_field_auth_epoch),
-                     reason, static_cast<unsigned long long>(
-                         g_golden_sun_obj_record_value_dropped));
-    }
-}
-
-// WIDE-01 body/shadow identity: bounded per-frame write-order trace of the
-// OAM-shadow commit, across all three Func_1dc8 writer routes (D4/EC/F0 --
-// golden_sun_obj_staging_handoff, golden_sun_obj_f0_entry_capture, and
-// golden_sun_oam_shadow_write_observer respectively; see
-// src/relocatable_writer_policy.h for the route offsets). Records each
-// committed write in the order the guest performs it within a frame, tagged
-// with its route, so a body write and its shadow write for the same entity
-// can be matched by adjacent sequence numbers whichever route produced them.
-// Diagnostics-only; deduped against the preceding entry for the same (route,
-// slot), so frames where that slot is unchanged are skipped. Capped, reset at
-// the same auth-epoch boundaries as the rest of this census, and never
-// consulted by gameplay/render code. See WIDE-01_NPC_IDENTITY.md (archived).
-// (GoldenSunObjCommitOrderRoute is forward-declared near the top of this file.)
-constexpr const char* golden_sun_obj_commit_order_route_name(
-    GoldenSunObjCommitOrderRoute route) {
-    switch (route) {
-        case GoldenSunObjCommitOrderRoute::D4: return "D4";
-        case GoldenSunObjCommitOrderRoute::EC: return "EC";
-        case GoldenSunObjCommitOrderRoute::F0: return "F0";
-    }
-    return "?";
-}
-// 256 fit the D4 route alone but dropped events once EC/F0 were added; 512
-// covers all three routes with headroom while staying well under the
-// per-epoch volume that caused synchronous-fprintf transition stalls
-// (WIDE-01_ENTITY_PRODUCER_FINDINGS.md, "Performance"; archived).
-constexpr std::size_t kGoldenSunObjCommitOrderLimit = 512u;
-constexpr std::size_t kGoldenSunObjCommitOrderSlots = 128u;
-constexpr std::size_t kGoldenSunObjCommitOrderRouteCount = 3u;
-struct GoldenSunObjCommitOrderEvent {
-    std::uint64_t frame = 0;
-    std::uint32_t sequence = 0;
-    std::uint32_t source = 0;
-    int slot = -1;
-    GoldenSunObjCommitOrderRoute route = GoldenSunObjCommitOrderRoute::D4;
-    std::uint16_t attr0 = 0;
-    std::uint16_t attr1 = 0;
-    std::uint16_t attr2 = 0;
-    std::int16_t logical_x = 0;
-    std::int16_t logical_y = 0;
-    bool x_valid = false;
-    bool y_valid = false;
-    bool used = false;
-};
-std::array<GoldenSunObjCommitOrderEvent, kGoldenSunObjCommitOrderLimit>
-    g_golden_sun_obj_commit_order_events{};
-std::size_t g_golden_sun_obj_commit_order_count = 0;
-std::uint64_t g_golden_sun_obj_commit_order_dropped = 0;
-std::uint64_t g_golden_sun_obj_commit_order_frame = UINT64_MAX;
-std::uint32_t g_golden_sun_obj_commit_order_sequence_in_frame = 0;
-// Last committed identity per (route, OAM slot), used only to dedupe
-// repeat writes; never consulted by gameplay/render code.
-std::array<std::array<GoldenSunObjCommitOrderEvent, kGoldenSunObjCommitOrderSlots>,
-           kGoldenSunObjCommitOrderRouteCount>
-    g_golden_sun_obj_commit_order_last_by_route_slot{};
-
-void reset_golden_sun_obj_commit_order() {
-    g_golden_sun_obj_commit_order_count = 0;
-    g_golden_sun_obj_commit_order_dropped = 0;
-    g_golden_sun_obj_commit_order_frame = UINT64_MAX;
-    g_golden_sun_obj_commit_order_sequence_in_frame = 0;
-    g_golden_sun_obj_commit_order_last_by_route_slot = {};
-}
-
-void note_golden_sun_obj_commit_order(GoldenSunObjCommitOrderRoute route,
-                                      std::uint32_t source, int slot,
-                                      std::uint16_t attr0,
-                                      std::uint16_t attr1,
-                                      std::uint16_t attr2, bool x_valid,
-                                      std::int16_t logical_x, bool y_valid,
-                                      std::int16_t logical_y) {
-    if (!golden_sun_wide_diagnostics_enabled()) return;
-    if (slot >= static_cast<int>(kGoldenSunObjCommitOrderSlots)) return;
-    // EC fires before the destination OAM slot is resolved (that only
-    // becomes known at the later F0 write), so it reports slot=-1 --
-    // truthfully "not yet assigned", never fabricated. Dedupe such entries
-    // by a deterministic bucket derived from the source record address
-    // instead of by slot; this is bookkeeping only; the reported event
-    // still carries the real slot value (-1) unchanged.
-    const std::size_t dedupe_index = slot >= 0
-        ? static_cast<std::size_t>(slot)
-        : static_cast<std::size_t>((source >> 3) %
-                                    kGoldenSunObjCommitOrderSlots);
-    const std::uint64_t frame = runtime_current_frame();
-    if (frame != g_golden_sun_obj_commit_order_frame) {
-        g_golden_sun_obj_commit_order_frame = frame;
-        g_golden_sun_obj_commit_order_sequence_in_frame = 0;
-    }
-    const std::uint32_t sequence =
-        g_golden_sun_obj_commit_order_sequence_in_frame++;
-    auto& last = g_golden_sun_obj_commit_order_last_by_route_slot[
-        static_cast<std::size_t>(route)][dedupe_index];
-    // D4 fires only on a gated, successful commit (already low-volume), so
-    // it keeps the fine-grained equality check (logs every real coordinate
-    // change). EC/F0 are restricted at their call sites to the shadow
-    // signature or the first few body slots, but a moving object's raw ATTR0/ATTR1 (Y/X) still
-    // changes almost every frame, which would flood the cap and stall scene
-    // transitions. So EC/F0 dedupe coarsely on (route, dedupe_index) alone:
-    // log only the first frame this object is seen in the epoch (or the first
-    // frame after an absence). That still answers "does this route carry the
-    // shadow signature, and where in write order"; the per-frame offset
-    // tracking comes from D4's own logical X/Y.
-    const bool unchanged = route == GoldenSunObjCommitOrderRoute::D4
-        ? (last.used && last.route == route && last.slot == slot &&
-           last.source == source && last.attr0 == attr0 &&
-           last.attr1 == attr1 && last.attr2 == attr2 &&
-           last.x_valid == x_valid && last.y_valid == y_valid &&
-           last.logical_x == logical_x && last.logical_y == logical_y)
-        : (last.used && last.route == route);
-    GoldenSunObjCommitOrderEvent event;
-    event.frame = frame;
-    event.sequence = sequence;
-    event.source = source;
-    event.slot = slot;
-    event.route = route;
-    event.attr0 = attr0;
-    event.attr1 = attr1;
-    event.attr2 = attr2;
-    event.logical_x = logical_x;
-    event.logical_y = logical_y;
-    event.x_valid = x_valid;
-    event.y_valid = y_valid;
-    event.used = true;
-    last = event;
-    if (unchanged) return;
-    if (g_golden_sun_obj_commit_order_count >=
-            kGoldenSunObjCommitOrderLimit) {
-        ++g_golden_sun_obj_commit_order_dropped;
-        return;
-    }
-    g_golden_sun_obj_commit_order_events[
-        g_golden_sun_obj_commit_order_count++] = event;
-}
-
-void report_golden_sun_obj_commit_order(const char* reason) {
-    if (!golden_sun_wide_diagnostics_enabled() || !reason) return;
-    for (std::size_t i = 0; i < g_golden_sun_obj_commit_order_count; ++i) {
-        const auto& event = g_golden_sun_obj_commit_order_events[i];
-        std::fprintf(
-            stderr,
-            "[wide-obj-commit-order] auth_epoch=%llu reason=%s frame=%llu "
-            "sequence=%u route=%s source=0x%08x slot=%d attr0=0x%04x "
-            "attr1=0x%04x attr2=0x%04x x_valid=%u logical_x=%d y_valid=%u "
-            "logical_y=%d\n",
-            static_cast<unsigned long long>(g_golden_sun_field_auth_epoch),
-            reason, static_cast<unsigned long long>(event.frame),
-            event.sequence,
-            golden_sun_obj_commit_order_route_name(event.route),
-            event.source, event.slot, static_cast<unsigned>(event.attr0),
-            static_cast<unsigned>(event.attr1),
-            static_cast<unsigned>(event.attr2), event.x_valid ? 1u : 0u,
-            static_cast<int>(event.logical_x), event.y_valid ? 1u : 0u,
-            static_cast<int>(event.logical_y));
-    }
-    if (g_golden_sun_obj_commit_order_dropped != 0u) {
-        std::fprintf(stderr,
-                     "[wide-obj-commit-order-overflow] auth_epoch=%llu "
-                     "reason=%s dropped=%llu\n",
-                     static_cast<unsigned long long>(
-                         g_golden_sun_field_auth_epoch),
-                     reason, static_cast<unsigned long long>(
-                         g_golden_sun_obj_commit_order_dropped));
-    }
-}
 
 bool golden_sun_dma_destination_bounds(std::uint32_t destination,
                                        std::uint32_t bytes,
@@ -4137,12 +2151,8 @@ void golden_sun_wide_dma_descriptor_observer(
     }
 }
 
-void report_golden_sun_obj_y_steady_state_diagnostics(std::uint64_t frame,
-                                                     const char* reason);
-void report_golden_sun_obj_y_transition_diagnostics(std::uint64_t frame,
-                                                    const char* reason);
 
-void report_golden_sun_wide_diagnostics_at_exit() {
+void report_golden_sun_obj_hooks_at_exit() {
     if (golden_sun_experimental_fixes_enabled()) {
         std::fprintf(stderr,
             "[wide-obj-hooks] fast_iwram=%s oam_commit=%s "
@@ -4163,216 +2173,6 @@ void report_golden_sun_wide_diagnostics_at_exit() {
                 g_golden_sun_obj_f0_placed_prev_frame));
         report_golden_sun_obj_context_near_misses();
     }
-    if (!golden_sun_wide_diagnostics_enabled()) return;
-    std::fprintf(stderr,
-        "[wide-obj-writer-summary] recognized=%llu identity_mismatch=%llu "
-        "unknown_variant=%llu\n",
-        static_cast<unsigned long long>(
-            g_golden_sun_func1dc8_writer_recognized),
-        static_cast<unsigned long long>(
-            g_golden_sun_func1dc8_writer_identity_mismatch),
-        static_cast<unsigned long long>(
-            g_golden_sun_func1dc8_writer_unknown_variant));
-    gba::vram_trace::OamShadowTraceStats oam_shadow{};
-    gba::vram_trace::OamDmaTraceStats oam_dma{};
-    gba::vram_trace::get_oam_shadow_trace_stats(&oam_shadow);
-    gba::vram_trace::get_oam_dma_trace_stats(&oam_dma);
-    std::fprintf(
-        stderr,
-        "[oam-shadow-summary] writes=%llu bytes=%llu slot_events=%llu "
-        "dma_writes=%llu dma_bytes=%llu "
-        "slot_overwrites=%llu unique_slots=%llu overwritten_slots=%llu "
-        "records_dropped=%llu\n",
-        static_cast<unsigned long long>(oam_shadow.write_calls),
-        static_cast<unsigned long long>(oam_shadow.bytes),
-        static_cast<unsigned long long>(oam_shadow.slot_write_events),
-        static_cast<unsigned long long>(oam_shadow.dma_write_calls),
-        static_cast<unsigned long long>(oam_shadow.dma_bytes),
-        static_cast<unsigned long long>(oam_shadow.slot_overwrite_events),
-        static_cast<unsigned long long>(oam_shadow.unique_slots),
-        static_cast<unsigned long long>(oam_shadow.overwritten_slots),
-        static_cast<unsigned long long>(oam_shadow.records_dropped));
-    std::fprintf(
-        stderr,
-        "[oam-dma-summary] transfers=%llu bytes=%llu used_slots=%llu "
-        "visible_slots=%llu nonzero_slots=%llu records_dropped=%llu "
-        "last_src=0x%08x last_dst=0x%08x last_size=%u last_used=%u "
-        "last_visible=%u last_nonzero=%u last_raw_x_ge_240=%u "
-        "last_raw_y_ge_160=%u\n",
-        static_cast<unsigned long long>(oam_dma.transfers),
-        static_cast<unsigned long long>(oam_dma.bytes),
-        static_cast<unsigned long long>(oam_dma.used_slot_total),
-        static_cast<unsigned long long>(oam_dma.visible_slot_total),
-        static_cast<unsigned long long>(oam_dma.nonzero_slot_total),
-        static_cast<unsigned long long>(oam_dma.records_dropped),
-        oam_dma.last_source, oam_dma.last_destination, oam_dma.last_size,
-        oam_dma.last_used_slots, oam_dma.last_visible_slots,
-        oam_dma.last_nonzero_slots, oam_dma.last_raw_x_ge_240,
-        oam_dma.last_raw_y_ge_160);
-    gba::vram_trace::OamAttr0TraceStats attr0{};
-    gba::vram_trace::get_oam_attr0_trace_stats(&attr0);
-    std::fprintf(stderr,
-        "[oam-attr0-summary] post_copies=%llu candidates=%llu exact_192=%llu "
-        "other=%llu unseen=%llu groups_dropped=%llu groups=",
-        static_cast<unsigned long long>(attr0.post_copies),
-        static_cast<unsigned long long>(attr0.candidate_slots),
-        static_cast<unsigned long long>(attr0.exact_192_slots),
-        static_cast<unsigned long long>(attr0.other_slots),
-        static_cast<unsigned long long>(attr0.unseen_slots),
-        static_cast<unsigned long long>(attr0.groups_dropped));
-    for (std::uint32_t i = 0; i < attr0.group_count; ++i) {
-        const auto& g = attr0.groups[i];
-        const char* kind = g.kind == gba::vram_trace::OamAttr0WriterKind::Cpu
-            ? "cpu" : (g.kind == gba::vram_trace::OamAttr0WriterKind::Dma
-                ? "dma" : "unseen");
-        std::fprintf(stderr, "%s%u:%s:0x%08x:%u..%u/%u:g%llu:c%llu",
-            i == 0u ? "" : ";", static_cast<unsigned>(g.raw_y), kind,
-            g.writer_pc, g.slot_first, g.slot_last, g.slot_count,
-            static_cast<unsigned long long>(g.generation),
-            static_cast<unsigned long long>(g.cycle));
-    }
-    std::fputc('\n', stderr);
-    report_golden_sun_obj_b328_diagnostics(runtime_current_frame(), "exit");
-    report_golden_sun_obj_y_transition_diagnostics(runtime_current_frame(), "exit");
-    report_golden_sun_obj_y_steady_state_diagnostics(runtime_current_frame(), "exit");
-    report_golden_sun_obj_record_census("exit");
-    report_golden_sun_obj_record_values("exit");
-    report_golden_sun_obj_commit_order("exit");
-}
-
-void report_golden_sun_obj_y_transition_diagnostics(std::uint64_t frame,
-                                                   const char* reason) {
-    if (!golden_sun_wide_diagnostics_enabled()) return;
-    for (std::size_t r = 0; r < static_cast<std::size_t>(
-             GoldenSunObjYTransitionReason::Count); ++r) {
-        for (std::size_t region = 0; region < static_cast<std::size_t>(
-                 GoldenSunObjYTransitionRegion::Count); ++region) {
-            for (std::size_t resolution = 0; resolution < static_cast<std::size_t>(
-                     GoldenSunObjYTransitionResolution::Count); ++resolution) {
-                const auto count = g_golden_sun_obj_y_transition_counts
-                    [r][region][resolution];
-                if (count == 0u) continue;
-                std::fprintf(stderr,
-                    "[wide-obj-y-transition-summary] frame=%llu "
-                    "auth_epoch=%llu reason=%s resolution=%s region=%s "
-                    "count=%llu\n",
-                    static_cast<unsigned long long>(frame),
-                    static_cast<unsigned long long>(g_golden_sun_field_auth_epoch),
-                    golden_sun_obj_y_transition_reason_name(
-                        static_cast<GoldenSunObjYTransitionReason>(r)),
-                    golden_sun_obj_y_transition_resolution_name(
-                        static_cast<GoldenSunObjYTransitionResolution>(resolution)),
-                    golden_sun_obj_y_transition_region_name(
-                        static_cast<GoldenSunObjYTransitionRegion>(region)),
-                    static_cast<unsigned long long>(count));
-            }
-        }
-    }
-    for (unsigned bucket = 0; bucket < kGoldenSunObjYTransitionBucketCount;
-         ++bucket) {
-        const auto transition_bucket =
-            static_cast<GoldenSunObjYTransitionBucket>(bucket);
-        for (unsigned i = 0;
-             i < g_golden_sun_obj_y_transition_sample_counts[bucket]; ++i) {
-        const auto& sample = g_golden_sun_obj_y_transition_samples[bucket][i];
-        std::fprintf(stderr,
-            "[wide-obj-y-transition-sample] bucket=%s frame=%llu "
-            "auth_epoch=%llu "
-            "slot=%d raw_y=%d canonical_y=%d output_y=%d resolution=%s "
-            "reason=%s region=%s attr0=0x%04x attr1=0x%04x attr2=0x%04x "
-            "expected_attr0=0x%04x expected_attr1=0x%04x expected_attr2=0x%04x "
-            "expected_target=0x%08x provenance_frame=%llu "
-            "provenance_epoch=%llu target=0x%08x "
-            "writer_pc=0x%08x writer_generation=%llu\n",
-            golden_sun_obj_y_transition_bucket_name(transition_bucket),
-            static_cast<unsigned long long>(sample.frame),
-            static_cast<unsigned long long>(g_golden_sun_field_auth_epoch),
-            sample.slot, sample.raw_y, sample.canonical_y, sample.output_y,
-            golden_sun_obj_y_transition_resolution_name(sample.resolution),
-            golden_sun_obj_y_transition_reason_name(sample.reason),
-            golden_sun_obj_y_transition_region_name(sample.region),
-            sample.attr0, sample.attr1, sample.attr2,
-            sample.expected_attr0, sample.expected_attr1, sample.expected_attr2,
-            sample.expected_target,
-            static_cast<unsigned long long>(sample.provenance_frame),
-            static_cast<unsigned long long>(sample.provenance_epoch),
-            sample.target_address, sample.writer_pc,
-            static_cast<unsigned long long>(sample.writer_generation));
-        }
-    }
-    std::fprintf(stderr,
-        "[wide-obj-y-transition] frame=%llu auth_epoch=%llu reason=%s "
-        "raw_y=159..199 dedup=active-candidate-identity+slot-target "
-        "active_candidate_canonical_samples=%u cap=%u dropped=%llu "
-        "signed_bottom_samples=%u cap=%u dropped=%llu "
-        "outcome_transition_samples=%u cap=%u dropped=%llu\n",
-        static_cast<unsigned long long>(frame),
-        static_cast<unsigned long long>(g_golden_sun_field_auth_epoch), reason,
-        g_golden_sun_obj_y_transition_sample_counts[static_cast<std::size_t>(
-            GoldenSunObjYTransitionBucket::ActiveCandidateCanonical)],
-        kGoldenSunObjYTransitionSampleLimit,
-        static_cast<unsigned long long>(g_golden_sun_obj_y_transition_samples_dropped[
-            static_cast<std::size_t>(GoldenSunObjYTransitionBucket::ActiveCandidateCanonical)]),
-        g_golden_sun_obj_y_transition_sample_counts[static_cast<std::size_t>(
-            GoldenSunObjYTransitionBucket::SignedBottom)],
-        kGoldenSunObjYTransitionSampleLimit,
-        static_cast<unsigned long long>(g_golden_sun_obj_y_transition_samples_dropped[
-            static_cast<std::size_t>(GoldenSunObjYTransitionBucket::SignedBottom)]),
-        g_golden_sun_obj_y_transition_sample_counts[static_cast<std::size_t>(
-            GoldenSunObjYTransitionBucket::OutcomeTransition)],
-        kGoldenSunObjYTransitionSampleLimit,
-        static_cast<unsigned long long>(g_golden_sun_obj_y_transition_samples_dropped[
-            static_cast<std::size_t>(GoldenSunObjYTransitionBucket::OutcomeTransition)]));
-}
-
-void report_golden_sun_obj_y_steady_state_diagnostics(std::uint64_t frame,
-                                                     const char* reason) {
-    if (!golden_sun_wide_diagnostics_enabled()) return;
-    std::uint64_t total_calls = 0;
-    std::uint64_t total_192 = 0;
-    for (std::size_t slot = 0; slot < g_golden_sun_obj_y_slot_diagnostics.size(); ++slot) {
-        const auto& stat = g_golden_sun_obj_y_slot_diagnostics[slot];
-        if (stat.calls == 0u) continue;
-        total_calls += stat.calls;
-        total_192 += stat.raw_192;
-        std::fprintf(stderr,
-                     "[wide-obj-y-slot] frame=%llu auth_epoch=%llu reason=%s "
-                     "slot=%zu calls=%llu raw_160_191=%llu raw_192=%llu "
-                     "raw_193_199=%llu raw_200_255=%llu outcomes=",
-                     static_cast<unsigned long long>(frame),
-                     static_cast<unsigned long long>(g_golden_sun_field_auth_epoch),
-                     reason, slot, static_cast<unsigned long long>(stat.calls),
-                     static_cast<unsigned long long>(stat.raw_160_191),
-                     static_cast<unsigned long long>(stat.raw_192),
-                     static_cast<unsigned long long>(stat.raw_193_199),
-                     static_cast<unsigned long long>(stat.raw_200_255));
-        bool first = true;
-        for (std::size_t i = 0; i < stat.outcomes.size(); ++i) {
-            if (stat.outcomes[i] == 0u) continue;
-            std::fprintf(stderr, "%s%s:%llu", first ? "" : ",",
-                         golden_sun_obj_y_outcome_name(
-                             static_cast<GoldenSunObjYOutcome>(i)),
-                         static_cast<unsigned long long>(stat.outcomes[i]));
-            first = false;
-        }
-        std::fputc('\n', stderr);
-    }
-    std::fprintf(stderr,
-                 "[wide-obj-y-summary] frame=%llu auth_epoch=%llu reason=%s "
-                 "slots=%zu calls=%llu exact_192=%llu "
-                 "alias_records=%u alias_dropped=%llu "
-                 "edge_alias_activations=%llu "
-                 "steady_state_only=1 transition_records_excluded=1\n",
-                 static_cast<unsigned long long>(frame),
-                 static_cast<unsigned long long>(g_golden_sun_field_auth_epoch),
-                 reason, g_golden_sun_obj_y_slot_diagnostics.size(),
-                 static_cast<unsigned long long>(total_calls),
-                 static_cast<unsigned long long>(total_192),
-                 g_golden_sun_obj_y_alias_logs_in_epoch,
-                 static_cast<unsigned long long>(
-                     g_golden_sun_obj_y_alias_logs_dropped),
-                 static_cast<unsigned long long>(
-                     g_golden_sun_obj_y_edge_alias_activations));
 }
 
 // Refresh battle backdrop state once per rendered row so the OBJ providers
@@ -4760,18 +2560,6 @@ void record_golden_sun_obj_staging(std::uint32_t instruction_pc,
             staging->y_correlation = {};
         }
     }
-    if (golden_sun_wide_diagnostics_enabled() &&
-        g_golden_sun_obj_y_provenance_logs_in_epoch <
-            kGoldenSunObjYProvenanceLogLimitPerEpoch) {
-        ++g_golden_sun_obj_y_provenance_logs_in_epoch;
-        std::fprintf(stderr,
-                     "[wide-obj-stage] frame=%llu auth_epoch=%llu "
-                     "branch_pc=0x%08x axis=%c staging=0x%08x logical=%d\n",
-                     static_cast<unsigned long long>(staging->frame),
-                     static_cast<unsigned long long>(staging->auth_epoch),
-                     instruction_pc, x_axis ? 'x' : 'y',
-                     staging->staging_address, logical_coordinate);
-    }
 }
 
 void clear_golden_sun_obj_staging(std::uint32_t staging_address) {
@@ -4925,11 +2713,6 @@ void golden_sun_obj_staging_handoff(
         remember_golden_sun_obj_b328_authorization(
             record_base, observed_attr0, observed_attr1, observed_attr2);
     }
-    record_golden_sun_b328_rejected_writer(
-        GoldenSunObjB328WriterRoute::D4, staging_address, slot,
-        observed_attr0, observed_attr1, observed_attr2,
-        runtime_current_frame(), runtime_call_stack_depth(),
-        golden_sun_obj_call_return_pc(runtime_call_stack_depth()), 0u);
     auto* body_staging = record_identity_valid
         ? find_golden_sun_obj_staging(shadow ? record_base : staging_address)
         : nullptr;
@@ -5027,32 +2810,10 @@ void golden_sun_obj_staging_handoff(
     output.expected_attr0 = expected_attr0;
     output.expected_attr1 = expected_attr1;
     output.expected_attr2 = expected_attr2;
-    record_golden_sun_b328_handoff(
-        staging_address, staging->frame, oam_identity_valid);
-    note_golden_sun_obj_commit_order(
-        GoldenSunObjCommitOrderRoute::D4, staging_address, slot,
-        expected_attr0, expected_attr1, expected_attr2, staging->x_valid,
-        output.logical_x, staging->y_valid, output.logical_y);
     if (oam_identity_valid) {
         trace_golden_sun_obj_y_correlation(
             staging->y_correlation, staging_address, slot, expected_attr0,
             expected_attr1, expected_attr2);
-    }
-    if (golden_sun_wide_diagnostics_enabled() &&
-        g_golden_sun_obj_y_provenance_logs_in_epoch <
-            kGoldenSunObjYProvenanceLogLimitPerEpoch) {
-        ++g_golden_sun_obj_y_provenance_logs_in_epoch;
-        std::fprintf(stderr,
-                     "[wide-obj-handoff] frame=%llu auth_epoch=%llu "
-                     "staging=0x%08x destination=0x%08x slot=%d "
-                     "x_valid=%u logical_x=%d y_valid=%u logical_y=%d\n",
-                     static_cast<unsigned long long>(runtime_current_frame()),
-                     static_cast<unsigned long long>(g_golden_sun_field_auth_epoch),
-                     staging_address, destination, slot,
-                     staging->x_valid ? 1u : 0u,
-                     static_cast<int>(output.logical_x),
-                     staging->y_valid ? 1u : 0u,
-                     static_cast<int>(output.logical_y));
     }
 }
 }  // namespace gsr_runner
@@ -5067,29 +2828,6 @@ bool golden_sun_func1dc8_d4_store_pc(std::uint32_t pc) {
         pc - 4u, gsr::Func1dc8WriterRoute::D4);
 }
 
-void trace_golden_sun_obj_y_attempt(std::uint32_t instruction_pc,
-                                    const char* reason,
-                                    std::uint32_t candidate_y,
-                                    std::uint32_t address,
-                                    bool address_valid, int slot) {
-    if (!golden_sun_wide_diagnostics_enabled() ||
-        g_golden_sun_obj_y_provenance_logs_in_epoch >=
-            kGoldenSunObjYProvenanceLogLimitPerEpoch) return;
-    ++g_golden_sun_obj_y_provenance_logs_in_epoch;
-    std::fprintf(stderr,
-                 "[wide-obj-y] frame=%llu auth_epoch=%llu reason=%s "
-                 "branch_pc=0x%08x r7=0x%08x address=0x%08x "
-                 "address_valid=%u slot=%d candidate_y=%u scene=%u "
-                 "geometry=active:%u,top:%u,bottom:%u\n",
-                 static_cast<unsigned long long>(runtime_current_frame()),
-                 static_cast<unsigned long long>(g_golden_sun_field_auth_epoch),
-                 reason, instruction_pc, g_cpu.R[7], address,
-                 address_valid ? 1u : 0u, slot, candidate_y,
-                 golden_sun_expanded_obj_view_active() ? 1u : 0u,
-                 g_ws_active ? 1u : 0u, g_golden_sun_wide_extra_top,
-                 g_golden_sun_wide_extra_bottom);
-}
-
 int golden_sun_obj_oam_truncated(int logical, int bits) {
     const int modulus = 1 << bits;
     int result = logical % modulus;
@@ -5097,170 +2835,32 @@ int golden_sun_obj_oam_truncated(int logical, int bits) {
     return result;
 }
 
-void record_golden_sun_obj_y_transition(
-    int slot, int raw_y, int canonical_y, int output_y,
-    GoldenSunObjYTransitionResolution resolution,
-    GoldenSunObjYTransitionReason reason,
+// Recorder: why the renderer had no provenance for a drawn sprite. One sample
+// per slot/frame/epoch/upload. No global first-N cap.
+void record_golden_sun_obj_y_rejection(
+    int slot, GoldenSunObjYTransitionReason reason,
     const GoldenSunObjPlacementProvenance& provenance,
     std::uint16_t attr0, std::uint16_t attr1, std::uint16_t attr2) {
-    if (slot < 0 || static_cast<std::size_t>(slot) >=
-            gsr::widescreen::kGoldenSunOamShadowSlotCount) return;
-    const bool in_transition_band = raw_y >= 159 && raw_y <= 199;
-    // Recorder-only out-of-band calls carry a real rejection reason. Keep
-    // accepted samples and the existing in-band samples available to the
-    // recorder, while leaving the aggregate WIDE diagnostic gate below
-    // unchanged.
-    const bool record_lifetime = gsr::obj_recorder_enabled() &&
-        (reason != GoldenSunObjYTransitionReason::Accepted ||
-         (golden_sun_wide_diagnostics_enabled() && in_transition_band));
-    if (record_lifetime) {
-        // One sample per slot/frame/epoch/upload. No global first-N cap.
-        struct Last {
-            bool valid = false;
-            std::uint64_t frame = 0, epoch = 0, dma = 0;
-            GoldenSunObjYTransitionReason reason{};
-            std::uint16_t a0 = 0, a1 = 0, a2 = 0;
-        };
-        static std::array<Last, gsr::widescreen::kGoldenSunOamShadowSlotCount> last{};
-        auto& l = last[static_cast<std::size_t>(slot)];
-        const auto frame = runtime_current_frame();
-        if (!l.valid || l.frame != frame || l.epoch != g_golden_sun_field_auth_epoch ||
-            l.dma != g_obj_lifetime_dma || l.reason != reason ||
-            l.a0 != attr0 || l.a1 != attr1 || l.a2 != attr2) {
-            l = {true, frame, g_golden_sun_field_auth_epoch, g_obj_lifetime_dma,
-                reason, attr0, attr1, attr2};
-            note_obj_lifetime("render", golden_sun_obj_y_transition_reason_name(reason),
-                slot, 0x07000000u, attr0, attr1, attr2, provenance);
-        }
-    }
-    if (!golden_sun_wide_diagnostics_enabled() || !in_transition_band) return;
-    const auto region = golden_sun_obj_y_transition_region(output_y);
-    auto& count = g_golden_sun_obj_y_transition_counts[
-        static_cast<std::size_t>(reason)][static_cast<std::size_t>(region)]
-        [static_cast<std::size_t>(resolution)];
-    ++count;
-
-    // ATTR0=0 and the hardware disabled bit identify empty/disabled OAM;
-    // 0x00C0 is the measured dormant entry. Do not spend reserved evidence
-    // budget on those slots, while retaining the uncapped aggregate above.
-    const bool affine = (attr0 & 0x0100u) != 0u;
-    const bool disabled = !affine && (attr0 & 0x0200u) != 0u;
-    if ((attr0 == 0u && attr1 == 0u && attr2 == 0u) ||
-        attr0 == 0x00C0u || disabled)
-        return;
-
-    const std::uint32_t expected_target =
-        gsr::widescreen::kGoldenSunOamShadowStart +
-        static_cast<std::uint32_t>(slot) *
-            gsr::widescreen::kGoldenSunOamShadowSlotBytes;
-    GoldenSunObjYTransitionSample sample{};
-    sample.valid = true;
-    sample.frame = runtime_current_frame();
-    sample.slot = slot;
-    sample.raw_y = raw_y;
-    sample.canonical_y = canonical_y;
-    sample.output_y = output_y;
-    sample.resolution = resolution;
-    sample.reason = reason;
-    sample.region = region;
-    sample.attr0 = attr0;
-    sample.attr1 = attr1;
-    sample.attr2 = attr2;
-    sample.expected_attr0 = provenance.expected_attr0;
-    sample.expected_attr1 = provenance.expected_attr1;
-    sample.expected_attr2 = provenance.expected_attr2;
-    sample.expected_target = expected_target;
-    sample.provenance_frame = provenance.frame;
-    sample.provenance_epoch = provenance.auth_epoch;
-    sample.target_address = provenance.target_address;
-    sample.writer_pc = provenance.writer_branch_pc;
-    sample.writer_generation = provenance.writer_generation;
-
-    const GoldenSunObjYTransitionIdentity identity{
-        true, slot, expected_target, attr0, attr1, attr2,
-        provenance.expected_attr0, provenance.expected_attr1,
-        provenance.expected_attr2};
-    const auto identity_matches = [](const GoldenSunObjYTransitionIdentity& a,
-                                     const GoldenSunObjYTransitionIdentity& b) {
-        return a.valid && b.valid && a.slot == b.slot &&
-            a.target == b.target && a.attr0 == b.attr0 &&
-            a.attr1 == b.attr1 && a.attr2 == b.attr2 &&
-            a.expected_attr0 == b.expected_attr0 &&
-            a.expected_attr1 == b.expected_attr1 &&
-            a.expected_attr2 == b.expected_attr2;
+    struct Last {
+        bool valid = false;
+        std::uint64_t frame = 0, epoch = 0, dma = 0;
+        GoldenSunObjYTransitionReason reason{};
+        std::uint16_t a0 = 0, a1 = 0, a2 = 0;
     };
-    const auto append_sample = [&](GoldenSunObjYTransitionBucket bucket) {
-        const auto bucket_index = static_cast<std::size_t>(bucket);
-        auto& sample_count = g_golden_sun_obj_y_transition_sample_counts[
-            bucket_index];
-        if (sample_count >= kGoldenSunObjYTransitionSampleLimit) {
-            ++g_golden_sun_obj_y_transition_samples_dropped[bucket_index];
-            return;
-        }
-        g_golden_sun_obj_y_transition_samples[bucket_index][sample_count++] =
-            sample;
-    };
-
-    // Buckets A and B are first-sample-per stable hardware identity. Their
-    // independent caps ensure top-wrap candidates cannot starve signed-bottom
-    // evidence.
-    const auto append_first_identity = [&](GoldenSunObjYTransitionBucket bucket) {
-        const auto seen_index = bucket ==
-            GoldenSunObjYTransitionBucket::ActiveCandidateCanonical ? 0u : 1u;
-        for (unsigned i = 0; i < g_golden_sun_obj_y_transition_seen_counts[
-                 seen_index]; ++i) {
-            if (identity_matches(g_golden_sun_obj_y_transition_seen[seen_index][i],
-                                 identity)) return;
-        }
-        auto& seen_count = g_golden_sun_obj_y_transition_seen_counts[seen_index];
-        if (seen_count < kGoldenSunObjYTransitionSampleLimit)
-            g_golden_sun_obj_y_transition_seen[seen_index][seen_count++] = identity;
-        append_sample(bucket);
-    };
-
-    if (resolution == GoldenSunObjYTransitionResolution::Canonical) {
-        append_first_identity(
-            GoldenSunObjYTransitionBucket::ActiveCandidateCanonical);
-    } else if (resolution == GoldenSunObjYTransitionResolution::Signed &&
-               region == GoldenSunObjYTransitionRegion::Bottom) {
-        append_first_identity(GoldenSunObjYTransitionBucket::SignedBottom);
-    }
-
-    // Bucket C records changes between canonical fallback and signed-bottom
-    // outcomes for the same slot/target. It intentionally does not define a
-    // semantic NPC identity beyond measured hardware fields.
-    if (resolution == GoldenSunObjYTransitionResolution::Canonical ||
-        (resolution == GoldenSunObjYTransitionResolution::Signed &&
-         region == GoldenSunObjYTransitionRegion::Bottom)) {
-        bool previous_found = false;
-        GoldenSunObjYTransitionOutcomeState* state = nullptr;
-        for (auto& candidate : g_golden_sun_obj_y_transition_outcome_states) {
-            if (candidate.valid && candidate.slot == slot &&
-                candidate.target == expected_target) {
-                state = &candidate;
-                previous_found = true;
-                break;
-            }
-        }
-        if (!state) {
-            for (auto& candidate : g_golden_sun_obj_y_transition_outcome_states) {
-                if (!candidate.valid) {
-                    candidate.valid = true;
-                    candidate.slot = slot;
-                    candidate.target = expected_target;
-                    state = &candidate;
-                    break;
-                }
-            }
-        }
-        if (state) {
-            if (previous_found && state->resolution != resolution)
-                append_sample(GoldenSunObjYTransitionBucket::OutcomeTransition);
-            state->resolution = resolution;
-        }
-    }
+    static std::array<Last, gsr::widescreen::kGoldenSunOamShadowSlotCount> last{};
+    auto& l = last[static_cast<std::size_t>(slot)];
+    const auto frame = runtime_current_frame();
+    if (l.valid && l.frame == frame && l.epoch == g_golden_sun_field_auth_epoch &&
+        l.dma == g_obj_lifetime_dma && l.reason == reason &&
+        l.a0 == attr0 && l.a1 == attr1 && l.a2 == attr2) return;
+    l = {true, frame, g_golden_sun_field_auth_epoch, g_obj_lifetime_dma,
+        reason, attr0, attr1, attr2};
+    note_obj_lifetime("render", golden_sun_obj_y_transition_reason_name(reason),
+        slot, 0x07000000u, attr0, attr1, attr2, provenance);
 }
 
+}  // namespace
+namespace gsr_runner {
 bool golden_sun_expanded_obj_view_active() {
     return g_ws_active && gsr::widescreen::golden_sun_expanded_view_active(
         gsr::widescreen::kNativeWidth + g_golden_sun_wide_extra_left +
@@ -5270,6 +2870,8 @@ bool golden_sun_expanded_obj_view_active() {
         g_golden_sun_wide_extra_left, g_golden_sun_wide_extra_right,
         g_golden_sun_wide_extra_top, g_golden_sun_wide_extra_bottom);
 }
+}  // namespace gsr_runner
+namespace {
 
 // First-failing-clause bucket for golden_sun_obj_provider_provenance's
 // usable() predicate below. Measurement only: this labels which conjunct of
@@ -6243,7 +3845,6 @@ int golden_sun_wide_obj_attr_y_provider(int oam_index,
                                         std::uint16_t attr1,
                                         std::uint16_t attr2,
                                         int* out_y) {
-    const std::uint32_t diag_pc = 0u;
     const int raw_y = static_cast<int>(attr0 & 0x00FFu);
     if (g_golden_sun_battle_backdrop_state.active) {
         g_golden_sun_obj_y_edge_alias_state = {};
@@ -6251,25 +3852,12 @@ int golden_sun_wide_obj_attr_y_provider(int oam_index,
     }
     if (!golden_sun_expanded_obj_view_active()) {
         g_golden_sun_obj_y_edge_alias_state = {};
-        trace_golden_sun_obj_y_attempt(diag_pc, "scene-disabled",
-                                       attr0 & 0x00FFu, 0u, false, oam_index);
         return 0;
     }
-    const auto record_obj = [&](GoldenSunObjYOutcome outcome) {
-        record_golden_sun_obj_y_outcome(oam_index, raw_y, outcome);
-    };
-    if (!out_y) {
-        record_obj(GoldenSunObjYOutcome::OutputUnavailable);
-        trace_golden_sun_obj_y_attempt(diag_pc, "output-unavailable",
-                                       attr0 & 0x00FFu, 0u, false, oam_index);
-        return 0;
-    }
+    if (!out_y) return 0;
     if (oam_index < 0 || static_cast<std::size_t>(oam_index) >=
-                              g_golden_sun_obj_visible_provenance.size()) {
-        trace_golden_sun_obj_y_attempt(diag_pc, "slot-rejected",
-                                       attr0 & 0x00FFu, 0u, false, oam_index);
+                              g_golden_sun_obj_visible_provenance.size())
         return 0;
-    }
     if (golden_sun_menu_sprite(attr2)) return 0;
     if (const auto* placed = golden_sun_obj_placement(attr0, attr1, attr2)) {
         *out_y = gsr::widescreen::golden_sun_obj_y_shown_reading(
@@ -6279,7 +3867,6 @@ int golden_sun_wide_obj_attr_y_provider(int oam_index,
             // exception. A projected object below the view must not wrap
             // back to the top when its full Y passes 255.
             placed->y < 0 && bus_read_u16(kGoldenSunMapNumber) == 2u);
-        record_obj(GoldenSunObjYOutcome::AcceptedProvenance);
         return 1;
     }
     auto& visible_provenance = g_golden_sun_obj_visible_provenance[
@@ -6354,41 +3941,24 @@ int golden_sun_wide_obj_attr_y_provider(int oam_index,
         alias_state = alias_step.state;
         if (alias_step.activated) {
             *out_y = -97;
-            trace_golden_sun_obj_y_edge_alias(
-                oam_index, expected_target, runtime_current_frame(),
-                g_golden_sun_field_auth_epoch, attr0, attr1, attr2);
             return 1;
         }
     }
-    const bool in_transition_band = raw_y >= 159 && raw_y <= 199;
-    const bool diagnostic_transition =
-        golden_sun_wide_diagnostics_enabled() && in_transition_band;
-    const bool recorder_render_check =
-        gsr::obj_recorder_enabled() && !in_transition_band;
-    if (diagnostic_transition || recorder_render_check) {
-        const bool renderer_provenance_rejected = selected_provenance == nullptr;
+    // The recorder's note of a sprite the renderer drew without provenance.
+    if (gsr::obj_recorder_enabled() && !(raw_y >= 159 && raw_y <= 199) &&
+        !(sprite_disabled || sprite_empty || sprite_dormant) &&
+        selected_provenance == nullptr) {
         const auto classified_reason = classify_golden_sun_obj_y_transition(
             provenance, runtime_current_frame(), g_golden_sun_field_auth_epoch,
             expected_target, raw_y, attr0, attr1, attr2);
         // The classifier is Y-focused; a null selected candidate can also
         // mean the provider rejected X. Never label that rejection accepted.
-        const auto transition_reason = renderer_provenance_rejected &&
-                classified_reason == GoldenSunObjYTransitionReason::Accepted
-            ? GoldenSunObjYTransitionReason::NoProvenance : classified_reason;
-        const bool recorder_out_of_band_rejection = recorder_render_check &&
-            !(sprite_disabled || sprite_empty || sprite_dormant) &&
-            renderer_provenance_rejected &&
-            transition_reason != GoldenSunObjYTransitionReason::Accepted;
-        if (diagnostic_transition || recorder_out_of_band_rejection) {
-            const int canonical_y = raw_y >= 160 ? raw_y - 256 : raw_y;
-            const auto resolution = signed_provenance_matches
-                ? GoldenSunObjYTransitionResolution::Signed
-                : GoldenSunObjYTransitionResolution::Canonical;
-            record_golden_sun_obj_y_transition(
-                oam_index, raw_y, canonical_y,
-                signed_provenance_matches ? provenance.logical_y : canonical_y,
-                resolution, transition_reason, provenance, attr0, attr1, attr2);
-        }
+        record_golden_sun_obj_y_rejection(
+            oam_index,
+            classified_reason == GoldenSunObjYTransitionReason::Accepted
+                ? GoldenSunObjYTransitionReason::NoProvenance
+                : classified_reason,
+            provenance, attr0, attr1, attr2);
     }
     switch (gsr::widescreen::golden_sun_obj_y_resolution(
         signed_provenance_matches)) {
@@ -6399,7 +3969,6 @@ int golden_sun_wide_obj_attr_y_provider(int oam_index,
             provenance.logical_y, attr0, attr1,
             g_golden_sun_wide_extra_top, g_golden_sun_wide_extra_bottom,
             bus_read_u16(0x02000408u) == 2u);
-        record_obj(GoldenSunObjYOutcome::AcceptedProvenance);
         trace_golden_sun_obj_y_jump(
             oam_index, raw_y, provenance.logical_y, provenance,
             attr0, attr1, attr2);
@@ -6410,7 +3979,6 @@ int golden_sun_wide_obj_attr_y_provider(int oam_index,
             provenance, attr0, attr1, attr2, false);
         return 1;
     case gsr::widescreen::GoldenSunObjYResolution::Canonical:
-        record_obj(GoldenSunObjYOutcome::ProvenanceMissing);
         if (provenance.valid && provenance.y_valid &&
             gsr::widescreen::golden_sun_obj_y_alias_candidate(
                 raw_y, provenance.logical_y)) {
@@ -6459,104 +4027,12 @@ int golden_sun_wide_obj_attr_y_provider(int oam_index,
         return 0;
     }
     // Keep compilers that do not treat enum switches as exhaustive happy.
-    record_obj(GoldenSunObjYOutcome::ProvenanceMissing);
     return 0;
-}
-
-struct GoldenSunCullTrace {
-    std::uint32_t pc;
-    // `calls` is the raw routed-PC count. It is intentionally recorded before
-    // the expanded-view guard so inactive modes remain visible.
-    std::uint64_t calls = 0;
-    std::uint64_t bypasses = 0;
-    std::uint64_t inactive_rejects = 0;
-    std::int32_t min_coord = INT32_MAX;
-    std::int32_t max_coord = INT32_MIN;
-};
-
-std::array<GoldenSunCullTrace, 10> g_golden_sun_cull_trace{{
-    {gs::rom(0x0800B27Eu)}, {gs::rom(0x0800B324u)}, {gs::rom(0x0800B328u)},
-    {gs::rom(0x0800B3D2u)}, {gs::rom(0x0800B3DCu)}, {gs::rom(0x0800B3E6u)}, {gs::rom(0x0800B3ECu)},
-    {gs::rom(0x0800C6FAu)}, {gs::rom(0x0800C702u)}, {gs::rom(0x0800C708u)},
-}};
-
-void report_golden_sun_cull_trace(std::uint64_t frame,
-                                  const char* reason) {
-    if (!golden_sun_wide_diagnostics_enabled()) return;
-    // Emit every reviewed branch, including zeroes. A zero is evidence about
-    // the raw route rather than an artifact of the strict policy guard.
-    for (const auto& stat : g_golden_sun_cull_trace) {
-        const std::int32_t min_coord = stat.calls != 0u ? stat.min_coord : 0;
-        const std::int32_t max_coord = stat.calls != 0u ? stat.max_coord : 0;
-        std::fprintf(
-            stderr,
-            "[wide-branch] frame=%llu auth_epoch=%llu reason=%s "
-            "pc=0x%08x calls=%llu bypasses=%llu inactive_rejects=%llu "
-            "coord=%d..%d\n",
-            static_cast<unsigned long long>(frame),
-            static_cast<unsigned long long>(g_golden_sun_field_auth_epoch),
-            reason, stat.pc,
-            static_cast<unsigned long long>(stat.calls),
-            static_cast<unsigned long long>(stat.bypasses),
-            static_cast<unsigned long long>(stat.inactive_rejects), min_coord,
-            max_coord);
-    }
-}
-
-void report_golden_sun_cull_trace_at_exit() {
-    if (!golden_sun_wide_diagnostics_enabled()) return;
-    report_golden_sun_cull_trace(runtime_current_frame(), "exit");
-}
-
-void record_golden_sun_cull_trace(std::uint32_t pc) {
-    if (!golden_sun_wide_diagnostics_enabled()) return;
-    const int site = gsr::widescreen::golden_sun_viewport_branch_site_index(pc);
-    if (site < 0 || static_cast<std::size_t>(site) >=
-                         g_golden_sun_cull_trace.size()) {
-        return;
-    }
-    GoldenSunCullTrace& stat = g_golden_sun_cull_trace[
-        static_cast<std::size_t>(site)];
-    ++stat.calls;
-    std::int32_t coord = 0;
-    if (pc == GS_ROM(0x0800B324u)) coord = static_cast<std::int32_t>(g_cpu.R[4]);
-    else if (pc == GS_ROM(0x0800B27Eu) || pc == GS_ROM(0x0800B328u))
-        coord = static_cast<std::int32_t>(g_cpu.R[6]);
-    else if (pc == GS_ROM(0x0800B3D2u) || pc == GS_ROM(0x0800B3DCu) ||
-             pc == GS_ROM(0x0800B3E6u) || pc == GS_ROM(0x0800B3ECu))
-        coord = static_cast<std::int32_t>(g_cpu.R[3]);
-    else if (pc == GS_ROM(0x0800C6FAu))
-        coord = static_cast<std::int32_t>(g_cpu.R[3]);
-    else if (pc == GS_ROM(0x0800C702u) || pc == GS_ROM(0x0800C708u))
-        coord = static_cast<std::int32_t>(g_cpu.R[2]);
-    stat.min_coord = std::min(stat.min_coord, coord);
-    stat.max_coord = std::max(stat.max_coord, coord);
-}
-
-void record_golden_sun_cull_inactive_reject(std::uint32_t pc) {
-    if (!golden_sun_wide_diagnostics_enabled()) return;
-    const int site = gsr::widescreen::golden_sun_viewport_branch_site_index(pc);
-    if (site < 0 || static_cast<std::size_t>(site) >=
-                         g_golden_sun_cull_trace.size()) {
-        return;
-    }
-    ++g_golden_sun_cull_trace[static_cast<std::size_t>(site)].inactive_rejects;
-}
-
-void record_golden_sun_cull_bypass(std::uint32_t pc) {
-    if (!golden_sun_wide_diagnostics_enabled()) return;
-    const int site = gsr::widescreen::golden_sun_viewport_branch_site_index(pc);
-    if (site < 0 || static_cast<std::size_t>(site) >=
-                         g_golden_sun_cull_trace.size()) {
-        return;
-    }
-    ++g_golden_sun_cull_trace[static_cast<std::size_t>(site)].bypasses;
 }
 
 int golden_sun_wide_conditional_branch(std::uint32_t instruction_pc,
                                        std::uint32_t original_decision,
                                        std::uint32_t* out_decision) {
-    record_golden_sun_cull_trace(instruction_pc);
     const std::uint32_t width = gsr::widescreen::kNativeWidth +
         g_golden_sun_wide_extra_left + g_golden_sun_wide_extra_right;
     const std::uint32_t height = gsr::widescreen::kNativeHeight +
@@ -6581,29 +4057,6 @@ int golden_sun_wide_conditional_branch(std::uint32_t instruction_pc,
                instruction_pc == GS_ROM(0x0800C708u)) {
         // Func_c62c's lower/upper Y routes consume signed r2.
         compared_operand = static_cast<std::int32_t>(g_cpu.R[2]);
-    }
-    GoldenSunObjB328ParentClassification b328_classification =
-        GoldenSunObjB328ParentClassification::NoParent;
-    unsigned b328_mismatch_flags = 0u;
-    if (instruction_pc == GS_ROM(0x0800B328u) &&
-        golden_sun_expanded_obj_view_active() && compared_operand >= 160 &&
-        compared_operand <= 199) {
-        const std::uint64_t frame = runtime_current_frame();
-        const std::uint32_t call_depth = runtime_call_stack_depth();
-        const std::uint32_t call_return_pc =
-            golden_sun_obj_call_return_pc(call_depth);
-        const auto classification = classify_golden_sun_b328_parent(
-            g_cpu.R[7], frame, call_depth, call_return_pc);
-        b328_classification = classification.classification;
-        b328_mismatch_flags = classification.mismatch_flags;
-        record_golden_sun_b328_classification(
-            compared_operand, classification, g_cpu.R[7], frame, call_depth,
-            call_return_pc);
-        if (b328_classification == GoldenSunObjB328ParentClassification::NoParent) {
-            record_golden_sun_b328_parentless_token(
-                frame, g_cpu.R[7], compared_operand, call_depth,
-                call_return_pc);
-        }
     }
     bool overridden = g_ws_active &&
         gsr::widescreen::golden_sun_expanded_viewport_branch_override(
@@ -6669,53 +4122,9 @@ int golden_sun_wide_conditional_branch(std::uint32_t instruction_pc,
     if ((instruction_pc == GS_ROM(0x0800B27Eu) || instruction_pc == GS_ROM(0x0800B328u)) &&
         final_decision == 0u)
         golden_sun_note_obj_placement(instruction_pc);
-    // World-map sprite decisions near the right edge, one line each (VRAM
-    // map write trace on, map number 2, bounded). Towns vanish there at an
-    // OAM x of 235..244 although every widened x route admits them, so this
-    // names the site and value that actually drops them. C6FA's operand is 16.16 fixed point.
-    if (golden_sun_wide_diagnostics_enabled() &&
-        bus_read_u16(0x02000408u) == 2u &&
-        (instruction_pc == GS_ROM(0x0800B324u) || instruction_pc == GS_ROM(0x0800B3D2u) ||
-         instruction_pc == GS_ROM(0x0800B3DCu) || instruction_pc == GS_ROM(0x0800C6FAu))) {
-        static unsigned logged = 0;
-        const std::int32_t px = instruction_pc == GS_ROM(0x0800C6FAu)
-            ? static_cast<std::int32_t>(
-                  static_cast<std::uint32_t>(compared_operand) >> 16)
-            : compared_operand;
-        if (px >= 200 && px <= 420 && logged < 4000u) {
-            ++logged;
-            std::fprintf(stderr,
-                         "[wide-branch-worldmap] frame=%llu pc=0x%08X "
-                         "operand=%d px=%d original=%u final=%u\n",
-                         static_cast<unsigned long long>(runtime_current_frame()),
-                         instruction_pc, compared_operand, px,
-                         original_decision, final_decision);
-        }
-    }
     record_golden_sun_signed_y_cull(
         instruction_pc, compared_operand, original_decision, final_decision,
         overridden);
-    if (instruction_pc == GS_ROM(0x0800B27Eu) || instruction_pc == GS_ROM(0x0800B328u)) {
-        trace_golden_sun_obj_y_cull_decision(
-            instruction_pc, original_decision, final_decision, overridden,
-            compared_operand);
-    }
-    if (instruction_pc == GS_ROM(0x0800B328u)) {
-        if (gsr::widescreen::golden_sun_obj_y_branch_writes_oam(
-                instruction_pc, original_decision, overridden,
-                final_decision)) {
-            record_golden_sun_b328_accepted_candidate(
-                compared_operand, b328_classification, g_cpu.R[7],
-                runtime_current_frame(), runtime_call_stack_depth(),
-                golden_sun_obj_call_return_pc(runtime_call_stack_depth()));
-        } else {
-            record_golden_sun_b328_rejected_candidate(
-                compared_operand, b328_classification, b328_mismatch_flags,
-                g_cpu.R[7], runtime_current_frame(),
-                runtime_call_stack_depth(),
-                golden_sun_obj_call_return_pc(runtime_call_stack_depth()));
-        }
-    }
     if (golden_sun_expanded_obj_view_active() &&
         instruction_pc == GS_ROM(0x0800B27Eu)) {
         record_golden_sun_b27e_parent_route(
@@ -6746,18 +4155,7 @@ int golden_sun_wide_conditional_branch(std::uint32_t instruction_pc,
             overridden ? *out_decision : original_decision)) {
         clear_golden_sun_obj_staging(g_cpu.R[7]);
     }
-    if (!overridden) {
-        if (instruction_pc == GS_ROM(0x0800B27Eu) || instruction_pc == GS_ROM(0x0800B328u)) {
-            trace_golden_sun_obj_y_attempt(
-                instruction_pc, g_ws_active ? "branch-rejected" : "scene-disabled",
-                compared_operand < 0 ? 0u : static_cast<std::uint32_t>(compared_operand),
-                0u, false, -1);
-        }
-        record_golden_sun_cull_inactive_reject(instruction_pc);
-        return 0;
-    }
-    record_golden_sun_cull_bypass(instruction_pc);
-    return 1;
+    return overridden ? 1 : 0;
 }
 
 void record_golden_sun_obj_ewram_write(std::uint32_t address,
@@ -6911,21 +4309,12 @@ void golden_sun_wide_ewram_write_observer(std::uint32_t address,
 // [address, address + size). Each test copies the consumer's own condition:
 //  - trace_oam_shadow_write_committed: golden_sun_oam_shadow_write_range (raw
 //    address, no mirror normalisation), installed as its range predicate
-//  - note_golden_sun_obj_record_write / _value: raw address vs the census
-//    window (the value consumer's window is a subset of the write consumer's)
 //  - runtime_note_pool_ldm_bus_write: mirror-normalised address vs the pool
 //    window; it still checks its own armed flag, so it is only reached here
 inline bool golden_sun_fast_iwram_store_has_consumer(std::uint32_t address,
                                                      std::uint32_t size) {
     if (size == 0u) return false;
     if (golden_sun_oam_shadow_write_range(address, size)) return true;
-    const std::uint64_t first = address;
-    const std::uint64_t last = first + size;
-    // The record census is diagnostics-only (its notes below): without
-    // diagnostics its window is not watched at all.
-    if (golden_sun_wide_diagnostics_enabled() &&
-        last > kGoldenSunObjRecordCensusStart &&
-        first < kGoldenSunObjRecordCensusEnd) return true;
     const std::uint64_t physical = (address >> 24) == 0x03u
         ? 0x03000000u + (address & 0x00007FFFu)
         : address;
@@ -6976,14 +4365,6 @@ void golden_sun_fast_iwram_write_observer(std::uint32_t address,
     // Fast generated IWRAM stores are already committed at this seam. Feed
     // the CRASH-03 observer as a post-write bus-equivalent event so partial
     // stores can be reconstructed from the live word.
-    // The record census is read only by the diagnostics report. Without
-    // diagnostics it cost a 4096-entry linear search per store in its window
-    // (simpleperf on a phone: ~9% of the game thread in
-    // battle).
-    if (golden_sun_wide_diagnostics_enabled()) {
-        note_golden_sun_obj_record_write(g_cpu.R[15], address, size);
-        note_golden_sun_obj_record_value(g_cpu.R[15], address, size);
-    }
     runtime_note_pool_ldm_bus_write(address, size);
 }
 
@@ -7022,23 +4403,13 @@ void install_golden_sun_widescreen(std::uint32_t extra_left,
         return;
     }
     clear_golden_sun_obj_y_provenance();
-    reset_golden_sun_func1dc8_writer_diagnostics();
-    g_golden_sun_obj_y_provenance_logs_in_epoch = 0;
     reset_golden_sun_obj_y_alias_diagnostics();
     g_golden_sun_field_auth_epoch = 0;
-    reset_golden_sun_obj_record_census();
-    reset_golden_sun_obj_record_value_events();
-    reset_golden_sun_obj_commit_order();
     gba::vram_trace::reset_oam_trace_window();
-    static bool cull_report_armed = false;
-    if (!cull_report_armed) {
-        cull_report_armed = true;
-        gbarecomp::at_game_exit(report_golden_sun_cull_trace_at_exit);
-    }
-    static bool wide_report_armed = false;
-    if (!wide_report_armed) {
-        wide_report_armed = true;
-        gbarecomp::at_game_exit(report_golden_sun_wide_diagnostics_at_exit);
+    static bool report_armed = false;
+    if (!report_armed) {
+        report_armed = true;
+        gbarecomp::at_game_exit(report_golden_sun_obj_hooks_at_exit);
     }
     gba::g_ws_margin_policy = golden_sun_margin_policy;
     gba::g_ws_margin_diagnostics = nullptr;
@@ -7057,16 +4428,13 @@ void install_golden_sun_widescreen(std::uint32_t extra_left,
     gba::g_ws_obj_x_provider = nullptr;
     gba::g_ws_obj_y_provider = nullptr;
     gba::g_ws_obj_attr_y_provider = golden_sun_wide_obj_attr_y_provider;
-    // Authored ownership is required by the provider in every expanded run;
-    // diagnostics only controls logging, not the ownership contract.
+    // Authored ownership is required by the provider in every expanded run.
     gba::g_ws_ewram_write_observer = golden_sun_wide_ewram_write_observer;
     g_runtime_fast_ewram_write_observer = golden_sun_wide_ewram_write_observer;
-    // Enhanced Options uses the same committed F0 seam as the diagnostics.
     // Arm the generated fast-IWRAM path for every mode that consumes the
     // authenticated object placement, otherwise F0 stores bypass the runner
     // observer entirely.
     const bool oam_shadow_observer_enabled =
-        golden_sun_wide_diagnostics_enabled() ||
         golden_sun_experimental_fixes_enabled() ||
         gsr::obj_recorder_enabled();
     arm_golden_sun_fast_iwram_watch(oam_shadow_observer_enabled);
@@ -8648,14 +6016,6 @@ int golden_sun_worldmap_sprite_branch(std::uint32_t pc, std::uint32_t original,
                                       g_golden_sun_wide_extra_top);
     }
     if (!admit) return 0;
-    static unsigned logged = 0;
-    if (golden_sun_wide_diagnostics_enabled() && logged < 2000u) {
-        ++logged;
-        std::fprintf(stderr,
-                     "[worldmap-sprite-branch] frame=%llu pc=0x%08X operand=%d\n",
-                     static_cast<unsigned long long>(runtime_current_frame()),
-                     pc, operand);
-    }
     *out_decision = 0u;
     return 1;
 }
@@ -8757,7 +6117,7 @@ int golden_sun_conditional_branch(std::uint32_t pc, std::uint32_t original,
     if (const int r = gsr::save_files::tbs::branch(pc, original, out_decision); r >= 0)
         return r;
     if (gsr::walk_through_walls::is_branch(pc))
-        return gbarecomp::walk_through_walls::decide_branch(original, out_decision);
+        return gsr::walk_through_walls::decide_branch(original, out_decision);
     skipped_spark_capture(pc, original);
     if (const int r = golden_sun_camera_clamp_branch(pc, original,
                                                      out_decision);
@@ -8873,12 +6233,11 @@ int main(int argc, char** argv) {
     // zero cost during play).
     gsr_install_crash_snapshot_writer();
     gsr::unpacker_catch_install();
-    gsr::unpacker_guard_install(GS_ROM(0x08002808u));  // Func_2808
+    // Func_2808. The guard knows that routine's own offsets, which the Arabic
+    // patch moves by putting a decoder of its own in front.
+    gsr::unpacker_guard_install(gs::arabic() ? 0u : GS_ROM(0x08002808u));
     // Func_2544, DMA'd to the same 0x03006000 slot.
     gsr::unpacker_guard_install_format0(GS_ROM(0x08002544u));
-    // The payload-free producer trace stays opt-in
-    // (GBARECOMP_VRAM_MAP_TRACE=1).
-    gba::vram_trace::set_default_enabled(false);
 
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--help") == 0 ||
@@ -8964,6 +6323,7 @@ int main(int argc, char** argv) {
         gsr::party_window_fade::install(party_window);
         gsr::run_sheet::tbs::install();
         gsr::save_editor::tbs::install();
+        gsr::companion_screen::tbs::install();
         gbarecomp::config_ui_set_cheats_page(gsr::save_editor::draw);
         // Challenge Mode (challenge_mode.h). Its four bytes: save header
         // 0x02000028..2B, saved with the file (block 0 payload +0x28) but never
@@ -9040,6 +6400,7 @@ int main(int argc, char** argv) {
     gsr::qol::set_switches(kGameSwitches, kGameSwitchCount);
     install_quality_of_life();
     gsr::japanese_rom = gs::japanese();
+    if (gs::arabic()) gsr::arabic_text::layout = &gsr::arabic_text::kBrokenSeal;  // menus in English
     // Localized and Portuguese ROMs get their own F1 menu and settings page two.
     if (gs::rom_version() == gs::RomVersion::Spain)
         gbarecomp::config_ui_set_translations(
@@ -9141,11 +6502,11 @@ int main(int argc, char** argv) {
         std::fprintf(stderr,
             "relocatable_cache_stats hashes=%llu cache_hits=%llu "
             "identity_snapshot_hits=%llu resident_hashes=%llu "
-            "resident_hash_bytes=%llu func1dc8_writer_checks=%llu\n",
+            "resident_hash_bytes=%llu\n",
             g_relocatable_identity_hashes, g_relocatable_identity_cache_hits,
             g_relocatable_identity_snapshot_hits,
             g_relocatable_resident_hashes,
-            g_relocatable_resident_hash_bytes, g_func1dc8_writer_hashes);
+            g_relocatable_resident_hash_bytes);
     }
     gbarecomp::crash_handler_mark_clean_exit();
     return result;

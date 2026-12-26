@@ -1607,18 +1607,4 @@ std::string ArmCodegen::emit_instr(const Instr& ins, const CodegenCtx& ctx,
     return os.str();
 }
 
-CodegenResult ArmCodegen::emit_block(const std::vector<Instr>& block,
-                                     const CodegenCtx& ctx) {
-    CodegenResult r{};
-    r.emitted_count = block.size();
-    std::ostringstream os;
-    for (const auto& ins : block) {
-        bool ni = false;
-        os << emit_instr(ins, ctx, &ni);
-        if (ni) r.not_implemented = true;
-    }
-    r.text = os.str();
-    return r;
-}
-
 }  // namespace armv4t

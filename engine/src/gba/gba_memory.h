@@ -67,8 +67,6 @@ enum class Region : uint8_t {
     Unknown,
 };
 
-const char* region_name(Region r) noexcept;
-
 // Classify an address into a region (without mirroring resolution).
 Region classify(uint32_t addr) noexcept;
 

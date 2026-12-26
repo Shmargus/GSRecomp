@@ -166,9 +166,9 @@ void test_arm_crc_and_ring_provenance() {
         return;
     }
 #if defined(_WIN32)
-    _putenv_s("GBARECOMP_VRAM_MAP_TRACE", "1");
+    _putenv_s("GSR_OAM_SHADOW_TRACE", "1");
 #else
-    setenv("GBARECOMP_VRAM_MAP_TRACE", "1", 1);
+    setenv("GSR_OAM_SHADOW_TRACE", "1", 1);
 #endif
 
     // ── Phase A: arming emits exactly one CRC line ────────────────────────
@@ -468,20 +468,18 @@ void test_arm_crc_and_ring_provenance() {
     g_slow_iwram_commit_address = 0;
     g_slow_iwram_commit_width = 0;
     gba::vram_trace::reset_oam_trace_window();
-    gba::vram_trace::set_default_enabled(true);
     gba::vram_trace::set_oam_shadow_write_observer(
         &observe_slow_iwram_commit);
     slow_bus.write32(0x03003480u, 0x12345678u);
-    gba::vram_trace::OamShadowTraceStats slow_stats{};
-    gba::vram_trace::get_oam_shadow_trace_stats(&slow_stats);
-    check(slow_stats.write_calls == 1u &&
+    // The START half prints one trace line per store.
+    log = slurp_capture();
+    check(count_occurrences(log, "[oam-shadow] ") == 1 &&
           g_slow_iwram_commit_count == 1u &&
           g_slow_iwram_commit_address == 0x03003480u &&
           g_slow_iwram_commit_width == 4u &&
           slow_bus.read32(0x03003480u) == 0x12345678u,
           "slow IWRAM path must emit one start/committed pair and write bytes");
     gba::vram_trace::set_oam_shadow_write_observer(nullptr);
-    gba::vram_trace::set_default_enabled(false);
     gbarecomp::set_active_bus(nullptr);
 }
 

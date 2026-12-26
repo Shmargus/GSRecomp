@@ -104,8 +104,6 @@ constexpr GLenum kConditionSatisfied   = 0x911C;
     X(void,    DeleteProgram,   (GLuint))                                      \
     X(void,    UseProgram,      (GLuint))                                      \
     X(GLint,   GetUniformLocation,(GLuint, const char*))                       \
-    X(void,    GetUniformiv,    (GLuint, GLint, GLint*))                       \
-    X(void,    GetUniformfv,    (GLuint, GLint, GLfloat*))                     \
     X(void,    Uniform1i,       (GLint, GLint))                                \
     X(void,    Uniform1f,       (GLint, GLfloat))                              \
     X(void,    Uniform2f,       (GLint, GLfloat, GLfloat))                     \
@@ -262,31 +260,6 @@ struct PackState {
 constexpr int kFloatsPerVertex = 9;
 constexpr int kVerticesPerQuad = 6;
 
-const char* kBlitVertex =
-    "#version 130\n"
-    "in vec2 a_pos;\n"
-    "in vec2 a_uv;\n"
-    "in float a_depth;\n"
-    "in vec4 a_tint;\n"
-    "uniform mat4 u_transform;\n"
-    "out vec2 v_uv;\n"
-    "out vec4 v_tint;\n"
-    "void main() {\n"
-    "  v_uv = a_uv;\n"
-    "  v_tint = a_tint;\n"
-    "  gl_Position = u_transform * vec4(a_pos, a_depth, 1.0);\n"
-    "}\n";
-
-const char* kBlitFragment =
-    "#version 130\n"
-    "in vec2 v_uv;\n"
-    "in vec4 v_tint;\n"
-    "uniform sampler2D u_texture;\n"
-    "out vec4 o_colour;\n"
-    "void main() {\n"
-    "  o_colour = texture(u_texture, v_uv) * v_tint;\n"
-    "}\n";
-
 // The bound GL_TEXTURE_2D's level 0 as RGBA8 into `out` (a client pointer,
 // or an offset into the bound pixel-pack buffer). Desktop GL reads the
 // texture directly; OpenGL ES has no glGetTexImage, so it attaches the
@@ -310,18 +283,6 @@ void get_bound_texture_rgba(GLuint texture, int width, int height, void* out) {
     (void)texture; (void)width; (void)height;
     glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, out);
 #endif
-}
-
-// Orthographic projection over a width x height rectangle with y downward,
-// column-major, which is what GL expects.
-void ortho(float* m, float width, float height) {
-    std::memset(m, 0, sizeof(float) * 16);
-    m[0]  =  2.0f / width;
-    m[5]  = -2.0f / height;
-    m[10] = -1.0f;
-    m[12] = -1.0f;
-    m[13] =  1.0f;
-    m[15] =  1.0f;
 }
 
 }  // namespace
@@ -467,26 +428,12 @@ bool GpuSurface::init() {
         glBindBuffer(kArrayBuffer, static_cast<GLuint>(prev_vbo));
     }
 
-    char log[1024] = {};
-    blit_program_ = create_program(kBlitVertex, kBlitFragment, log, sizeof log);
-    if (!blit_program_) {
-        std::fprintf(stderr, "gpu_surface: blit shader failed: %s\n", log);
-        failure_ = "the built-in shader did not compile on this driver";
-        release();
-        return false;
-    }
-
     ready_ = true;
     failure_ = nullptr;
     return true;
 }
 
 void GpuSurface::release() {
-    if (blit_program_) {
-        forget_program_uniforms(blit_program_);
-        glDeleteProgram(blit_program_);
-        blit_program_ = 0;
-    }
     if (target_tex_) { glDeleteTextures(1, &target_tex_); target_tex_ = 0; }
     if (depth_rb_) { glDeleteRenderbuffers(1, &depth_rb_); depth_rb_ = 0; }
     if (targets_) {
@@ -821,75 +768,6 @@ void GpuSurface::set_uniform_vec4_array(GpuProgram p, const char* name,
 }
 #undef GPU_WITH_PROGRAM
 
-bool GpuSurface::get_uniform_int(GpuProgram p, const char* name, int* value) {
-    if (!ready_ || !p || !value) return false;
-    const GLint loc = glGetUniformLocation(p, name);
-    if (loc < 0) return false;
-    glGetUniformiv(p, loc, value);
-    return true;
-}
-
-bool GpuSurface::get_uniform_vec2(GpuProgram p, const char* name, float* values) {
-    if (!ready_ || !p || !values) return false;
-    const GLint loc = glGetUniformLocation(p, name);
-    if (loc < 0) return false;
-    glGetUniformfv(p, loc, values);
-    return true;
-}
-
-void GpuSurface::log_texture_r8ui(GpuTexture texture, unsigned unit,
-                                 int width, int height,
-                                 const std::uint8_t* expected) {
-    if (!ready_) return;
-    const GLenum prior_error = glGetError();
-    while (glGetError() != GL_NO_ERROR) {}
-    GLint active = 0, bound = 0, actual_w = 0, actual_h = 0, format = 0;
-    GLint min_filter = 0, mag_filter = 0, max_size = 0;
-    glGetIntegerv(kActiveTextureEnum, &active);
-    glActiveTexture(kTexture0 + unit);
-    glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
-    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_size);
-    glBindTexture(GL_TEXTURE_2D, texture);
-    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &actual_w);
-    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &actual_h);
-    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &format);
-    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, &min_filter);
-    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, &mag_filter);
-
-    bool read = false;
-    std::size_t nonzero = 0, differing = 0;
-#if !defined(GBARECOMP_GLES)
-    // OpenGL ES cannot read an R8UI texture back as bytes; this diagnostic
-    // reports it unread there.
-    if (texture && expected && width > 0 && height > 0 &&
-        actual_w == width && actual_h == height && format == GLint(kR8UI)) {
-        std::vector<std::uint8_t> pixels(std::size_t(width) * height);
-        {
-            PackState pack;
-            glGetTexImage(GL_TEXTURE_2D, 0, kRedInteger, GL_UNSIGNED_BYTE,
-                          pixels.data());
-        }
-        for (std::size_t i = 0; i < pixels.size(); ++i) {
-            nonzero += pixels[i] != 0;
-            differing += pixels[i] != expected[i];
-        }
-        read = true;
-    }
-#else
-    (void)expected;
-#endif
-    glBindTexture(GL_TEXTURE_2D, GLuint(bound));
-    glActiveTexture(GLenum(active));
-    const GLenum error = glGetError();
-    std::fprintf(stderr,
-        "[gpu] texture audit: texture=%u unit=%u bound=%d expected=%dx%d "
-        "actual=%dx%d max=%d format=0x%x min/mag=0x%x/0x%x "
-        "read=%d nonzero=%zu differing=%zu prior_error=0x%x error=0x%x\n",
-        texture, unit, bound, width, height, actual_w, actual_h, max_size,
-        format, min_filter, mag_filter, read && error == GL_NO_ERROR,
-        nonzero, differing, prior_error, error);
-}
-
 // ── drawing ─────────────────────────────────────────────────────────────────
 
 bool GpuSurface::set_target_size(int width, int height) {
@@ -943,8 +821,8 @@ void GpuSurface::begin_frame(float r, float g, float b, float a, bool clear) {
     glViewport(0, 0, target_w_, target_h_);
     glDisable(GL_SCISSOR_TEST);
     // Our passes write packed records (colour bytes, sort keys) that blending
-    // would mix with the target. They turn blending on only where they mean it
-    // (set_blend_mode). Whatever drew last may have left it on. On phones the
+    // would mix with the target, so blending stays off for all of them.
+    // Whatever drew last may have left it on. On phones the
     // menu and on-screen buttons do, and the field came out as a few green and
     // red levels.
     glDisable(GL_BLEND);
@@ -981,22 +859,6 @@ void GpuSurface::end_frame() {
                         static_cast<GLenum>(saved_->blend_src_alpha),
                         static_cast<GLenum>(saved_->blend_dst_alpha));
     in_frame_ = false;
-}
-
-void GpuSurface::set_blend_mode(GpuBlendMode mode) {
-    if (!ready_ || !in_frame_) return;
-    if (mode == GpuBlendMode::Off) {
-        glDisable(GL_BLEND);
-        return;
-    }
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, mode == GpuBlendMode::Additive
-                                  ? GL_ONE
-                                  : GL_ONE_MINUS_SRC_ALPHA);
-}
-
-void GpuSurface::set_blend_alpha(bool enabled) {
-    set_blend_mode(enabled ? GpuBlendMode::Alpha : GpuBlendMode::Off);
 }
 
 unsigned GpuSurface::framebuffer_for(GpuTexture texture, bool with_depth) {
@@ -1237,38 +1099,6 @@ void GpuSurface::draw_quads(GpuProgram program, const GpuQuad* quads,
 #if defined(__ANDROID__) && defined(GBARECOMP_HAVE_SDL2)
     mali_check_errors("draw quads");
 #endif
-}
-
-void GpuSurface::present_target(int x, int y, int width, int height,
-                                int viewport_width, int viewport_height,
-                                bool filtered) {
-    if (!ready_ || !target_tex_ || width <= 0 || height <= 0) return;
-
-    GLint previous_texture = 0;
-    glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous_texture);
-    glBindTexture(GL_TEXTURE_2D, target_tex_);
-    const GLint filter = filtered ? GL_LINEAR : GL_NEAREST;
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
-    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previous_texture));
-
-    float transform[16];
-    ortho(transform, static_cast<float>(viewport_width),
-          static_cast<float>(viewport_height));
-    set_uniform_mat4(blit_program_, "u_transform", transform);
-    set_uniform_int(blit_program_, "u_texture", 0);
-
-    GpuQuad quad;
-    quad.x = static_cast<float>(x);
-    quad.y = static_cast<float>(y);
-    quad.w = static_cast<float>(width);
-    quad.h = static_cast<float>(height);
-    // The offscreen target is drawn bottom-up by GL, so flip it here rather
-    // than everywhere that draws into it.
-    quad.v0 = 1.0f;
-    quad.v1 = 0.0f;
-    const GpuTexture textures[1] = {target_tex_};
-    draw_quads(blit_program_, &quad, 1, textures, 1);
 }
 
 #if defined(__ANDROID__) && defined(GBARECOMP_HAVE_SDL2)

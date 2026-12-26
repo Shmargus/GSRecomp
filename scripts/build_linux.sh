@@ -17,6 +17,8 @@ case "${1:-}" in
 esac || { echo "Select a supported Broken Seal ROM." >&2; exit 2; }
 action=$1
 export CC=${CC:-gcc} CXX=${CXX:-g++}
+# GCC writes its link files here. /tmp is often a RAM disk; when it is full the link fails.
+export TMPDIR=${TMPDIR:-/var/tmp}
 missing=()
 for program in "$CC" "$CXX" cmake ninja git pkg-config flock "$python"; do
     command -v "$program" >/dev/null || missing+=("$program")

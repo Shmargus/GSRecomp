@@ -1,10 +1,11 @@
 #pragma once
 
 #include <cstdint>
+#include "../../shared_game/walk_through_walls.h"
 #include "rom_version.h"
 
-// Walk through walls (developer F1 cheat, engine/src/runtime/
-// developer_session.h). The player's field walking routine 0x0800EBEC tests each step
+// Walk through walls (F1 > Cheats, shared_game/walk_through_walls.h). The
+// player's field walking routine 0x0800EBEC tests each step
 // with 0x080120DC (2: wall tile, 1: ground over 8 px higher, -1: over 12 px
 // lower) and then tests the other objects; any failure stops or slides the
 // player. Before those tests the developers left a path that skips them all:

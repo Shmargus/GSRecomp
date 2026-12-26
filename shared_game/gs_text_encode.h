@@ -1,8 +1,6 @@
-// Encoder for Golden Sun's Huffman-coded text, and the block rebuild that
-// swaps edited lines into an extension of the in-memory ROM. C++ port of the
-// reference The Broken Seal/tools/gs_text_encode.py (format: see its
-// docstring). Pure functions over a ROM byte vector: no
-// game state, no I/O.
+// Encoder for Golden Sun's Huffman-coded text. C++ port of the reference
+// The Broken Seal/tools/gs_text_encode.py (format: see its docstring). Pure
+// functions over the ROM's bytes: no game state, no I/O.
 #pragma once
 
 #include <cstddef>
@@ -17,8 +15,6 @@ namespace gsr::mods {
 constexpr std::uint32_t kRomBase = 0x08000000u;
 constexpr std::size_t kTextTable = 0x736B8;  // per 256-line block: data, lengths
 constexpr std::size_t kTreeTable = 0x3842C;
-constexpr std::uint32_t kLastTextLine = 0x29E1;  // real text ends here
-constexpr std::size_t kMaxRomBytes = 16u * 1024u * 1024u;
 
 // Plain text, as Kyle the Runner's Portuguese patches of both games store it
 // (their rewritten text routines):
@@ -70,15 +66,5 @@ private:
     std::map<std::uint32_t, std::map<std::uint32_t, Path>> cache_;
     std::map<std::uint32_t, std::map<Path, std::uint32_t>> reverse_;
 };
-
-// Rebuilds the 256-line (or shorter, for the last) block `block`: every
-// line's bytes concatenated, unchanged lines copied byte-exact, lines in
-// `edited` replaced by the given already-encoded bytes. The new data and new
-// length table are appended (4-byte aligned) to `*rom` and the block's entry
-// in the text table is pointed at them. False (ROM untouched) on failure.
-bool rebuild_text_block(std::vector<std::uint8_t>* rom, std::uint32_t block,
-                        const std::map<std::uint32_t,
-                                       std::vector<std::uint8_t>>& edited,
-                        std::string* why);
 
 }  // namespace gsr::mods

@@ -30,6 +30,7 @@
 #include "game_options.h"
 #include "host_config_ui.h"
 #include "game_hotkeys.h"
+#include "companion_bridge.h"
 #include "host_local_music.h"
 #include "host_overlay.h"
 #include "frame_timing.h"
@@ -1434,6 +1435,7 @@ bool HostWindow::open(int scale, int base_w, int base_h, const char* title,
     impl_ = b;
     s_current_audio_backend = b;
     open_ = true;
+    companion::android_register();
     return true;
 }
 
@@ -2695,6 +2697,7 @@ int HostWindow::volume() const {
 void HostWindow::set_savestate_times(const SavestateTimes& times) {
     if (!open_ || !impl_) return;
     static_cast<Backend*>(impl_)->cfg.savestate_times = times;
+    companion::set_savestate_times(times);
 }
 
 void HostWindow::savestate_finished(int slot, bool load, bool ok) {
@@ -2705,6 +2708,7 @@ void HostWindow::savestate_finished(int slot, bool load, bool ok) {
     cfg.savestate_note = load ? (ok ? Note::None : Note::LoadFailed)
                               : (ok ? Note::Saved : Note::SaveFailed);
     if (load && ok) config_ui_set_visible(false);  // straight back into the game
+    else companion::report(ok, savestate_note_text(cfg));
 }
 
 void HostWindow::set_fps_readout(bool on) {
@@ -3907,6 +3911,10 @@ HostWindow::Events HostWindow::pump() {
     // F1 > Savestates: the same requests as the F-keys.
     if (b->cfg.savestate_save) ev.save_slot = std::exchange(b->cfg.savestate_save, 0);
     if (b->cfg.savestate_load) ev.load_slot = std::exchange(b->cfg.savestate_load, 0);
+    // The second screen's buttons (companion_bridge.h): the same requests.
+    const companion::Requests second_screen = companion::take_requests();
+    if (second_screen.save_slot) ev.save_slot = second_screen.save_slot;
+    if (second_screen.load_slot) ev.load_slot = second_screen.load_slot;
 
     if (b->cfg.request_quit) {
         ev.quit = true;
@@ -3989,6 +3997,8 @@ HostWindow::Events HostWindow::pump() {
                 }
             }
         }
+        if (second_screen.menu && !quit_owns_input) config_ui_toggle();
+        if (second_screen.fast_forward && !quit_owns_input) b->turbo_toggle_on = !b->turbo_toggle_on;
         // On-screen buttons (touch screens): additive like the controller.
         if (touch_controls_enabled()) {
             int touch_w = 0, touch_h = 0;
@@ -4336,6 +4346,7 @@ HostWindow::Events HostWindow::pump() {
             callback(game_hotkeys_active && hotkey_held(b, b->hotkeys[h], ks));
     const bool turbo_held = !config_ui_text_input_active() && hotkey_held(b, b->hotkeys[HK_TURBO], ks);
     ev.fast_forward = !quit_owns_input && (turbo_held || b->turbo_toggle_on);
+    companion::set_engine_state(ev.fast_forward, config_ui_visible());
     // Record transitions, including their source, so a captured hitch can be
     // distinguished from fast-forward without inferring it from frame gaps.
     const unsigned turbo_sources = (turbo_held ? 1u : 0u) |

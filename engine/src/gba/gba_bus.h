@@ -57,7 +57,6 @@ public:
     void set_bios_access_enabled(bool enabled) {
         bios_access_enabled_ = enabled;
     }
-    bool bios_access_enabled() const { return bios_access_enabled_; }
 
     // ── Open-bus prefetch model (GBATEK "Reading from Unused/BIOS Memory") ──
     // The GBA has no pull resistors on the data bus. A read of the protected
@@ -166,12 +165,6 @@ public:
     // Debug / test introspection.
     std::size_t unmapped_count() const { return unmapped_count_; }
     void reset_unmapped_count() { unmapped_count_ = 0; }
-
-    // The last-fetched instruction word. ARMv4T open-bus reads from
-    // unmapped addresses return this value (or a derived value); we
-    // expose it so the fetch loop can keep it current.
-    void set_last_fetched(uint32_t word) { last_fetched_ = word; }
-    uint32_t last_fetched() const { return last_fetched_; }
 
     // Save-state serialization of the bus-owned memory regions
     // (EWRAM/IWRAM/PAL/VRAM/OAM) plus bus-local scalars.

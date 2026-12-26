@@ -95,6 +95,7 @@ def main():
     args = parser.parse_args()
     os.environ.setdefault("CC", "gcc")
     os.environ.setdefault("CXX", "g++")
+    os.environ.setdefault("TMPDIR", "/var/tmp")  # As in build_linux.sh.
     args.rom, args.tla_rom = args.rom.resolve(), args.tla_rom.resolve()
     if not args.rom.is_file() or not args.tla_rom.is_file():
         parser.error("Choose a supported .gba file for each game.")

@@ -10,6 +10,10 @@
 /Archive/
 /*.exe
 /*.dll
+/GoldenSunLauncher
+/*.tar.zst
+# Settings a game writes beside itself.
+game_options.ini
 # Machine-local classic-console build shortcuts (absolute paths).
 /Build launcher.lnk
 /Build games.lnk
@@ -35,6 +39,8 @@
 /docs/
 /.claude/
 .claude/settings.local.json
+# Hand-built phone test tool, not part of the app.
+/scripts/android/bench_main.cpp
 
 # Shared artwork: only the launcher logo is public (provenance, see
 # The Broken Seal/docs/LEGAL.md).

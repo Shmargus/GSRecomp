@@ -344,18 +344,6 @@ inline bool parse_newest_release(const std::string& reply, ReleasePlatform platf
     return true;
 }
 
-// Legacy standalone game sessions still offer manual downloads.
-inline bool parse_newest_release(const std::string& reply, bool linux_build, Release* out,
-                                 std::string* error) {
-    const auto platform = linux_build
-        ? (kArmLinuxBuild ? ReleasePlatform::LinuxArm64 : ReleasePlatform::Linux)
-        : ReleasePlatform::Windows;
-    if (!parse_newest_release(reply, platform, false, out, error)) return false;
-    if (!out->asset_url.empty()) return true;
-    *error = "The newest release has no download for this platform.";
-    return false;
-}
-
 // Compare numeric release tags with optional v prefix and prerelease suffix.
 inline std::optional<bool> ordered_update(const Release& release) {
     const auto split = [](std::string_view tag, std::vector<std::string_view>& parts,

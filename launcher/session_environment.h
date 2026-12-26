@@ -18,7 +18,6 @@
 #include "collection_settings.h"
 #include "music_mod_settings.h"
 #include "launcher_test_policy.h"
-#include "../engine/src/runtime/developer_session.h"
 
 namespace gsr {
 
@@ -58,7 +57,6 @@ struct CommonEnvironment {
     std::optional<bool> save_import;  // TLA_GS_SAVE_IMPORT; empty on The Broken Seal
     bool gpu_field = true;        // GSR_GPU_FIELD
     bool gpu_field_only = true;   // GSR_GPU_FIELD_ONLY
-    bool developer = false;       // developer launcher: developer-only F1 cheats
 };
 
 inline void add_common_environment(ChildEnvironmentPlan& plan, const CommonEnvironment& c) {
@@ -78,10 +76,6 @@ inline void add_common_environment(ChildEnvironmentPlan& plan, const CommonEnvir
     plan.put("GSR_HOST_EFFECTS", "1");
     plan.put("GSR_GPU_FIELD", c.gpu_field ? "1" : "0");
     plan.put("GSR_GPU_FIELD_ONLY", c.gpu_field_only ? "1" : "0");
-    // Only the developer launcher's games offer the developer-only cheats;
-    // a player launch removes the marker so a shell value cannot add them.
-    if (c.developer) plan.put(gbarecomp::kDeveloperSessionEnv, "1");
-    else plan.remove(gbarecomp::kDeveloperSessionEnv);
     // Every launch: F12 saves the last 2 seconds, F1 > Video offers the screen
     // filters, and the unpacker catcher is armed (it costs nothing until the
     // Sol Sanctum fault).
@@ -142,14 +136,6 @@ inline void add_test_environment(ChildEnvironmentPlan& plan, const TestOptionSta
 // The BIOS logs have no launcher option; both sessions remove them.
 inline constexpr const char* bios_log_variables[] = {
     "GBARECOMP_SWI_LOG", "GBARECOMP_BIOS_PC_LOG", "GBARECOMP_BIOS_READ_LOG"};
-
-// Test variables whose launcher box was retired. Never part of a launch: the
-// Windows session removes them from the child so a value inherited from a
-// shell cannot turn one on.
-inline constexpr const char* retired_test_variables[] = {
-    "GSR_RAM_CHURN_PROBE", "GSR_TEXT_RECORD", "GBARECOMP_HEADROOM_PROBE",
-    "GBARECOMP_FN_TRACER", "GBARECOMP_VRAM_MAP_TRACE", "GSR_AUTO_CAPTURE",
-    "GSR_BATTLE_BG1_RECORD", "GSR_ROOM_BUFFER", "GSR_INTRO_MUSIC"};
 
 template <std::size_t N>
 inline void remove_variables(ChildEnvironmentPlan& plan, const char* const (&names)[N]) {

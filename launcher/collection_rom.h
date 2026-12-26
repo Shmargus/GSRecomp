@@ -70,7 +70,7 @@ inline bool run_picker(const fs::path& executable, std::vector<std::string> argu
     for (auto& argument : arguments) argv.push_back(argument.data());
     argv.push_back(nullptr);
     int descriptors[2];
-    if (pipe(descriptors) != 0) { error = "Cannot open the ROM file chooser."; return false; }
+    if (pipe(descriptors) != 0) { error = "Cannot open the file chooser."; return false; }
     const pid_t child = fork();
     if (child == 0) {
         close(descriptors[0]);
@@ -82,7 +82,7 @@ inline bool run_picker(const fs::path& executable, std::vector<std::string> argu
         _exit(127);
     }
     close(descriptors[1]);
-    if (child < 0) { close(descriptors[0]); error = "Cannot start the ROM file chooser."; return false; }
+    if (child < 0) { close(descriptors[0]); error = "Cannot start the file chooser."; return false; }
     char buffer[4096];
     bool read_failed = false;
     for (;;) {
@@ -96,7 +96,7 @@ inline bool run_picker(const fs::path& executable, std::vector<std::string> argu
     pid_t waited;
     do { waited = waitpid(child, &status, 0); } while (waited < 0 && errno == EINTR);
     if (read_failed || waited < 0 || !WIFEXITED(status) || WEXITSTATUS(status) > 1) {
-        error = "The ROM file chooser failed."; return false;
+        error = "The file chooser failed."; return false;
     }
     if (WEXITSTATUS(status) == 1) return false;
     trim_newlines(output);
@@ -409,7 +409,7 @@ inline bool clean_build_rom(SDL_Window* window, const fs::path& collection, int 
     error.clear();
     rom.clear();
     if (!skip_rom_check_on(collection, choice)) return true;
-    const auto message = clean_build_rom_message(collection, choice, true);
+    const auto message = clean_build_rom_message(collection, choice);
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, gsr_launcher::kGames[choice].title,
                              message.c_str(), window);
     fs::path clean;

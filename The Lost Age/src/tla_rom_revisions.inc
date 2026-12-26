@@ -22,3 +22,4 @@ GSR_ROM_REVISION("ba", "Polish Balance Age 1.34hf", "6c1641d7cd5830a3e14f0785193
 GSR_ROM_REVISION("cn", "Chinese (v1.0)", "63cea176cb7ad80b08cf5d2689e4f5939cdf6c42", 0x08196404u, 0x08014CC0u, "en", false)
 GSR_ROM_REVISION("dcd", "Chinese (Perfect Edition)", "f10e2d4cc6346783322b0de4e3607e67b086dbf7", 0x08196404u, 0x08014CC0u, "en", false)
 GSR_ROM_REVISION("ja", "Japan", "4c79e60962299654981628ccd99b122ef27043f7", 0x08196408u, 0x08014CC0u, "ja", false)
+GSR_ROM_REVISION("ar", "Arabic", "6a730ae7a60909656817c853aef46c5c3f34b50d", 0x08196408u, 0x08014CC0u, "ja", false)

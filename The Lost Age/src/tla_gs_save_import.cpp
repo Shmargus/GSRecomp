@@ -66,6 +66,15 @@ void chinese_transfer_names(std::array<std::uint8_t, gs_save::kTransferBytes>& b
         }
     }
 }
+// The Arabic patches number their letters differently in the two games.
+void arabic_transfer_names(std::array<std::uint8_t, gs_save::kTransferBytes>& block) {
+    for (std::size_t hero = 0; hero < 4; ++hero) {
+        std::uint8_t* at = block.data() + 0x520 + hero * 0x14C;
+        const std::string name = gsr::arabic_text::lost_age_name(
+            {reinterpret_cast<const char*>(at), static_cast<std::size_t>(std::find(at, at + 14, 0) - at)});
+        std::copy(name.begin(), name.end(), at);
+    }
+}
 bool g_enabled = true, g_headless = false;
 struct PickerResult {
     fs::path path;
@@ -161,6 +170,7 @@ fs::path utf8_path(const char* value) {
 std::string shown_name(const gs_save::ClearSlot& slot) {
     if (slot.two_byte_name) return gsr::menu_text("Isaac");
     if (gsr::japanese_rom) return gsr::kana_utf8(slot.name);
+    if (tla_rom::arabic()) return gsr::arabic_text::from_game(gsr::arabic_text::lost_age_name(slot.name));
     std::string name = slot.name;
     for (char& c : name)
         if (static_cast<unsigned char>(c) < 0x20u || static_cast<unsigned char>(c) >= 0x7Fu) c = '?';
@@ -511,6 +521,7 @@ int import_alu(std::uint32_t pc, std::uint32_t original, std::uint32_t* value) {
                     const auto& slot = menu.source.slots[menu.source.row];
                     auto transfer = slot.transfer;
                     if (tla_rom::chinese()) chinese_transfer_names(transfer);
+                    if (tla_rom::arabic()) arabic_transfer_names(transfer);
                     std::memcpy(bus->ewram_ptr() + 0x13000, transfer.data(), transfer.size());
                     // A randomized run goes on (the transfer starts at payload +0).
                     tla_new_game_imported_run(slot.transfer.data() + 0x30);

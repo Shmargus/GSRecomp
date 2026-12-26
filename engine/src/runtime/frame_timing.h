@@ -70,8 +70,6 @@ public:
         return speed_percent_;
     }
 
-    float speed_percent() const { return speed_percent_; }
-
 private:
     void begin(std::uint64_t guest_frame, std::uint64_t now_ns,
                double normal_hz) {

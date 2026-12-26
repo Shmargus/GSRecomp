@@ -36,8 +36,6 @@ enum class GpuTextureFormat {
     RGBA8,     // four bytes per texel: finished colour
 };
 
-enum class GpuBlendMode { Off, Alpha, Additive };
-
 // One textured quad in whatever space the caller's shader works in.
 struct GpuQuad {
     float x = 0, y = 0, w = 0, h = 0;          // destination rectangle
@@ -96,16 +94,6 @@ public:
     void set_uniform_vec4_array(GpuProgram p, const char* name,
                                 const float* values, int count);
 
-    // Read back the values a diagnostic needs without rebinding the program.
-    bool get_uniform_int(GpuProgram p, const char* name, int* value);
-    bool get_uniform_vec2(GpuProgram p, const char* name, float* values);
-
-    // On-demand, payload-free audit of an R8UI upload. Logs actual storage,
-    // filtering, the named unit's binding, and comparison with the CPU bytes.
-    // No readback is attempted unless format and dimensions match exactly.
-    void log_texture_r8ui(GpuTexture texture, unsigned unit,
-                          int width, int height, const std::uint8_t* expected);
-
     // ── drawing ─────────────────────────────────────────────────────────────
 
     // Creates or resizes the offscreen target everything is drawn into. Kept
@@ -123,13 +111,6 @@ public:
     void begin_frame(float clear_r, float clear_g, float clear_b, float clear_a,
                      bool clear = true);
     void end_frame();
-
-    // Blending: Off, Alpha (src alpha, one minus src alpha) or Additive (src
-    // alpha, one). Between begin_frame and end_frame only; begin/end save and
-    // restore the blend enable and blend function, so the caller need not.
-    // set_blend_alpha(bool) is shorthand for Alpha / Off.
-    void set_blend_mode(GpuBlendMode mode);
-    void set_blend_alpha(bool enabled);
 
     // Draws quads with the given program. Textures are bound to units 0..n-1
     // in the order given, so a shader samples tile art, map and palette
@@ -172,12 +153,6 @@ public:
     // (between begin_frame and end_frame). clear_scissor() disables clipping.
     void set_scissor(int x, int y, int width, int height);
     void clear_scissor();
-
-    // Draws the finished target into the currently bound framebuffer, scaled to
-    // the given rectangle in pixels. Used to put the frame on screen.
-    void present_target(int x, int y, int width, int height,
-                        int viewport_width, int viewport_height,
-                        bool filtered);
 
     // Reads a texture's pixels back to host memory as top-down RGB888 (three
     // bytes per pixel, row 0 first, no padding), the layout the rest of the
@@ -227,8 +202,6 @@ private:
 
     unsigned depth_rb_ = 0;
     int depth_w_ = 0, depth_h_ = 0;
-
-    GpuProgram blit_program_ = 0;
 
     // One framebuffer per colour target texture, so switching the target
     // between passes is a framebuffer bind. Re-attaching textures to the one

@@ -69,7 +69,7 @@ constexpr std::uint32_t kRecordStride = 0x14Cu;
 constexpr std::uint32_t kOwnedOffset = 0xF8u;
 constexpr std::uint32_t kSpriteRecordSize = 20u;
 constexpr unsigned kLastColour = 0xDFu;
-constexpr unsigned kLzCodec = 3u;
+constexpr unsigned kRawCodec = 0u, kLzCodec = 3u;
 
 struct Picture {
     int width = 0, height = 0;
@@ -91,6 +91,7 @@ inline std::array<std::atomic<std::uint32_t>, kElements> spot_taken{};
 
 // Frame 0 of field sprite `sprite`, as The Broken Seal's loader 0800AE80
 // builds it for codec 3: 0800A97C unpacks it, then 08009BB8's colour stream.
+// Codec 0 (the battle sprites, for companion_screen.h) is that stream itself.
 inline bool decode(const std::uint8_t* rom, std::size_t size, const Game& g, unsigned sprite, Picture& pic) {
     const auto u8 = [&](std::uint32_t at) -> unsigned { return at < size ? rom[at] : 0u; };
     const auto u16 = [&](std::uint32_t at) { return u8(at) | (u8(at + 1) << 8); };
@@ -99,8 +100,9 @@ inline bool decode(const std::uint8_t* rom, std::size_t size, const Game& g, uns
     const std::uint32_t record = g.sprite_records + sprite * kSpriteRecordSize;
     const int width = int(u8(record)), height = int(u8(record + 1));
     const std::uint32_t frames = u32(record + 0xC);
+    const unsigned codec = u8(record + 0xA);
     if (record + kSpriteRecordSize > size || !width || !height || frames < 0x08000000u ||
-        u8(record + 0xA) != kLzCodec)
+        (codec != kLzCodec && codec != kRawCodec))
         return false;
     const std::uint32_t at = offset(u32(offset(frames)));
     if (at >= size) return false;
@@ -110,8 +112,8 @@ inline bool decode(const std::uint8_t* rom, std::size_t size, const Game& g, uns
     // bytes from (at+2) - (low 12 bits); copy 0 ends it.
     std::vector<std::uint8_t> stream;
     const std::size_t limit = std::size_t(width) * height * 4u;
-    const std::uint32_t literal_base = at + 2;
-    if (const unsigned control_offset = u16(at); control_offset == 0) {
+    const std::uint32_t literal_base = codec == kRawCodec ? at : at + 2;
+    if (const unsigned control_offset = codec == kRawCodec ? 0u : u16(at); control_offset == 0) {
         for (std::uint32_t i = literal_base; i < size && stream.size() < limit; ++i) {
             stream.push_back(rom[i]);
             if (!rom[i]) break;

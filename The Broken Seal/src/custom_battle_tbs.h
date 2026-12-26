@@ -2,8 +2,8 @@
 #include <cstdint>
 
 // The Broken Seal's Custom Battle Mode (custom_battle.h): its measured
-// addresses and catalogue, and the battle sprite page that only this game's
-// fights need so far (battle_sprite_memory.h).
+// addresses and catalogue, and the second sprite page that its crowded fights
+// and the widened field view need (battle_sprite_memory.h).
 namespace gsr::custom_battle::tbs {
 
 // Before run_game: installs The Broken Seal's table.

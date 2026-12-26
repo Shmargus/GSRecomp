@@ -53,7 +53,6 @@ public:
     bool is_active(std::string_view identity) const;
     std::string active_identity(uint32_t pc) const;
     std::size_t active_count() const { return active_identities_.size(); }
-    void clear_active() { active_identities_.clear(); }
 
 private:
     struct RegisteredImage {

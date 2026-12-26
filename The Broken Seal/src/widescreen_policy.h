@@ -421,16 +421,6 @@ inline constexpr int golden_sun_oam_shadow_slot(std::uint32_t attr0_address) {
                             kGoldenSunOamShadowSlotBytes);
 }
 
-// The branch PCs are the instructions after the two measured `cmp r6,#159`
-// instructions.  The branch body owns the corresponding OAM ATTR0 store:
-// B27E writes the second word and B328 writes the first word of the slot.
-inline constexpr std::uint32_t golden_sun_obj_y_provenance_offset(
-    std::uint32_t branch_pc) {
-    return branch_pc == GS_ROM(0x0800B27Eu) ? 16u
-         : branch_pc == GS_ROM(0x0800B328u) ? 4u
-                                    : UINT32_MAX;
-}
-
 // B27E and B328 are BGT rejects. The fall-through path writes ATTR0, whether
 // the guest condition was originally false or the expanded policy forced it
 // false. Keep both paths on the same logical-Y provenance route.
@@ -439,17 +429,6 @@ inline constexpr bool golden_sun_obj_y_branch_writes_oam(
     bool overridden, std::uint32_t resulting_decision) {
     if (branch_pc != GS_ROM(0x0800B27Eu) && branch_pc != GS_ROM(0x0800B328u)) return false;
     return (overridden ? resulting_decision : original_decision) == 0u;
-}
-
-inline constexpr bool golden_sun_obj_y_provenance_address(
-    std::uint32_t branch_pc, std::uint32_t r7,
-    std::uint32_t* out_address) {
-    const std::uint32_t offset =
-        golden_sun_obj_y_provenance_offset(branch_pc);
-    if (!out_address || offset == UINT32_MAX || r7 > UINT32_MAX - offset)
-        return false;
-    *out_address = r7 + offset;
-    return true;
 }
 
 // Where Golden Sun parks unused sprites.
@@ -470,20 +449,6 @@ inline constexpr bool golden_sun_obj_y_provenance_address(
 // field_obj_is_parked (field_game_profile.h), fed these two numbers.
 inline constexpr unsigned kGoldenSunObjParkRawX = 192u;
 inline constexpr unsigned kGoldenSunObjParkRawY = 192u;
-
-// Func_b168's widened writer stores ATTR1 at R7+6 on the B324/B328 route,
-// immediately after ATTR0 at R7+4. Resolve the owning ATTR0 base so the
-// address can be mapped to an aligned OAM slot while retaining X from r4.
-inline constexpr bool golden_sun_obj_x_provenance_address(
-    std::uint32_t branch_pc, std::uint32_t r7,
-    std::uint32_t* out_attr0_address) {
-    if (!out_attr0_address || branch_pc != GS_ROM(0x0800B324u) ||
-        r7 > UINT32_MAX - 4u) {
-        return false;
-    }
-    *out_attr0_address = r7 + 4u;
-    return true;
-}
 
 enum class GoldenSunObjYResolution : std::uint8_t {
     Canonical = 0,
@@ -706,37 +671,6 @@ inline constexpr bool golden_sun_obj_resolve_oam_y(
     if (raw >= 128u) return false;
     *out_y = static_cast<int>(raw);
     return true;
-}
-
-// Standard GBA OBJ pixel-size table, indexed by shape (ATTR0 bits 14-15) and
-// size (ATTR1 bits 14-15).
-//
-// The archived WIDE-01_NPC_IDENTITY.md's "Sprite extent" section observed
-// exactly four combinations across every session mined for it:
-//   - shape=0, size=1 -> 16x16
-//   - shape=0, size=2 -> 32x32
-//   - shape=1, size=0 -> 16x8
-//   - shape=2, size=3 -> 32x64
-// The full standard table is included so any shape/size decode stays
-// well-defined, not just the observed four.
-inline constexpr void golden_sun_obj_half_extent(unsigned shape,
-                                                  unsigned size,
-                                                  int* out_half_w,
-                                                  int* out_half_h) {
-    constexpr int kWidths[3][4] = {
-        {8, 16, 32, 64},   // shape 0: square
-        {16, 32, 32, 64},  // shape 1: wide
-        {8, 8, 16, 32},    // shape 2: tall
-    };
-    constexpr int kHeights[3][4] = {
-        {8, 16, 32, 64},
-        {8, 8, 16, 32},
-        {16, 32, 32, 64},
-    };
-    const unsigned s = shape > 2u ? 0u : shape;
-    const unsigned z = size > 3u ? 0u : size;
-    if (out_half_w) *out_half_w = kWidths[s][z] / 2;
-    if (out_half_h) *out_half_h = kHeights[s][z] / 2;
 }
 
 // Decode the standard, non-affine OBJ size.  The culler uses the real

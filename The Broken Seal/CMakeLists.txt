@@ -74,13 +74,24 @@ add_executable(gsr_effect_particles_test
 target_include_directories(gsr_effect_particles_test PRIVATE src "${CMAKE_SOURCE_DIR}/../engine/src/field")
 add_test(NAME effect_particles COMMAND gsr_effect_particles_test)
 
-# The optional scene particle burst (src/effect_burst.h): a pure CPU
-# simulation, checked here without ROM or graphics.
-add_executable(gsr_effect_burst_test
-    tests/cpp/effect_burst_test.cpp
-    "${CMAKE_SOURCE_DIR}/../engine/src/field/effect_burst.cpp")
-target_include_directories(gsr_effect_burst_test PRIVATE src "${CMAKE_SOURCE_DIR}/../engine/src/field")
-add_test(NAME effect_burst COMMAND gsr_effect_burst_test)
+# View sizes, camera limits and the launcher's saved view settings.
+add_executable(gsr_adaptive_view_test
+    tests/cpp/adaptive_view_test.cpp
+    src/rom_version.cpp)
+target_include_directories(gsr_adaptive_view_test PRIVATE
+    src "${CMAKE_SOURCE_DIR}/../shared_game"
+    "${CMAKE_SOURCE_DIR}/../engine/src/runtime"
+    "${CMAKE_SOURCE_DIR}/../engine/src/armv4t")
+add_test(NAME adaptive_view
+    COMMAND gsr_adaptive_view_test "${CMAKE_BINARY_DIR}/adaptive_view_test")
+
+# Random treasure and shop equipment (src/treasure_plan.h) on synthetic data.
+add_executable(gsr_random_treasure_equipment_test
+    tests/cpp/random_treasure_equipment_test.cpp)
+target_include_directories(gsr_random_treasure_equipment_test PRIVATE
+    src "${CMAKE_SOURCE_DIR}/../shared_game")
+add_test(NAME random_treasure_equipment
+    COMMAND gsr_random_treasure_equipment_test)
 
 # Reading the particles out of guest memory, which is the half that cannot be
 # shared between effect systems -- they disagree on where the array is and what
@@ -767,7 +778,6 @@ if(GSR_BUILD_LOCAL_RUNNER)
         src/rom_version.cpp
         # The Unpacker audit test option's sandbox (shared_game/unpacker_guard.h).
         "${GSR_PLAYER_BUILDER_DIR}/guest_call.cpp"
-        "${GBARECOMP_ROOT}/src/field/effect_burst.cpp"
         "${GBARECOMP_ROOT}/src/runtime/gpu_surface.cpp")
     # The game library names the ROM it was generated from (src/rom_version.cpp);
     # the player builder writes the same file for each player's ROM.
@@ -998,11 +1008,13 @@ if(GSR_BUILD_LOCAL_RUNNER)
         target_link_libraries(GoldenSunRecomp PRIVATE GoldenSunGame)
         # The library is found beside the engine and nowhere else (no build
         # path baked in). No ENABLE_EXPORTS: only the engine symbols the
-        # library calls are exported (about fifty runtime_*/g_* names; the
-        # player's library, from the same SHA-1-gated ROM, calls the same
-        # ones), so nothing the engine defines can interpose on the system's
-        # graphics drivers. libstdc++ and libgcc are linked in, so the
-        # engine runs on distros with an older GCC.
+        # library calls, and those another ROM version's library may call,
+        # are exported (about sixty runtime_*/g_* names), so nothing the
+        # engine defines can interpose on the system's graphics drivers.
+        # libstdc++ and libgcc are linked in, so the engine runs on distros
+        # with an older GCC.
+        include("${CMAKE_SOURCE_DIR}/../scripts/translator_symbols.cmake")
+        gsr_export_translator_symbols(GoldenSunRecomp)
         set_target_properties(GoldenSunRecomp PROPERTIES
             BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "$ORIGIN")
         target_link_options(GoldenSunRecomp PRIVATE -static-libstdc++ -static-libgcc)
@@ -1082,28 +1094,6 @@ if(GSR_BUILD_LOCAL_RUNNER OR GSR_BUILD_DESKTOP_TOOLS)
         "${GBARECOMP_ROOT}/src/armv4t/arm_ir.cpp"
         "${GBARECOMP_ROOT}/src/gba/sha1.cpp")
 
-    # The launcher's logo (assets/launcher_logo.png), built into the exe as a
-    # byte array so the developer and player launchers (Windows and Linux)
-    # all show it without a loose image file. Rewritten only when the PNG
-    # changes.
-    set(GSR_LAUNCHER_LOGO "${CMAKE_SOURCE_DIR}/../assets/launcher_logo.png")
-    set(GSR_LAUNCHER_LOGO_H "${CMAKE_BINARY_DIR}/generated/launcher_logo.h")
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-        "${GSR_LAUNCHER_LOGO}")
-    file(SHA1 "${GSR_LAUNCHER_LOGO}" gsr_logo_sha1)
-    if(NOT EXISTS "${GSR_LAUNCHER_LOGO_H}" OR
-       NOT gsr_logo_sha1 STREQUAL "${GSR_LAUNCHER_LOGO_SHA1}")
-        file(READ "${GSR_LAUNCHER_LOGO}" gsr_logo_hex HEX)
-        string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," gsr_logo_bytes
-            "${gsr_logo_hex}")
-        file(WRITE "${GSR_LAUNCHER_LOGO_H}"
-            "// Generated from assets/launcher_logo.png by CMakeLists.txt.\n"
-            "#pragma once\n"
-            "static const unsigned char kLauncherLogoPng[] = {${gsr_logo_bytes}};\n")
-        set(GSR_LAUNCHER_LOGO_SHA1 "${gsr_logo_sha1}" CACHE INTERNAL
-            "SHA-1 of the logo the generated header was written from")
-    endif()
-
     # The release's version, the tag of its GitHub release (make_release sets
     # it). A launcher built as "dev" never offers updates (launcher_online.h).
     set(GSR_RELEASE_VERSION "dev" CACHE STRING
@@ -1148,10 +1138,9 @@ if(GSR_BUILD_LOCAL_RUNNER OR GSR_BUILD_DESKTOP_TOOLS)
         endif()
         target_include_directories(GoldenSunCollection PRIVATE
             "${GBARECOMP_ROOT}/src/runtime"
-            "${GBARECOMP_ROOT}/src/gba"
-            "${CMAKE_BINARY_DIR}/generated")
+            "${GBARECOMP_ROOT}/src/gba")
         if(WIN32)
-            option(GSR_RELEASE_LAUNCHER "Build the player launcher (Pick ROM and Quit only)" OFF)
+            option(GSR_RELEASE_LAUNCHER "Build the player launcher" OFF)
             if(NOT GSR_RELEASE_LAUNCHER)
                 target_compile_definitions(GoldenSunCollection PRIVATE GSR_COLLECTION_DEV=1)
             else()
@@ -1170,8 +1159,8 @@ if(GSR_BUILD_LOCAL_RUNNER OR GSR_BUILD_DESKTOP_TOOLS)
             GSR_RELEASE_REPOSITORY="${GSR_RELEASE_REPOSITORY}"
             GSR_REPORT_HOST="${GSR_REPORT_HOST}")
         if(WIN32)
-            target_link_libraries(GoldenSunCollection PRIVATE bcrypt comdlg32 gdiplus
-                shlwapi winhttp shell32 dwmapi)
+            target_link_libraries(GoldenSunCollection PRIVATE bcrypt comdlg32
+                winhttp shell32 dwmapi)
         elseif(ANDROID)
             find_package(Threads REQUIRED)
             target_link_libraries(GoldenSunCollection PRIVATE Threads::Threads)
@@ -1183,6 +1172,23 @@ if(GSR_BUILD_LOCAL_RUNNER OR GSR_BUILD_DESKTOP_TOOLS)
         endif()
         set_target_properties(GoldenSunCollection PROPERTIES
             INTERPROCEDURAL_OPTIMIZATION FALSE)
+
+        # The launcher's build runner, with this test standing in for the
+        # builder: normal and low-resource builds, cancelling and restarting.
+        # Low-resource builds need Windows or systemd 254+.
+        if(NOT ANDROID)
+            add_executable(gsr_build_resources_test
+                tests/cpp/build_resources_test.cpp
+                "${GBARECOMP_ROOT}/src/gba/file_replace.cpp"
+                "${GBARECOMP_ROOT}/src/gba/sha1.cpp")
+            target_include_directories(gsr_build_resources_test PRIVATE
+                "${GBARECOMP_ROOT}/src/runtime"
+                "${GBARECOMP_ROOT}/src/gba")
+            find_package(Threads REQUIRED)
+            target_link_libraries(gsr_build_resources_test PRIVATE
+                gbarecomp_imgui Threads::Threads)
+            add_test(NAME build_resources COMMAND gsr_build_resources_test)
+        endif()
     endif()
 
     if(WIN32)

@@ -42,23 +42,27 @@ public:
         return "AreaMusic_" + std::to_string(area) + "_" + std::to_string(song);
     }
     static std::string battle_key(unsigned song) { return "BattleMusic_" + std::to_string(song); }
-    static void set_area_choice(unsigned area, int track) {
-        // The row replaces this area's complete choice, including older
-        // source-specific settings; other areas remain independent.
+    // On until the player turns it off; without choices it changes nothing.
+    static bool choices_enabled() {
+        return gbarecomp::game_option_get(gbarecomp::kOptionAreaMusic, 1) != 0;
+    }
+    // Saves one row; 0 is its default. Any other choice also turns the
+    // choices on, so what the player just picked is heard. An area's row
+    // replaces that area's complete choice, including older source-specific
+    // settings; other areas remain independent.
+    static void save_choice(const std::string& option, int value, int area = -1) {
         const auto prefix = "AreaMusic_" + std::to_string(area) + "_";
         const char* reset = prefix.c_str();
-        const gbarecomp::GameOptionValue value{key(area, 0), track};
-        gbarecomp::game_options_update({&value, 1}, {&reset, 1});
+        const gbarecomp::GameOptionValue values[] = {
+            {option, value}, {gbarecomp::kOptionAreaMusic, 1}};
+        gbarecomp::game_options_update({values, value != 0 ? 2u : 1u},
+                                       {&reset, area >= 0 ? 1u : 0u});
     }
     void randomize_area(unsigned area) {
         if (tracks_.size() < 2) return;
         const int old = gbarecomp::game_option_get(key(area, 0).c_str(), 0);
         const int seed = new_seed(old < 0 && old != std::numeric_limits<int>::min() ? -old : 0);
-        const auto prefix = "AreaMusic_" + std::to_string(area) + "_";
-        const char* reset = prefix.c_str();
-        const gbarecomp::GameOptionValue values[] = {
-            {key(area, 0), -seed}, {gbarecomp::kOptionAreaMusic, 1}};
-        gbarecomp::game_options_update(values, {&reset, 1});
+        save_choice(key(area, 0), -seed, int(area));
     }
     void randomize_track(const std::string& option, const Recording& original) {
         const int previous = gbarecomp::game_option_get(option.c_str(), 0);
@@ -68,9 +72,7 @@ public:
                 candidates.push_back(song);
         if (candidates.empty()) return;
         const auto* selected = candidates[std::uniform_int_distribution<std::size_t>(0, candidates.size() - 1)(random_)];
-        const gbarecomp::GameOptionValue values[] = {
-            {option, int(selected->track)}, {gbarecomp::kOptionAreaMusic, 1}};
-        gbarecomp::game_options_update(values);
+        save_choice(option, int(selected->track));
     }
     void randomize_all() {
         std::vector<Area> areas;
@@ -223,8 +225,7 @@ private:
     }
     std::uint32_t resolve(std::uint32_t source, int area) const {
         const auto* song = by_header(source);
-        if (!song || !gbarecomp::game_option_get(gbarecomp::kOptionAreaMusic, 0))
-            return source;
+        if (!song || !choices_enabled()) return source;
         const auto chosen = [&](const std::string& option) -> const Recording* {
             const int choice = gbarecomp::game_option_get(option.c_str(), 0);
             return choice > 0 ? by_track(unsigned(choice)) : nullptr;
@@ -313,9 +314,10 @@ private:
         if (ImGui::Button(ui_text("Reset all"), ImVec2(reset_width * fit, 0))) reset_all();
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", ui_text("Reset all music choices."));
         ImGui::TextWrapped("%s", ui_text("Randomize all music, including story themes. Reset all restores every music choice."));
-        bool enabled = game_option_get(kOptionAreaMusic, 0) != 0;
+        bool enabled = choices_enabled();
         if (ImGui::Checkbox(ui_text("Enable area music choices"), &enabled))
             game_option_set(kOptionAreaMusic, enabled ? 1 : 0);
+        if (!enabled) ImGui::TextWrapped("%s", ui_text("Choices are saved. Enable area music choices to hear them."));
         ImGui::TextWrapped("%s", ui_text("Choose a track for each area or battle theme. Reset restores that entry's game music."));
         ImGui::TextWrapped("%s", ui_text("Area choices leave battle music separate. Default follows the game's normal story and location changes."));
         std::vector<Area> areas;
@@ -357,7 +359,6 @@ private:
             });
             ImGui::EndTable();
         }
-        if (!enabled) ImGui::TextWrapped("%s", ui_text("Choices are saved. Enable area music choices to hear them."));
 #endif
     }
 #ifdef GBARECOMP_HAVE_IMGUI
@@ -380,10 +381,7 @@ private:
         const auto* target = choice > 0 ? by_track(unsigned(choice)) : nullptr;
         const char* default_name = original ? original->title : ui_text("Default (game music)");
         const char* preview = shuffle ? ui_text("Randomized") : target ? target->title : default_name;
-        const auto save = [&](int track) {
-            if (area >= 0) set_area_choice(unsigned(area), track);
-            else game_option_set(option.c_str(), track);
-        };
+        const auto save = [&](int track) { save_choice(option, track, area); };
         ImGui::PushID(option.c_str());
         ImGui::TableNextRow();
         ImGui::TableNextColumn();

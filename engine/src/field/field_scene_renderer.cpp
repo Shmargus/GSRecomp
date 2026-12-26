@@ -176,7 +176,6 @@ const char* kBackgroundFragment =
     "uniform int u_affine_step_valid;\n"
     "uniform vec4 u_affine_step_top;\n"
     "uniform vec4 u_affine_step_bottom;\n"
-    "uniform vec2 u_effect_span;\n"
     "uniform int u_effect_wrap_canvas;\n"
     "uniform int u_effect_fill_beyond;\n"
     "uniform int u_effect_repeats;\n"
@@ -244,10 +243,6 @@ const char* kBackgroundFragment =
     // game's 128x128 canvas as one 16x16 block of consecutive tiles, whose
     // top-left map pixel is u_effect_canvas_map (Ivan's hit sparks on BG1).
     "uniform int u_effect_text_canvas;\n"
-    // Hide the game's own effect canvas on this layer (set_effect_hidden):
-    // 1 = text layer, the 128x128 block at u_effect_canvas_map draws
-    // transparent; 2 = wrapping affine layer, canvas at the map origin.
-    "uniform int u_effect_hide;\n"
     // Regular effects exposing their live tilemap in the margins
     // (SceneMarginLayer::vram_height); zero disables it.
     "uniform int u_margin_vram_height;\n"
@@ -691,7 +686,6 @@ const char* kBackgroundFragment =
     // Whole pixel indices only (console_px, reg_row are already integers,
     // floored before this point) -- an interpolated coordinate would sample
     // the neighbouring texel once the transform rotates it.
-    // THE EXPANDED VIEW AS THE CANVAS.
     //
     // The effect canvas is as wide as the CONSOLE screen and the game
     // cannot be made to build a wider one: its stamp generator takes one
@@ -699,20 +693,8 @@ const char* kBackgroundFragment =
     // next size up does not fit its heap. The sparks it clips at that canvas
     // edge are added back further down (the game does request sparks
     // outside its canvas).
-    //
-    // What CAN be done is decide where that canvas lands. Sampling it
-    // through the widened view instead of the console window makes its
-    // columns span our whole screen, so the effect reaches both edges
-    // instead of stopping where the console's screen ends. Nothing is
-    // invented and nothing repeats; the same artwork covers more ground,
-    // at a proportionally coarser horizontal step.
-    "    ivec2 aff_px = console_px;\n"
-    "    if (u_effect_span.x > 0.0) {\n"
-    "      vec2 scaled = (vec2(console_px) - u_camera) * u_effect_span;\n"
-    "      aff_px = ivec2(floor(scaled));\n"
-    "    }\n"
     "    int param_off = 0x20 + (u_layer - 2) * 0x10;\n"
-    "    int aff_row = clamp(aff_px.y, 0, 159);\n"
+    "    int aff_row = clamp(console_px.y, 0, 159);\n"
     "    int pa = row_s16(aff_row, param_off);\n"
     "    int pc = row_s16(aff_row, param_off + 4);\n"
     "    int ref_slot = (u_layer - 2) * 2;\n"
@@ -731,11 +713,11 @@ const char* kBackgroundFragment =
     // rows and the reference jumps 120/256 px sideways with it to keep the
     // centre column still, so a step taken across such a row, repeated
     // with PA held, shears the margin sideways. Rows 0..159 keep the exact integer walk.
-    "    int rows_past = aff_px.y - aff_row;\n"
+    "    int rows_past = console_px.y - aff_row;\n"
     "    int tex_x;\n"
     "    int tex_y;\n"
     "    if (rows_past != 0) {\n"
-    "      int far_row = (aff_px.y < 0) ? 16 : 143;\n"
+    "      int far_row = (console_px.y < 0) ? 16 : 143;\n"
     "      float run = float(rows_past) / float(aff_row - far_row);\n"
     "      float ex = float(ref_x) + run *\n"
     "          float(ref_x - row_affine_ref(far_row, ref_slot));\n"
@@ -746,7 +728,7 @@ const char* kBackgroundFragment =
     "      float epc = float(pc) + run *\n"
     "          float(pc - row_s16(far_row, param_off + 4));\n"
     "      if (u_affine_step_valid != 0) {\n"
-    "        vec4 step = aff_px.y < 0 ? u_affine_step_top : u_affine_step_bottom;\n"
+    "        vec4 step = console_px.y < 0 ? u_affine_step_top : u_affine_step_bottom;\n"
     "        float past = float(rows_past);\n"
     "        ex = float(ref_x) + past * step.x;\n"
     "        ey = float(ref_y) + past * step.y;\n"
@@ -754,12 +736,12 @@ const char* kBackgroundFragment =
     "        epc = float(pc) + past * step.w;\n"
     "      }\n"
     "      if (epa * float(pa) < 0.0) epa = 0.0;\n"
-    "      tex_x = int(floor((ex + float(aff_px.x) * epa) / 256.0));\n"
-    "      tex_y = int(floor((ey + float(aff_px.x) * epc) / 256.0));\n"
+    "      tex_x = int(floor((ex + float(console_px.x) * epa) / 256.0));\n"
+    "      tex_y = int(floor((ey + float(console_px.x) * epc) / 256.0));\n"
     "      ref_x = int(floor(ex));\n"
     "    } else {\n"
-    "      tex_x = (ref_x + aff_px.x * pa) >> 8;\n"
-    "      tex_y = (ref_y + aff_px.x * pc) >> 8;\n"
+    "      tex_x = (ref_x + console_px.x * pa) >> 8;\n"
+    "      tex_y = (ref_y + console_px.x * pc) >> 8;\n"
     "    }\n"
     // A battle spell drawn on a WRAPPING 256-pixel affine layer at 1:1
     // (Ray: BG2CNT 0x6785, PA 256, PC 0) repeats its
@@ -779,10 +761,10 @@ const char* kBackgroundFragment =
     "    if (hold_edge && outside_native && bg_wraps != 0 &&\n"
     "        u_effect_wrap_canvas == 0 &&\n"
     "        bg_size_code == 1 && pa == 256 && pc == 0 &&\n"
-    "        (aff_px.x < 0 || aff_px.x >= 240)) {\n"
+    "        (console_px.x < 0 || console_px.x >= 240)) {\n"
     "      int base_x = ref_x >> 8;\n"
-    "      bool right = aff_px.x >= 240;\n"
-    "      int step = right ? aff_px.x - 240 : -1 - aff_px.x;\n"
+    "      bool right = console_px.x >= 240;\n"
+    "      int step = right ? console_px.x - 240 : -1 - console_px.x;\n"
     "      int row_idx = clamp(int(floor(v_screen.y)), 0, u_hold_strip_max);\n"
     "      int share = int(gsr_raw_fetch(u_hold_strip, ivec2(right ? 0 : 1, row_idx), 0).r);\n"
     "      if (share == 254) {\n"
@@ -860,8 +842,6 @@ const char* kBackgroundFragment =
     // canvas stamp is EffectBlend::Maximum), so the same rule joins ours.
     "      index = max(base, spark);\n"
     "    }\n"
-    "    if (u_effect_hide == 2 && bg_wraps != 0 && tex_x < 128 && tex_y < 128)\n"
-    "      index = 0;\n"
     "    }\n"
     "  } else {\n"
     "#else\n"
@@ -1139,14 +1119,6 @@ const char* kBackgroundFragment =
     "    if (room_copy && u_rest_dy != 0 && index != 0 &&\n"
     "        room_index_at(room_source + ivec2(0, u_rest_dy), bg_char_base,\n"
     "                      bg_eight_bit) == 0) index = 0;\n"
-    // The map pixel just sampled lies in the canvas block (wrapped over the
-    // map): draw nothing there. Uses the sampled pixel, so the margins'
-    // held-edge strip is hidden too.
-    "    if (u_effect_hide == 1) {\n"
-    "      ivec2 map_mask = ivec2(width_tiles * 8 - 1, height_tiles * 8 - 1);\n"
-    "      ivec2 rel = (pixel - ivec2(u_effect_canvas_map)) & map_mask;\n"
-    "      if (rel.x < 128 && rel.y < 128) index = 0;\n"
-    "    }\n"
     "    }\n"
     "    if (text_beyond) {\n"
     "      vec2 at = vec2(canvas_px) + u_effect_origin;\n"
@@ -1784,9 +1756,6 @@ FieldSceneRenderer::~FieldSceneRenderer() {
     if (background_regular_) surface_->destroy_program(background_regular_);
     if (object_) surface_->destroy_program(object_);
     if (resolve_) surface_->destroy_program(resolve_);
-    if (solid_) surface_->destroy_program(solid_);
-    if (shake_blit_) surface_->destroy_program(shake_blit_);
-    if (shake_target_) surface_->destroy_texture(shake_target_);
     if (flicker_mix_) surface_->destroy_program(flicker_mix_);
     if (flicker_this_) surface_->destroy_texture(flicker_this_);
     if (flicker_other_) surface_->destroy_texture(flicker_other_);
@@ -2493,10 +2462,6 @@ void FieldSceneRenderer::set_room_source_enabled(bool enabled) {
     room_source_enabled_ = enabled;
 }
 
-void FieldSceneRenderer::set_effect_span_enabled(bool enabled) {
-    effect_span_ = enabled;
-}
-
 void FieldSceneRenderer::set_effect_layer(int layer) {
     effect_have_sparks_ = false;
     effect_wrap_canvas_ = false;
@@ -2937,24 +2902,24 @@ void FieldSceneRenderer::analyse_effect_canvas(const std::uint8_t* vram,
     // either. Inside the canvas the game joins sparks by the larger value, so
     // if fewer than a quarter of ours are lit there, the capture is stale
     // too.
-    effect_sparks_inside_ = 0;
-    effect_sparks_lit_ = 0;
+    int sparks_inside = 0;
+    int sparks_lit = 0;
     int canvas_lit = 0;
     for (int y = 0; y < 128; ++y)
         for (int x = 0; x < 128; ++x) {
             const bool lit = canvas(x, y) != 0;
             canvas_lit += lit ? 1 : 0;
             if (ours(x, y)) {
-                ++effect_sparks_inside_;
-                if (lit) ++effect_sparks_lit_;
+                ++sparks_inside;
+                if (lit) ++sparks_lit;
             }
         }
     if (canvas_lit == 0) {
         effect_have_sparks_ = false;
         return;
     }
-    if (have_sparks && effect_sparks_inside_ >= 64 &&
-        effect_sparks_lit_ * 4 < effect_sparks_inside_) {
+    if (have_sparks && sparks_inside >= 64 &&
+        sparks_lit * 4 < sparks_inside) {
         effect_have_sparks_ = false;
         have_sparks = false;
     }
@@ -2974,52 +2939,6 @@ void FieldSceneRenderer::analyse_effect_canvas(const std::uint8_t* vram,
     effect_text_canvas_ = at.text;
     effect_canvas_map_x_ = at.map_x;
     effect_canvas_map_y_ = at.map_y;
-    effect_scroll_x_ = layer.scroll_x;
-    effect_scroll_y_ = layer.scroll_y;
-    effect_size_code_ = layer.size_code;
-}
-
-// Canvas -> output pixels, for a text layer showing the canvas. Inverse of
-// what the background shader does in its text_canvas branch:
-//
-//   map_w  = (size_code & 1) ? 512 : 256 ; map_h likewise with bit 1
-//   sx0    = (canvas_map_x - (hofs & 0x1FF)) & (map_w - 1)   (same for y)
-//   sx0   -= map_w if sx0 >= 240 ; sy0 -= map_h if sy0 >= 160
-//   canvas_px = console_px - (sx0, sy0)
-//
-// so a canvas point sits at console_px = canvas + (sx0, sy0), where the
-// canvas's top-left map pixel (effect_canvas_map_x_/y_, found by
-// effect_canvas_layout) is scrolled by the layer's own HOFS/VOFS -- the
-// hardware rule for a regular layer. The shader then takes
-//   console_px = floor(v_screen + u_camera)
-// with v_screen the output pixel and u_camera = ((240 - output_w_) / 2,
-// (160 - output_h_) / 2) (draw()), so
-//   view = console_px - camera.
-// Limits: scroll is the frame-level SceneLayer value, while the shader reads
-// HOFS/VOFS per scanline; a layer whose scroll changes mid-frame would map
-// only approximately. The effect span remap (u_effect_span) is only applied
-// by the shader's affine branch, so it does not enter here.
-void FieldSceneRenderer::set_effect_hidden(bool hidden) {
-    effect_hidden_ = hidden;
-}
-
-bool FieldSceneRenderer::effect_canvas_to_view(int canvas_x, int canvas_y,
-                                               float* view_x,
-                                               float* view_y) const {
-    if (!ready_ || !effect_have_sparks_ || !effect_text_canvas_ ||
-        output_w_ <= 0 || output_h_ <= 0 || !view_x || !view_y)
-        return false;
-    const int map_w = (effect_size_code_ & 1u) ? 512 : 256;
-    const int map_h = (effect_size_code_ & 2u) ? 512 : 256;
-    int sx0 = (effect_canvas_map_x_ - (effect_scroll_x_ & 0x1FF)) & (map_w - 1);
-    int sy0 = (effect_canvas_map_y_ - (effect_scroll_y_ & 0x1FF)) & (map_h - 1);
-    if (sx0 >= 240) sx0 -= map_w;
-    if (sy0 >= 160) sy0 -= map_h;
-    const int camera_x = (240 - output_w_) / 2;
-    const int camera_y = (160 - output_h_) / 2;
-    *view_x = static_cast<float>(canvas_x + sx0 - camera_x);
-    *view_y = static_cast<float>(canvas_y + sy0 - camera_y);
-    return true;
 }
 
 namespace {
@@ -3039,109 +2958,11 @@ const char* kSolidVertex =
     "  gl_Position = u_transform * vec4(a_pos, a_depth, 1.0);\n"
     "}\n";
 
-const char* kSolidFragment =
-    "#version 130\n"
-    "in vec4 v_tint;\n"
-    "in vec2 v_uv;\n"
-    "out vec4 o_colour;\n"
-    // v_uv runs 0..1 across the quad (GpuQuad's default source rectangle), so
-    // d is 0 at the centre and 1 at the edge. u_shape picks the profile:
-    //   0 soft glow: alpha falls smoothly to 0 at the edge (dust, grit, impact
-    //     flash). With u_core != 0 a near-white core also blends into the
-    //     tint colour; the burst leaves it off so colours stay earth-toned;
-    //   1 hard blob: mostly opaque, edge at 0.85 (dirt chunks; keep in step
-    //     with kBurstChunkQuadScale).
-    "uniform int u_shape;\n"
-    "uniform int u_core;\n"
-    "void main() {\n"
-    "  float d = length(v_uv * 2.0 - 1.0);\n"
-    "  if (d >= 1.0) discard;\n"
-    "  vec3 rgb = v_tint.rgb;\n"
-    "  float shape_a;\n"
-    "  if (u_shape == 1) {\n"
-    "    shape_a = 1.0 - smoothstep(0.72, 0.85, d);\n"
-    "  } else {\n"
-    "    shape_a = 1.0 - d;\n"
-    "    shape_a *= shape_a;\n"
-    "    if (u_core != 0) {\n"
-    "      float core = 1.0 - smoothstep(0.0, 0.4, d);\n"
-    "      rgb = mix(rgb, vec3(1.0), core * 0.7);\n"
-    "    }\n"
-    "  }\n"
-    "  o_colour = vec4(rgb, v_tint.a * shape_a);\n"
-    "}\n";
-
 }  // namespace
-
-// Draws the shake target back to the surface, offset and scaled about the
-// centre. gl_FragCoord is in GL orientation (y up), so the view's downward
-// offset is negated. The source coordinate is clamped; the scale keeps it
-// inside the picture anyway.
-static const char* kShakeBlitFragment =
-    "#version 130\n"
-    "uniform sampler2D u_tex;\n"
-    "uniform vec2 u_size;\n"
-    "uniform vec2 u_offset;\n"
-    "uniform float u_scale;\n"
-    "out vec4 o_colour;\n"
-    "void main() {\n"
-    "  vec2 c = u_size * 0.5;\n"
-    "  vec2 src = (gl_FragCoord.xy - c - u_offset) / u_scale + c;\n"
-    "  ivec2 i = ivec2(clamp(floor(src), vec2(0.0), u_size - 1.0));\n"
-    "  o_colour = texelFetch(u_tex, i, 0);\n"
-    "}\n";
-
-bool FieldSceneRenderer::ensure_solid() {
-    if (!ready_) return false;
-    if (!solid_ && !solid_failed_) {
-        char log[1024] = {};
-        solid_ = surface_->create_program(kSolidVertex, kSolidFragment, log,
-                                          sizeof log);
-        if (!solid_) {
-            solid_failed_ = true;
-            std::fprintf(stderr, "field_scene_renderer: burst shader: %s\n",
-                         log);
-        }
-    }
-    return solid_ != 0;
-}
-
-// Creates the shake program and a target the size of the output. Called
-// outside a frame (spawn_burst); draw() shakes only if this
-// succeeded and the size still matches.
-bool FieldSceneRenderer::ensure_shake_target() {
-    if (!ready_ || shake_failed_ || output_w_ <= 0 || output_h_ <= 0)
-        return false;
-    if (!shake_blit_) {
-        char log[1024] = {};
-        shake_blit_ = surface_->create_program(kSolidVertex, kShakeBlitFragment,
-                                               log, sizeof log);
-        if (!shake_blit_) {
-            shake_failed_ = true;
-            std::fprintf(stderr, "field_scene_renderer: shake shader: %s\n",
-                         log);
-            return false;
-        }
-    }
-    if (!shake_target_ || shake_target_w_ != output_w_ ||
-        shake_target_h_ != output_h_) {
-        if (shake_target_) surface_->destroy_texture(shake_target_);
-        shake_target_ = surface_->create_texture(
-            output_w_, output_h_, gbarecomp::GpuTextureFormat::RGBA8, false);
-        shake_target_w_ = output_w_;
-        shake_target_h_ = output_h_;
-        if (!shake_target_) {
-            shake_failed_ = true;
-            return false;
-        }
-    }
-    return true;
-}
 
 // Mixes this frame's picture with the other sprite phase's picture
 // (set_flicker_smoothing). Both were resolved at the same output pixels, so
-// they are read at gl_FragCoord like the shake target. A pixel the two agree
-// on comes out unchanged.
+// they are read at gl_FragCoord. A pixel the two agree on comes out unchanged.
 static const char* kFlickerMixFragment =
     "#version 130\n"
     "uniform sampler2D u_this;\n"
@@ -3507,52 +3328,12 @@ bool FieldSceneRenderer::draw_world_margin(const FieldScene& scene) {
     return ok;
 }
 
-void FieldSceneRenderer::spawn_burst(float view_x, float view_y) {
-    if (!ensure_solid()) return;
-    ensure_shake_target();
-    shake_.start();
-    burst_.spawn(view_x, view_y);
-}
-
-void FieldSceneRenderer::add_trail(float x0, float y0, float x1, float y1) {
-    if (!ensure_solid()) return;
-    trail_.add(x0, y0, x1, y1);
-}
-
 void FieldSceneRenderer::set_effect_renderer_enabled(bool enabled) {
     effect_enabled_ = enabled;
     if (!enabled) {
         effect_layer_ = -1;
         effect_have_sparks_ = false;
     }
-}
-
-void FieldSceneRenderer::log_effect_state() const {
-    if (!ready_ || !surface_) return;
-    const auto nonzero = std::count_if(effect_pixels_.pixels.begin(),
-        effect_pixels_.pixels.end(), [](std::uint8_t pixel) { return pixel != 0; });
-    std::fprintf(stderr,
-        "[gsr] host effects F12: enabled=%d layer=%d have_sparks=%d "
-        "cpu=%dx%d origin=%d,%d nonzero=%zu fill=%d sparks in canvas %d, "
-        "lit %d\n",
-        effect_enabled_, effect_layer_, effect_have_sparks_,
-        effect_pixels_.width, effect_pixels_.height,
-        effect_pixels_.origin_x, effect_pixels_.origin_y, std::size_t(nonzero),
-        effect_fill_, effect_sparks_inside_, effect_sparks_lit_);
-    surface_->log_texture_r8ui(effect_canvas_, 8, effect_pixels_.width,
-        effect_pixels_.height, effect_pixels_.pixels.data());
-    int layer = -1, extra = -1, unit = -1;
-    float size[2] = {}, origin[2] = {};
-    const bool uniforms =
-        surface_->get_uniform_int(background_, "u_layer", &layer) &&
-        surface_->get_uniform_int(background_, "u_effect_extra", &extra) &&
-        surface_->get_uniform_int(background_, "u_effect", &unit) &&
-        surface_->get_uniform_vec2(background_, "u_effect_size", size) &&
-        surface_->get_uniform_vec2(background_, "u_effect_origin", origin);
-    std::fprintf(stderr,
-        "[gsr] host effects GPU uniforms: read=%d layer=%d extra=%d unit=%d "
-        "size=%.0f,%.0f origin=%.0f,%.0f\n",
-        uniforms, layer, extra, unit, size[0], size[1], origin[0], origin[1]);
 }
 
 bool FieldSceneRenderer::upload_room(const std::uint8_t* ewram,
@@ -4669,17 +4450,8 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
             margin_mode = 1;
         }
         surface_->set_uniform_int(prog, "u_margin_mode", margin_mode);
-        const bool remap = effect_layer_ == bg && effect_span_ && !L.wraps &&
-                           output_w_ > 0 &&
-                           output_h_ > 0 &&
-                           (output_w_ != 240 || output_h_ != 160);
-        const bool hide_here = effect_hidden_ && effect_layer_ == bg &&
-                               effect_have_sparks_ &&
-                               (effect_text_canvas_ || effect_wrap_canvas_);
-        surface_->set_uniform_int(prog, "u_effect_hide",
-                                  !hide_here ? 0 : (effect_text_canvas_ ? 1 : 2));
         const bool effect_extra_on =
-            effect_layer_ == bg && effect_have_sparks_ && !hide_here;
+            effect_layer_ == bg && effect_have_sparks_;
         surface_->set_uniform_int(prog, "u_effect_extra",
                                   effect_extra_on ? 1 : 0);
         bool repeats_on_screen = false;
@@ -4695,14 +4467,14 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
         }
         const bool wrap_canvas_on =
             effect_layer_ == bg && effect_wrap_canvas_ &&
-            !hide_here && !repeats_on_screen;
+            !repeats_on_screen;
         if (affine) {
             surface_->set_uniform_int(prog, "u_effect_wrap_canvas",
                                       wrap_canvas_on ? 1 : 0);
         }
         surface_->set_uniform_int(prog, "u_effect_fill", effect_fill_);
         bool fill_beyond = false;
-        if (effect_layer_ == bg && !hide_here && effect_fill_ > 0 &&
+        if (effect_layer_ == bg && effect_fill_ > 0 &&
             effect_wrap_canvas_ && !repeats_on_screen && affine &&
             (!L.wraps || L.size_code == 0)) {
             fill_beyond = true;
@@ -4720,22 +4492,15 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
             surface_->set_uniform_int(prog, "u_effect_fill_beyond",
                                       fill_beyond ? 1 : 0);
             surface_->set_uniform_int(prog, "u_effect_repeats",
-                                      repeats_on_screen && !hide_here ? 1 : 0);
+                                      repeats_on_screen ? 1 : 0);
         }
         const bool text_canvas_on =
-            effect_layer_ == bg && effect_have_sparks_ && effect_text_canvas_ &&
-            !hide_here;
+            effect_layer_ == bg && effect_have_sparks_ && effect_text_canvas_;
         surface_->set_uniform_int(prog, "u_effect_text_canvas",
                                   text_canvas_on ? 1 : 0);
         surface_->set_uniform_vec2(prog, "u_effect_canvas_map",
                                    static_cast<float>(effect_canvas_map_x_),
                                    static_cast<float>(effect_canvas_map_y_));
-        if (affine) {
-            surface_->set_uniform_vec2(
-                prog, "u_effect_span",
-                remap ? 240.0f / static_cast<float>(output_w_) : 0.0f,
-                remap ? 160.0f / static_cast<float>(output_h_) : 0.0f);
-        }
 
         // Precompute per-row 16-column off-screen strip shares on CPU whenever
         // a battle hold_edge layer needs them (replaces per-pixel 16-iteration
@@ -5298,13 +5063,6 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
     // at some pixels and leave them undrawn.
     gbarecomp::gpu_timing_switch(gbarecomp::GpuTimingStep::Finish);
     surface_->set_depth_enabled(false);
-    // While the screen shakes the resolve output goes to a scratch target
-    // (its shader reads pass textures at gl_FragCoord, so moving its quad
-    // would not move the picture) and is drawn back offset and scaled.
-    const bool shaking = shake_.active() && shake_blit_ && shake_target_ &&
-                         shake_target_w_ == output_w_ &&
-                         shake_target_h_ == output_h_;
-    const gbarecomp::GpuTexture destination = shaking ? shake_target_ : 0;
     const bool composing =
         (phase == FlickerPhase::Plain || phase == FlickerPhase::Mix) &&
         world_compose_.mode != WorldComposeMode::None &&
@@ -5315,7 +5073,7 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
         : phase == FlickerPhase::WorldMargin ? world_margin_tex_
         : phase == FlickerPhase::Mix         ? flicker_this_
         : composing                          ? compose_src_
-                                             : destination);
+                                             : 0);
     surface_->set_uniform_mat4(resolve_, "u_transform", transform);
     surface_->set_uniform_int(resolve_, "u_top", 0);
     surface_->set_uniform_int(resolve_, "u_second", 1);
@@ -5379,7 +5137,7 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
         return true;
     }
     if (phase == FlickerPhase::Mix) {
-        surface_->bind_color_target(composing ? compose_src_ : destination);
+        surface_->bind_color_target(composing ? compose_src_ : 0);
         surface_->set_uniform_mat4(flicker_mix_, "u_transform", transform);
         surface_->set_uniform_int(flicker_mix_, "u_this", 0);
         surface_->set_uniform_int(flicker_mix_, "u_other", 1);
@@ -5437,7 +5195,7 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
             world_compose_.has_margin && world_margin_valid_ &&
             world_margin_tex_ != 0 && world_margin_w_ == output_w_ &&
             world_margin_h_ == output_h_;
-        surface_->bind_color_target(destination);
+        surface_->bind_color_target(0);
         surface_->set_uniform_mat4(world_compose_prog_, "u_transform", transform);
         surface_->set_uniform_int(world_compose_prog_, "u_src", 0);
         surface_->set_uniform_int(world_compose_prog_, "u_margin", 1);
@@ -5479,83 +5237,6 @@ bool FieldSceneRenderer::draw_frame(const FieldScene& scene,
         };
         surface_->draw_quads(world_compose_prog_, &full, 1, compose_textures, 8);
     }
-
-    // The shake, applied to the burst quads too: about the view centre,
-    // scaled just enough that the shifted picture still covers the view.
-    const float shake_scale =
-        shaking ? shake_.cover_scale(output_w_, output_h_) : 1.0f;
-    const float shake_dx = shaking ? shake_.dx() : 0.0f;
-    const float shake_dy = shaking ? shake_.dy() : 0.0f;
-    if (shaking) {
-        surface_->bind_color_target(0);
-        surface_->set_uniform_mat4(shake_blit_, "u_transform", transform);
-        surface_->set_uniform_int(shake_blit_, "u_tex", 0);
-        surface_->set_uniform_vec2(shake_blit_, "u_size",
-                                   static_cast<float>(output_w_),
-                                   static_cast<float>(output_h_));
-        surface_->set_uniform_vec2(shake_blit_, "u_offset", shake_dx, -shake_dy);
-        surface_->set_uniform_float(shake_blit_, "u_scale", shake_scale);
-        surface_->draw_quads(shake_blit_, &full, 1, &shake_target_, 1);
-    }
-
-    // Optional particle bursts and trails, over the finished picture.
-    // One simulation step per drawn frame.
-    if (solid_ && (burst_.alive() || trail_.alive())) {
-        std::vector<BurstQuad> burst_quads;
-        trail_.collect(&burst_quads);
-        burst_.collect(&burst_quads);
-        // One batch per kind, in draw order: dust (behind), dirt chunks,
-        // grit, flash. Everything is normally alpha blended (never additive)
-        // so the colours stay earth-toned over any background; only the
-        // shape differs per batch.
-        struct Batch {
-            BurstKind kind;
-            int shape;
-        };
-        const Batch batches[] = {
-            {BurstKind::Trail, 0},
-            {BurstKind::Dust, 0},
-            {BurstKind::Chunk, 1},
-            {BurstKind::Geyser, 1},
-            {BurstKind::Grit, 0},
-            {BurstKind::Flash, 0},
-        };
-        surface_->set_uniform_mat4(solid_, "u_transform", transform);
-        std::vector<gbarecomp::GpuQuad> quads;
-        for (const Batch& batch : batches) {
-            quads.clear();
-            for (const BurstQuad& b : burst_quads) {
-                if (b.kind != batch.kind) continue;
-                gbarecomp::GpuQuad q;
-                const float half_w = static_cast<float>(output_w_) * 0.5f;
-                const float half_h = static_cast<float>(output_h_) * 0.5f;
-                const float cx = (b.x - half_w) * shake_scale + half_w + shake_dx;
-                const float cy = (b.y - half_h) * shake_scale + half_h + shake_dy;
-                const float size = b.size * shake_scale;
-                q.x = cx - size * 0.5f;
-                q.y = cy - size * 0.5f;
-                q.w = size;
-                q.h = size;
-                q.tint[0] = b.r;
-                q.tint[1] = b.g;
-                q.tint[2] = b.b;
-                q.tint[3] = b.a;
-                quads.push_back(q);
-            }
-            if (quads.empty()) continue;
-            surface_->set_uniform_int(solid_, "u_shape", batch.shape);
-            surface_->set_uniform_int(solid_, "u_core", 0);
-            surface_->set_blend_mode(gbarecomp::GpuBlendMode::Alpha);
-            surface_->draw_quads(solid_, quads.data(), quads.size(), nullptr,
-                                 0);
-        }
-        surface_->set_blend_mode(gbarecomp::GpuBlendMode::Off);
-        if (!repeat_draw_) {
-            burst_.step();
-            trail_.step();
-        }
-    }
-    if (!repeat_draw_) shake_.step();
 
     surface_->end_frame();
     return true;

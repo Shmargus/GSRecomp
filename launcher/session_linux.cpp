@@ -1,23 +1,16 @@
 // Internal Linux game session, embedded in the collection launcher.
 //
-// The Windows session (session_windows.cpp) is Win32 and GDI+. This is its
-// Linux counterpart for the player release. It is drawn with SDL2 and Dear
-// ImGui (the toolkit the in-game F1 menu already uses), so it needs nothing
-// the game does not. It does what the Windows player launcher does:
+// The Linux and Android counterpart of session_windows.cpp. The collection
+// launcher (collection_main.cpp) starts it for a game that is already built:
 //
-//   * Pick ROM: choose the game's ROM (USA, Europe), checked by SHA-1.
-//   * First start (or after an update): run builder/gsr_builder, which
-//     translates the ROM and compiles the game library (lib*.so) beside the
-//     game. Its progress is shown on screen.
+//   * Take the ROM played last, or ask for one, check it and import it with
+//     its saves.
 //   * Start the game program with the player release's settings. Its output
 //     is captured into logs/session_<time>.log.
 //   * Afterwards, if F12 was pressed or the game crashed, pack a bug report
-//     into logs/bug_reports and offer the report form. Nothing is sent.
+//     into logs/bug_reports and offer to send it.
 //
-// Layout beside this program:
-//   - the game program,
-//   - its library (built on first start), and
-//   - builder/ (gsr_builder, gba_recompile, data/, engine/, toolchain/).
+// Its window (SDL2 and Dear ImGui) stays hidden until it has something to say.
 #include <SDL.h>
 
 #include "imgui.h"
@@ -50,9 +43,6 @@
 
 #include "crash_handler.h"
 #include "launcher_common.h"
-#include "collection_build.h"
-#include "launcher_build_progress.h"
-#include "launcher_logo.h"
 #include "collection_session.h"
 #include "collection_preferences.h"
 #include "launcher_online.h"
@@ -77,13 +67,10 @@ using namespace gsr_launcher;
 
 namespace {
 
-bool g_collection_play = false;
 bool g_collection_tests_override = false;
 gsr_collection::GameSettings g_collection_settings;
 fs::path g_english_test_base;
 gsr_collection::TestProgress g_test_progress;
-bool g_collection_update_checked = false;
-bool g_collection_activation_pending = false;
 // Exit code handed to the collection window after a Seamless handover. A Soft
 // Reset restarts the game inside this session instead.
 int g_session_exit_code = 0;
@@ -108,8 +95,8 @@ void write_text(const fs::path& path, const std::string& text) {
 }
 
 // logs/launcher.log: what the launcher itself did, one timestamped line per
-// step (ROM picked and checked, build started and how it ended, game started
-// and how it exited), as the Windows launcher does. Started fresh past 256 KB.
+// step (ROM picked and checked, game started and how it exited), as the
+// Windows session does. Started fresh past 256 KB.
 fs::path g_launcher_log_path;
 
 void launcher_log(std::string line) {
@@ -144,8 +131,6 @@ std::string trim(std::string s) {
 // ---------------------------------------------------------------- the ROM
 
 fs::path rom_cache_path() { return g_root / "local" / "launcher-rom.txt"; }
-fs::path auto_start_path() { return g_root / "local" / "launcher-autostart.txt"; }
-constexpr Uint32 kAutoStartMaxWaitMs = 10000;  // for the update check
 
 // The ROM picked last time, when it is still there and still the right ROM;
 // empty otherwise. The launcher then plays it without asking again.
@@ -208,11 +193,6 @@ std::string pick_rom_with_dialog(const std::string& start_dir, bool* no_dialog) 
     return trim(out);
 }
 
-// ---------------------------------------------------------------- game code
-
-gsr_collection::CollectionBuild g_build;
-std::string g_build_rom;
-
 // ---------------------------------------------------------------- the game
 
 std::string make_session_log_name() {
@@ -262,16 +242,19 @@ struct GameResult {
     // shared_game/unpacker_guard.h).
     bool unpacker = false;
     int exit_code = 0;
-    std::string rom;
     std::string log_path;
     std::string storage_error;
     std::vector<std::string> new_rewinds;
 };
 
+// The save that goes with the ROM being played.
+fs::path active_save_path() {
+    return g_test_progress.save.empty() ? g_managed.save : g_test_progress.save;
+}
+
 // Runs the game with the player release's settings and waits for it.
 GameResult run_game(const std::string& rom) {
     GameResult result;
-    result.rom = rom;
     const fs::path logs_dir = g_root / "logs";
     std::error_code ec;
     fs::create_directories(logs_dir, ec);
@@ -297,8 +280,8 @@ GameResult run_game(const std::string& rom) {
     gsr::CommonEnvironment common;
     common.controls_dir = (g_collection_root / "Controls").string();
     fs::create_directories(g_collection_root / "Controls");
-    common.state_base = !g_test_progress.state_base.empty() ? g_test_progress.state_base.string() :
-        g_collection_play ? g_managed.state_base.string() : std::string();
+    common.state_base = (g_test_progress.state_base.empty() ? g_managed.state_base
+                                                            : g_test_progress.state_base).string();
     common.heal_cache = (g_root / "recomp_cache").string();
     // Release: point the game's run-time code compiler at the bundled g++ (absent on dev).
     if (fs::exists(g_root / "builder" / "toolchain" / "bin" / "g++"))
@@ -317,7 +300,6 @@ GameResult run_game(const std::string& rom) {
     const bool gpu_field_check = g_collection_tests_override && test_enabled("TLA_GPU_FIELD_CHECK");
     common.gpu_field_only = !gpu_field_check;
 #ifdef GSR_LINUX_DEV_LAUNCHER
-    common.developer = true;
 #endif
     gsr::add_common_environment(plan, common);
     const auto report_settings = gsr_collection::load_settings(g_collection_root);
@@ -419,11 +401,7 @@ GameResult run_game(const std::string& rom) {
         // writes to the session log.
         if (log.fd >= 0) close(log.fd);
         std::vector<std::string> args = {(g_root / session_game().library).string(), game,
-                                         "--rom", rom};
-        if (g_collection_play) {
-            args.push_back("--save");
-            args.push_back((g_test_progress.save.empty() ? g_managed.save : g_test_progress.save).string());
-        }
+                                         "--rom", rom, "--save", active_save_path().string()};
         gsr_android::Environment set(plan.set.begin(), plan.set.end());
         std::string error;
         if (!gsr_android::start_child("game", args, set, plan.unset, result.log_path, &error, root_s)) {
@@ -434,21 +412,15 @@ GameResult run_game(const std::string& rom) {
         launcher_log("Start game: running " + game + ", session log " +
                      fs::path(result.log_path).filename().string() + ".");
         result.exit_code = gsr_android::wait_child();
-        if (g_collection_play &&
-            !gsr_collection::sync_legacy_states(g_managed, result.storage_error))
+        if (!gsr_collection::sync_legacy_states(g_managed, result.storage_error))
             launcher_log("Could not copy savestates: " + result.storage_error);
     }
 #else
     std::string rom_arg = rom;
-    std::string save_arg = (g_test_progress.save.empty() ? g_managed.save : g_test_progress.save).string();
+    std::string save_arg = active_save_path().string();
     std::vector<char*> argv = {const_cast<char*>(game.c_str()),
-                               const_cast<char*>("--rom"), rom_arg.data(), nullptr};
-    if (g_collection_play) {
-        argv.pop_back();
-        argv.push_back(const_cast<char*>("--save"));
-        argv.push_back(save_arg.data());
-        argv.push_back(nullptr);
-    }
+                               const_cast<char*>("--rom"), rom_arg.data(),
+                               const_cast<char*>("--save"), save_arg.data(), nullptr};
     int out_fd[2], err_fd[2];
     if (pipe(out_fd) != 0 || pipe(err_fd) != 0) {
         launcher_log(std::string("Start game: no pipe: ") + std::strerror(errno));
@@ -481,8 +453,7 @@ GameResult run_game(const std::string& rom) {
     err_thread.join();
     int status = 0;
     waitpid(pid, &status, 0);
-    if (g_collection_play &&
-        !gsr_collection::sync_legacy_states(g_managed, result.storage_error))
+    if (!gsr_collection::sync_legacy_states(g_managed, result.storage_error))
         launcher_log("Could not copy savestates: " + result.storage_error);
     if (log.fd >= 0) close(log.fd);
     result.exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
@@ -544,13 +515,9 @@ namespace {
 // folder when packing failed.
 std::vector<fs::path> make_bug_report(const GameResult& game) {
     const fs::path logs_dir = g_root / "logs";
-    fs::path save;
-    if (!game.rom.empty())
-        save = !g_test_progress.save.empty() ? g_test_progress.save : g_collection_play ? g_managed.save :
-            fs::path(game.rom).replace_extension(".sav");
     const auto staged = stage_bug_report(
-        {g_root, g_root, g_root, game.log_path, save, game.crashed,
-         g_collection_root.empty() ? fs::path() : g_collection_root / "Controls"},
+        {g_root, g_root, g_root, game.log_path, active_save_path(), game.crashed,
+         g_collection_root / "Controls"},
 #ifdef __ANDROID__
         report_info_text("System: Android, " + os_release_name(), game.new_rewinds.size(),
 #else
@@ -650,70 +617,6 @@ int run_capture(const std::vector<std::string>& args, std::string* out) {
     return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
-// Update check (launcher_online.h): GitHub's newest release, through curl.
-// Found on its own thread; the main loop shows the notice.
-std::mutex g_update_mutex;
-gsr_online::Release g_update;
-std::atomic<bool> g_update_found{false};
-// The newest release's notes, shown over the logo whether or not it is newer.
-std::string g_release_notes;  // title line + plain text; under g_update_mutex
-std::atomic<bool> g_release_notes_ready{false};
-// Set however the update check ends; the automatic start waits for it.
-std::atomic<bool> g_update_check_done{false};
-
-void check_for_update() {
-    if ((g_collection_play && g_collection_update_checked) ||
-        !gsr_online::update_checks_enabled()) {
-        g_update_check_done = true;
-        return;
-    }
-    std::thread([] {
-        // An update found is flagged before this is set.
-        struct MarkDone {
-            ~MarkDone() { g_update_check_done = true; }
-        } mark_done;
-        std::string reply;
-        const int rc = run_capture({"curl", "-sS", "-f", "-L", "-m", "15", "-H",
-                                    std::string("User-Agent: ") + gsr_online::kUserAgent,
-                                    "-H", "Accept: application/vnd.github+json",
-                                    std::string("https://") + gsr_online::kReleasesApiHost +
-                                        gsr_online::kReleasesApiPath},
-                                   &reply);
-        if (rc != 0) {
-            launcher_log(rc == 127 ? "Update check: curl is not installed."
-                                   : "Update check: no answer from GitHub (curl " +
-                                         std::to_string(rc) + ").");
-            return;
-        }
-        gsr_online::Release release;
-        std::string error;
-        if (!gsr_online::parse_newest_release(reply, true, &release, &error)) {
-            launcher_log("Update check: " + error);
-            return;
-        }
-        {
-            const std::string notes = gsr_online::notes_to_plain_text(release.notes);
-            if (!notes.empty()) {
-                {
-                    std::lock_guard<std::mutex> lock(g_update_mutex);
-                    g_release_notes = "What's new in " + release.tag + "\n\n" + notes;
-                }
-                g_release_notes_ready = true;
-            }
-        }
-        if (!gsr_online::is_newer_release(release)) {
-            launcher_log("Update check: " + release.tag + " is the newest.");
-            return;
-        }
-        launcher_log("Update check: " + release.tag + " is available.");
-        {
-            std::lock_guard<std::mutex> lock(g_update_mutex);
-            g_update = release;
-        }
-        g_update_found = true;
-    }).detach();
-}
-
 // The Send report button: uploads every report archive with the player's
 // description and, when they gave one, their Reddit username to the report
 // service, through curl. Returns an empty string when all were sent,
@@ -780,14 +683,11 @@ void open_with_desktop(const std::string& target) {
 
 // ---------------------------------------------------------------- window
 
-enum class Dialog { None, Message, TypePath, BugReport, Update, AskAutoStart,
-                  AskStartOrNotes };
+enum class Dialog { None, Message, TypePath, BugReport };
 
 struct Ui {
     Dialog dialog = Dialog::None;
     std::string title, message;
-    bool error = false;
-    bool after_message_quit = false;
     char typed_path[1024] = {};
     std::vector<fs::path> reports;
     bool reports_packed = false;
@@ -797,29 +697,15 @@ struct Ui {
     std::atomic<int> send_state{0};  // 0 not sent, 1 sending, 2 sent, 3 failed
     std::mutex send_mutex;
     std::string send_error;
-    std::string pending_rom;   // picked; run or build when the frame ends
-    std::string remembered_rom;  // non-empty: the button says Play and uses it
-    // Start automatically. With the box ticked, a built game and a good
-    // remembered ROM, the game starts as soon as the update check has
-    // answered (waiting at most kAutoStartMaxWaitMs).
-    //   - When an update is offered, "Not now" starts the game, and opening
-    //     the download page does not.
-    //   - A needed build never starts by itself.
-    //   - A message, or the box unticked, stops it.
-    // The player is asked once, after the first build. The choice is kept in
-    // local/launcher-autostart.txt.
-    bool auto_start = false;
-    Uint32 auto_start_began = 0;  // SDL ticks; 0 = not waiting
-    bool auto_start_paused = false;  // waiting on the update question
+    std::string pending_rom;     // picked; checked and played when the frame ends
     bool quit = false;
 } g_ui;
 
-void show_message(const std::string& title, const std::string& message, bool error) {
+// The session ends once the player has read it.
+void show_message(const std::string& title, const std::string& message) {
     g_ui.dialog = Dialog::Message;
     g_ui.title = title;
     g_ui.message = message;
-    g_ui.error = error;
-    if (g_collection_play) g_ui.after_message_quit = true;
 }
 
 // Phones enlarge the session window's text and rows (touch_ui.h).
@@ -855,26 +741,16 @@ void style_ui() {
     c[ImGuiCol_Button] = ImVec4(0.42f, 0.25f, 0.62f, 1.0f);
     c[ImGuiCol_ButtonHovered] = ImVec4(0.52f, 0.33f, 0.74f, 1.0f);
     c[ImGuiCol_ButtonActive] = ImVec4(0.34f, 0.19f, 0.52f, 1.0f);
-    c[ImGuiCol_PlotHistogram] = ImVec4(0.55f, 0.35f, 0.80f, 1.0f);
     c[ImGuiCol_PopupBg] = ImVec4(0.10f, 0.11f, 0.14f, 0.98f);
 }
 
-// Pick ROM: check it, then build the game code first if needed, else play.
-// Once a ROM was accepted, the button says Play and uses it without asking.
-// The exception is "Skip the ROM check": then every Play asks for the ROM to
-// play (in collection play, the collection launcher just asked).
-bool ask_rom_every_play() { return gbarecomp::any_rom_allowed() && !g_collection_play; }
+// The remembered ROM, or one the player picks now: a Seamless hand-over can
+// reach The Lost Age before its ROM was ever chosen in the launcher.
 void pick_rom() {
-    if (!g_ui.remembered_rom.empty() && !ask_rom_every_play()) {
-        std::string error;
-        if (validate_rom(g_ui.remembered_rom, &error)) {
-            launcher_log("Play: using the remembered ROM " + g_ui.remembered_rom + ".");
-            g_ui.pending_rom = g_ui.remembered_rom;
-            return;
-        }
-        launcher_log("Remembered ROM " + g_ui.remembered_rom +
-                     " can no longer be used: " + error);
-        g_ui.remembered_rom.clear();
+    g_ui.pending_rom = remembered_rom();
+    if (!g_ui.pending_rom.empty()) {
+        launcher_log("Play: using the remembered ROM " + g_ui.pending_rom + ".");
+        return;
     }
     const std::string cached = trim(read_text(rom_cache_path()));
     const std::string start_dir = cached.empty() ? std::string()
@@ -889,46 +765,8 @@ void pick_rom() {
     if (!picked.empty()) g_ui.pending_rom = picked;
     else {
         launcher_log("Pick ROM: no file chosen.");
-        if (g_collection_play) g_ui.quit = true;
+        g_ui.quit = true;
     }
-}
-
-void draw_build_progress(int done, int total, float width, double seconds) {
-    const ImVec2 origin = ImGui::GetCursorScreenPos();
-    const ImVec2 end(origin.x + width, origin.y + progress_height);
-    const auto color = [](ProgressColor value) {
-        return IM_COL32(value.r, value.g, value.b, value.a);
-    };
-    ImDrawList* draw = ImGui::GetWindowDrawList();
-    draw->AddRectFilled(origin, end, color(progress_deep_background), progress_corner_radius);
-    const float energy_width = total > 0 ? width * progress_fraction(done, total) : width;
-    if (energy_width > 0) {
-        draw->PushClipRect(ImVec2(origin.x + 2, origin.y + 2),
-                          ImVec2(origin.x + std::min(width - 2, energy_width), end.y - 2), true);
-        draw->AddRectFilled(ImVec2(origin.x + 2, origin.y + 2),
-                            ImVec2(origin.x + energy_width, end.y - 2),
-                            color(progress_dark_purple), progress_corner_radius - 2);
-        for (int strand = 0; strand < 3; ++strand) {
-            std::vector<ImVec2> points;
-            for (float x = 2; x <= energy_width; x += 4)
-                points.emplace_back(origin.x + x, origin.y +
-                    energy_y(x, width, progress_height, seconds, strand));
-            if (points.size() > 1) {
-                draw->AddPolyline(points.data(), static_cast<int>(points.size()),
-                    IM_COL32(172, 118, 220, 25), 0, 8.0f);
-                draw->AddPolyline(points.data(), static_cast<int>(points.size()),
-                    color(progress_light_purple), 0, 1.5f);
-            }
-        }
-        const float shimmer = static_cast<float>(std::fmod(seconds * 0.08, 1.0)) * width;
-        draw->AddRectFilledMultiColor(ImVec2(origin.x + shimmer - 22, origin.y + 6),
-            ImVec2(origin.x + shimmer + 22, end.y - 6),
-            IM_COL32(210, 167, 244, 0), IM_COL32(210, 167, 244, 18),
-            IM_COL32(210, 167, 244, 18), IM_COL32(210, 167, 244, 0));
-        draw->PopClipRect();
-    }
-    draw->AddRect(origin, end, color(progress_gold), progress_corner_radius, 0, 1.5f);
-    ImGui::Dummy(ImVec2(width, progress_height));
 }
 
 bool session_ready() {
@@ -940,88 +778,33 @@ bool session_ready() {
     return game_code_ready(g_root);
 }
 
-void use_rom(const std::string& selected_rom) {
-    std::string rom = selected_rom;
+void use_rom(std::string rom) {
     std::string error;
     if (!validate_rom(rom, &error)) {
         launcher_log("Pick ROM: " + rom + " - refused: " + error);
-        show_message("Not the right ROM", error, true);
+        show_message("Not the right ROM", error);
         return;
     }
     launcher_log("Pick ROM: " + rom + " - accepted.");
-    const PreparationState preparation = session_ready() ? PreparationState::Ready : preparation_state(g_root);
-#ifdef GSR_LINUX_DEV_LAUNCHER
-    if (preparation != PreparationState::Ready && !fs::is_directory(g_root / "builder")) {
-        show_message("The game needs a build", "Run the collection build before playing this game.", true);
-        g_ui.quit = true;
+    // The launcher only starts built games: the build went missing just now.
+    if (!session_ready()) {
+        launcher_log("The game is not built.");
+        show_message("The game needs a build",
+                     "This game's files are missing or have changed. Choose Rebuild game in the "
+                     "launcher's settings, then play again.");
         return;
     }
-#endif
-    if (preparation != PreparationState::Ready) {
-        g_ui.pending_rom.clear();
-        g_ui.auto_start_began = 0;
-        g_ui.auto_start_paused = false;
-        const std::string message = preparation_prompt_text(preparation);
-        const SDL_MessageBoxButtonData buttons[] = {
-            {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Yes"},
-            {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "No"}
-        };
-        const SDL_MessageBoxData question = {SDL_MESSAGEBOX_INFORMATION, nullptr,
-            session_game().title, message.c_str(), 2, buttons, nullptr};
-        int answer = 0;
-        if (SDL_ShowMessageBox(&question, &answer) != 0 || answer != 1) {
-            launcher_log("Preparation: declined; no build started.");
-            if (g_collection_play) g_ui.quit = true;
-            return;
-        }
-        launcher_log("Preparation: accepted.");
+    if (!gsr_collection::import_selected_rom(g_collection_root, rom,
+                                            session_game().stem, g_managed, error)) {
+        show_message("The ROM or saves could not be copied", error);
+        return;
     }
-    if (g_collection_play) {
-        if (!gsr_collection::import_selected_rom(g_collection_root, rom,
-                                                session_game().stem, g_managed, error)) {
-            show_message("The ROM or saves could not be copied", error, true);
-            return;
-        }
-        rom = g_managed.rom.string();
-        if (!validate_rom(rom, &error)) {
-            show_message("The copied ROM can't be used", error, true);
-            return;
-        }
+    rom = g_managed.rom.string();
+    if (!validate_rom(rom, &error)) {
+        show_message("The copied ROM can't be used", error);
+        return;
     }
     write_text(rom_cache_path(), rom + "\n");
-    g_ui.remembered_rom = rom;
-    g_ui.pending_rom.clear();
-    if (preparation != PreparationState::Ready) {
-        launcher_log("The game needs preparation: building it.");
-        // "Skip the ROM check": build from a clean ROM, play `rom`.
-        std::string build_rom = rom;
-        if (gsr_collection::skip_rom_check_on(g_collection_root, session_game_index)) {
-            const auto message = gsr_collection::clean_build_rom_message(g_collection_root,
-                                                                         session_game_index, false);
-            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, session_game().title,
-                                     message.c_str(), nullptr);
-            bool no_dialog = false;
-            build_rom = pick_rom_with_dialog((g_collection_root / "ROMs").string(), &no_dialog);
-            if (build_rom.empty()) {
-                launcher_log("Clean build ROM: none chosen.");
-                if (no_dialog) show_message("No file chooser",
-                    "Install zenity or kdialog to choose the clean ROM.", true);
-                return;
-            }
-            if (!gsr_collection::check_clean_build_rom(build_rom, g_collection_root,
-                                                       session_game_index, error)) {
-                launcher_log("Clean build ROM: " + build_rom + " - refused: " + error);
-                show_message("Not a clean ROM", error, true);
-                return;
-            }
-        }
-        if (g_build.start(g_collection_root, session_game_index, build_rom, error)) {
-            g_build_rom = rom;
-        } else {
-            show_message("The game builder could not start", error, true);
-        }
-        return;
-    }
     launcher_log("Starting the game.");
     g_ui.pending_rom = "@play:" + rom;
 }
@@ -1030,6 +813,8 @@ void use_rom(const std::string& selected_rom) {
 
 int gsr_session_main(int game, int argc, char** argv) {
     session_game_index = game;
+    // The only way in: the collection launcher starts this session.
+    bool collection_play = false;
     std::string settings_error;
     int seamless_slot = -1;
     for (int i = 1; i < argc; ++i) {
@@ -1040,14 +825,12 @@ int gsr_session_main(int game, int argc, char** argv) {
             g_collection_tests_override = true;
         }
         else if (std::strcmp(argv[i], "--collection-play") == 0)
-            g_collection_play = true;
+            collection_play = true;
         else if (std::strcmp(argv[i], "--english-save-test") == 0) {
             if (!g_english_test_base.empty() || i + 1 >= argc || !fs::path(argv[i + 1]).is_absolute())
                 settings_error = "The English test save needs one absolute path.";
             else g_english_test_base = argv[++i];
         }
-        else if (std::strcmp(argv[i], "--collection-update-checked") == 0)
-            g_collection_update_checked = true;
         else if (std::strcmp(argv[i], "--collection-root") == 0 && i + 1 < argc)
             g_collection_root = fs::path(argv[++i]);
         else if (std::strcmp(argv[i], "--seamless-slot") == 0 && i + 1 < argc) {
@@ -1055,7 +838,7 @@ int gsr_session_main(int game, int argc, char** argv) {
             seamless_slot = gbarecomp::seamless::parse_slot(argv[++i]);
         }
     }
-    if ((g_collection_tests_override || !g_english_test_base.empty()) && !g_collection_play)
+    if ((g_collection_tests_override || !g_english_test_base.empty()) && !collection_play)
         settings_error = "Collection test settings require collection play.";
 #ifndef GSR_LINUX_DEV_LAUNCHER
     if (g_collection_tests_override || !g_english_test_base.empty())
@@ -1066,7 +849,7 @@ int gsr_session_main(int game, int argc, char** argv) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, session_game().title, settings_error.c_str(), nullptr);
         return 1;
     }
-    if (!g_collection_play || !g_collection_root.is_absolute()) {
+    if (!collection_play || !g_collection_root.is_absolute()) {
         std::fprintf(stderr, "Start this game from the collection launcher.\n");
         return 1;
     }
@@ -1079,8 +862,8 @@ int gsr_session_main(int game, int argc, char** argv) {
             return 1;
         }
     }
-    // "Skip the ROM check" (any_rom.h): this session, the builder and the game
-    // all read it from here.
+    // "Skip the ROM check" (any_rom.h): this session and the game read it
+    // from here.
     setenv(gbarecomp::kAnyRomEnv,
            gsr_session::load_launcher_audio_settings(g_root).any_rom ? "1" : "0", 1);
     fs::current_path(g_root);
@@ -1101,9 +884,6 @@ int gsr_session_main(int game, int argc, char** argv) {
                      std::to_string(seamless_slot + 1) + ".");
         setenv(gbarecomp::seamless::kSlotEnv, std::to_string(seamless_slot + 1).c_str(), 1);
     }
-    g_ui.remembered_rom = remembered_rom();
-    g_ui.auto_start = trim(read_text(auto_start_path())) == "1";
-    check_for_update();
 
     // The game controller too: in Steam Deck Game Mode the pad is the only
     // input the launcher gets.
@@ -1114,8 +894,7 @@ int gsr_session_main(int game, int argc, char** argv) {
     SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "0");
     SDL_Window* window = SDL_CreateWindow(session_game().title, SDL_WINDOWPOS_CENTERED,
                                           SDL_WINDOWPOS_CENTERED, 720, 640,
-                                          SDL_WINDOW_ALLOW_HIGHDPI |
-                                              (g_collection_play ? SDL_WINDOW_HIDDEN : 0)
+                                          SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_HIDDEN
 #ifdef __ANDROID__
                                               // Use the full display without a status bar.
                                               | SDL_WINDOW_FULLSCREEN_DESKTOP
@@ -1145,8 +924,10 @@ int gsr_session_main(int game, int argc, char** argv) {
     SDL_Texture* logo = nullptr;
     int logo_w = 0, logo_h = 0;
     {
+        const std::string png = read_text(g_collection_root / "assets" / "launcher_logo.png");
         std::vector<unsigned char> rgba;
-        if (decode_png(kLauncherLogoPng, sizeof(kLauncherLogoPng), &rgba, &logo_w, &logo_h)) {
+        if (decode_png(reinterpret_cast<const unsigned char*>(png.data()), png.size(),
+                       &rgba, &logo_w, &logo_h)) {
             logo = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ABGR8888,
                                      SDL_TEXTUREACCESS_STATIC, logo_w, logo_h);
             if (logo) {
@@ -1156,27 +937,18 @@ int gsr_session_main(int game, int argc, char** argv) {
         }
     }
 
-    bool ready = session_ready();
     bool running = true;
-    std::string release_notes;  // empty until the update check has them
-    g_collection_activation_pending = g_collection_play;
-    if (!g_collection_play && g_ui.auto_start && ready && !g_ui.remembered_rom.empty() &&
-        !ask_rom_every_play()) {
-        launcher_log("Start automatically: waiting for the update check.");
-        g_ui.auto_start_began = std::max<Uint32>(1, SDL_GetTicks());
-    }
+    pick_rom();
 #ifdef __ANDROID__
-    // Redraw continuously during builds. Otherwise wait for input, waking at
-    // least every 100 ms to check for updates, automatic start and uploads.
+    // Wait for input, waking at least every 100 ms to check on an upload.
     // Give ImGui a few extra frames after each event.
     constexpr int kSettleFrames = 3;
     constexpr int kIdleWaitMs = 100;
     int settle_frames = kSettleFrames;
-    bool build_was_running = false;
 #endif
     while (running && !g_ui.quit) {
 #ifdef __ANDROID__
-        if (settle_frames == 0 && !build_was_running)
+        if (settle_frames == 0)
             SDL_WaitEventTimeout(nullptr, kIdleWaitMs);
         if (settle_frames > 0) --settle_frames;
 #endif
@@ -1190,48 +962,6 @@ int gsr_session_main(int game, int argc, char** argv) {
 #endif
         }
         if (!running) break;
-
-        if (g_collection_activation_pending && g_update_check_done &&
-            !g_update_found && g_ui.dialog == Dialog::None) {
-            g_collection_activation_pending = false;
-            pick_rom();
-            if (g_ui.quit) continue;
-        }
-
-        // A build that just finished: play, or say why not.
-        const auto build = g_build.poll();
-        const auto& stage = build.stage;
-        const auto& build_error = build.error;
-        const int done = build.done, total = build.total;
-        const bool build_running = build.running;
-#ifdef __ANDROID__
-        if (build_was_running != build_running) settle_frames = kSettleFrames;
-        build_was_running = build_running;
-#endif
-        if (build.finished) {
-            const bool build_ok = build.succeeded;
-            ready = build_ok && session_ready();
-            launcher_log(ready      ? std::string("Build: finished, the game is ready.")
-                         : build_ok ? std::string("Build: finished, but the game files do "
-                                                  "not match this release.")
-                                    : "Build: failed: " + build_error);
-            if (ready) {
-                if (g_collection_play) {
-                    g_ui.pending_rom = "@play:" + g_build_rom;
-                } else {
-                    // The standalone launcher asks about future starts.
-                    std::error_code exists_ec;
-                    if (!fs::exists(auto_start_path(), exists_ec))
-                        g_ui.dialog = Dialog::AskAutoStart;
-                    else
-                        g_ui.dialog = Dialog::AskStartOrNotes;
-                }
-            } else {
-                show_message("The game could not be prepared",
-                             build_error + "\n\nThe full log is local/collection-build.log.",
-                             true);
-            }
-        }
 
         ImGui_ImplSDLRenderer2_NewFrame();
         ImGui_ImplSDL2_NewFrame();
@@ -1248,7 +978,7 @@ int gsr_session_main(int game, int argc, char** argv) {
                          ImGuiWindowFlags_NoBackground |
                          ImGuiWindowFlags_NoBringToFrontOnFocus);
         if (logo) {
-            // The logo fits above the status text.
+            // The logo stays clear of the bottom of the window.
             const float w = std::min({size.x - 60.0f * u, 620.0f * u,
                 std::max(1.0f, size.y - 40.0f * u - 170.0f * u - 90.0f * u) * logo_w / std::max(1, logo_h)});
             const float h = w * logo_h / std::max(1, logo_w);
@@ -1256,122 +986,16 @@ int gsr_session_main(int game, int argc, char** argv) {
             ImGui::Image(reinterpret_cast<ImTextureID>(logo), ImVec2(w, h));
         }
 
-        const float bottom = size.y - 40.0f * u;
-        if (g_release_notes_ready.exchange(false)) {
-            std::lock_guard<std::mutex> lock(g_update_mutex);
-            release_notes = g_release_notes;
-        }
-        // Over the logo, from y 40 down to just above the status text.
-        if (!release_notes.empty()) {
-            ImGui::SetCursorPos(ImVec2(40.0f * u, 40.0f * u));
-            ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.03f, 0.02f, 0.08f, 0.88f));
-            if (ImGui::BeginChild("##notes", ImVec2(size.x - 80.0f * u, bottom - (170.0f + 5.0f + 40.0f) * u),
-                                  true)) {
-                ImGui::PushTextWrapPos(0.0f);
-                ImGui::TextUnformatted(release_notes.c_str());
-                ImGui::PopTextWrapPos();
-            }
-            ImGui::EndChild();
-            ImGui::PopStyleColor();
-        }
-        std::string text, note;
-        bool build_warning = false;
-        if (build_running) {
-            const bool step_two = stage.find("Compiling") != std::string::npos ||
-                                  stage.find("Linking") != std::string::npos;
-            text = std::string(step_two ? "Step 2 of 2: " : "Step 1 of 2: ") + stage;
-            if (total > 0) text += "  (" + std::to_string(done) + " of " + std::to_string(total) + ")";
-            // Time so far against the last build; after a long pause,
-            // whether the PC is still working on it (collection_build.h).
-            const auto feedback = gsr_collection::build_feedback(build);
-            build_warning = feedback.level > 0;
-            note = feedback.summary + ".\n" + (!feedback.detail.empty() ? feedback.detail :
-                   "Step 1 translates the game from your ROM, step 2 compiles it. "
-                   "The game starts by itself when it's done.");
-        } else if (!ready) {
-            text = "First start: pick your Golden Sun ROM. The game is prepared from it "
-                   "once, which takes a few minutes.";
-            note = "Step 1 translates the game from your ROM, step 2 compiles it. "
-                   "After an update this happens again.";
-        }
-        ImGui::SetCursorPos(ImVec2(40.0f * u, bottom - 170.0f * u));
-        ImGui::PushTextWrapPos(size.x - 40.0f * u);
-        if (!text.empty()) ImGui::TextUnformatted(text.c_str());
-        if (build_running) {
-            ImGui::Dummy(ImVec2(0, 4 * u));
-            draw_build_progress(done, total, size.x - 80.0f * u, ImGui::GetTime());
-        }
-        if (!note.empty()) {
-            ImGui::PushStyleColor(ImGuiCol_Text, build_warning ? ImVec4(0.95f, 0.76f, 0.31f, 1.0f)
-                                                               : ImVec4(0.85f, 0.83f, 0.9f, 1.0f));
-            ImGui::TextUnformatted(note.c_str());
-            ImGui::PopStyleColor();
-            // A warning's note opens the build log.
-            if (build_warning && ImGui::IsItemHovered()) {
-                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-                if (ImGui::IsItemClicked()) open_with_desktop(build.log.string());
-            }
-        }
-        ImGui::PopTextWrapPos();
-
-        // Start automatically once the update check answered. An update
-        // found is flagged before the check is marked done, so it is seen
-        // first and pauses this for the question.
-        if (g_ui.auto_start_began != 0) {
-            if (g_update_found || g_ui.dialog == Dialog::Update) {
-                g_ui.auto_start_began = 0;
-                g_ui.auto_start_paused = true;
-            } else if (g_ui.dialog != Dialog::None || build_running) {
-                launcher_log("Start automatically: stopped (a message).");
-                g_ui.auto_start_began = 0;
-            } else if (g_update_check_done ||
-                       SDL_GetTicks() - g_ui.auto_start_began >= kAutoStartMaxWaitMs) {
-                launcher_log("Start automatically: starting the game.");
-                g_ui.auto_start_began = 0;
-                pick_rom();
-            }
-        }
-
         const ImVec2 button(200.0f * u, 48.0f * u);
-        if (!g_collection_play && ready && !build_running) {
-            const char* label = "Start the game automatically";
-            const float box_w = ImGui::GetFrameHeight() +
-                                ImGui::GetStyle().ItemInnerSpacing.x +
-                                ImGui::CalcTextSize(label).x;
-            ImGui::SetCursorPos(ImVec2((size.x - box_w) * 0.5f, bottom - button.y - 44.0f * u));
-            if (ImGui::Checkbox(label, &g_ui.auto_start)) {
-                write_text(auto_start_path(), g_ui.auto_start ? "1\n" : "0\n");
-                launcher_log(g_ui.auto_start ? "Start automatically: on."
-                                             : "Start automatically: off.");
-                if (!g_ui.auto_start && g_ui.auto_start_began != 0) {
-                    launcher_log("Start automatically: stopped (box unticked).");
-                    g_ui.auto_start_began = 0;
-                }
-            }
-        }
-        ImGui::SetCursorPos(ImVec2(size.x * 0.5f - button.x - 10.0f * u, bottom - button.y));
-        if (!g_collection_play) {
-        ImGui::BeginDisabled(build_running || g_ui.dialog != Dialog::None);
-        if (ImGui::Button(g_ui.remembered_rom.empty() ? "Pick ROM###rom" : "Play###rom",
-                          button)) {
-            g_ui.auto_start_began = 0;
-            pick_rom();
-        }
-        ImGui::EndDisabled();
-        ImGui::SameLine(0, 20.0f * u);
-        }
-        if (ImGui::Button(g_collection_play ? "Cancel" : "Quit", button)) running = false;
+        ImGui::SetCursorPos(ImVec2(size.x * 0.5f - button.x - 10.0f * u, size.y - 40.0f * u - button.y));
+        if (ImGui::Button("Cancel", button)) running = false;
         ImGui::End();
 
-        // Dialogs. The update notice waits until nothing else is open.
-        if (g_update_found && g_ui.dialog == Dialog::None && !build_running) {
-            g_update_found = false;
-            g_ui.dialog = Dialog::Update;
-        }
-        if (g_collection_play && (build_running || g_ui.dialog != Dialog::None))
+        // Dialogs.
+        if (g_ui.dialog != Dialog::None) {
             SDL_ShowWindow(window);
-        if (g_ui.dialog != Dialog::None && !ImGui::IsPopupOpen("##dialog"))
-            ImGui::OpenPopup("##dialog");
+            if (!ImGui::IsPopupOpen("##dialog")) ImGui::OpenPopup("##dialog");
+        }
         ImGui::SetNextWindowPos(ImVec2(size.x * 0.5f, size.y * 0.5f), ImGuiCond_Always,
                                 ImVec2(0.5f, 0.5f));
         ImGui::SetNextWindowSize(ImVec2(std::min(size.x - 60.0f * u, 600.0f * u), 0));
@@ -1385,7 +1009,7 @@ int gsr_session_main(int game, int argc, char** argv) {
                 ImGui::TextUnformatted(g_ui.message.c_str());
                 if (ImGui::Button("OK", ImVec2(120 * u, 0))) {
                     g_ui.dialog = Dialog::None;
-                    if (g_ui.after_message_quit) g_ui.quit = true;
+                    g_ui.quit = true;
                     ImGui::CloseCurrentPopup();
                 }
             } else if (g_ui.dialog == Dialog::TypePath) {
@@ -1402,7 +1026,7 @@ int gsr_session_main(int game, int argc, char** argv) {
                 ImGui::SameLine();
                 if (ImGui::Button("Cancel", ImVec2(120 * u, 0))) {
                     g_ui.dialog = Dialog::None;
-                    if (g_collection_play) g_ui.quit = true;
+                    g_ui.quit = true;
                     ImGui::CloseCurrentPopup();
                 }
             } else if (g_ui.dialog == Dialog::BugReport) {
@@ -1486,80 +1110,6 @@ int gsr_session_main(int game, int argc, char** argv) {
                         open_with_desktop(g_ui.reports.front().parent_path().string());
                     }
                 }
-            } else if (g_ui.dialog == Dialog::Update) {
-                gsr_online::Release release;
-                {
-                    std::lock_guard<std::mutex> lock(g_update_mutex);
-                    release = g_update;
-                }
-                ImGui::TextUnformatted(("A new version is out: " + release.tag).c_str());
-                ImGui::Separator();
-                const std::string text =
-                    (release.title.empty() ? std::string() : release.title + "\n\n") +
-                    "You have " + gsr_online::kReleaseVersion +
-                    ". Unzip the new version over this folder to keep your settings and "
-                    "saves. The game is then prepared from your ROM once more, which takes a "
-                    "few minutes.";
-                ImGui::TextUnformatted(text.c_str());
-                if (ImGui::Button("Open the download page", ImVec2(240 * u, 0))) {
-                    launcher_log("Update: opened the page of " + release.tag + ".");
-                    open_with_desktop(release.page.empty() ? gsr_online::kReleasesPage
-                                                           : release.page);
-                    if (g_ui.auto_start_paused)
-                        launcher_log("Start automatically: stopped (going to update).");
-                    g_ui.auto_start_paused = false;
-                    g_ui.dialog = Dialog::None;
-                    if (g_collection_play) g_ui.quit = true;
-                    ImGui::CloseCurrentPopup();
-                }
-                ImGui::SameLine();
-                if (ImGui::Button("Not now", ImVec2(140 * u, 0))) {
-                    launcher_log("Update: not now.");
-                    if (g_ui.auto_start_paused) {
-                        launcher_log("Start automatically: starting the game.");
-                        pick_rom();
-                    }
-                    g_ui.auto_start_paused = false;
-                    g_ui.dialog = Dialog::None;
-                    ImGui::CloseCurrentPopup();
-                }
-            } else if (g_ui.dialog == Dialog::AskAutoStart) {
-                ImGui::TextUnformatted("The game is ready");
-                ImGui::Separator();
-                ImGui::TextUnformatted(
-                    "Start it automatically from now on when you open the launcher? The "
-                    "launcher still checks for updates first, and the \"Start the game "
-                    "automatically\" box above the Play button changes this later.");
-                const bool yes = ImGui::Button("Yes", ImVec2(120 * u, 0));
-                ImGui::SameLine();
-                const bool no = ImGui::Button("No", ImVec2(120 * u, 0));
-                if (yes || no) {
-                    g_ui.auto_start = yes;
-                    write_text(auto_start_path(), yes ? "1\n" : "0\n");
-                    launcher_log(yes ? "Start automatically: on (asked after the build)."
-                                     : "Start automatically: off (asked after the build).");
-                    g_ui.dialog = Dialog::AskStartOrNotes;
-                    ImGui::CloseCurrentPopup();
-                }
-            } else if (g_ui.dialog == Dialog::AskStartOrNotes) {
-                ImGui::TextUnformatted("The game is ready");
-                ImGui::Separator();
-                ImGui::TextUnformatted(
-                    "The game is ready.\n\nStart it now, or read what's new in this version "
-                    "first? The Play button starts it whenever you are ready.");
-                const bool start = ImGui::Button("Start now", ImVec2(120 * u, 0));
-                ImGui::SameLine();
-                const bool notes = ImGui::Button("What's new", ImVec2(120 * u, 0));
-                if (start || notes) {
-                    if (start) {
-                        launcher_log("Build: finished; the player chose to start now.");
-                        g_ui.pending_rom = "@play:" + g_build_rom;
-                    } else {
-                        launcher_log("Build: finished; the player chose to read what's new first.");
-                    }
-                    g_ui.dialog = Dialog::None;
-                    ImGui::CloseCurrentPopup();
-                }
             }
             ImGui::PopTextWrapPos();
             ImGui::EndPopup();
@@ -1573,7 +1123,7 @@ int gsr_session_main(int game, int argc, char** argv) {
 
         // Work picked this frame, done outside ImGui's frame.
         if (!g_ui.quit && running && !g_ui.pending_rom.empty() &&
-            g_ui.dialog == Dialog::None && !build_running) {
+            g_ui.dialog == Dialog::None) {
             const std::string pending = g_ui.pending_rom;
             if (pending.rfind("@play:", 0) == 0) {
                 g_ui.pending_rom.clear();
@@ -1582,12 +1132,11 @@ int gsr_session_main(int game, int argc, char** argv) {
                 // save of this game becomes its 64 KiB image (emulator_save.h);
                 // otherwise say why.
                 constexpr std::uintmax_t kGameSaveBytes = gsr_collection::emulator_save::kFlashBytes;
-                const fs::path save = !g_test_progress.save.empty() ? g_test_progress.save : g_collection_play ? g_managed.save :
-                    fs::path(pending.substr(6)).replace_extension(".sav");
+                const fs::path save = active_save_path();
                 std::error_code save_ec;
                 const std::uintmax_t save_size = fs::file_size(save, save_ec);
                 std::string repair_error;
-                if (!save_ec && save_size > kGameSaveBytes && g_test_progress.save.empty() && g_collection_play &&
+                if (!save_ec && save_size > kGameSaveBytes && g_test_progress.save.empty() &&
                     gsr_collection::emulator_save::repair_oversized(g_managed, save, session_game_index, repair_error))
                     launcher_log("Start game: emulator save " + save.string() + " converted to 65536 bytes; "
                                  "the original is in Saves/Imported.");
@@ -1600,8 +1149,7 @@ int gsr_session_main(int game, int argc, char** argv) {
                                  "or another program, and Golden Sun Recompiled can't "
                                  "read it.\n\n" + save.string() +
                                  "\n\nMove it to another folder or delete it, then start "
-                                 "the game again. The game will make a new save there.",
-                                 true);
+                                 "the game again. The game will make a new save there.");
                     continue;
                 }
                 SDL_HideWindow(window);
@@ -1628,13 +1176,12 @@ int gsr_session_main(int game, int argc, char** argv) {
                     running = false;
                     continue;
                 }
-                if (!g_collection_play) SDL_ShowWindow(window);
                 if (!game.storage_error.empty())
                     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,
                         "Savestates could not be copied", game.storage_error.c_str(), window);
                 if (!game.started) {
                     show_message("The game could not start",
-                                 "GoldenSunRecomp could not be started.", true);
+                                 "GoldenSunRecomp could not be started.");
                 } else if (!game.new_rewinds.empty() || game.crashed || game.unpacker) {
                     g_ui.reports = make_bug_report(game);
                     if (g_ui.reports.empty()) {
@@ -1694,7 +1241,6 @@ int gsr_session_main(int game, int argc, char** argv) {
         }
     }
 
-    g_build.stop();
     if (g_ui.sender.joinable()) g_ui.sender.join();
     ImGui_ImplSDLRenderer2_Shutdown();
     ImGui_ImplSDL2_Shutdown();

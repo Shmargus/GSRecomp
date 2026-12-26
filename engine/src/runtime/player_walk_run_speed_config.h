@@ -8,10 +8,6 @@ namespace gbarecomp {
 
 // Walk/run speed values are in halves: 2 = 1x, 3 = 1.5x, 4 = 2x, 6 = 3x.
 
-constexpr int normalize_player_walk_run_speed_multiplier(int value) {
-    return (value == 2 || value == 3 || value == 4 || value == 6) ? value : 2;
-}
-
 inline bool player_speed_ascii_equal(const char* lhs, const char* rhs) {
     if (!lhs || !rhs) return false;
     while (*lhs && *rhs) {

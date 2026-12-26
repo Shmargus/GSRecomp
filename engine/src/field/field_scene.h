@@ -304,19 +304,4 @@ const std::uint8_t* field_scene_rows_drawn_mode(const std::uint8_t* io,
 // can ask before paying for a capture.
 bool field_scene_frame_supported(unsigned dispcnt, const char** why);
 
-// Writes the description back out as hardware state: register file, object
-// table and palette memory.
-//
-// This rebuilds the captured state for renderer tests. Any draw state the
-// capture is missing changes the rendered pixels. Pass the original video
-// memory separately, because the capture omits tile art.
-//
-// `io` must already hold the frame's register file; only the fields the
-// description owns are overwritten, so unrelated hardware registers (timers,
-// DMA, sound) keep their values.
-void field_scene_write_back(const FieldScene& scene,
-                            std::uint8_t* io,
-                            std::uint8_t* oam,
-                            std::uint8_t* pal);
-
 }  // namespace gsr

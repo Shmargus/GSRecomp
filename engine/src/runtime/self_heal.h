@@ -27,12 +27,6 @@ namespace gbarecomp {
 // (run_game) so a fresh process starts with a clean coverage tally.
 void self_heal_reset();
 
-// True if any dispatch miss was bridged this session.
-bool self_heal_any_misses();
-
-// Distinct missed PCs bridged this session.
-std::uint32_t self_heal_distinct_misses();
-
 // Total guest instructions executed in the interpreter bridge this session.
 std::uint64_t self_heal_interpreted_insns();
 

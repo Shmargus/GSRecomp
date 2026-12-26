@@ -17,10 +17,10 @@ the loop points. Everything below was worked out on his recordings.
 
 ## Choosing music by area
 
-Both games have **F1 → Music**. Enable **area music choices** to use your
-saved selections. The page lists every named area, including World Map,
-followed by the battle themes and victory/defeat music. Search narrows the
-list. Every row has a track dropdown and its own **Reset** button.
+Both games have **F1 → Music**. Pick a track and the game uses it: there is
+nothing else to switch on. The page lists every named area, including World
+Map, followed by the battle themes and victory/defeat music. Search narrows
+the list. Every row has a track dropdown and its own **Reset** button.
 While search is focused, typing takes priority over game/menu shortcuts;
 Escape leaves the editor before closing the menu.
 
@@ -50,8 +50,9 @@ track, excluding their original and current choices. You can always select
 a specific track from the dropdown instead, or use the row's **Reset**.
 
 Choices are saved separately for each game. **Reset** restores just that
-row's default. Turning **Enable area music choices** off retains your
-selections for later; the launcher has the same switch.
+row's default. **Enable area music choices** is on by default. Turning it off
+keeps your selections for later; picking a track turns it back on. The
+launcher has the same switch.
 
 Earlier track-specific swaps remain visible as extra rows beneath their
 area, with individual Reset buttons. Choosing or resetting the main area

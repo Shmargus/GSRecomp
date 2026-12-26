@@ -88,7 +88,7 @@ REVIEWED_CONDITIONAL_BRANCH_OVERRIDES = (
     (0x080C26BE, "Func_c24f0 drop roll BLE: cheat menu drop multiplier"),
     # The player's field walking routine (Func_ebec). The developers' debug
     # byte plus the L key skips every wall and people test. The
-    # developer-only Walk through walls cheat takes that path.
+    # Walk through walls cheat takes that path.
     (0x0800ED22, "Func_ebec debug-byte BEQ: Walk through walls (developer cheat)"),
     (0x0800ED34, "Func_ebec debug L-key BEQ: Walk through walls (developer cheat)"),
     # Field camera clamp (Func_10230). In the expanded view, the camera keeps

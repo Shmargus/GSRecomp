@@ -377,7 +377,6 @@ void GbaBus::write8(uint32_t addr, uint8_t v) {
             runtime_note_ram_image_bus_write(addr, 1);
             return;
         case Region::Pal:
-            vram_trace::note_palette_cpu_write(runtime_current_pc(), addr, 1u);
             pal_[off] = v;
             return;
         case Region::Vram:
@@ -444,7 +443,6 @@ void GbaBus::write16(uint32_t addr, uint16_t v) {
             runtime_note_ram_image_bus_write(addr, 2);
             return;
         case Region::Pal:
-            vram_trace::note_palette_cpu_write(runtime_current_pc(), addr, 2u);
             store_u16(&pal_[off], v);
             return;
         case Region::Vram:
@@ -510,7 +508,6 @@ void GbaBus::write32(uint32_t addr, uint32_t v) {
             runtime_note_ram_image_bus_write(addr, 4);
             return;
         case Region::Pal:
-            vram_trace::note_palette_cpu_write(runtime_current_pc(), addr, 4u);
             store_u32(&pal_[off], v);
             return;
         case Region::Vram:

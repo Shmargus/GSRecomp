@@ -114,11 +114,15 @@ int text_speed_store(uint32_t pc, uint32_t, uint32_t requested, uint32_t width,
 int text_speed_alu_immediate(uint32_t pc, uint32_t original,
                              uint32_t* out_value) {
     if (pc == kCaptionClearXPc) {
-        *out_value = kTlaValueClearX;
+        *out_value = tla_value_clear_x();
+        return 1;
+    }
+    if (tla_rom::arabic() && (pc == kTlaMirroredClearEndPc[0] || pc == kTlaMirroredClearEndPc[1])) {
+        *out_value = kTlaMirroredClearEnd;
         return 1;
     }
     if (pc == kCaptionDrawXPc) {
-        *out_value = g_caption.armed ? g_caption.draw_x() : kTlaValueClearX;
+        *out_value = g_caption.armed ? g_caption.draw_x() : tla_rom::arabic() ? original : kTlaValueClearX;
         return 1;
     }
     if (pc == kIconSourcePc) {
@@ -172,7 +176,7 @@ int text_speed_literal(uint32_t pc, uint32_t original, uint32_t* out_value) {
         // screen struct; the value is read right before this load.
         const uint32_t screen = g_cpu.R[7];
         const uint32_t value = read_u8(screen + kScreenMessageSpeedOffset);
-        g_caption.armed = false;
+        g_caption.armed = 0u;
         if (original == kCaptionBase && value <= kInstant) {
             g_caption.arm(kCaptionBase + value, kSpeedWords[value],
                           read_u16(screen + kTlaSettingsCursorRowOffset) == kMessageSpeedRow);

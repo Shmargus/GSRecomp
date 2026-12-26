@@ -525,19 +525,4 @@ inline bool game_code_ready(const fs::path& root, const GameIdentity& game = ses
            *record.library_sha1 == library_now;
 }
 
-enum class PreparationState { Ready, FirstBuild, Rebuild };
-inline PreparationState preparation_state(const fs::path& root, const GameIdentity& game = session_game()) {
-    if (game_code_ready(root, game)) return PreparationState::Ready;
-    std::error_code ec;
-    return fs::exists(root / game.build_stamp, ec) || fs::exists(root / game.release_stamp, ec)
-        ? PreparationState::Rebuild : PreparationState::FirstBuild;
-}
-inline std::string preparation_prompt_text(PreparationState state) {
-    if (state == PreparationState::Ready) return {};
-    return std::string(state == PreparationState::FirstBuild
-        ? "Build this game for your first play?"
-        : "Build this game for this version?") +
-        "\n\nThis may take a few minutes. Your saves and progress will be kept.";
-}
-
 }  // namespace gsr_launcher

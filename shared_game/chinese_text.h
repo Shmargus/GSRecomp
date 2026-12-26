@@ -6,6 +6,7 @@
 #include <span>
 #include <string>
 #include <vector>
+#include "arabic_text.h"
 
 // The text of the Chinese patches (both games), read from the player's ROM.
 // Each keeps its lines in a table of its own, beside the original game's
@@ -147,10 +148,11 @@ inline std::vector<std::uint16_t> native_codes(const std::string& text) {
     return out;
 }
 
-// A line handed to the game a byte at a time (The Broken Seal's text hook).
+// A line handed to the game a byte at a time (The Broken Seal's text hook),
+// in an Arabic ROM too (arabic_text.h).
 // Unchanged elsewhere: The Lost Age's hook takes native_codes() itself.
 inline std::string hook_line(const std::string& text) {
-    if (!layout || !layout->pairs) return text;
+    if (!layout || !layout->pairs) return arabic_text::to_game(text);
     const auto codes = native_codes(text);
     return {codes.begin(), codes.end()};
 }

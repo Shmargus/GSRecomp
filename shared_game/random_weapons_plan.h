@@ -45,6 +45,7 @@
 #include <utility>
 #include <vector>
 
+#include "arabic_text.h"
 #include "gs_text_encode.h"
 
 namespace gsr::random_weapons {
@@ -322,7 +323,7 @@ inline void weapon_descriptions(mods::TextEncoder& decoder, const Texts& t,
                                 std::map<std::uint16_t, std::string>& out) {
     const auto line = [&](std::uint32_t n) {
         std::string s;
-        return decoder.decode(n, &s) ? s : std::string();
+        return decoder.decode(n, &s) ? arabic_text::reading_order(s) : std::string();
     };
     const auto unknown = [](const std::string& s) {
         return s.empty() || std::all_of(s.begin(), s.end(), [](char c) { return c == '?'; });
@@ -429,7 +430,7 @@ inline void armour_descriptions(mods::TextEncoder& decoder, const Texts& t,
                                 std::map<std::uint16_t, std::string>& out) {
     const auto line = [&](std::uint32_t n) {
         std::string s;
-        return decoder.decode(n, &s) ? s : std::string();
+        return decoder.decode(n, &s) ? arabic_text::reading_order(s) : std::string();
     };
     std::map<std::uint16_t, std::string> own;
     std::map<std::uint16_t, const Weapon*> by_id;
@@ -497,6 +498,7 @@ inline std::map<std::uint16_t, std::string> descriptions(std::span<const std::ui
             if (w.type == type) pieces.push_back(w);
         armour_descriptions(decoder, t, pieces, out);
     }
+    for (auto& [id, line] : out) line = arabic_text::reading_order(line);
     return out;
 }
 

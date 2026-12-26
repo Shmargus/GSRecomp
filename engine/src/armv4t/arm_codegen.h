@@ -30,12 +30,6 @@
 
 namespace armv4t {
 
-struct CodegenResult {
-    std::string text;          // emitted C source for the block
-    bool not_implemented;      // true if at least one Instr fell through
-    std::size_t emitted_count;
-};
-
 // Context passed to per-instruction emission. The function-name map
 // lets direct B/BL targets lower to a C function call when the
 // target is known to be a recompiled function in the same dispatch
@@ -107,12 +101,6 @@ public:
     // ends in a newline; callers may indent it as they please.
     static std::string emit_instr(const Instr& i, const CodegenCtx& ctx,
                                   bool* not_implemented);
-
-    // Block-level helper: invoke emit_instr on every entry,
-    // concatenate the result, and report whether any instruction
-    // fell through.
-    static CodegenResult emit_block(const std::vector<Instr>& block,
-                                    const CodegenCtx& ctx);
 };
 
 }  // namespace armv4t

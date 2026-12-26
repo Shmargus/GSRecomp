@@ -38,7 +38,6 @@
 #include <memory>
 #include <vector>
 
-#include "effect_burst.h"
 #include "effect_particles.h"
 #include "field_scene.h"
 #include "gpu_surface.h"
@@ -152,17 +151,7 @@ public:
     // Off by default; disabling this preserves the original picture.
     void set_effect_renderer_enabled(bool enabled);
 
-    // Stretch the effect's canvas across the whole view.
-    //   - Off: the effect keeps the size the game drew it at, and the view is
-    //     simply wider than the artwork that exists.
-    //   - On: the same artwork covers the full width, magnified to do so.
-    // There is no third option. Past canvas column 117 of 127 there is
-    // nothing drawn, so 124 pixels of a 360-wide view have no artwork in
-    // existence to show.
-    void set_effect_span_enabled(bool enabled);
-
-    // Name the spell-effect layer for this frame, so it can be sampled
-    // through the widened view instead of the console window. -1 for none.
+    // Name the spell-effect layer for this frame. -1 for none.
     void set_effect_layer(int layer);
 
     // Stamp the captured artwork at canvas coordinates. The GPU samples it
@@ -190,24 +179,6 @@ public:
                                         std::size_t vram_bytes,
                                         const FieldScene& scene);
 
-    // Converts a point in the effect canvas's coordinates (the coordinates of
-    // EffectSpark.x/y handed to upload_effect_sparks) to output pixels (the
-    // space of the resolve quad, output_w_ x output_h_). Only valid after
-    // analyse_effect_canvas on the same frame, and only for a TEXT layer
-    // showing the canvas (an attack slash on BG1). False for anything else
-    // (affine layer, canvas not found); *view_x/*view_y are then untouched.
-    // The mapping is derived in field_scene_renderer.cpp.
-    bool effect_canvas_to_view(int canvas_x, int canvas_y, float* view_x,
-                               float* view_y) const;
-
-    // Hides the game's own effect: while on, the effect layer's 128x128
-    // canvas block draws transparent and our host stamp overlay is skipped;
-    // the rest of that layer draws normally. Works for the text-layer canvas
-    // and for a wrapping affine layer with the canvas at the map origin (as
-    // located by analyse_effect_canvas). It does nothing for the non-wrapping
-    // stretched-canvas BG2 (the layer is then the arena as well). Call from
-    // the thread that calls draw().
-    void set_effect_hidden(bool hidden);
     // Whether a game window (menu, shop, dialogue) is open this frame;
     // its priority-0 sprites then stay inside the console's 240x160.
     void set_menu_open(bool open) { menu_open_ = open; }
@@ -241,22 +212,6 @@ public:
     // as the F1 Flicker reduction setting's weights; 0.5 is the LCD's even
     // mix). 0 turns it off. Call before draw().
     void set_flicker_smoothing(float weight);
-
-    // Starts a particle burst at an output-pixel position, together with the
-    // impact screen shake (ScreenShake). The burst is drawn by draw() on top
-    // of the finished picture, one simulation step per draw, until it ends;
-    // the shake moves the picture and the burst together. Call from the
-    // thread that calls draw().
-    void spawn_burst(float view_x, float view_y);
-
-    // Drops the white jump trail along a segment (output pixels). Drawn under
-    // the burst, standing still and fading. Same thread rule.
-    void add_trail(float x0, float y0, float x1, float y1);
-
-    // Debug readback: distinguish disabled drawing from a lost GPU upload.
-    void log_effect_state() const;
-
-    bool room_source_enabled() const { return room_source_enabled_; }
 
     // The world map's whole tile layout (WorldMapSource::tiles(): 512 wide,
     // BG3 rows 0..511 then BG2 rows 512..1023), used for world-map pixels
@@ -429,7 +384,6 @@ private:
     std::vector<std::uint8_t> uploaded_hold_strip_;
     bool effect_enabled_ = false;
     int effect_layer_ = -1;
-    bool effect_span_ = false;
     bool effect_have_sparks_ = false;
     bool effect_wrap_canvas_ = false;
     bool effect_text_canvas_ = false;
@@ -439,11 +393,6 @@ private:
     int effect_hold_right_ = 0;
     // Last upload's sparks' left and right edges, game canvas pixels.
     std::int64_t effect_last_left_ = INT64_MIN, effect_last_right_ = INT64_MIN;
-    // The effect layer's scroll and map size, saved by analyse_effect_canvas
-    // for effect_canvas_to_view().
-    int effect_scroll_x_ = 0, effect_scroll_y_ = 0;
-    unsigned effect_size_code_ = 0;
-    bool effect_hidden_ = false;
     bool menu_open_ = false;
     std::uint32_t fade_columns_ = 0;
     int fade_row0_ = 0, fade_row1_ = 0;
@@ -457,25 +406,6 @@ private:
     int row_io_rows_ = FieldScene::kRows;
     const SceneMargins* margins_ = nullptr;
     int effect_fill_ = 0;
-    // analyse_effect_canvas's check that our sparks are this frame's: how
-    // many of our pixels fall inside the game's canvas, and how many of
-    // those the canvas has lit. Printed by log_effect_state.
-    int effect_sparks_inside_ = 0, effect_sparks_lit_ = 0;
-    // Optional particle burst (effect_burst.h): drawn after the resolve quad with
-    // a plain coloured-quad program, compiled the first time a burst starts.
-    EffectBurst burst_;
-    ScreenShake shake_;
-    WhiteTrail trail_;
-    gbarecomp::GpuProgram solid_ = 0;
-    bool solid_failed_ = false;
-    bool ensure_solid();
-    // Shake: the resolve pass draws into shake_target_, which is then drawn
-    // to the surface offset and scaled by shake_blit_.
-    gbarecomp::GpuProgram shake_blit_ = 0;
-    gbarecomp::GpuTexture shake_target_ = 0;
-    int shake_target_w_ = 0, shake_target_h_ = 0;
-    bool shake_failed_ = false;
-    bool ensure_shake_target();
     // Sprite flicker smoothing (set_flicker_smoothing). draw_frame's phase:
     // Plain draws normally; Other resolves the other phase into
     // flicker_other_ and stops; Mix resolves into flicker_this_, mixes the
@@ -506,8 +436,7 @@ private:
     std::unique_ptr<FieldScene> flicker_scene_;
     // The last frame draw() drew (not a side picture). The same frame drawn
     // again (a held picture) reuses its flicker phase (`flicker_scene_`
-    // when `last_other_drawn_`) and leaves the flicker history and the
-    // burst, trail and shake steps as they are.
+    // when `last_other_drawn_`) and leaves the flicker history as it is.
     std::uint64_t last_drawn_frame_ = 0;
     bool has_last_drawn_ = false;
     bool last_other_drawn_ = false;

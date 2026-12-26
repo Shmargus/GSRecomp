@@ -41,9 +41,10 @@ inline std::string menu_text(const char* english) {
 
 // A line put into the game's own screens, which its text routine draws a
 // code at a time: the Japanese and Chinese codes are not known for every
-// letter, so those ROMs show it in English (their font keeps ASCII).
+// letter, so those ROMs show it in English (their font keeps ASCII; an
+// Arabic one most of its capitals).
 inline std::string native_text(const char* english) {
-    return wide_text() ? std::string(english) : menu_text(english);
+    return arabic_text::native_line(wide_text() ? std::string(english) : menu_text(english));
 }
 
 // The next letter of a menu_text() line: a font code below 0x100, or a code

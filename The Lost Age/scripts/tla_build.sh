@@ -27,6 +27,8 @@ done
 [[ -n $rom && -f $rom ]] || { echo 'Supply --rom with a supported Lost Age ROM.' >&2; exit 1; }
 rom=$(realpath -- "$rom")
 cd "$repo"
+# GCC writes its link files here. /tmp is often a RAM disk; when it is full the link fails.
+export TMPDIR=${TMPDIR:-/var/tmp}
 python=${PYTHON:-python3}
 "$python" -c 'import unicorn, capstone'
 sha=$("$python" - "$rom" <<'PYTHON'

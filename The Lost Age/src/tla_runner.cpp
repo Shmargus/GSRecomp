@@ -139,6 +139,7 @@ int main(int argc, char** argv) {
     }
 
     gsr::japanese_rom = tla_rom::japanese();
+    if (tla_rom::arabic()) gsr::arabic_text::layout = &gsr::arabic_text::kLostAge;  // menus in English
     if (tla_rom::spanish())
         gbarecomp::config_ui_set_translations(gsr::spanish_menu::kTable,
             static_cast<int>(std::size(gsr::spanish_menu::kTable)));

@@ -2312,14 +2312,6 @@ extern "C" int arm_cond_passes(unsigned cond) {
 // a pointer to the active gba::GbaBus. The RAM and ROM fast paths are
 // inline in runtime_arm.h; everything else goes through the bus bridge.
 
-namespace {
-
-inline uint32_t* bus_ptr32(void* /*h*/, uint32_t /*addr*/) {
-    return nullptr;  // unused placeholder
-}
-
-}  // namespace
-
 // Bus accessors are NOT defined here: they live in
 // src/runtime/runtime_bus_bridge.cpp (part of gbarecomp_runtime),
 // which is the only translation unit allowed to include gba_bus.h.

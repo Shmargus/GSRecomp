@@ -135,8 +135,8 @@ const tt::Game kTreasureGame = {tt::tla_data::places, tt::tla_data::place_names,
 
 const gsr::tracker_text::Config kTrackerText = {gsr::tracker_text::tla_data::names,
     TLA_ROM(0x080A9F54u) - 0x08000000u, TLA_ROM(0x08060C30u) - 0x08000000u,
-    tla_rom::japanese() ? 0u : static_cast<unsigned>(tla_rom::version()), TLA_TEXT(0x25Fu), 461u, TLA_TEXT(0x5A7u),
-    tla_rom::japanese() ? 0xE58u : ~0u};
+    tla_rom::japanese_code() ? 0u : static_cast<unsigned>(tla_rom::version()), TLA_TEXT(0x25Fu), 461u, TLA_TEXT(0x5A7u),
+    tla_rom::japanese_code() ? 0xE58u : ~0u};
 
 }  // namespace
 

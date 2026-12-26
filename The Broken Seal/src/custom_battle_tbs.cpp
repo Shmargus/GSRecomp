@@ -16,6 +16,7 @@
 #include "runtime_bus_bridge.h"
 #include "story_progress.h"
 #include "rom_version.h"
+#include "runner_shared.h"
 
 namespace gsr::custom_battle::tbs {
 namespace {
@@ -295,6 +296,15 @@ const Game kGame = {
 
 bool g_in_sprite_allocate = false;
 
+// What can ask for more sprite memory than the console has: a Custom Battle,
+// and a widened view, whose extra people keep their pictures loaded (Xian in
+// Extra Wide). The console view keeps the console's own limit.
+bool sprite_memory_can_overflow() {
+    return gsr_runner::golden_sun_expanded_obj_view_active() ||
+           (read_flag(kArenaFlag) &&
+            gbarecomp::game_option_get(kOptionKey, kOptionDefault) != 0);
+}
+
 }  // namespace
 
 void install() { custom_battle::install(kGame); }
@@ -303,9 +313,11 @@ void on_entry(std::uint32_t pc) {
     if (busy() || g_in_sprite_allocate) return;
     const std::uint32_t lr = g_cpu.R[14] & ~1u;
     if (pc == GS_ROM(0x08003FA4u) && lr == GS_ROM(0x0800AFFCu) &&
-        read_flag(kArenaFlag) && gbarecomp::game_option_get(kOptionKey, kOptionDefault) != 0) {
+        sprite_memory_can_overflow()) {
         const unsigned owner = g_cpu.R[0], bytes = g_cpu.R[1];
         if (!sprites::fighter_request(owner, bytes) || g_cpu.R[2] != 0u) return;
+        // The page marker only fits an 8bpp sprite (record at sp + 2C).
+        if (!(bus_read_u16(bus_read_u32(g_cpu.R[13] + 0x2Cu) + 4u) & 0x2000u)) return;
         // Preserve every successful console grant (including reuse). Only
         // an allocation failure needs extra storage; native free/reset still
         // owns the grant's lifetime, also after loading a saved battle.

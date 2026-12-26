@@ -282,11 +282,6 @@ public:
     // Latch the just-finished visible frame. The BIOS mutates OAM/PAL
     // during VBlank; screenshots must therefore use the frame captured
     // at VBlank start, not whatever live memory contains later.
-    void latch_framebuffer(uint16_t dispcnt,
-                           const uint8_t* io,
-                           const uint8_t* vram,
-                           const uint8_t* oam,
-                           const uint8_t* pal);
     void mark_framebuffer_latched();
     void latch_native_scene_state(uint16_t dispcnt,
                                   const uint8_t* io,

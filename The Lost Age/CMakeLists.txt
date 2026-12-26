@@ -131,7 +131,6 @@ set(TLA_ENGINE_SOURCES
     src/field_game_profile.cpp
     src/world_map_source.cpp
     "${GBARECOMP_ROOT}/src/field/effect_particles.cpp"
-    "${GBARECOMP_ROOT}/src/field/effect_burst.cpp"
     "${GBARECOMP_ROOT}/src/field/effect_capture.cpp"
     "${GBARECOMP_ROOT}/src/runtime/gpu_surface.cpp"
     # The data unpacker's safety net and its test options. TLA's ROM holds
@@ -313,6 +312,9 @@ if(TLA_SPLIT_GAME_CODE AND (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR ANDROID))
             -fno-rtti -fno-unwind-tables -fno-asynchronous-unwind-tables)
     else()
         target_link_libraries(TLARecomp PRIVATE TLAGame)
+        # As in The Broken Seal: other ROM versions call more of the engine.
+        include("${CMAKE_SOURCE_DIR}/../scripts/translator_symbols.cmake")
+        gsr_export_translator_symbols(TLARecomp)
         set_target_properties(TLARecomp PROPERTIES
             BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "$ORIGIN")
     endif()
@@ -340,7 +342,6 @@ add_executable(tla_frame_check EXCLUDE_FROM_ALL
     src/field_game_profile.cpp
     src/world_map_source.cpp
     "${GBARECOMP_ROOT}/src/field/effect_particles.cpp"
-    "${GBARECOMP_ROOT}/src/field/effect_burst.cpp"
     "${GBARECOMP_ROOT}/src/runtime/gpu_surface.cpp"
     "${GBARECOMP_ROOT}/src/runtime/gpu_timing.cpp")
 target_include_directories(tla_frame_check PRIVATE

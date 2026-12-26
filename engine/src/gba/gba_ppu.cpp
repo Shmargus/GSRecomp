@@ -2589,16 +2589,6 @@ void GbaPpu::render_scanline(uint32_t y,
     }
 }
 
-void GbaPpu::latch_framebuffer(uint16_t dispcnt,
-                               const uint8_t* io,
-                               const uint8_t* vram,
-                               const uint8_t* oam,
-                               const uint8_t* pal) {
-    render(latched_fb_.data(), dispcnt, io, vram, oam, pal);
-    latch_native_scene_state(dispcnt, io, vram, oam, pal);
-    has_latched_fb_ = true;
-}
-
 void GbaPpu::mark_framebuffer_latched() {
     // The run loop has already rendered the 160 authentic scanlines one at a
     // time. Synthesize only the host rows outside that raster from the VBlank

@@ -80,7 +80,9 @@
 #include "tla_rom_version.h"
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstdint>
+#include <cstdio>
 #include <iterator>
 #include <string>
 #include <vector>
@@ -101,6 +103,7 @@
 #include "../../shared_game/code_box.h"
 #include "../../shared_game/run_sheet.h"
 #include "../../shared_game/save_editor.h"
+#include "../../shared_game/companion_screen.h"
 #include "../../shared_game/name_scroll.h"
 #include "../../shared_game/new_game_flow.h"
 #include "../../shared_game/party_window_fade.h"
@@ -447,6 +450,39 @@ const gsr::run_sheet::Game& sheet_game() {
     return g;
 }
 
+// The second screen (companion_screen.h). Hero pictures: the battle sprites
+// in the field sprite records (64x64, codec 0; the weapons are separate
+// sprites). Heals and items (field_use.h), measured in the USA ROM: the effect
+// routine 0x081007F8, the Items menu's use 0x08100738, PP change 0x080AD0C8,
+// stat refresh 0x080AD008, effect sound 0x08100D58, sound 0x081C0010; the menu
+// workspace word 0x030000DC (party +0x204, count +0x215, message +0x25E); the
+// heap 0x08014D78 / 0x08013164.
+void install_second_screen() {
+    static constexpr int kSprites[8] = {490, 495, 500, 504, 508, 513, 517, 521};
+    static constexpr gsr::field_use::Signature kSignatures[] = {
+        {0x081007F8u, {0x465FB5E0u, 0x464D4656u}},
+        {0x08100808u, {0x93029103u, 0x23C09004u}},
+        {0x08100810u, {0x33DC049Bu, 0x4692681Bu}},
+        {0x08100738u, {0x465FB5E0u, 0x464D4656u}},
+        {0x08100748u, {0x1C384683u, 0x4691B081u}},
+        {0x08100750u, {0xFAA8F716u, 0x049B23C0u}},
+        {0x080AD0C8u, {0x47204C00u, 0x080AEBD1u}},
+        {0x080AD008u, {0x47204C00u, 0x080AD3F9u}},
+        {0x08100D58u, {0xF7ACB500u, 0x7843F98Du}},
+        {0x081C0010u, {0x47204C00u, 0x081C0CB1u}},
+        {0x08014D78u, {0x21C0B500u, 0x1CC30489u}},
+        {0x08013164u, {0x06242403u, 0x0D822104u}},
+    };
+    static const gsr::field_use::Game kUse{
+        0x030000DCu, 0x204u, 0x215u, 0x25Eu, 0x08014D78u, 0x08013164u,
+        0x081007F8u, 0x08100738u, 0x080AD0C8u, 0x080AD008u, 0x08100D58u, 0x081C0010u,
+        &rw_game(), kSignatures,
+    };
+    // Other languages move this code and other games' patches change it.
+    if (tla_rom::version() == tla_rom::Version::English && !tla_rom::romhack()) gsr::field_use::install(kUse);
+    gsr::companion_screen::install(kSprites);
+}
+
 gsr::new_game::Flow g_flow;
 bool g_transferred = false;       // data from Golden Sun: no randomizing, no challenge
 unsigned long long g_row_since = 0;
@@ -650,6 +686,37 @@ void apply_levels() {
         b->write16(r + kPp, b->read16(r + kMaxPp));
         b->write16(r + kHpShare, 0x4000u);
         b->write16(r + kPpShare, 0x4000u);
+    }
+}
+
+// A hero's set-Djinn counts (+0x11C + element) must equal the set bits
+// (+0x108 + element*4). The game only adds to and takes from them, so a wrong
+// one from an edited save stays for good and gives the wrong class (issue 60).
+// They are counted again here, then the class and stats follow as when a
+// Djinni is set. A record whose owned Djinn do not add up is not a hero's.
+void repair_set_djinn_counts() {
+    gba::GbaBus* b = bus();
+    if (!b) return;
+    for (unsigned id = 0; id < 8u; ++id) {
+        const std::uint32_t r = record(id);
+        const unsigned level = b->read8(r + kLevel);
+        if (level == 0 || level > 99u) continue;
+        std::uint8_t count[4], fixed[4];
+        bool hero = true, wrong = false;
+        for (unsigned e = 0; e < 4u; ++e) {
+            const std::uint32_t owned = b->read32(r + 0xF8u + e * 4u), set = b->read32(r + 0x108u + e * 4u);
+            hero = hero && (set & ~owned) == 0 && b->read8(r + 0x118u + e) == std::popcount(owned);
+            count[e] = b->read8(r + 0x11Cu + e);
+            fixed[e] = static_cast<std::uint8_t>(std::popcount(set));
+            wrong = wrong || count[e] != fixed[e];
+        }
+        if (!hero || !wrong) continue;
+        for (unsigned e = 0; e < 4u; ++e) b->write8(r + 0x11Cu + e, fixed[e]);
+        call(TLA_ROM(0x080B0298u), id);
+        call(TLA_ROM(0x080AD3F8u), id);
+        std::fprintf(stderr, "[djinn-repair] hero %u: set counts %u %u %u %u -> %u %u %u %u (frame %llu)\n", id,
+                     count[0], count[1], count[2], count[3], fixed[0], fixed[1], fixed[2], fixed[3],
+                     static_cast<unsigned long long>(runtime_current_frame()));
     }
 }
 
@@ -972,6 +1039,7 @@ void tla_install_new_game(gbarecomp::RunOptions& options) {
     gsr::run_sheet::install(sheet_game());
     gsr::save_editor::install(editor_game());
     gbarecomp::config_ui_set_cheats_page(gsr::save_editor::draw);
+    install_second_screen();
 }
 
 bool tla_new_game_on_entry(std::uint32_t pc) {
@@ -998,7 +1066,9 @@ bool tla_new_game_on_entry(std::uint32_t pc) {
         ch::frame();
         gsr::treasure::tla::frame(rp::current(rp_game()), rw_game());
         gsr::run_sheet::frame();
+        repair_set_djinn_counts();
         gsr::save_editor::frame();  // F1 > Cheats > Save editor
+        gsr::companion_screen::frame();
     } else if (pc == TLA_ROM(0x080D2AA4u) && (g_cpu.R[14] == TLA_OVL("title", 0x020086A5u) ||
                                               (g_hold == Hold::Resuming && g_hold_pc == pc))) {
         hold_entry(pc);
@@ -1175,4 +1245,3 @@ bool tla_challenge_bytes(const std::uint8_t* bytes) {
     return bytes && ch::decode(bytes).size > 0;
 }
 
-bool tla_new_game_visible() { return flow_open(); }

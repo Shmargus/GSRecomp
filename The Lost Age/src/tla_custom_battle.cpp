@@ -279,4 +279,3 @@ bool tla_custom_battle_paint(std::uint8_t* rgb, std::uint32_t width, std::uint32
     return true;
 }
 
-bool tla_custom_battle_visible() { return cb::panel_view().open; }

@@ -83,6 +83,7 @@ void load_menu_font() {
     for (std::uint32_t i = 0; i < sizeof g_settings_font.widths; ++i)
         g_settings_font.widths[i] = bus_read_u8(kGlyphWidthTable + i);
     gsr::complete_advances(g_settings_font.widths);
+    gsr::arabic_text::complete_tiles(g_settings_font.tiles, kGlyphLetter, kGlyphShadow);
     gbarecomp::config_ui_set_menu_art(g_settings_font.tiles, g_settings_font.widths,
         gsr::cheat_menu::kDefaultWindowPalette);
     g_settings_font_loaded.store(true, std::memory_order_release);

@@ -27,7 +27,6 @@ void tla_install_custom_battle();
 void tla_custom_battle_on_entry(std::uint32_t pc);
 bool tla_custom_battle_text(std::uint32_t text_id, std::string& out);
 bool tla_custom_battle_paint(std::uint8_t* rgb, std::uint32_t width, std::uint32_t height);
-bool tla_custom_battle_visible();
 void tla_custom_battle_reset();
 
 // src/tla_save_files.cpp: nine save files on the game's own file screens
@@ -39,7 +38,6 @@ void tla_save_files_on_entry(std::uint32_t pc);
 bool tla_save_files_paint(std::uint8_t* layer, std::uint8_t* picture,
                           std::uint32_t width, std::uint32_t height);
 gsr::save_files::RedRows tla_save_files_red_rows();
-bool tla_save_files_visible();
 // "No autosaved data" on an empty Autosave row (save_files_picker.h).
 bool tla_save_files_text(std::uint32_t text_id, std::string& out);
 
@@ -61,7 +59,6 @@ void tla_install_radial_psynergy(gbarecomp::RunOptions& options);
 bool tla_radial_psynergy_on_entry(std::uint32_t pc);
 void tla_radial_psynergy_reset();
 bool tla_radial_psynergy_paint(std::uint8_t* rgb, std::uint32_t width, std::uint32_t height);
-bool tla_radial_psynergy_visible();
 
 // src/tla_enemy_hp_bar.cpp: the enemy's HP over its name while choosing a
 // target (F1 switch; one copy with The Broken Seal, enemy_hp_bar.h).
@@ -86,7 +83,7 @@ bool tla_text_speed_text(std::uint32_t text_id, std::string& out);
 
 // src/tla_walk_speed.cpp: Walk Speed (the engine's walking-speed setting).
 void tla_install_walk_speed(gbarecomp::RunOptions& options);
-// Walk through walls (developer F1 cheat). Chains in front of the branch
+// Walk through walls (F1 > Cheats) and the F1 Game page switches. Chains in front of the branch
 // hook, so it is installed after the hooks that do not chain.
 void tla_install_walk_through_walls(gbarecomp::RunOptions& options);
 
@@ -132,7 +129,6 @@ void tla_install_new_game(gbarecomp::RunOptions& options);
 // True when the routine was answered (the caller stops there).
 bool tla_new_game_on_entry(std::uint32_t pc);
 bool tla_new_game_paint(std::uint8_t* rgb, std::uint32_t width, std::uint32_t height);
-bool tla_new_game_visible();
 void tla_new_game_reset();
 // The import took a Broken Seal file; `bytes` = its payload +0x30..+0x3F (the
 // run's blocks). A randomized run then goes on in this game.
@@ -210,17 +206,24 @@ constexpr std::uint32_t kTlaSettingsCursorRowOffset = 0x574u;
 constexpr std::uint32_t kTlaValueClearX = gsr::instant_text::kCaptionClearX,
                         kTlaValueCentreX = gsr::instant_text::kCaptionCentreX;
 const std::uint32_t kTlaAutoSleepClearXPc = TLA_ROM(0x08040350u);
+// The Arabic patch mirrors that screen: labels end at x 0xC8 with the icons to
+// their left, so the word column is mirrored within the window too: cleared
+// from 0 to 0x74 (0xC8 - 0x54) and centred on 0x4C (0xC8 - 0x7C). The clears'
+// ends are `movs r3,#0x28` in both rows (#0xC8 in English), hooked only there.
+constexpr std::uint32_t kTlaMirroredClearEnd = 0x74u, kTlaMirroredCentreX = 0x4Cu;
+const std::uint32_t kTlaMirroredClearEndPc[2] = {TLA_ROM(0x08040302u), TLA_ROM(0x08040354u)};
+inline std::uint32_t tla_value_clear_x() { return tla_rom::arabic() ? 0u : kTlaValueClearX; }
 // A word row's value: armed when the game loads the row's value text, then
 // drawn once in its place (src/tla_text.cpp).
 struct TlaValueCaption {
     std::string text;
     std::uint32_t id = 0;
-    bool armed = false;
+    unsigned armed = 0;  // decodes still to answer
     // The word, with "< " / " >" while the cursor is on the row.
     void arm(std::uint32_t text_id, const char* word, bool selected);
-    // Answers the text decoder for `text_id`, once.
+    // Answers the text decoder for `text_id`, once a decode it was armed for.
     bool take(std::uint32_t text_id, std::string& out);
-    // The x that centres it on kTlaValueCentreX.
+    // The draw x that centres it on the value column.
     std::uint32_t draw_x() const;
 };
 
@@ -262,7 +265,6 @@ bool tla_gpu_field_present(std::uint8_t* rgb, std::uint32_t width, std::uint32_t
                            bool direct_ok,
                            const gbarecomp::SceneSnapshot* held = nullptr);
 void tla_rewind_reset();
-void tla_gpu_field_dump(const std::string& path);
 // This frame's capture for the F12 history (null: none); its TLAGPUF2
 // bytes are made only when a capture is saved.
 std::shared_ptr<const gbarecomp::SceneSnapshot> tla_gpu_field_snapshot(

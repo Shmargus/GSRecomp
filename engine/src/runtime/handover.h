@@ -85,25 +85,11 @@ inline bool write_text(HANDLE pipe, const std::wstring& text) {
            write_all(pipe, text.data(), count * sizeof(wchar_t));
 }
 
-inline bool read_text(HANDLE pipe, std::wstring& text) {
-    std::uint32_t count = 0;
-    if (!read_all(pipe, &count, sizeof count) || count > (1u << 24)) return false;
-    text.assign(count, L'\0');
-    return read_all(pipe, text.data(), count * sizeof(wchar_t));
-}
-
 inline bool write_launch(HANDLE pipe, const Launch& launch) {
     return write_all(pipe, &launch.stdout_handle, sizeof launch.stdout_handle) &&
            write_all(pipe, &launch.stderr_handle, sizeof launch.stderr_handle) &&
            write_text(pipe, launch.plugin) && write_text(pipe, launch.command_line) &&
            write_text(pipe, launch.directory) && write_text(pipe, launch.environment);
-}
-
-inline bool read_launch(HANDLE pipe, Launch& launch) {
-    return read_all(pipe, &launch.stdout_handle, sizeof launch.stdout_handle) &&
-           read_all(pipe, &launch.stderr_handle, sizeof launch.stderr_handle) &&
-           read_text(pipe, launch.plugin) && read_text(pipe, launch.command_line) &&
-           read_text(pipe, launch.directory) && read_text(pipe, launch.environment);
 }
 
 // ---- launcher side --------------------------------------------------------

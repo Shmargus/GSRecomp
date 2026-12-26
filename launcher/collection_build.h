@@ -802,13 +802,12 @@ public:
 // always built from a clean one (the translator refuses any other). With it
 // on, every build (player or developer) asks for:
 //   1. the clean ROM, then
-//   2. the ROM to play, unless it is already chosen (`ask_play`).
+//   2. the ROM to play.
 inline bool skip_rom_check_on(const fs::path& collection, int choice) {
     return gsr_session::load_launcher_audio_settings(
         gsr_session::game_root(collection, choice)).any_rom;
 }
-inline std::string clean_build_rom_message(const fs::path& collection, int choice,
-                                           bool ask_play) {
+inline std::string clean_build_rom_message(const fs::path& collection, int choice) {
     const auto& game = gsr_launcher::kGames[choice];
     const int revision = rom_language(collection, choice);
     const std::string rom = std::string(game.title) + " (" + game.rom_names[revision] + ")";
@@ -817,17 +816,12 @@ inline std::string clean_build_rom_message(const fs::path& collection, int choic
         const std::string text = gsr_launcher::trf(
             "\"Skip the ROM check\" is on. %s is built from its own ROM, not a clean one.\n\n",
             rom.c_str());
-        if (!ask_play) return text + gsr_launcher::trf("Next, choose your %s ROM.", rom.c_str());
         return text + gsr_launcher::trf(
             "Two file windows open next, in this order:\n\n1. Choose your %s ROM. The game is built from it.\n2. Choose the ROM you want to PLAY (the same one).",
             rom.c_str());
     }
     const std::string text = gsr_launcher::lt(
         "\"Skip the ROM check\" is on: you can play a patched ROM, but the game is always built from a clean, unpatched ROM.\n\n");
-    if (!ask_play)
-        return text + gsr_launcher::trf(
-            "Next, choose your CLEAN %s ROM. The game is built from it; you will still play the ROM you already chose.",
-            rom.c_str());
     return text + gsr_launcher::trf(
         "Two file windows open next, in this order:\n\n1. Choose your CLEAN %s ROM. The game is built from it.\n2. Choose the ROM you want to PLAY, such as your patched ROM.",
         rom.c_str());

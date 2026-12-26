@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "symbols": [
+    {
+      "binary_id": "synthetic",
+      "overlay_id": "",
+      "name": "example_arm",
+      "runtime_address": "0x08000100",
+      "source_address": "0x08000100",
+      "size": 16,
+      "mode": "arm",
+      "section": "text",
+      "evidence_source": "synthetic-fixture",
+      "evidence_revision": "1",
+      "confidence": "proven"
+    },
+    {
+      "binary_id": "synthetic",
+      "overlay_id": "",
+      "name": "example_thumb",
+      "runtime_address": "0x08000110",
+      "source_address": "0x08000110",
+      "size": 16,
+      "mode": "thumb",
+      "section": "text",
+      "evidence_source": "synthetic-fixture",
+      "evidence_revision": "1",
+      "confidence": "proven"
+    }
+  ]
+}

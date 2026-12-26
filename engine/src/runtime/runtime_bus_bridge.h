@@ -75,7 +75,6 @@ void set_frame_present_override_hook(
 // outside the present path in runtime.cpp.
 bool invoke_frame_present_override_hook(std::uint8_t* rgb, std::uint32_t width,
                                         std::uint32_t height);
-bool has_frame_present_override_hook();
 
 // Release game-owned presentation resources while the window's GL context
 // still exists. The window consumes this callback once, before teardown.

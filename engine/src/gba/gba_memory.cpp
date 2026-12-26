@@ -10,23 +10,6 @@
 
 namespace gba {
 
-const char* region_name(Region r) noexcept {
-    switch (r) {
-        case Region::Bios:    return "BIOS";
-        case Region::Ewram:   return "EWRAM";
-        case Region::Iwram:   return "IWRAM";
-        case Region::Io:      return "IO";
-        case Region::Pal:     return "PAL";
-        case Region::Vram:    return "VRAM";
-        case Region::Oam:     return "OAM";
-        case Region::Rom:     return "ROM";
-        case Region::Save:    return "SAVE";
-        case Region::OpenBus: return "OPENBUS";
-        case Region::Unknown: return "UNKNOWN";
-    }
-    return "??";
-}
-
 Region classify(uint32_t addr) noexcept {
     // Top-nibble fast path. The GBA address space is sparse; everything
     // above 0x0F000000 is wholly unmapped.

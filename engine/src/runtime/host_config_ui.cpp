@@ -3,9 +3,9 @@
 #include "game_options.h"
 #include "host_window.h"
 #include "view_config.h"
-#include "developer_session.h"
 #include "runtime_bus_bridge.h"
 #include "runtime.h"
+#include "companion_bridge.h"
 
 #include <array>
 #include <cstring>
@@ -55,6 +55,13 @@ void config_ui_set_private_letters(unsigned first, const uint8_t* pictures, int 
     g_private_first = first;
     g_private_letters.assign(pictures, pictures + count * 24);
 }
+bool config_ui_private_letter(unsigned code, uint8_t (&picture)[24]) {
+    std::lock_guard<std::mutex> lock(g_menu_art_mutex);
+    const std::size_t at = std::size_t(code - g_private_first) * sizeof picture;
+    if (code < g_private_first || at + sizeof picture > g_private_letters.size()) return false;
+    std::memcpy(picture, g_private_letters.data() + at, sizeof picture);
+    return true;
+}
 void config_ui_set_translations(const UiTranslation* table, int count) {
     g_translations.clear();
     for (int i = 0; table && i < count; ++i)
@@ -75,6 +82,18 @@ const char* ui_text(const char* english) {
     auto [at, added] = labels.try_emplace(english);
     if (added) at->second = std::string(found->second) + id;
     return at->second.c_str();
+}
+std::string savestate_slot_name(int slot) {
+    return std::string(ui_text("Slot")) + " " + std::to_string(slot);
+}
+std::string savestate_note_text(const ConfigUiState& st) {
+    using Note = ConfigUiState::SavestateNote;
+    if (st.savestate_note == Note::None) return {};
+    return savestate_slot_name(st.savestate_note_slot) + ": " +
+           ui_text(st.savestate_note == Note::Saved ? "Saved."
+                   : st.savestate_note == Note::SaveFailed
+                       ? "Could not save. Check free storage space."
+                       : "Could not load this savestate. Your game continues.");
 }
 void config_ui_set_game_page(void (*draw)()) { g_game_page_draw = draw; }
 void config_ui_set_music_page(void (*draw)()) { g_music_page_draw = draw; }
@@ -1302,6 +1321,12 @@ void draw_video_page(ConfigUiState* st) {
                 }
                 caption("Drag the game picture into any empty space on screen, then tap Done.");
             }
+            // Only while a second display is connected (companion_bridge.h).
+            if (companion::display_present()) {
+                bool second = companion::screen_enabled();
+                if (setting_checkbox("Second screen", &second)) companion::set_screen_enabled(second);
+                caption("Shows the party, Djinn, items, Psynergy and savestates on the second screen.");
+            }
         }
         if (groups) ImGui::TableNextColumn();
         {
@@ -1602,22 +1627,12 @@ struct SavestateQuestion {
 };
 SavestateQuestion g_savestate_question;
 
-std::string savestate_slot_name(int slot) {
-    return std::string(ui_text("Slot")) + " " + std::to_string(slot);
-}
-
 // Nine slots with their date and time. Replacing or loading one asks first.
 void draw_savestates_page(ConfigUiState* st) {
-    using Note = ConfigUiState::SavestateNote;
     section("Savestates");
-    if (st->savestate_note != Note::None) {
-        const char* text = st->savestate_note == Note::Saved ? "Saved."
-            : st->savestate_note == Note::SaveFailed
-                ? "Could not save. Check free storage space."
-                : "Could not load this savestate. Your game continues.";
+    if (const std::string note = savestate_note_text(*st); !note.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, kGold);
-        ImGui::TextWrapped("%s: %s", savestate_slot_name(st->savestate_note_slot).c_str(),
-                           ui_text(text));
+        ImGui::TextWrapped("%s", note.c_str());
         ImGui::PopStyleColor();
     }
     if (!ImGui::BeginTable("Savestates", 4, ImGuiTableFlags_SizingFixedFit)) return;
@@ -1702,7 +1717,6 @@ void draw_game_page() {
         game_option_set(kOptionConfirmQuit, confirm_quit ? 1 : 0);
     for (int i = 0; i < g_game_switch_count; ++i) {
         const GameOptionSwitch& s = g_game_switches[i];
-        if (std::strcmp(s.key, walk_through_walls::kOptionKey) == 0) continue;
         bool on = game_option_get(s.key, 0) != 0;
         if (setting_checkbox(s.label, &on)) game_option_set(s.key, on ? 1 : 0);
         caption(s.caption);
@@ -1871,13 +1885,11 @@ void draw_cheats_page(ConfigUiState* st) {
         game_option_set(kOptionDebugRooms, debug_rooms ? 1 : 0);
     caption("The game's leftover test rooms join the travel list Retreat opens "
             "on the world map.");
-    for (int i = 0; i < g_game_switch_count; ++i) {
-        const GameOptionSwitch& s = g_game_switches[i];
-        if (std::strcmp(s.key, walk_through_walls::kOptionKey) != 0) continue;
-        bool on = cheat_option_get(s.key, 0) != 0;
-        if (setting_checkbox(s.label, &on)) game_option_set(s.key, on ? 1 : 0);
-        caption(s.caption);
-    }
+    bool through_walls = cheat_option_get(kOptionWalkThroughWalls, 0) != 0;
+    if (setting_checkbox("Walk through walls", blocked ? &off : &through_walls))
+        game_option_set(kOptionWalkThroughWalls, through_walls ? 1 : 0);
+    caption("Walk through walls, cliffs and people on field maps. Save first: "
+            "you can get stuck or skip story events.");
     if (g_cheats_page_draw) g_cheats_page_draw();
     if (blocked) ImGui::EndDisabled();
 }

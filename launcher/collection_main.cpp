@@ -27,6 +27,7 @@
 #include "collection_build.h"
 #include "collection_build_state.h"
 #include "collection_rom.h"
+#include "previous_version_import.h"
 #include "launcher_build_progress.h"
 #include "../engine/src/gba/sha1.h"
 #include "../engine/src/runtime/game_options.h"
@@ -521,7 +522,7 @@ public:
 #ifdef _WIN32
         std::wstring arguments = gsr::quote_windows_command_arg(executable.wstring()) +
             L" --session-game " + (choice ? std::wstring(L"LostAge") : std::wstring(L"BrokenSeal")) +
-            L" --collection-play --collection-update-checked --collection-root " + gsr::quote_windows_command_arg(root.wstring());
+            L" --collection-play --collection-root " + gsr::quote_windows_command_arg(root.wstring());
         if (seamless_slot >= 0) arguments += L" --seamless-slot " + std::to_wstring(seamless_slot);
 #ifdef GSR_COLLECTION_DEV
         if (settings) {
@@ -553,7 +554,7 @@ public:
 #elif defined(__ANDROID__)
         // The session is the app's SessionActivity, in its own process.
         std::vector<std::string> arguments{"--session-game", choice ? "LostAge" : "BrokenSeal",
-            "--collection-play", "--collection-update-checked", "--collection-root", root.string()};
+            "--collection-play", "--collection-root", root.string()};
         if (seamless_slot >= 0) { arguments.push_back("--seamless-slot"); arguments.push_back(std::to_string(seamless_slot)); }
         if (!gsr_android::start_child("session", arguments, {}, {}, {}, &error, game.string())) return false;
         pid_ = 1;
@@ -567,7 +568,7 @@ public:
         }
         const std::string program = executable.string(), directory = game.string();
         std::vector<std::string> arguments{program, "--session-game", choice ? "LostAge" : "BrokenSeal",
-            "--collection-play", "--collection-update-checked", "--collection-root", root.string()};
+            "--collection-play", "--collection-root", root.string()};
 #ifdef GSR_COLLECTION_DEV
         if (settings) {
             arguments.push_back("--collection-tests"); arguments.push_back(gsr_collection::serialize_tests(*settings));
@@ -789,6 +790,8 @@ bool make_background(SDL_Renderer* renderer, Texture& background) {
 //   - Spain, Italy, France and Germany use their own flags.
 //   - The Brazilian Portuguese patches ("pt") use Brazil's flag.
 //   - The Polish translations ("pl") use Poland's flag.
+//   - The Arabic translations ("ar"), a language of many countries, use its
+//     letter ain in white on green.
 //   - Romhacks have no flag. They share the Romhack button beside the flags
 //     (draw_romhack_button).
 // All flags are drawn here on a 300x200 design grid, with 4x4 samples per
@@ -815,6 +818,16 @@ bool make_flag(SDL_Renderer* renderer, const std::string& code, Texture& flag) {
         if (code == "ja") {  // Japan: a red disc, three fifths of the height
             const float dx = x - 150, dy = y - 100;
             return dx * dx + dy * dy < 60.0f * 60.0f ? Rgb{188, 0, 45} : Rgb{255, 255, 255};
+        }
+        if (code == "ar") {
+            // The letter: a small bowl over a larger one, both open to the right.
+            const auto bowl = [x, y](float cx, float cy, float radius, float open_from, float open_to) {
+                const float dx = x - cx, dy = y - cy, away = std::sqrt(dx * dx + dy * dy);
+                const float angle = std::atan2(dy, dx);  // 0 right, down positive
+                return std::abs(away - radius) < 7.5f && !(angle > open_from && angle < open_to);
+            };
+            const bool ink = bowl(156, 66, 24, -0.75f, 1.35f) || bowl(162, 127, 38, -1.75f, 0.95f);
+            return ink ? Rgb{255, 255, 255} : Rgb{0, 122, 61};
         }
         if (code == "cn" || code == "dcd") {
             // Red field, one large and four small five-pointed stars.
@@ -986,6 +999,9 @@ bool capture_frame(SDL_Renderer* renderer, const fs::path& path) {
     return saved;
 }
 
+// run()'s result when the launcher has to start over with imported settings.
+constexpr int kReloadLauncher = -1;
+
 int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const fs::path& preview,
         int preview_choice = 0, float preview_insertion = -1, int preview_settings = -1) {
     if (preview.empty()) {
@@ -1106,7 +1122,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             music_on[game] = music_found[game] && choice.value_or(false);
             music_ask[game] = music_found[game] && !choice;
             area_music_on[game] = gsr_collection::music_mod_choice(
-                options_file(game), gbarecomp::kOptionAreaMusic).value_or(false);
+                options_file(game), gbarecomp::kOptionAreaMusic).value_or(true);
         }
     };
     if (preview.empty()) refresh_music();
@@ -1114,6 +1130,16 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     // Open (or about to open): the launcher behind it takes no input, so the
     // answering click or button never also starts or builds a game.
     bool music_prompt_open = request_music_prompt;
+#ifndef __ANDROID__
+    // Import from an older version (previous_version_import.h): asked on the
+    // first start of a freshly unzipped release, and always in Settings.
+    namespace previous_version = gsr_collection::previous_version;
+    previous_version::Import previous_import;
+    bool request_previous_prompt = preview.empty() && previous_version::first_start(root) &&
+        gsr_collection::desktop_update::packaged_install(root, executable_file());
+    bool previous_prompt_open = request_previous_prompt, previous_pick = false;
+    bool previous_pick_from_prompt = false;
+#endif
     bool settings_open = preview_settings >= 0;
     int settings_game = preview_settings >= 0 ? preview_settings : 0;
     bool request_settings = settings_open;
@@ -1162,7 +1188,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     gsr_collection::ReleaseCheck updates(preview.empty(), ashley);
     collection_update::Download update_download;
     gsr_online::Release release;
-    bool quit_while_downloading = false;
+    bool quit_while_downloading = false;  // or while importing
     gsr_collection::LauncherMessage online_message(preview.empty());
     std::string jim_message = message_from_jim(kBuiltInMessageFromJim);
     // What's New: the newest release's notes, loaded when first opened.
@@ -1253,6 +1279,9 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
     const auto flag_revisions = [&](int game) {
         return gsr_launcher::flag_revisions(gsr_launcher::kGames[game]);
     };
+    // The flags stand in rows of this many: one row of all of them is wider
+    // than a game's half of the window. The page has room for two rows.
+    constexpr int kFlagsPerRow = 5;
     const auto game_has_romhacks = [&](int game) {
         const auto& identity = gsr_launcher::kGames[game];
         const int count = gsr_launcher::rom_revision_count(identity);
@@ -1277,17 +1306,16 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             auto list = flag_revisions(selected);
             auto it = std::find(list.begin(), list.end(), focus_flag);
             const int idx = it == list.end() ? 0 : int(it - list.begin());
-            const int next = idx + dir;
-            if (next >= 0 && next < int(list.size())) {
+            const int row = idx / kFlagsPerRow, next = idx + dir;
+            if (next >= 0 && next < int(list.size()) && next / kFlagsPerRow == row) {
                 focus_flag = list[next];
-            } else if (dir > 0 && selected == 0) {
-                selected = 1;
-                const auto other = flag_revisions(1);
-                focus_flag = other.empty() ? 0 : other.front();
-            } else if (dir < 0 && selected == 1) {
-                selected = 0;
-                const auto other = flag_revisions(0);
-                focus_flag = other.empty() ? 0 : other.back();
+            } else if (selected == (dir > 0 ? 0 : 1)) {
+                // Off the row's end: the same row of the other game.
+                selected = 1 - selected;
+                const auto other = flag_revisions(selected);
+                const int last = int(other.size()) - 1;
+                const int column = dir > 0 ? 0 : kFlagsPerRow - 1;
+                focus_flag = other.empty() ? 0 : other[std::min(row * kFlagsPerRow + column, last)];
             }
         } else if (focus == LauncherFocus::Romhack) {
             if (dir > 0 && game_has_romhacks(1)) selected = 1;
@@ -1301,7 +1329,13 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             if (dir < 0) { focus = LauncherFocus::TopBar; focus_top = selected; }
             else { focus = LauncherFocus::Flags; sync_focus_flag(selected); }
         } else if (focus == LauncherFocus::Flags) {
-            if (dir < 0) focus = LauncherFocus::Cartridge;
+            const auto list = flag_revisions(selected);
+            const int last = int(list.size()) - 1;
+            const int idx = int(std::find(list.begin(), list.end(), focus_flag) - list.begin());
+            const int row = idx / kFlagsPerRow + dir;
+            if (idx <= last && row >= 0 && row <= last / kFlagsPerRow)
+                focus_flag = list[std::min(idx + dir * kFlagsPerRow, last)];
+            else if (dir < 0) focus = LauncherFocus::Cartridge;
             else if (game_has_romhacks(selected)) focus = LauncherFocus::Romhack;
             else focus = LauncherFocus::BottomBar;
         } else if (focus == LauncherFocus::Romhack) {
@@ -1375,6 +1409,22 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Update failed", update_error.c_str(), window);
         }
         const bool downloading_update = update_download.active();
+#ifndef __ANDROID__
+        if (previous_version::Result imported; previous_import.take(imported, error)) {
+            if (quit_while_downloading) break;
+            if (error.empty())
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Golden Sun Recompiled",
+                                         previous_version::summary(imported).c_str(), window);
+            else
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Golden Sun Recompiled",
+                    gsr_launcher::trf("Not everything could be brought over. You can try again from Settings.\n\n%s", error.c_str()).c_str(), window);
+            result = kReloadLauncher;
+            break;
+        }
+        const bool importing = previous_import.active();
+#else
+        constexpr bool importing = false;
+#endif
 #ifdef __ANDROID__
         if (!frame_rate_asked && !hidden) {
             android_set_frame_rate(60.0);
@@ -1480,7 +1530,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
 #endif
             ImGui_ImplSDL2_ProcessEvent(&event);
             if (event.type == SDL_QUIT) {
-                if (downloading_update) quit_while_downloading = true;
+                if (downloading_update || importing) quit_while_downloading = true;
                 else alive = false;
             }
             if (event.type == SDL_CONTROLLERDEVICEADDED) add_controller(event.cdevice.which);
@@ -1490,7 +1540,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                     SDL_GameControllerClose(controller); return true;
                 }), controllers.end());
             }
-            if (hidden || downloading_update || returning_from_popup) continue;
+            if (hidden || downloading_update || importing || returning_from_popup) continue;
             const bool back_pressed =
                 (event.type == SDL_KEYDOWN && !event.key.repeat && event.key.keysym.sym == SDLK_ESCAPE) ||
                 (event.type == SDL_CONTROLLERBUTTONDOWN && event.cbutton.button == SDL_CONTROLLER_BUTTON_B);
@@ -1519,6 +1569,12 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                     { builder.cancel(); play_after_build = false; then_build = -1; }
                 continue;
             }
+#ifndef __ANDROID__
+            if (previous_prompt_open) {
+                back_from_popup(previous_prompt_open, request_previous_prompt);
+                continue;
+            }
+#endif
             if (music_prompt_open) {
                 back_from_popup(music_prompt_open, request_music_prompt);
                 continue;
@@ -1698,6 +1754,23 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Import emulator save", problem.c_str(), window);
             }
         }
+#ifndef __ANDROID__
+        if (previous_pick) {
+            previous_pick = false;
+            fs::path folder;
+            std::string problem;
+            try {
+                if (previous_version::pick_folder(window, root.parent_path(), folder, problem))
+                    previous_import.start(previous_version::find_version(folder, root), root);
+            } catch (const std::exception& failure) { problem = failure.what(); }
+            if (!problem.empty())
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Golden Sun Recompiled", problem.c_str(), window);
+            // Nothing picked on the first start: back to the question.
+            if (!previous_import.active() && previous_pick_from_prompt)
+                previous_prompt_open = request_previous_prompt = true;
+            continue;
+        }
+#endif
         // Use one completion snapshot so a check finishing between these calls
         // cannot launch the child before presenting the available release.
         const bool updates_done = updates.done();
@@ -1705,6 +1778,8 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             confirm_build >= 0 || music_prompt_open;
 #ifdef __ANDROID__
         dialog_open |= files_prompt_open;
+#else
+        dialog_open |= previous_prompt_open || importing;
 #endif
         if (updates_done && !downloading_update && !dialog_open && !hidden &&
             !build.running && building_choice < 0 && insertion_choice < 0 &&
@@ -1893,28 +1968,28 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 if (gsr_launcher::rom_in_romhack_menu(identity, rom_language[i]))
                     label = std::string(identity.rom_names[rom_language[i]]) + " - " + label;
                 const ImU32 label_color = built[i] ? IM_COL32(188, 218, 195, 255) : IM_COL32(241, 194, 78, 255);
-                centered_text(draw, body, 16 * scale, x, 477 * scale, label_color, label.c_str());
+                centered_text(draw, body, 16 * scale, x, 463 * scale, label_color, label.c_str());
                 // Hidden during a build, whose progress line runs across here.
                 if (!build.running) {
-                    // The language flags under the build status, one button each,
+                    // The language flags under the build status, in rows, one button each,
                     // and below them the Romhack button for the game's romhacks;
                     // the chosen one glows and bounces as the selected cartridge.
                     namespace art = gbarecomp::cartridge_art;
                     const float flag_w = 30 * scale, flag_h = 20 * scale, gap = 14 * scale;
-                    const float flag_y = 513 * scale;
+                    const float flags_top = 495 * scale, row_step = 28 * scale;  // the first row's centre
                     const bool interactive = !settings_open && !notes_open && !music_prompt_open && !romhack_open;
                     const int revisions = gsr_launcher::rom_revision_count(identity);
                     const auto shown_flags = flag_revisions(i);
                     const int flag_count = static_cast<int>(shown_flags.size());
                     const bool has_romhacks = game_has_romhacks(i);
-                    const float row_left = x - (flag_count * flag_w + (flag_count - 1) * gap) / 2;
+                    const int flag_rows = (flag_count + kFlagsPerRow - 1) / kFlagsPerRow;
                     // The pulse of a chosen flag or romhack: a flag is small beside
                     // a cartridge, so three times the cartridge's (kFlagPulse).
                     constexpr float kFlagPulse = 3;
                     const float chosen_grow = 1 + (pulse - 1) * kFlagPulse;
                     if (has_romhacks) {
                         const float button_w = romhack_button_width(heading, scale);
-                        const float left = x - button_w / 2, button_y = flag_y + 32 * scale;
+                        const float left = x - button_w / 2, button_y = flags_top + (flag_rows - 1) * row_step + 29 * scale;
                         const Box hit{{left - 4 * scale, button_y - flag_h / 2 - 4 * scale},
                                       {left + button_w + 4 * scale, button_y + flag_h / 2 + 4 * scale}};
                         const bool chosen = gsr_launcher::rom_in_romhack_menu(identity, rom_language[i]);
@@ -1938,7 +2013,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                         if (i == 1 && !checking) {
                             constexpr const char* name = "Green Cape Felix";
                             constexpr const char* credit = "by 0rangaStang";
-                            const float y = button_y + 28 * scale;
+                            const float y = button_y + 25 * scale;
                             const float name_size = 16 * scale, credit_size = 13 * scale;
                             const float name_w = body->CalcTextSizeA(name_size, FLT_MAX, 0, name).x;
                             const float credit_w = body->CalcTextSizeA(credit_size, FLT_MAX, 0, credit).x;
@@ -1970,14 +2045,17 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                                 ImGui::SetTooltip("%s", gsr_launcher::lt("Downloads the field and battle sprites on first use."));
                             }
                             if (cape_download || green_cape_problem)
-                                centered_text(draw, body, 13 * scale, x, y + 16 * scale,
+                                centered_text(draw, body, 13 * scale, x, y + 14 * scale,
                                     IM_COL32(234, 224, 195, 255),
                                     cape_download ? gsr_launcher::lt("Downloading sprites...") : green_cape_problem);
                         }
                     }
                     for (int slot = 0; slot < flag_count; ++slot) {
                         const int f = shown_flags[slot];
-                        const float fx = row_left + slot * (flag_w + gap) + flag_w / 2;
+                        const int row = slot / kFlagsPerRow, column = slot % kFlagsPerRow;
+                        const int in_row = std::min(kFlagsPerRow, flag_count - row * kFlagsPerRow);
+                        const float fx = x + (column - (in_row - 1) / 2.0f) * (flag_w + gap);
+                        const float flag_y = flags_top + row * row_step;
                         flag_boxes[i][f] = {{fx - flag_w / 2 - 4 * scale, flag_y - flag_h / 2 - 4 * scale},
                                          {fx + flag_w / 2 + 4 * scale, flag_y + flag_h / 2 + 4 * scale}};
                         const bool hover = interactive &&
@@ -2406,6 +2484,14 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 error = "Could not save the bug report setting.";
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("%s", gsr_launcher::lt("Include recent game controls, a replay checkpoint and party HP/PP changes in captures."));
+#ifndef __ANDROID__
+            ImGui::Separator();
+            if (ImGui::Button(gsr_launcher::lt("Import from an older version")) && preview.empty()) {
+                previous_pick = true; previous_pick_from_prompt = false;
+                settings_open = false;
+            }
+            ImGui::TextWrapped("%s", gsr_launcher::lt("Copies your ROMs, saves, music, controls and settings from the folder of an older version. Files that are already here are never replaced."));
+#endif
 #ifdef GSR_COLLECTION_DEV
             ImGui::Spacing(); ImGui::Separator(); ImGui::Spacing();
             ImGui::TextColored({0.95f, 0.76f, 0.31f, 1}, "%s", gsr_launcher::lt("Save testing"));
@@ -2629,8 +2715,44 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
         ImGui::PopStyleVar(3);
         romhack_open = ImGui::IsPopupOpen("Romhacks");
         if (!romhack_open && !request_romhack) romhack_menu = -1;
+#ifndef __ANDROID__
+        if (request_previous_prompt) { ImGui::OpenPopup("Older version"); request_previous_prompt = false; }
+        ImGui::SetNextWindowPos({center, height / 2}, ImGuiCond_Always, {0.5f, 0.5f});
+        ImGui::SetNextWindowSize({std::min(width - 32, 520 * scale), 0}, ImGuiCond_Always);
+        if (ImGui::BeginPopupModal("Older version", nullptr, ImGuiWindowFlags_NoTitleBar |
+                ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings) && keep_popup_open(previous_prompt_open)) {
+            ImGui::TextColored({0.95f, 0.76f, 0.31f, 1}, "%s", gsr_launcher::lt("Did you use an older version?"));
+            ImGui::Separator();
+            ImGui::TextWrapped("%s", gsr_launcher::lt("Pick its folder to bring over your ROMs, saves, music, controls and settings. The old folder stays as it is. You can also do this later in the cogwheel settings."));
+            ImGui::Separator();
+            if (ImGui::Button(gsr_launcher::lt("Pick the old folder"))) {
+                previous_pick = previous_pick_from_prompt = true;
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::SetItemDefaultFocus();
+            ImGui::SameLine();
+            if (ImGui::Button(gsr_launcher::lt("Start fresh"))) {
+                if (!gba::replace_file(previous_version::asked_file(root), "1\n", 2, nullptr))
+                    error = "Could not remember your answer.";
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndPopup();
+        }
+        previous_prompt_open = request_previous_prompt || ImGui::IsPopupOpen("Older version");
+        if (importing && !ImGui::IsPopupOpen("Importing")) ImGui::OpenPopup("Importing");
+        ImGui::SetNextWindowPos({center, height / 2}, ImGuiCond_Always, {0.5f, 0.5f});
+        ImGui::SetNextWindowSize({std::min(width - 32, 520 * scale), 0}, ImGuiCond_Always);
+        if (ImGui::BeginPopupModal("Importing", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings)) {
+            ImGui::TextUnformatted(gsr_launcher::lt("Copying your files..."));
+            if (importing) ImGui::TextWrapped("%s", previous_import.file().c_str());
+            ImGui::EndPopup();
+        }
+        const bool previous_busy = previous_prompt_open || previous_pick || importing;
+#else
+        constexpr bool previous_busy = false;
+#endif
         // First launch with a music mod in place: ask once, remember the answer.
-        if (request_music_prompt && !settings_open && !notes_open) {
+        if (request_music_prompt && !settings_open && !notes_open && !previous_busy) {
             ImGui::OpenPopup("Music mod"); request_music_prompt = false;
         }
         ImGui::SetNextWindowPos({center, height / 2}, ImGuiCond_Always, {0.5f, 0.5f});
@@ -2803,7 +2925,9 @@ int main(int argc, char** argv) {
             collection_update::desktop::discard(work);
     }
 #endif
-    const int result = run(window, renderer, root, preview, preview_choice, preview_insertion, preview_settings);
+    int result;
+    do result = run(window, renderer, root, preview, preview_choice, preview_insertion, preview_settings);
+    while (result == kReloadLauncher);
     SDL_DestroyRenderer(renderer); SDL_DestroyWindow(window); SDL_Quit();
     return result;
 }

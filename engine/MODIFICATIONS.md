@@ -238,14 +238,16 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
   `_breakWindow`): X1 > 240 and X1 > X2 reads X1 = 0; X2 > 240 clamps to 240
   (and X1 with it); X1 > X2 wraps to [X1,240) plus [0,X2). Vertical edges are
   unchanged.
+- **Unused code removed (22 December 2026).** The `GBARECOMP_VRAM_MAP_TRACE`
+  map trace, the text trace, the video write observer and the OAM statistics
+  getters in `gba_vram_trace`; `GpuSurface`'s blit program, blend modes and
+  uniform readers; the field renderer's burst, trail and shake drawing
+  with its simulation, `src/field/effect_burst.cpp/.h`;
+  `emit_block`, `field_scene_write_back` and other functions without a caller.
 - **HBlank DMA table latch.** `gba::g_hblank_dma_latch` (`gba_io.h`, default
   false): while set, an HBlank-timed DMA channel with an incrementing source
   copies its table (`word_count * unit * 160` bytes) at the first visible line
   or when it starts mid-frame, and reads that copy for the rest of the frame.
-- **Video write observer.** `vram_trace::set_video_write_observer`
-  (`gba_vram_trace.h`, default null) receives writer PC, destination, byte
-  count, DMA source and channel for every CPU write into palette RAM or VRAM and
-  once per DMA transfer into either. Payload-free.
 - **Shared field scene and GPU field renderer.** `src/field/` holds the one
   field scene model, GPU field renderer, spell sparks, bursts and battle view
   both games compile. Each game's `src/field_game_profile.cpp` supplies the
@@ -290,8 +292,7 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
   slots 0-3; a depth renderbuffer (`set_depth_enabled`, `clear_depth`) that is
   resized whenever the target changes (`resize_depth_to_target()`, because
   drivers silently clip to the overlap of mismatched attachments);
-  `bind_color_target(texture)`; `set_blend_mode(GpuBlendMode::Off/Alpha/
-  Additive)` (`begin_frame`/`end_frame` save and restore the blend function and
+  `bind_color_target(texture)` (`begin_frame`/`end_frame` save and restore the blend function and
   `GL_DEPTH_WRITEMASK`); texture requests above `GL_MAX_TEXTURE_SIZE` are
   rejected and level-0 storage is verified; uniform location/value caching.
 - **Delayed GPU readback.** One shared `TextureReadbackQueue` does fenced PBO
@@ -344,7 +345,7 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
   window. This keeps the resumed playback from sampling newly wrapped data.
 - **Area soundtrack integration.** The host exposes an
   optional game-owned F1 Music page (hidden unless registered), and a shared
-  `AreaMusic` enable key. Integer options support batch edits and prefix resets under
+  `AreaMusic` enable key (on when absent). Integer options support batch edits and prefix resets under
   one lock and one atomic file replacement (including whole-music shuffles). Recording metadata accepts a display title; m4a replacement
   accepts a requested-header/playing-header pair, so game-owned native song
   substitutions select the matching recording and fall back to those native
@@ -389,6 +390,12 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
 
 ### Host window, input, hotkeys and menus
 
+- **A second screen on Android.** `companion_bridge` carries what a second
+  display shows (JSON from the game, the savestate slots) to the app's
+  `CompanionView`, and its taps back. Its savestate buttons use the same
+  requests as F1 > Savestates. The setting shows under Video only while a
+  second display is connected; without one nothing runs. From PR 47 by
+  ethubert.
 - **An outline font for the F1 menu.** `config_ui_set_cjk_font` replaces the
   ROM's 8x8 letters with an embedded TrueType/OpenType font, for languages
   those tiles cannot hold (Chinese, Japanese). From PR 56 by Tikily.
@@ -458,8 +465,8 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
   yields to tooltips on short windows; Back/Quit stay accessible. Show FPS
   aligns with the first Display group. Brief footer hints link to fuller
   navigation guidance in Help and delayed hover tips. Video has
-  Display/Colours/Effects sub-tabs; Help also contains crash logging. Cheats includes HP/PP, battle reward multipliers and any
-  registered walk-through-walls switch. F11 (`CheatMenu`) opens that tab;
+  Display/Colours/Effects sub-tabs; Help also contains crash logging. Cheats includes HP/PP, battle reward multipliers and
+  Walk through walls (a normal player cheat since 22 December 2026). F11 (`CheatMenu`) opens that tab;
   Menu defaults to left-stick click for controllers, preserving saved choices.
   Shoulder buttons or PgUp/PgDn change tabs; B closes outside binding
   capture/popups. Escape dismisses a dropdown before closing the menu.
@@ -612,7 +619,8 @@ overview and build instructions are in the root `README.md` and `BUILDING.md`.
   Windows x64 caller unwind (it could block behind the loader lock) was removed.
   Direct-function/phase/frame samples remain opt-in; dumps mark caller tracing
   unavailable.
-- **Other diagnostics.** `gba/gba_vram_trace.cpp` (tile and text tracing); an
+- **Other diagnostics.** `gba/gba_vram_trace.cpp` (spell-effect canvas and OAM shadow
+  tracing); an
   opt-in `GSR_OBJ_RECORD` guest-frame marker drawn into a presentation copy for
   sprite diagnostics; audio-DMA and unmapped-access logging flags cached on
   first use (`gba_io.cpp`, `gba_bus.cpp`); a generic audio-bridge probe;
@@ -630,7 +638,7 @@ All null or off by default and installed by the game's runner. `RunOptions`:
 `g_runtime_fast_iwram_write_observer`, `g_runtime_ram_fallback_probe`,
 `g_runtime_unmatched_return_hook`, `g_runtime_bios_open_bus_hook`,
 `g_game_ram_layout`, the RAM-image resolver, the conditional-branch hook,
-`vram_trace::set_video_write_observer`, `gba::g_hblank_dma_latch`,
+`gba::g_hblank_dma_latch`,
 `runtime_request_view_mode`, `runtime_request_no_slowdown`,
 `runtime_set_infinite_hp/pp`, `runtime_set_party_layout`. Also
 `game_hotkeys.h`, `config_ui_set_game_page`, the field game profile,

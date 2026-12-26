@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include "arabic_text.h"
 #include "chinese_text.h"
 
 // The original Japanese ROMs' one-byte text codes (both games).
@@ -55,7 +56,8 @@ inline std::string kana_utf8(std::string_view codes) {
     return out;
 }
 // A name read from the running game, for our own menus' painter. (A Chinese
-// one already is UTF-8, chinese_text.h.)
+// one already is UTF-8, chinese_text.h; an Arabic one is ready to draw,
+// arabic_text.h.)
 inline std::string rom_name(const std::string& name) {
     return japanese_rom ? kana_utf8(name) : name;
 }
@@ -92,7 +94,7 @@ std::string record_name(Byte byte) {
     }
     for (std::size_t at = 0; const unsigned c = in_name(at); ++at) {
         if (c < 0x20u) return {};
-        name += static_cast<char>(c);
+        arabic_text::append(name, static_cast<unsigned char>(c));
     }
     return name;
 }
@@ -103,6 +105,7 @@ std::string record_name(Byte byte) {
 // voicing mark steps back 3 and forward 3. A Chinese letter is 12 wide, all
 // of it on the first of its three UTF-8 bytes.
 inline void complete_advances(std::uint8_t* advances) {
+    arabic_text::complete_advances(advances);
     if (chinese_text::layout)
         for (unsigned code = 0x80u; code < 0x100u; ++code) advances[code - 0x20u] = code >= 0xE0u ? 12u : 0u;
     if (!japanese_rom) return;

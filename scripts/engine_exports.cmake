@@ -1,6 +1,7 @@
 # Split build (GSR_SPLIT_GAME_CODE): writes the .def of everything
 # GoldenSunRecomp.exe must export for GoldenSunGame.dll, namely every symbol
-# the game-code objects use but do not define, that the engine defines.
+# the game-code objects use but do not define, that the engine defines, and
+# every one another ROM version's game code may use (translator_symbols.cmake).
 #
 #   cmake -DNM=<gcc-nm> -DGAME_LIST=<file> -DENGINE_LIST=<file> -DOUT=<def> -P this
 #
@@ -36,6 +37,12 @@ function(gsr_nm list_file extra_args out_text)
     set(${out_text} "\n${nm_out}" PARENT_SCOPE)
 endfunction()
 
+include("${CMAKE_CURRENT_LIST_DIR}/translator_symbols.cmake")
+gsr_translator_symbols(translator_names)
+foreach(name IN LISTS translator_names)
+    set("gsr_export_needed_${name}" TRUE)
+endforeach()
+
 # Names the game code uses from outside itself. Its own functions and
 # tables (gf_*, gsr_*, k*) are cross-references between game objects, so
 # they are skipped before the (few) remaining names are looked up.
@@ -44,13 +51,11 @@ string(REGEX MATCHALL "\n[A-Za-z_][A-Za-z0-9_@$.]* U" undefined_lines
        "${game_undefined_text}")
 # CMake variables provide exact-name lookup without a large quadratic list
 # deduplication or one full engine-text regex search per game reference.
-set(n_candidates 0)
 foreach(line IN LISTS undefined_lines)
     string(REGEX REPLACE "^\n([^ ]+) U$" "\\1" name "${line}")
     if(NOT name MATCHES "^(gf_|gsr_|k[A-Z])" AND
        NOT DEFINED "gsr_export_needed_${name}")
         set("gsr_export_needed_${name}" TRUE)
-        math(EXPR n_candidates "${n_candidates} + 1")
     endif()
 endforeach()
 
@@ -100,4 +105,4 @@ if(DEFINED OUT_RSP)
     file(WRITE "${OUT_RSP}.tmp" "${rsp}")
     file(COPY_FILE "${OUT_RSP}.tmp" "${OUT_RSP}" ONLY_IF_DIFFERENT)
 endif()
-message(STATUS "The engine exports ${n} of ${n_candidates} symbols the game code uses from outside itself")
+message(STATUS "The engine exports ${n} symbols to the game code")

@@ -62,14 +62,18 @@ bool portuguese();
 // The Polish translation (a patch of USA/Europe; rom_version() is Usa,
 // addresses as USA). Our menus show in Polish.
 bool polish();
-// The original Japanese ROM itself, not the Chinese patch of it.
+// The original Japanese ROM itself, not a patch of it.
 bool japanese();
 // The Chinese patch of the Japanese ROM (rom_version() is Japan, addresses
 // as Japan).
 bool chinese();
-// Japanese or Chinese: the ROM's text is not one Latin-1 byte a letter, so
-// our own menus draw the wide glyph table and lines put into the game's own
-// screens stay in English (the font keeps its ASCII letters).
+// The Arabic patch of the Japanese ROM (rom_version() is Japan; addresses as
+// Japan but for the five the patch moved). Our menus show in English, its
+// names in its own letters (shared_game/arabic_text.h).
+bool arabic();
+// Japanese or a patch of it (Chinese, Arabic): the code, save layout and text
+// routine of the Japanese ROM, whose text is not Latin-1; lines put into the
+// game's own screens stay in English.
 bool wide_text();
 // The unmodified USA/Europe ROM itself (not a language or a patch of it).
 bool usa_europe_rom();
@@ -84,6 +88,12 @@ std::uint32_t ovl(const char* overlay_id, std::uint32_t usa);
 std::uint32_t text(std::uint32_t usa_text_id);
 // Feature-owned global slots; German moves these, other revisions keep them.
 std::uint32_t ram(std::uint32_t usa);
+// A field of the window system block, [ram(0x03001E8C)], by its USA offset.
+// The Japanese ROM and its patches keep the fields 0xD98..0xEB0 0x90
+// bytes later; those below 0x600 are where the USA ROM has them (FACTS.md).
+inline std::uint32_t window_field(std::uint32_t usa) {
+    return usa >= 0xD98u && wide_text() ? usa + 0x90u : usa;
+}
 
 }  // namespace gs
 

@@ -1,12 +1,22 @@
 // ROM-free integration check: the real launcher starts this executable in
 // place of a builder, so we inspect the limits seen by a child process.
 #include "../../../launcher/collection_build.h"
+#include "sha1.h"
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
 
 namespace fs = std::filesystem;
 using namespace gsr_collection;
+
+// The launcher defines this in collection_main.cpp.
+bool gsr_launcher::sha1_file(const fs::path& path, std::string* out) {
+    std::ifstream input(path, std::ios::binary);
+    if (!input) return false;
+    const std::string bytes{std::istreambuf_iterator<char>(input), {}};
+    *out = gba::sha1(bytes.data(), bytes.size()).hex();
+    return true;
+}
 
 static fs::path own_executable() {
 #ifdef _WIN32
@@ -16,6 +26,27 @@ static fs::path own_executable() {
 #else
     return fs::read_symlink("/proc/self/exe");
 #endif
+}
+
+// What a finished builder leaves behind: the game library, and the record the
+// launcher checks it against.
+static void write_build(const fs::path& rom) {
+    const auto root = own_executable().parent_path().parent_path();
+    for (const auto& game : gsr_launcher::kGames) {
+        if (root.filename() != game.stem) continue;
+        for (const char* file : {game.engine, game.library, game.build_stamp})
+            fs::create_directories((root / file).parent_path());
+        std::ofstream(root / game.engine) << "engine";
+        std::ofstream(root / game.library) << "library";
+        gsr_player::BuildRecord record;
+        record.builder = gsr_player::kBuilderVersion;
+        std::string library;
+        gsr_launcher::sha1_file(rom, &record.rom_sha1);
+        gsr_launcher::sha1_file(root / game.engine, &record.engine_sha1);
+        gsr_launcher::sha1_file(root / game.library, &library);
+        record.library_sha1 = library;
+        std::ofstream(root / game.build_stamp) << gsr_player::write_build_record(record);
+    }
 }
 
 static bool inspect(bool reduced) {
@@ -57,6 +88,7 @@ int main(int argc, char** argv) {
             std::cout << "@stage Waiting for cancellation\n" << std::flush;
             std::this_thread::sleep_for(std::chrono::seconds(30));
         }
+        write_build(argv[2]);
         std::cout << (reduced ? "limits verified\n" : "normal verified\n") << "@done\n";
         return 0;
     }

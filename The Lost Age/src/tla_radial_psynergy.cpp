@@ -103,7 +103,3 @@ bool tla_radial_psynergy_paint(std::uint8_t* rgb, std::uint32_t w, std::uint32_t
     });
 }
 
-bool tla_radial_psynergy_visible() {
-    std::lock_guard<std::mutex> guard(radial::lock);
-    return radial::open;
-}

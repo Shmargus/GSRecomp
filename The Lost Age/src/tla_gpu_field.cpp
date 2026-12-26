@@ -80,7 +80,7 @@ struct Capture {
     // The spell sparks captured since the canvas was last published
     // (src/effect_capture.cpp), for the expanded view's margins.
     gsr::CapturedEffectFrame effects;
-    // Raw copies for F12 (tla_gpu_field_dump): the registers the frame was
+    // Raw copies for F12 (tla_gpu_field_snapshot): the registers the frame was
     // drawn with, objects, palettes and the PPU's per-row tables.
     std::vector<std::uint8_t> io, oam, pal, row_io, row_io_valid, row_affine,
         row_affine_valid;
@@ -851,21 +851,6 @@ std::shared_ptr<const gbarecomp::SceneSnapshot> tla_gpu_field_snapshot(
     snapshot->width = width;
     snapshot->height = height;
     return snapshot;
-}
-
-// Compatibility name for the single-frame report (format TLAGPUF2).
-void tla_gpu_field_dump(const std::string& path) {
-    const auto* ppu = gbarecomp::active_ppu();
-    if (!ppu) return;
-    const auto snapshot = tla_gpu_field_snapshot(
-        240u + ppu->view_extra_left() + ppu->view_extra_right(),
-        160u + ppu->view_extra_top() + ppu->view_extra_bottom());
-    if (!snapshot) return;
-    const std::string bytes = snapshot->bytes();
-    std::FILE* f = std::fopen(path.c_str(), "wb");
-    if (!f) return;
-    std::fwrite(bytes.data(), 1, bytes.size(), f);
-    std::fclose(f);
 }
 
 // The engine's function entry observer (src/tla_runner.cpp): the spell

@@ -14,7 +14,6 @@ CMakeCache.txt
 
 # Generated recompilation output and caches
 generated/*
-!generated/README.md
 recomp_cache/
 recomp_coverage*
 recomp_master_misses*
@@ -170,21 +169,19 @@ BLOG_POST*.html
 /docs/
 /symbols/
 /assets/*
-!/assets/launcher_logo.png
-# User-supplied decoration, packaged only by the Ashley Edition release option.
-!/assets/ashley_edition/
-/assets/ashley_edition/*
-!/assets/ashley_edition/edition_badge.bmp
-!/assets/ashley_edition/edition_badge.txt
+# Inputs of local tools; the builds use only what those tools write.
+/data/
+/config/*/address-overrides.toml
+/config/*/transient-images.json
 /generated/
 /roms/
 /tests/*
 !/tests/cpp/
+!/tests/fixtures/
+/tests/fixtures/*
+!/tests/fixtures/symbols/
 /scripts/*
 !/scripts/gs.ps1
-!/scripts/make_release_linux.sh
-!/scripts/make_release.ps1
-!/scripts/release_tool.ps1
 /tools/*
 !/tools/audit_public_repo.py
 !/tools/resolve_miss_functions.py
@@ -192,8 +189,6 @@ BLOG_POST*.html
 !/tools/import_main_symbols.py
 !/tools/validate_symbol_corpus.py
 !/tools/build_all_overlays.py
-!/tools/slim_corpus.py
-!/tools/block_timing.py
 !/tools/build_overlay_toml.py
 !/tools/music_loops.py
 !/tools/verify_rom.py
@@ -208,7 +203,3 @@ BLOG_POST*.html
 /build_lto_o2.bat
 # Downloaded Python packages (e.g. wheels fetched for local tools).
 *.whl
-
-# Tests the build does not compile stay on disk only.
-/tests/cpp/adaptive_view_test.cpp
-/tests/cpp/launcher_graphics_retry_test.cpp

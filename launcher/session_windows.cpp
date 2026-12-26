@@ -1,15 +1,14 @@
 // Internal Windows game session, embedded in the collection launcher.
 //
-// Select and verify the chosen revision's ROM before preparing or starting it.
-// Collection entry keeps the user's ROM and saves in the collection folder.
+// The collection launcher (collection_main.cpp) starts it for a game that is
+// already built. It checks the ROM played last (or asks for one), imports it
+// with its saves, runs the game and offers a bug report afterwards. It has no
+// window of its own besides that report window.
 
 #include <windows.h>
 #include <shellapi.h>
 #include <bcrypt.h>
 #include <commdlg.h>
-#include <gdiplus.h>
-#include <windowsx.h>
-#include <shlwapi.h>
 #include <winhttp.h>
 
 #include "crash_handler.h"
@@ -18,10 +17,7 @@
 #include "launcher_test_policy.h"
 #include "session_environment.h"
 #include "launcher_input_record_policy.h"
-#include "launcher_logo.h"  // generated from assets/launcher_logo.png
 #include "launcher_common.h"
-#include "collection_build.h"
-#include "launcher_build_progress.h"
 #include "collection_storage.h"
 #include "emulator_save.h"
 #include "collection_settings.h"
@@ -35,7 +31,6 @@
 #include "../player_builder/bundled_toolchain.h"
 
 #include <algorithm>
-#include <atomic>
 #include <functional>
 #include <cwctype>
 #include <cmath>
@@ -46,11 +41,9 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
-#include <memory>
 #include <mutex>
 #include <set>
 #include <sstream>
-#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -59,9 +52,9 @@ namespace fs = std::filesystem;
 using namespace gsr_launcher;
 
 // GSR_RELEASE_LAUNCHER (CMake option of the same name, used by
-// make_release.ps1): a player build with only a Cancel button. No
-// diagnostics, no settings file, and the game is looked for next to the
-// launcher. The play settings are fixed to the ones the game ships with.
+// make_release.ps1): a player build. No diagnostics, no settings file, and
+// the game is looked for next to the launcher. The play settings are fixed to
+// the ones the game ships with.
 #ifdef GSR_RELEASE_LAUNCHER
 constexpr bool kReleaseLauncher = true;
 #else
@@ -76,17 +69,6 @@ gsr_collection::GameSettings g_collection_tests;
 fs::path g_english_test_base;
 gsr_collection::TestProgress g_test_progress;
 fs::path g_collection_root;
-bool g_collection_update_checked = false;
-bool g_collection_activation_pending = false;
-
-// Updates (launcher_online.h): the start-up check found a newer release.
-constexpr UINT kUpdateFoundMessage = WM_APP + 3;
-// ...and read the newest release's notes (shown whether or not it is newer).
-constexpr UINT kReleaseNotesMessage = WM_APP + 4;
-
-gsr_collection::CollectionBuild g_build;
-bool g_build_ready = false;
-std::wstring g_build_rom;
 
 // Diagnostic variables are deliberately opt-in. run_game copies the test
 // options chosen in the collection launcher (collection_settings.h) into
@@ -105,14 +87,10 @@ bool g_test_unpacker_audit = k_launcher_test_defaults.unpacker_audit;
 
 using gsr_session::LauncherAudioSettings;
 using gsr_session::load_launcher_audio_settings;
-using gsr_session::save_launcher_audio_settings;
 
-// Root-launcher settings live outside config/local.json: that file contains
-// user machine paths and must not be rewritten by the launcher.
 LauncherAudioSettings g_audio_settings{};
-bool g_strict_static_route = false;
-// Set by run_game for a Seamless handover or Soft Reset; the
-// session process then exits with it (show_launcher / gsr_session_main).
+// Set by run_game for a Seamless handover or Soft Reset; the session process
+// then exits with it.
 int g_session_exit_code = 0;
 // The Lost Age started by Seamless mode: run_game sends it to The Broken
 // Seal's program, still open with its window, instead of starting
@@ -136,13 +114,6 @@ LauncherAudioSettings release_launch_settings(const fs::path& root) {
     return settings;
 }
 
-
-bool inherited_environment_truthy(const wchar_t* name) {
-    wchar_t value[8] = {};
-    const DWORD length = GetEnvironmentVariableW(name, value,
-                                                   static_cast<DWORD>(std::size(value)));
-    return length != 0 && !(length == 1 && value[0] == L'0');
-}
 
 std::wstring inherited_environment_value(const wchar_t* name) {
     std::vector<wchar_t> buffer(256);
@@ -183,9 +154,9 @@ std::string wide_to_utf8(const std::wstring& text) {
 
 // ── Launcher log ───────────────────────────────────────────────────────
 // logs\launcher.log: what the launcher itself did, one timestamped line per
-// step (ROM picked and checked, game build started and how it ended, game
-// started and how it exited), so a "I picked my ROM and nothing happened"
-// report always has a file to look at. Started fresh past 256 KB.
+// step (ROM picked and checked, game started and how it exited), so a "I
+// picked my ROM and nothing happened" report always has a file to look at.
+// Started fresh past 256 KB.
 fs::path g_launcher_log_path;
 
 void launcher_log(std::wstring line) {
@@ -230,12 +201,10 @@ void write_cached_path(const fs::path& path, const std::wstring& value) {
 namespace {
 
 std::wstring pick_file(const wchar_t* title, const wchar_t* filter,
-                       const std::wstring& initial_directory = {},
-                       HWND owner = nullptr) {
+                       const std::wstring& initial_directory) {
     wchar_t buffer[32768] = {};
     OPENFILENAMEW dialog{};
     dialog.lStructSize = sizeof(dialog);
-    dialog.hwndOwner = owner;
     dialog.lpstrFilter = filter;
     dialog.lpstrFile = buffer;
     dialog.nMaxFile = static_cast<DWORD>(std::size(buffer));
@@ -247,10 +216,10 @@ std::wstring pick_file(const wchar_t* title, const wchar_t* filter,
     return buffer;
 }
 
-// `owner` is the launcher window: the file dialog and the "not the right
-// ROM" message stay in front of it. Without an owner the message could open
-// behind the launcher, and the launcher then looked like it did nothing.
-std::wstring choose_rom(const fs::path& root, HWND owner) {
+// Asks for the ROM when there is no usable remembered one: a Seamless
+// hand-over can reach The Lost Age before its ROM was ever chosen in the
+// launcher.
+std::wstring choose_rom(const fs::path& root) {
     const fs::path cache = root / L"local" / L"launcher-rom.txt";
     const std::wstring cached = read_cached_path(cache);
     std::wstring initial_directory;
@@ -258,7 +227,7 @@ std::wstring choose_rom(const fs::path& root, HWND owner) {
     const std::wstring candidate = pick_file(
         session_game().rom_prompt_w,
         L"Golden Sun ROM (*.gba)\0*.gba\0All files (*.*)\0*.*\0\0",
-        initial_directory, owner);
+        initial_directory);
     if (candidate.empty()) {
         launcher_log(L"Pick ROM: no file chosen.");
         return {};
@@ -271,7 +240,7 @@ std::wstring choose_rom(const fs::path& root, HWND owner) {
     }
     const std::wstring error = utf8_to_wide(error_utf8);
     launcher_log(L"Pick ROM: " + candidate + L" - refused: " + error);
-    MessageBoxW(owner, error.c_str(), session_game().title_w,
+    MessageBoxW(nullptr, error.c_str(), session_game().title_w,
                 MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
     return {};
 }
@@ -291,41 +260,29 @@ std::wstring remembered_rom(const fs::path& root) {
 // The ROM, save and savestates of the ROM being played.
 gsr_collection::ManagedFiles g_active_files;
 
-bool prepare_collection_rom(const fs::path& root, std::wstring& rom, HWND owner,
-                            gsr_collection::ManagedFiles* result = nullptr) {
+bool prepare_collection_rom(const fs::path& root, std::wstring& rom) {
     std::string error;
     gsr_collection::ManagedFiles files;
-    try {
-        if (g_collection_root.empty())
-            g_collection_root = gsr_collection::infer_collection_root(root);
-    } catch (const std::exception& failure) {
-        error = failure.what();
-    }
-    if (!error.empty() || !validate_rom(rom, &error) ||
+    if (!validate_rom(rom, &error) ||
         !gsr_collection::import_selected_rom(g_collection_root, fs::path(rom),
                                              session_game().stem, files, error) ||
         !validate_rom(files.rom, &error)) {
         const std::wstring message = L"Your ROM and saves could not be prepared.\n\n" +
                                      utf8_to_wide(error);
         launcher_log(message);
-        MessageBoxW(owner, message.c_str(), session_game().title_w,
+        MessageBoxW(nullptr, message.c_str(), session_game().title_w,
                     MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
         return false;
     }
     rom = files.rom.wstring();
     write_cached_path(root / L"local" / L"launcher-rom.txt", rom);
     g_active_files = files;
-    if (result) *result = files;
     return true;
 }
 
-fs::path active_save_path(const fs::path& root) {
-    if (!g_test_progress.save.empty()) return g_test_progress.save;
-    // The save that goes with the ROM being played (a patched ROM has its own).
-    if (!g_active_files.save.empty()) return g_active_files.save;
-    return gsr_collection::managed_paths(g_collection_root.empty()
-        ? gsr_collection::infer_collection_root(root) : g_collection_root,
-        session_game().stem).save;
+// The save that goes with the ROM being played (a patched ROM has its own).
+fs::path active_save_path() {
+    return g_test_progress.save.empty() ? g_active_files.save : g_test_progress.save;
 }
 
 // ── Session log capture ────────────────────────────────────────────────
@@ -361,7 +318,7 @@ std::wstring make_session_log_path(const fs::path& logs_dir) {
 // Clipboard support is best-effort. The launcher's clipboard preference must
 // never turn a valid game launch into an error if another application owns
 // the clipboard or the allocation/API call fails.
-bool copy_session_id_to_clipboard(HWND owner, const std::wstring& log_path) {
+bool copy_session_id_to_clipboard(const std::wstring& log_path) {
     const std::wstring session_id = gsr::session_log_id_from_path(log_path);
     if (session_id.empty()) return false;
 
@@ -377,7 +334,11 @@ bool copy_session_id_to_clipboard(HWND owner, const std::wstring& log_path) {
     text[session_id.size()] = L'\0';
     GlobalUnlock(memory);
 
+    // SetClipboardData needs an owner window; a message-only one will do.
+    HWND owner = CreateWindowExW(0, L"STATIC", nullptr, 0, 0, 0, 0, 0, HWND_MESSAGE,
+                                 nullptr, nullptr, nullptr);
     if (!OpenClipboard(owner)) {
+        if (owner) DestroyWindow(owner);
         GlobalFree(memory);
         return false;
     }
@@ -391,6 +352,7 @@ bool copy_session_id_to_clipboard(HWND owner, const std::wstring& log_path) {
         }
     }
     CloseClipboard();
+    if (owner) DestroyWindow(owner);
     if (memory) GlobalFree(memory);
     return copied;
 }
@@ -587,8 +549,7 @@ bool run_tar(const std::wstring& arguments) {
 }
 
 // ── Online: HTTPS through WinHTTP ──────────────────────────────────────
-// Used for checking GitHub for a newer release and, when the player presses
-// Send report, uploading a bug report.
+// Used for uploading a bug report when the player presses Send report.
 
 struct HttpTarget {
     std::wstring host;
@@ -596,16 +557,13 @@ struct HttpTarget {
     INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT;
 };
 
-using HttpProgress = std::function<void(std::uint64_t done, std::uint64_t total)>;
+using HttpProgress = std::function<void(std::uint64_t sent)>;
 
-// One HTTPS request. `upload` is sent as the body when given; the answer goes
-// to `download` when given, otherwise into *text. Redirects (GitHub's
-// downloads use them) are followed. Returns the HTTP status, or 0 when there
-// was no answer at all (*error then says why).
-int http_request(const wchar_t* verb, const HttpTarget& target,
-                 const std::vector<std::wstring>& headers, const fs::path* upload,
-                 const fs::path* download, std::string* text,
-                 const HttpProgress& progress, std::wstring* error) {
+// POSTs the file `upload` over HTTPS; the answer goes into *text. Returns the
+// HTTP status, or 0 when there was no answer at all (*error then says why).
+int http_post(const HttpTarget& target, const std::vector<std::wstring>& headers,
+              const fs::path& upload, std::string* text, const HttpProgress& progress,
+              std::wstring* error) {
     struct Handle {
         HINTERNET h = nullptr;
         ~Handle() { if (h) WinHttpCloseHandle(h); }
@@ -625,7 +583,7 @@ int http_request(const wchar_t* verb, const HttpTarget& target,
     WinHttpSetTimeouts(session.h, 15000, 15000, 60000, 60000);
     connection.h = WinHttpConnect(session.h, target.host.c_str(), target.port, 0);
     if (!connection.h) return fail(L"Could not connect");
-    request.h = WinHttpOpenRequest(connection.h, verb, target.path.c_str(), nullptr,
+    request.h = WinHttpOpenRequest(connection.h, L"POST", target.path.c_str(), nullptr,
                                    WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                                    WINHTTP_FLAG_SECURE);
     if (!request.h) return fail(L"Could not start the request");
@@ -633,33 +591,27 @@ int http_request(const wchar_t* verb, const HttpTarget& target,
         WinHttpAddRequestHeaders(request.h, header.c_str(), static_cast<DWORD>(-1L),
                                  WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
 
-    std::ifstream body;
-    std::uint64_t body_size = 0;
-    if (upload) {
-        std::error_code ec;
-        body_size = fs::file_size(*upload, ec);
-        body.open(*upload, std::ios::binary);
-        if (ec || !body) {
-            *error = L"The report file could not be read.";
-            return 0;
-        }
+    std::error_code ec;
+    const std::uint64_t body_size = fs::file_size(upload, ec);
+    std::ifstream body(upload, std::ios::binary);
+    if (ec || !body) {
+        *error = L"The report file could not be read.";
+        return 0;
     }
     if (!WinHttpSendRequest(request.h, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
                             WINHTTP_NO_REQUEST_DATA, 0, static_cast<DWORD>(body_size), 0))
         return fail(L"Could not reach the server");
-    if (upload) {
-        std::vector<char> chunk(64 * 1024);
-        std::uint64_t sent = 0;
-        while (sent < body_size) {
-            body.read(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-            const DWORD n = static_cast<DWORD>(body.gcount());
-            if (n == 0) break;
-            DWORD written = 0;
-            if (!WinHttpWriteData(request.h, chunk.data(), n, &written))
-                return fail(L"Sending stopped");
-            sent += written;
-            if (progress) progress(sent, body_size);
-        }
+    std::vector<char> chunk(64 * 1024);
+    std::uint64_t sent = 0;
+    while (sent < body_size) {
+        body.read(chunk.data(), static_cast<std::streamsize>(chunk.size()));
+        const DWORD n = static_cast<DWORD>(body.gcount());
+        if (n == 0) break;
+        DWORD written = 0;
+        if (!WinHttpWriteData(request.h, chunk.data(), n, &written))
+            return fail(L"Sending stopped");
+        sent += written;
+        progress(sent);
     }
     if (!WinHttpReceiveResponse(request.h, nullptr)) return fail(L"No answer from the server");
 
@@ -667,24 +619,7 @@ int http_request(const wchar_t* verb, const HttpTarget& target,
     WinHttpQueryHeaders(request.h, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
                         WINHTTP_HEADER_NAME_BY_INDEX, &status, &status_size,
                         WINHTTP_NO_HEADER_INDEX);
-    wchar_t length_text[32] = {};
-    DWORD length_size = sizeof(length_text);
-    std::uint64_t total = 0;
-    if (WinHttpQueryHeaders(request.h, WINHTTP_QUERY_CONTENT_LENGTH,
-                            WINHTTP_HEADER_NAME_BY_INDEX, length_text, &length_size,
-                            WINHTTP_NO_HEADER_INDEX))
-        total = std::wcstoull(length_text, nullptr, 10);
-
-    std::ofstream out;
-    if (download && status == 200) {
-        out.open(*download, std::ios::binary | std::ios::trunc);
-        if (!out) {
-            *error = L"The download could not be saved.";
-            return 0;
-        }
-    }
     std::vector<char> buffer(256 * 1024);
-    std::uint64_t received = 0;
     for (;;) {
         DWORD available = 0;
         if (!WinHttpQueryDataAvailable(request.h, &available)) return fail(L"The download stopped");
@@ -694,17 +629,7 @@ int http_request(const wchar_t* verb, const HttpTarget& target,
                              std::min<DWORD>(available, static_cast<DWORD>(buffer.size())), &got))
             return fail(L"The download stopped");
         if (got == 0) break;
-        received += got;
-        if (out.is_open()) {
-            out.write(buffer.data(), got);
-            if (!out) {
-                *error = L"The download could not be saved (is the disk full?).";
-                return 0;
-            }
-            if (progress) progress(received, total);
-        } else if (text && text->size() < 4 * 1024 * 1024) {
-            text->append(buffer.data(), got);
-        }
+        if (text->size() < 4 * 1024 * 1024) text->append(buffer.data(), got);
     }
     return static_cast<int>(status);
 }
@@ -756,7 +681,6 @@ namespace {
 // the folder when zipping failed; empty when there was nothing to report.
 std::vector<fs::path> make_bug_report(const fs::path& root, const fs::path& game_dir,
                                       const fs::path& crash_dir,
-                                      const std::wstring& rom,
                                       const std::wstring& log_path,
                                       const std::vector<std::wstring>& rewinds,
                                       bool crashed, DWORD exit_code) {
@@ -765,9 +689,8 @@ std::vector<fs::path> make_bug_report(const fs::path& root, const fs::path& game
     const bool unpacker_caught =
         fs::is_regular_file(root / L"unpacker_recovered.txt", ec);
     const auto staged = stage_bug_report(
-        {root, game_dir, crash_dir, fs::path(log_path),
-         rom.empty() ? fs::path() : active_save_path(root), crashed,
-         g_collection_root.empty() ? fs::path() : g_collection_root / L"Controls"},
+        {root, game_dir, crash_dir, fs::path(log_path), active_save_path(), crashed,
+         g_collection_root / L"Controls"},
         report_info_text(
             "Windows: " + registry_text(L"ProductName") + " " +
                 registry_text(L"DisplayVersion") + " (build " +
@@ -932,9 +855,9 @@ void send_reports(HWND window, std::vector<fs::path> reports, std::string descri
         };
         if (!reddit.empty()) headers.push_back(L"X-GSR-Reddit: " + utf8_to_wide(reddit));
         std::string answer;
-        const int status = http_request(
-            L"POST", target, headers, &reports[i], nullptr, &answer,
-            [&](std::uint64_t done, std::uint64_t) {
+        const int status = http_post(
+            target, headers, reports[i], &answer,
+            [&](std::uint64_t done) {
                 const int percent = total ? static_cast<int>((before + done) * 100 / total) : 0;
                 PostMessageW(window, kReportProgressMessage, static_cast<WPARAM>(percent), 0);
             },
@@ -1176,24 +1099,9 @@ void offer_bug_report(const std::vector<fs::path>& reports, bool crashed, bool u
     ShowWindow(window, SW_SHOW);
     SetForegroundWindow(window);
     SetFocus(state.edit);
-    // The launcher window was closed when the game started, so its WM_QUIT
-    // is still pending. Windows hands it out whenever the queue runs empty.
-    // That would end this loop and leave the window on screen with nobody
-    // handling its buttons (the 0.2 "Send does nothing" bug). So:
-    //   - the loop runs until this window is gone, and
-    //   - a WM_QUIT seen meanwhile is posted again afterwards, for the
-    //     launcher's own loop.
-    bool launcher_quit = false;
-    int launcher_exit_code = 0;
+    // Until the window closes (WM_DESTROY posts the WM_QUIT that ends this).
     MSG message{};
-    while (IsWindow(window)) {
-        const BOOL got = GetMessageW(&message, nullptr, 0, 0);
-        if (got == -1) break;
-        if (got == 0) {
-            launcher_quit = true;
-            launcher_exit_code = static_cast<int>(message.wParam);
-            continue;
-        }
+    while (GetMessageW(&message, nullptr, 0, 0) > 0) {
         if (!IsDialogMessageW(window, &message)) {
             TranslateMessage(&message);
             DispatchMessageW(&message);
@@ -1203,10 +1111,9 @@ void offer_bug_report(const std::vector<fs::path>& reports, bool crashed, bool u
     g_report_window = nullptr;
     if (state.font) DeleteObject(state.font);
     UnregisterClassW(class_name, GetModuleHandleW(nullptr));
-    if (launcher_quit) PostQuitMessage(launcher_exit_code);
 }
 
-int run_game(const fs::path& root, const std::wstring& selected_rom, HWND window) {
+int run_game(const fs::path& root, std::wstring rom) {
     const bool collection_gpu_check = g_collection_tests_supplied &&
         gsr_collection::test_enabled(g_collection_tests, "TLA_GPU_FIELD_CHECK", session_game_index);
     if (g_collection_tests_supplied) {
@@ -1225,14 +1132,13 @@ int run_game(const fs::path& root, const std::wstring& selected_rom, HWND window
         g_test_host_prof = enabled("GBARECOMP_HOST_PROF");
         g_test_present_cadence = enabled("GBARECOMP_PRESENT_CADENCE");
     }
-    std::wstring rom = selected_rom;
-    gsr_collection::ManagedFiles files;
-    if (!prepare_collection_rom(root, rom, window, &files)) return 1;
+    if (!prepare_collection_rom(root, rom)) return 1;
+    const gsr_collection::ManagedFiles& files = g_active_files;
     HANDLE log_file = INVALID_HANDLE_VALUE;
     // Close the session log if it is open, say why, and give up the start.
     auto fail = [&](const std::wstring& text, UINT icon = MB_ICONERROR) {
         if (log_file != INVALID_HANDLE_VALUE) CloseHandle(log_file);
-        MessageBoxW(window, text.c_str(), session_game().title_w,
+        MessageBoxW(nullptr, text.c_str(), session_game().title_w,
                     MB_OK | icon | MB_SETFOREGROUND);
         return 1;
     };
@@ -1242,7 +1148,7 @@ int run_game(const fs::path& root, const std::wstring& selected_rom, HWND window
     // instead of exiting.
     constexpr std::uintmax_t kGameSaveBytes = gsr_collection::emulator_save::kFlashBytes;
     {
-        const fs::path save = active_save_path(root);
+        const fs::path save = active_save_path();
         std::error_code save_ec;
         const std::uintmax_t save_size = fs::file_size(save, save_ec);
         std::string repair_error;
@@ -1264,8 +1170,6 @@ int run_game(const fs::path& root, const std::wstring& selected_rom, HWND window
             return fail(text, MB_ICONWARNING);
         }
     }
-    // Save the settings before spawning so a launch cannot lose a change.
-    if (!kReleaseLauncher) save_launcher_audio_settings(root, g_audio_settings);
     // The game runs without the BIOS, so no BIOS path is passed.
 
     const fs::path game = gsr_session::engine(root, session_game_index);
@@ -1304,7 +1208,7 @@ int run_game(const fs::path& root, const std::wstring& selected_rom, HWND window
 
         if (g_audio_settings.copy_session_id_to_clipboard) {
             // Failure is intentionally silent; logging and launch continue.
-            copy_session_id_to_clipboard(window, log_path);
+            copy_session_id_to_clipboard(log_path);
         }
     }
 
@@ -1340,7 +1244,6 @@ int run_game(const fs::path& root, const std::wstring& selected_rom, HWND window
     // falling back, because the refusals are exactly what still needs finding.
     common.gpu_field_only = !collection_gpu_check && g_audio_settings.gpu_field &&
                             g_audio_settings.gpu_field_only;
-    common.developer = !kReleaseLauncher;
     gsr::add_common_environment(plan, common);
     const auto report_settings = gsr_collection::load_settings(g_collection_root);
     plan.put("GSR_REPORT_HISTORY", report_settings[session_game_index].detailed_reports ? "1" : "0");
@@ -1427,7 +1330,6 @@ int run_game(const fs::path& root, const std::wstring& selected_rom, HWND window
     gsr::add_music_environment(plan, g_collection_root, session_game_index);
     if (collection_gpu_check) plan.enabled_tests += ",GSR_GPU_FIELD=1,GSR_GPU_FIELD_ONLY=0";
     gsr::remove_variables(plan, gsr::bios_log_variables);
-    gsr::remove_variables(plan, gsr::retired_test_variables);
     for (const std::string& name : plan.unset)
         child_environment.unset(utf8_to_wide(name));
     for (const auto& [name, value] : plan.set)
@@ -1463,7 +1365,7 @@ int run_game(const fs::path& root, const std::wstring& selected_rom, HWND window
 
     std::wstring command = L"\"" + game.wstring() + L"\"";
     command += L" --rom \"" + rom + L"\"";
-    command += L" --save \"" + active_save_path(root).wstring() + L"\"";
+    command += L" --save \"" + active_save_path().wstring() + L"\"";
     // Developer-only replay seam. The normal launcher command is unchanged
     // when these inherited variables are absent. Input replay is already
     // inherited by ChildEnvironment; these controls only bridge the state
@@ -1569,13 +1471,6 @@ int run_game(const fs::path& root, const std::wstring& selected_rom, HWND window
                  (log_path.empty() ? std::wstring(L"(none)")
                                    : fs::path(log_path).filename().wstring()) + L".");
 
-    // The splash window has nothing left to do once the game has actually
-    // started; destroying it now (rather than after the wait below) avoids
-    // Windows flagging it "Not Responding" for the whole play session,
-    // because this call blocks until the game exits.
-    if (window) DestroyWindow(window);
-    window = nullptr;
-
     if (out_write && err_write) {
         // Our copies of the write ends must close before the readers start:
         // while any write-end handle is open, ReadFile blocks instead of
@@ -1641,7 +1536,7 @@ int run_game(const fs::path& root, const std::wstring& selected_rom, HWND window
             launcher_log(L"Seamless: The Broken Seal saved Clear Data to slot " +
                          std::to_wstring(seamless_slot + 1) + L"; starting The Lost Age.");
             if (kReleaseLauncher && (!new_rewinds.empty() || crashed || unpacker)) {
-                const auto reports = make_bug_report(root, game.parent_path(), crash_dir, rom,
+                const auto reports = make_bug_report(root, game.parent_path(), crash_dir,
                                                      log_path, new_rewinds, crashed, exit_code);
                 if (!reports.empty() && reports.front().extension() == L".zip") {
                     keep_seamless_reports(reports);
@@ -1658,7 +1553,7 @@ int run_game(const fs::path& root, const std::wstring& selected_rom, HWND window
         if (kReleaseLauncher) {
             std::vector<fs::path> reports;
             if (!new_rewinds.empty() || crashed || unpacker)
-                reports = make_bug_report(root, game.parent_path(), crash_dir, rom, log_path,
+                reports = make_bug_report(root, game.parent_path(), crash_dir, log_path,
                                           new_rewinds, crashed, exit_code);
             // A folder (zipping failed) is offered alone; the kept zips then
             // wait for the next session.
@@ -1673,947 +1568,6 @@ int run_game(const fs::path& root, const std::wstring& selected_rom, HWND window
     return saves_synced ? 0 : 1;
 }
 
-// kPickRomButton has no control in the session window: the start is posted to
-// the window as a command once the update check has answered.
-constexpr int kPickRomButton = 1001;
-constexpr int kQuitButton = 1002;
-
-fs::path g_launcher_root;
-
-// Set once the start-up update check has answered (or was skipped).
-std::atomic<bool> g_update_check_done{false};
-
-std::unique_ptr<Gdiplus::Image> g_splash_image;
-HFONT g_button_font = nullptr;
-HFONT g_body_font = nullptr;
-// Panel behind the artwork's lower half, recomputed each time layout_buttons
-// runs. Kept as client-relative window coordinates so paint_splash can draw
-// it without recomputing the layout itself.
-RECT g_panel_rect{};
-// Release launcher "What's new" box: painted by draw_release_notes, not a
-// control, so the logo shows through it. UI thread only.
-RECT g_notes_rect{};
-std::wstring g_notes_text;
-float g_notes_scroll = 0.0f;
-float g_notes_max_scroll = 0.0f;
-float g_notes_line_height = 18.0f;
-float g_notes_text_height = 0.0f;
-int g_notes_measured_width = -1;
-
-// The player launcher's bottom band: the build note, the step line, the bar
-// and the buttons.
-constexpr int kReleaseBand = 196;
-
-// Positions the Cancel button and the panel or release-notes box behind the
-// artwork.
-void layout_buttons(HWND window) {
-    RECT client{};
-    GetClientRect(window, &client);
-
-    constexpr int button_width = 190;
-    constexpr int button_height = 48;
-    constexpr int button_gap = 18;
-    constexpr int total_button_width = button_width * 2 + button_gap;
-    const int button_x = std::max<int>(
-        0, (client.right - total_button_width) / 2);
-    const int button_y = std::max<int>(0, client.bottom - button_height - 28);
-    if (HWND quit = GetDlgItem(window, kQuitButton))
-        MoveWindow(quit, button_x + button_width + button_gap, button_y,
-                   button_width, button_height, TRUE);
-    if (kReleaseLauncher) {
-        // The release notes sit over the logo: the window's side margin
-        // wide, from y 28 down to the bottom band (kReleaseBand).
-        g_notes_rect = {40, 28, 40 + std::max<int>(0, client.right - 80),
-                        28 + std::max<int>(0, client.bottom - kReleaseBand - 8 - 28)};
-        g_notes_measured_width = -1;
-        g_panel_rect = {};
-        InvalidateRect(window, nullptr, FALSE);
-        return;
-    }
-
-    // The developer window draws an empty dark panel; the logo is fitted
-    // above it.
-    constexpr int kPanelWidth = 528;
-    constexpr int kPanelHeight = 250;
-    constexpr int kPanelBottomMargin = 20;
-    const int panel_x = std::max<int>(0, (client.right - kPanelWidth) / 2);
-    const int panel_top = std::max<int>(
-        0, button_y - kPanelBottomMargin - kPanelHeight);
-    g_panel_rect = {panel_x, panel_top, panel_x + kPanelWidth,
-                    panel_top + kPanelHeight};
-    InvalidateRect(window, nullptr, FALSE);
-}
-
-// Paints the window backdrop. It has three layers:
-//   - a dark indigo gradient,
-//   - a soft purple glow, and
-//   - the logo (assets/launcher_logo.png, built in), fitted into the space
-//     above the dark panel, or above the buttons in the player launcher.
-// It is one bitmap, redrawn only when the window or the panel changes.
-struct Backdrop {
-    int width = 0, height = 0, logo_bottom = 0;
-    std::unique_ptr<Gdiplus::Bitmap> bitmap;
-};
-Backdrop g_backdrop;
-
-Gdiplus::Bitmap* launcher_backdrop(int width, int height, int logo_bottom) {
-    Backdrop& b = g_backdrop;
-    if (b.bitmap && b.width == width && b.height == height &&
-        b.logo_bottom == logo_bottom)
-        return b.bitmap.get();
-    b.bitmap = std::make_unique<Gdiplus::Bitmap>(width, height,
-                                                 PixelFormat32bppPARGB);
-    b.width = width;
-    b.height = height;
-    b.logo_bottom = logo_bottom;
-    Gdiplus::Graphics g(b.bitmap.get());
-    g.SetSmoothingMode(Gdiplus::SmoothingModeHighQuality);
-    Gdiplus::LinearGradientBrush sky(Gdiplus::Point(0, 0),
-                                     Gdiplus::Point(0, height),
-                                     Gdiplus::Color(255, 32, 21, 56),
-                                     Gdiplus::Color(255, 8, 7, 14));
-    g.FillRectangle(&sky, 0, 0, width, height);
-    if (g_splash_image && g_splash_image->GetLastStatus() == Gdiplus::Ok) {
-        const int top = 28;
-        const int room_h = logo_bottom - top;
-        const int room_w = width - 80;
-        if (room_h > 60 && room_w > 60) {
-            const float iw = static_cast<float>(g_splash_image->GetWidth());
-            const float ih = static_cast<float>(g_splash_image->GetHeight());
-            const float scale = std::min({room_w / iw, room_h / ih, 1.0f});
-            const int dw = static_cast<int>(iw * scale);
-            const int dh = static_cast<int>(ih * scale);
-            const int dx = (width - dw) / 2;
-            const int dy = top + (room_h - dh) / 2;
-            Gdiplus::GraphicsPath glow;
-            glow.AddEllipse(dx - dw * 0.18f, dy - dh * 0.25f, dw * 1.36f,
-                            dh * 1.5f);
-            Gdiplus::PathGradientBrush glow_brush(&glow);
-            glow_brush.SetCenterColor(Gdiplus::Color(120, 130, 70, 210));
-            Gdiplus::Color edge(0, 130, 70, 210);
-            int edges = 1;
-            glow_brush.SetSurroundColors(&edge, &edges);
-            g.FillPath(&glow_brush, &glow);
-            g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
-            g.DrawImage(g_splash_image.get(), Gdiplus::Rect(dx, dy, dw, dh));
-        }
-    }
-    return b.bitmap.get();
-}
-
-void rounded_rect_path(Gdiplus::GraphicsPath& path, float x, float y, float w,
-                       float h, float r) {
-    r = std::min({r, w / 2.0f, h / 2.0f});
-    if (r <= 0.5f) {
-        path.AddRectangle(Gdiplus::RectF(x, y, w, h));
-        return;
-    }
-    const float d = r * 2.0f;
-    path.AddArc(x, y, d, d, 180.0f, 90.0f);
-    path.AddArc(x + w - d, y, d, d, 270.0f, 90.0f);
-    path.AddArc(x + w - d, y + h - d, d, d, 0.0f, 90.0f);
-    path.AddArc(x, y + h - d, d, d, 90.0f, 90.0f);
-    path.CloseFigure();
-}
-
-constexpr UINT_PTR kProgressTimer = 1;
-// Where a build warning's note is drawn; clicking it opens the build log.
-RECT g_build_log_rect{};
-
-// The first-start build's progress: a glowing purple bar with a light
-// sweeping along the filled part. Before the builder reports a total it is
-// a glow sliding back and forth.
-void paint_progress_bar(Gdiplus::Graphics& g, int width, int height, int done,
-                        int total) {
-    const float bar_w = static_cast<float>(std::min(width - 140, 480));
-    const float bar_h = progress_height;
-    const float bar_x = (width - bar_w) / 2.0f;
-    const float bar_y = static_cast<float>(height - 100);
-    const double t = static_cast<double>(GetTickCount64() % 1000000u) / 1000.0;
-    const bool known = total > 0;
-    const float frac = progress_fraction(done, total);
-    const auto color = [](ProgressColor c) { return Gdiplus::Color(c.a,c.r,c.g,c.b); };
-    g.SetSmoothingMode(Gdiplus::SmoothingModeHighQuality);
-    Gdiplus::GraphicsPath track;
-    rounded_rect_path(track, bar_x, bar_y, bar_w, bar_h, progress_corner_radius);
-    Gdiplus::SolidBrush background(color(progress_deep_background));
-    g.FillPath(&background, &track);
-    const auto state = g.Save();
-    g.SetClip(&track, Gdiplus::CombineModeIntersect);
-    // Unknown work shows energy across the track; it claims no completion.
-    const float fill_w = known ? bar_w * frac : bar_w;
-    Gdiplus::SolidBrush purple(color(progress_dark_purple));
-    g.FillRectangle(&purple, bar_x, bar_y, fill_w, bar_h);
-    g.SetClip(Gdiplus::RectF(bar_x, bar_y, fill_w, bar_h), Gdiplus::CombineModeIntersect);
-    for (int strand = 0; strand < 3; ++strand) {
-        Gdiplus::GraphicsPath wave;
-        for (int x = 0; x < static_cast<int>(bar_w); x += 4) {
-            const float next = std::min(bar_w, static_cast<float>(x + 4));
-            wave.AddLine(bar_x + x, bar_y + energy_y(static_cast<float>(x),bar_w,bar_h,t,strand),
-                         bar_x + next, bar_y + energy_y(next,bar_w,bar_h,t,strand));
-        }
-        Gdiplus::Pen energy(color(progress_light_purple), 2.0f + strand * 0.4f);
-        g.DrawPath(&energy, &wave);
-    }
-    Gdiplus::SolidBrush gloss(Gdiplus::Color(20, 235, 215, 255));
-    g.FillRectangle(&gloss, bar_x, bar_y, fill_w, bar_h * 0.3f);
-    g.Restore(state);
-    Gdiplus::Pen rim(color(progress_gold), 1.3f);
-    g.DrawPath(&rim, &track);
-    if (known) {
-        const std::wstring percent = std::to_wstring(static_cast<int>(frac * 100.0f + 0.5f)) + L"%";
-        Gdiplus::Font font(L"Segoe UI", 10.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPoint);
-        Gdiplus::SolidBrush ink(color(progress_gold));
-        g.DrawString(percent.c_str(), -1, &font,
-                     Gdiplus::PointF(bar_x + bar_w + 12.0f, bar_y + 3.0f), &ink);
-    }
-}
-
-// Paints the "What's new" box: a translucent dark rectangle over the logo with
-// word-wrapped, scrollable text. Drawn on the caller's Graphics so it works
-// for the double-buffered window paint and for child-control backdrops alike.
-void draw_release_notes(Gdiplus::Graphics& graphics, HDC dc) {
-    if (g_notes_text.empty() || g_notes_rect.right <= g_notes_rect.left ||
-        g_notes_rect.bottom <= g_notes_rect.top)
-        return;
-    const int left = g_notes_rect.left, top = g_notes_rect.top;
-    const int box_w = g_notes_rect.right - g_notes_rect.left;
-    const int box_h = g_notes_rect.bottom - g_notes_rect.top;
-    Gdiplus::SolidBrush fill(Gdiplus::Color(165, 10, 8, 18));
-    graphics.FillRectangle(&fill, left, top, box_w, box_h);
-    Gdiplus::Pen border(Gdiplus::Color(90, 255, 220, 150), 1.0f);
-    graphics.DrawRectangle(&border, left, top, box_w - 1, box_h - 1);
-
-    constexpr int kPad = 10;
-    const Gdiplus::REAL inner_w = static_cast<Gdiplus::REAL>(box_w - kPad * 2);
-    const Gdiplus::REAL inner_h = static_cast<Gdiplus::REAL>(box_h - kPad * 2);
-    if (inner_w <= 8.0f || inner_h <= 8.0f) return;
-
-    HGDIOBJ previous = g_body_font ? SelectObject(dc, g_body_font) : nullptr;
-    Gdiplus::Font font(dc);
-    if (previous) SelectObject(dc, previous);
-    if (font.GetLastStatus() != Gdiplus::Ok) return;
-
-    graphics.SetTextRenderingHint(Gdiplus::TextRenderingHintClearTypeGridFit);
-    Gdiplus::StringFormat format;
-    g_notes_line_height = std::max(1.0f, font.GetHeight(&graphics));
-    if (g_notes_measured_width != static_cast<int>(inner_w)) {
-        Gdiplus::RectF bounds;
-        graphics.MeasureString(g_notes_text.c_str(), -1, &font,
-                               Gdiplus::RectF(0, 0, inner_w, 100000.0f),
-                               &format, &bounds);
-        g_notes_text_height = bounds.Height;
-        g_notes_measured_width = static_cast<int>(inner_w);
-    }
-    g_notes_max_scroll = std::max(0.0f, g_notes_text_height - inner_h);
-    g_notes_scroll = std::min(std::max(g_notes_scroll, 0.0f), g_notes_max_scroll);
-
-    const Gdiplus::RectF inner(static_cast<Gdiplus::REAL>(left + kPad),
-                               static_cast<Gdiplus::REAL>(top + kPad), inner_w,
-                               inner_h);
-    const Gdiplus::GraphicsState saved = graphics.Save();
-    graphics.SetClip(inner, Gdiplus::CombineModeIntersect);
-    Gdiplus::SolidBrush ink(Gdiplus::Color(255, 240, 232, 210));
-    graphics.DrawString(g_notes_text.c_str(), -1, &font,
-                        Gdiplus::RectF(inner.X, inner.Y - g_notes_scroll,
-                                       inner_w, g_notes_text_height + 40.0f),
-                        &format, &ink);
-    graphics.Restore(saved);
-
-    if (g_notes_max_scroll > 0.0f) {
-        const Gdiplus::REAL track = inner_h;
-        Gdiplus::REAL thumb = std::max(24.0f, track * inner_h / g_notes_text_height);
-        thumb = std::min(thumb, track);
-        const Gdiplus::REAL y = inner.Y + (track - thumb) *
-                                (g_notes_scroll / g_notes_max_scroll);
-        const Gdiplus::REAL x = static_cast<Gdiplus::REAL>(left + box_w - 4 - 5);
-        Gdiplus::GraphicsPath path;
-        path.AddArc(x, y, 4.0f, 4.0f, 180.0f, 180.0f);
-        path.AddArc(x, y + thumb - 4.0f, 4.0f, 4.0f, 0.0f, 180.0f);
-        path.CloseFigure();
-        Gdiplus::SolidBrush thumb_brush(Gdiplus::Color(120, 255, 240, 210));
-        graphics.FillPath(&thumb_brush, &path);
-    }
-}
-
-// origin_x/origin_y let this same routine paint into a child control's DC:
-// (0, 0) in that DC is (origin_x, origin_y) in the launcher window's own
-// client coordinates, so passing the child's client-relative position here
-// draws exactly the artwork/panel slice that sits behind that child (see
-// draw_action_button).
-void paint_splash(HWND window, HDC dc, int origin_x = 0, int origin_y = 0) {
-    RECT client{};
-    GetClientRect(window, &client);
-    const int width = client.right - client.left;
-    const int height = client.bottom - client.top;
-    Gdiplus::Graphics graphics(dc);
-    graphics.SetSmoothingMode(Gdiplus::SmoothingModeHighQuality);
-    graphics.TranslateTransform(static_cast<Gdiplus::REAL>(-origin_x),
-                                static_cast<Gdiplus::REAL>(-origin_y));
-    graphics.Clear(Gdiplus::Color(255, 13, 11, 20));
-
-    if (width > 0 && height > 0) {
-        const bool has_panel = g_panel_rect.bottom > g_panel_rect.top;
-        const int logo_bottom = has_panel ? g_panel_rect.top - 12 : height - kReleaseBand - 12;
-        if (Gdiplus::Bitmap* backdrop =
-                launcher_backdrop(width, height, logo_bottom)) {
-            graphics.SetInterpolationMode(
-                Gdiplus::InterpolationModeNearestNeighbor);
-            graphics.DrawImage(backdrop, Gdiplus::Rect(0, 0, width, height), 0,
-                               0, width, height, Gdiplus::UnitPixel);
-        }
-    }
-
-    if (g_panel_rect.right > g_panel_rect.left &&
-        g_panel_rect.bottom > g_panel_rect.top) {
-        const int panel_width = g_panel_rect.right - g_panel_rect.left;
-        const int panel_height = g_panel_rect.bottom - g_panel_rect.top;
-        Gdiplus::SolidBrush panel_fill(Gdiplus::Color(150, 12, 10, 8));
-        graphics.FillRectangle(&panel_fill, g_panel_rect.left, g_panel_rect.top,
-                               panel_width, panel_height);
-        Gdiplus::Pen panel_border(Gdiplus::Color(90, 255, 220, 150), 1.0f);
-        graphics.DrawRectangle(&panel_border, g_panel_rect.left,
-                               g_panel_rect.top, panel_width - 1,
-                               panel_height - 1);
-    }
-
-    if (kReleaseLauncher) draw_release_notes(graphics, dc);
-
-    // The player launcher's band is taller: it holds the build note, the
-    // step line and the bar above the buttons.
-    const int band = kReleaseLauncher ? kReleaseBand : 132;
-    Gdiplus::SolidBrush bottom_overlay(Gdiplus::Color(145, 0, 0, 0));
-    graphics.FillRectangle(&bottom_overlay, 0, std::max(0, height - band),
-                           width, band);
-
-    g_build_log_rect = {};
-    if (kReleaseLauncher) {
-        std::wstring text, note;
-        bool warning = false;
-        const auto build = g_build.snapshot();
-        const bool running = build.running;
-        const int done = build.done, total = build.total;
-        if (running) {
-            // The builder's stages (player_builder): checking the ROM
-            // and translating are step 1, compiling and linking step 2.
-            const std::wstring stage = utf8_to_wide(build.stage);
-            const bool step_two =
-                stage.find(L"Compiling") != std::wstring::npos ||
-                stage.find(L"Linking") != std::wstring::npos;
-            text = std::wstring(step_two ? L"Step 2 of 2: " : L"Step 1 of 2: ") +
-                   stage;
-            if (total > 0)
-                text += L"  (" + std::to_wstring(done) + L" of " +
-                        std::to_wstring(total) + L")";
-            // Time so far against the last build; after a long pause,
-            // whether the PC is still working on it (collection_build.h).
-            const auto feedback = gsr_collection::build_feedback(build);
-            warning = feedback.level > 0;
-            note = utf8_to_wide(feedback.summary) + L".\n" +
-                   (!feedback.detail.empty() ? utf8_to_wide(feedback.detail) :
-                   L"Step 1 translates the game from your ROM, step 2 "
-                   L"compiles it. The game starts by itself when it's done.");
-        } else if (!g_build_ready) {
-            text = L"First start: pick your Golden Sun ROM. The game is "
-                   L"prepared from it once, which takes a few minutes.";
-            note = L"Step 1 translates the game from your ROM, step 2 "
-                   L"compiles it. After an update this happens again.";
-        }
-        graphics.SetTextRenderingHint(Gdiplus::TextRenderingHintClearTypeGridFit);
-        Gdiplus::StringFormat format;
-        format.SetAlignment(Gdiplus::StringAlignmentCenter);
-        if (!note.empty()) {
-            Gdiplus::Font small(L"Segoe UI", 10.5f, Gdiplus::FontStyleRegular,
-                                Gdiplus::UnitPoint);
-            Gdiplus::SolidBrush muted(warning ? Gdiplus::Color(255, 241, 194, 78)
-                                              : Gdiplus::Color(255, 190, 176, 222));
-            const Gdiplus::RectF box(32.0f, static_cast<Gdiplus::REAL>(height - 192),
-                                     static_cast<Gdiplus::REAL>(width - 64), 58.0f);
-            Gdiplus::StringFormat wrapped;
-            wrapped.SetAlignment(Gdiplus::StringAlignmentCenter);
-            wrapped.SetTrimming(Gdiplus::StringTrimmingEllipsisWord);
-            graphics.DrawString(note.c_str(), -1, &small, box, &wrapped, &muted);
-            // A warning's note opens the build log (WM_LBUTTONUP).
-            if (warning) g_build_log_rect = {32, height - 192, width - 32, height - 134};
-        }
-        if (!text.empty()) {
-            Gdiplus::Font font(L"Segoe UI", 12.0f, Gdiplus::FontStyleBold,
-                               Gdiplus::UnitPoint);
-            Gdiplus::SolidBrush ink(Gdiplus::Color(255, 240, 232, 210));
-            const Gdiplus::RectF box(24.0f, static_cast<Gdiplus::REAL>(height - 130),
-                                     static_cast<Gdiplus::REAL>(width - 48), 26.0f);
-            Gdiplus::StringFormat one_line;
-            one_line.SetAlignment(Gdiplus::StringAlignmentCenter);
-            one_line.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap);
-            one_line.SetTrimming(Gdiplus::StringTrimmingEllipsisCharacter);
-            graphics.DrawString(text.c_str(), -1, &font, box, &one_line, &ink);
-        }
-        if (running) paint_progress_bar(graphics, width, height, done, total);
-    }
-}
-
-// ---- Cancel button -------------------------------------------------------
-// Owner-drawn, flat: slightly rounded, with hover and pressed states. The
-// session window's only control is the outlined Cancel button (kQuitButton);
-// the solid gold style is for kPickRomButton, which has no control here. The
-// corners show the artwork behind them rather than a square box.
-int g_hot_button = 0;           // control id under the mouse, 0 = none
-WNDPROC g_button_base_proc = nullptr;
-
-LRESULT CALLBACK action_button_proc(HWND button, UINT message, WPARAM w_param,
-                                    LPARAM l_param) {
-    const int id = GetDlgCtrlID(button);
-    if (message == WM_MOUSEMOVE && g_hot_button != id) {
-        g_hot_button = id;
-        TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, button, 0};
-        TrackMouseEvent(&track);
-        InvalidateRect(button, nullptr, FALSE);
-    } else if (message == WM_MOUSELEAVE && g_hot_button == id) {
-        g_hot_button = 0;
-        InvalidateRect(button, nullptr, FALSE);
-    } else if (message == WM_ERASEBKGND) {
-        return 1;  // WM_DRAWITEM paints every pixel
-    }
-    return CallWindowProcW(g_button_base_proc, button, message, w_param,
-                           l_param);
-}
-
-void subclass_action_button(HWND button) {
-    if (!button) return;
-    const auto previous = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(
-        button, GWLP_WNDPROC,
-        reinterpret_cast<LONG_PTR>(&action_button_proc)));
-    if (!g_button_base_proc) g_button_base_proc = previous;
-}
-
-Gdiplus::Color shade(const Gdiplus::Color& c, float f) {
-    auto ch = [f](BYTE v) {
-        return static_cast<BYTE>(std::clamp(v * f, 0.0f, 255.0f));
-    };
-    return Gdiplus::Color(c.GetA(), ch(c.GetR()), ch(c.GetG()), ch(c.GetB()));
-}
-
-void draw_action_button(const DRAWITEMSTRUCT& item) {
-    const int w = item.rcItem.right - item.rcItem.left;
-    const int h = item.rcItem.bottom - item.rcItem.top;
-    if (w <= 0 || h <= 0) return;
-
-    // Draw off-screen, then copy once: no flicker on hover.
-    HDC dc = CreateCompatibleDC(item.hDC);
-    HBITMAP bitmap = CreateCompatibleBitmap(item.hDC, w, h);
-    HGDIOBJ old_bitmap = SelectObject(dc, bitmap);
-
-    HWND parent = GetParent(item.hwndItem);
-    POINT origin{0, 0};
-    RECT window_rect{};
-    if (parent && GetWindowRect(item.hwndItem, &window_rect)) {
-        origin = {window_rect.left, window_rect.top};
-        ScreenToClient(parent, &origin);
-    }
-    paint_splash(parent, dc, origin.x, origin.y);
-
-    const bool quit = item.CtlID == kQuitButton;
-    const bool pressed = (item.itemState & ODS_SELECTED) != 0;
-    const bool hot = g_hot_button == static_cast<int>(item.CtlID);
-    const bool focused = (item.itemState & ODS_FOCUS) != 0;
-
-    // Flat and quiet: Pick ROM would be a solid muted gold, Cancel an outline on a
-    // faint dark wash. Hover lightens, pressing darkens; nothing else.
-    const float lift = pressed ? 0.88f : (hot ? 1.10f : 1.0f);
-    const Gdiplus::Color fill = quit
-        ? Gdiplus::Color(pressed ? 150 : (hot ? 120 : 90), 10, 12, 20)
-        : shade(Gdiplus::Color(255, 214, 172, 82), lift);
-    const Gdiplus::Color edge = quit
-        ? Gdiplus::Color(hot || focused ? 230 : 150, 240, 232, 214)
-        : shade(Gdiplus::Color(255, 214, 172, 82), lift);
-    const Gdiplus::Color text = quit ? Gdiplus::Color(255, 240, 234, 214)
-                                     : Gdiplus::Color(255, 40, 28, 10);
-
-    Gdiplus::Graphics g(dc);
-    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-    g.SetTextRenderingHint(Gdiplus::TextRenderingHintClearTypeGridFit);
-    const float inset = 1.5f;
-    const float bx = inset;
-    const float by = inset;
-    const float bw = static_cast<float>(w) - inset * 2.0f;
-    const float bh = static_cast<float>(h) - inset * 2.0f;
-    const float radius = std::min(6.0f, bh / 2.0f);
-
-    Gdiplus::GraphicsPath body;
-    rounded_rect_path(body, bx, by, bw, bh, radius);
-    Gdiplus::SolidBrush fill_brush(fill);
-    g.FillPath(&fill_brush, &body);
-    Gdiplus::Pen border(edge, 1.0f);
-    g.DrawPath(&border, &body);
-    // Keyboard focus on the gold button: a thin inner line, not a dotted box.
-    if (focused && !quit) {
-        Gdiplus::GraphicsPath ring;
-        rounded_rect_path(ring, bx + 3.0f, by + 3.0f, bw - 6.0f, bh - 6.0f,
-                          std::max(1.0f, radius - 2.0f));
-        Gdiplus::Pen ring_pen(Gdiplus::Color(140, 40, 28, 10), 1.0f);
-        g.DrawPath(&ring_pen, &ring);
-    }
-
-    wchar_t label[64] = {};
-    GetWindowTextW(item.hwndItem, label, static_cast<int>(std::size(label)));
-    Gdiplus::Font font(dc, g_button_font);
-    Gdiplus::StringFormat format;
-    format.SetAlignment(Gdiplus::StringAlignmentCenter);
-    format.SetLineAlignment(Gdiplus::StringAlignmentCenter);
-    Gdiplus::SolidBrush text_brush(text);
-    g.DrawString(label, -1, &font, Gdiplus::RectF(bx, by, bw, bh), &format,
-                 &text_brush);
-
-    BitBlt(item.hDC, item.rcItem.left, item.rcItem.top, w, h, dc, 0, 0,
-           SRCCOPY);
-    SelectObject(dc, old_bitmap);
-    DeleteObject(bitmap);
-    DeleteDC(dc);
-}
-
-// ── Updates ────────────────────────────────────────────────────────────
-// A release launcher asks GitHub for the newest release when it starts
-// (launcher_online.h). When it differs from this launcher's version, the
-// player is told and can open its GitHub page to download it; the launcher
-// itself downloads and installs nothing.
-std::mutex g_update_mutex;
-gsr_online::Release g_update;
-std::wstring g_release_notes;  // title line + plain text; under g_update_mutex
-
-void check_for_update(HWND window) {
-    if (g_collection_update_checked ||
-        !kReleaseLauncher || !gsr_online::update_checks_enabled()) {
-        g_update_check_done = true;
-        return;
-    }
-    std::thread([window] {
-        // Done however the check ends (the session start waits for it). An
-        // update found is posted before this is set.
-        struct MarkDone {
-            ~MarkDone() { g_update_check_done = true; }
-        } mark_done;
-        HttpTarget target;
-        target.host = utf8_to_wide(gsr_online::kReleasesApiHost);
-        target.path = utf8_to_wide(gsr_online::kReleasesApiPath);
-        std::string reply;
-        std::wstring error;
-        const int status = http_request(L"GET", target, {L"Accept: application/vnd.github+json"},
-                                        nullptr, nullptr, &reply, nullptr, &error);
-        if (status != 200) {
-            launcher_log(L"Update check: " +
-                         (status ? L"GitHub answered " + std::to_wstring(status) : error));
-            return;
-        }
-        gsr_online::Release release;
-        std::string parse_error;
-        if (!gsr_online::parse_newest_release(reply, false, &release, &parse_error)) {
-            launcher_log(L"Update check: " + utf8_to_wide(parse_error));
-            return;
-        }
-        {
-            const std::string notes = gsr_online::notes_to_plain_text(release.notes);
-            if (!notes.empty()) {
-                std::wstring text = L"What's new in " + utf8_to_wide(release.tag) +
-                                    L"\n\n" + utf8_to_wide(notes);
-                std::wstring crlf;
-                for (wchar_t c : text) {
-                    if (c == L'\n') crlf += L'\r';
-                    crlf += c;
-                }
-                {
-                    std::lock_guard<std::mutex> lock(g_update_mutex);
-                    g_release_notes = crlf;
-                }
-                PostMessageW(window, kReleaseNotesMessage, 0, 0);
-            }
-        }
-        if (!gsr_online::is_newer_release(release)) {
-            launcher_log(L"Update check: " + utf8_to_wide(release.tag) + L" is the newest.");
-            return;
-        }
-        launcher_log(L"Update check: " + utf8_to_wide(release.tag) + L" is available.");
-        {
-            std::lock_guard<std::mutex> lock(g_update_mutex);
-            g_update = release;
-        }
-        PostMessageW(window, kUpdateFoundMessage, 0, 0);
-    }).detach();
-}
-
-void finish_game_build(HWND window, const gsr_collection::BuildSnapshot& build) {
-    const bool ok = build.succeeded;
-    const auto error = utf8_to_wide(build.error);
-    const bool ready = ok && game_code_ready(g_launcher_root);
-    g_build_ready = ready;
-    launcher_log(ready ? std::wstring(L"Build: finished, the game is ready.")
-                 : ok  ? std::wstring(L"Build: finished, but the game files do not "
-                                      L"match this release.")
-                       : L"Build: failed: " + error);
-    InvalidateRect(window, nullptr, FALSE);
-    if (!ready) {
-        std::wstring msg = L"The game could not be prepared.\n\n" + error +
-            L"\n\nThe full log is local/collection-build.log.";
-        MessageBoxW(window, msg.c_str(), session_game().title_w,
-                    MB_OK | MB_ICONERROR);
-        DestroyWindow(window);
-        return;
-    }
-    ShowWindow(window, SW_HIDE);
-    run_game(g_launcher_root, g_build_rom, window);
-    DestroyWindow(window);
-}
-
-LRESULT CALLBACK launcher_window_proc(HWND window, UINT message,
-                                      WPARAM w_param, LPARAM l_param) {
-    switch (message) {
-    case WM_CREATE: {
-        // No Pick ROM or settings controls here: only a Cancel button.
-        CreateWindowExW(0, L"BUTTON", L"Cancel",
-                        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
-                        0, 0, 0, 0, window,
-                        reinterpret_cast<HMENU>(kQuitButton),
-                        GetModuleHandleW(nullptr), nullptr);
-        subclass_action_button(GetDlgItem(window, kQuitButton));
-        layout_buttons(window);
-        return 0;
-    }
-    case WM_SIZE:
-        layout_buttons(window);
-        return 0;
-    case WM_ERASEBKGND:
-        return 1;
-    case WM_PAINT: {
-        // Drawn off screen and copied in, so the progress animation's
-        // repaints do not flicker.
-        PAINTSTRUCT paint{};
-        HDC dc = BeginPaint(window, &paint);
-        RECT client{};
-        GetClientRect(window, &client);
-        HDC memory = CreateCompatibleDC(dc);
-        HBITMAP bitmap = memory ? CreateCompatibleBitmap(dc, client.right,
-                                                         client.bottom)
-                                : nullptr;
-        if (memory && bitmap) {
-            HGDIOBJ old = SelectObject(memory, bitmap);
-            paint_splash(window, memory);
-            BitBlt(dc, paint.rcPaint.left, paint.rcPaint.top,
-                   paint.rcPaint.right - paint.rcPaint.left,
-                   paint.rcPaint.bottom - paint.rcPaint.top, memory,
-                   paint.rcPaint.left, paint.rcPaint.top, SRCCOPY);
-            SelectObject(memory, old);
-        } else {
-            paint_splash(window, dc);
-        }
-        if (bitmap) DeleteObject(bitmap);
-        if (memory) DeleteDC(memory);
-        EndPaint(window, &paint);
-        return 0;
-    }
-    case WM_LBUTTONUP: {
-        const POINT at{GET_X_LPARAM(l_param), GET_Y_LPARAM(l_param)};
-        if (PtInRect(&g_build_log_rect, at)) {
-            const auto log = g_build.snapshot().log;
-            if (!log.empty())
-                ShellExecuteW(nullptr, L"open", log.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-            return 0;
-        }
-        break;
-    }
-    case WM_SETCURSOR:
-        if (LOWORD(l_param) == HTCLIENT) {
-            POINT at{};
-            GetCursorPos(&at);
-            ScreenToClient(window, &at);
-            if (PtInRect(&g_build_log_rect, at)) { SetCursor(LoadCursorW(nullptr, IDC_HAND)); return TRUE; }
-        }
-        break;
-    case WM_TIMER:
-        if (w_param == kProgressTimer) {
-            if (g_collection_activation_pending && g_update_check_done) {
-                g_collection_activation_pending = false;
-                PostMessageW(window, WM_COMMAND, kPickRomButton, 0);
-            }
-            const auto build = g_build.poll();
-            if (build.finished) {
-                finish_game_build(window, build);
-            } else if (build.running) {
-                RECT client{};
-                GetClientRect(window, &client);
-                RECT status{0, client.bottom - kReleaseBand - 4, client.right, client.bottom};
-                InvalidateRect(window, &status, FALSE);
-            }
-            return 0;
-        }
-        break;
-    case WM_DRAWITEM: {
-        const auto* item = reinterpret_cast<const DRAWITEMSTRUCT*>(l_param);
-        if (!item || !g_button_font) return FALSE;
-        draw_action_button(*item);
-        return TRUE;
-    }
-    case WM_COMMAND:
-        if (HIWORD(w_param) != BN_CLICKED) return 0;
-        if (LOWORD(w_param) == kQuitButton) {
-            DestroyWindow(window);
-            return 0;
-        }
-        if (LOWORD(w_param) == kPickRomButton) {
-            std::wstring rom = remembered_rom(g_launcher_root);
-            if (!rom.empty()) {
-                launcher_log(L"Play: using the remembered ROM " + rom + L".");
-            } else {
-                rom = choose_rom(g_launcher_root, window);
-                if (rom.empty()) {
-                    DestroyWindow(window);
-                    return 0;
-                }
-            }
-            if (!prepare_collection_rom(g_launcher_root, rom, window)) {
-                DestroyWindow(window);
-                return 0;
-            }
-            // A release builds the game code from the ROM first, once.
-            if (kReleaseLauncher && !game_code_ready(g_launcher_root)) {
-                const std::wstring prompt = utf8_to_wide(preparation_prompt_text(
-                    preparation_state(g_launcher_root)));
-                if (MessageBoxW(window, prompt.c_str(), session_game().title_w,
-                        MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) != IDYES) {
-                    DestroyWindow(window);
-                    return 0;
-                }
-                launcher_log(L"The game is not built yet (or is out of date): building it.");
-                ShowWindow(window, SW_SHOW);
-                UpdateWindow(window);
-                std::string error;
-                // "Skip the ROM check": build from a clean ROM, play `rom`.
-                fs::path build_rom = rom;
-                if (gsr_collection::skip_rom_check_on(g_collection_root, session_game_index)) {
-                    const std::wstring message = utf8_to_wide(gsr_collection::clean_build_rom_message(
-                        g_collection_root, session_game_index, false));
-                    MessageBoxW(window, message.c_str(), session_game().title_w,
-                                MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
-                    build_rom = pick_file(L"Your CLEAN, unpatched ROM",
-                        L"Golden Sun ROM (*.gba)\0*.gba\0All files (*.*)\0*.*\0\0", {}, window);
-                    if (build_rom.empty()) {
-                        launcher_log(L"Clean build ROM: none chosen.");
-                        DestroyWindow(window);
-                        return 0;
-                    }
-                    if (!gsr_collection::check_clean_build_rom(build_rom, g_collection_root,
-                                                               session_game_index, error)) {
-                        launcher_log(L"Clean build ROM: " + build_rom.wstring() + L" - refused.");
-                        MessageBoxW(window, utf8_to_wide(error).c_str(), session_game().title_w,
-                                    MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
-                        DestroyWindow(window);
-                        return 0;
-                    }
-                }
-                if (g_build.start(g_collection_root, session_game_index, build_rom, error)) {
-                    g_build_rom = rom;
-                } else {
-                    MessageBoxW(window, utf8_to_wide(error).c_str(), session_game().title_w,
-                                MB_OK | MB_ICONERROR);
-                    DestroyWindow(window);
-                }
-                return 0;
-            }
-            launcher_log(L"Starting the game.");
-            ShowWindow(window, SW_HIDE);
-            run_game(g_launcher_root, rom, window);
-            DestroyWindow(window);  // no-op if run_game already destroyed it
-            return 0;
-        }
-        break;
-    case kReleaseNotesMessage: {
-        std::wstring notes;
-        {
-            std::lock_guard<std::mutex> lock(g_update_mutex);
-            notes = g_release_notes;
-        }
-        g_notes_text = notes;
-        g_notes_scroll = 0;
-        g_notes_measured_width = -1;
-        if (g_notes_rect.right > g_notes_rect.left)
-            InvalidateRect(window, &g_notes_rect, FALSE);
-        return 0;
-    }
-    case WM_MOUSEWHEEL: {
-        if (!kReleaseLauncher || g_notes_text.empty() ||
-            g_notes_rect.right <= g_notes_rect.left)
-            break;
-        POINT cursor{GET_X_LPARAM(l_param), GET_Y_LPARAM(l_param)};
-        ScreenToClient(window, &cursor);
-        if (!PtInRect(&g_notes_rect, cursor)) break;
-        const int notches = GET_WHEEL_DELTA_WPARAM(w_param);
-        const float step = g_notes_line_height * 3.0f;
-        float next = g_notes_scroll -
-                     step * static_cast<float>(notches) / WHEEL_DELTA;
-        next = std::min(next, g_notes_max_scroll);
-        next = std::max(next, 0.0f);
-        if (next != g_notes_scroll) {
-            g_notes_scroll = next;
-            InvalidateRect(window, &g_notes_rect, FALSE);
-        }
-        return 0;
-    }
-    case kUpdateFoundMessage: {
-        gsr_online::Release release;
-        {
-            std::lock_guard<std::mutex> lock(g_update_mutex);
-            release = g_update;
-        }
-        if (g_build.snapshot().running) return 0;  // asked again on the next start
-        // The start must not fire behind the question: the message box's own
-        // loop would still deliver the timer.
-        const bool collection_was_pending = g_collection_activation_pending;
-        g_collection_activation_pending = false;
-        std::wstring text = L"A new version of Golden Sun Recompiled is out: " +
-                            utf8_to_wide(release.tag);
-        if (!release.title.empty()) text += L"\n" + utf8_to_wide(release.title);
-        text += L"\n\nYou have " + utf8_to_wide(gsr_online::kReleaseVersion) +
-                L". Open the download page now?\n\nUnzip the new version over this "
-                L"folder to keep your settings and saves. The game is then prepared from "
-                L"your ROM once more, which takes a few minutes.";
-        if (MessageBoxW(window, text.c_str(), L"Update available",
-                        MB_YESNO | MB_ICONINFORMATION) == IDYES) {
-            launcher_log(L"Update: opened the page of " + utf8_to_wide(release.tag) + L".");
-            const std::wstring url =
-                utf8_to_wide(release.page.empty() ? gsr_online::kReleasesPage : release.page);
-            ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-            g_collection_activation_pending = false;
-            DestroyWindow(window);
-            return 0;
-        }
-        launcher_log(L"Update: not now.");
-        g_collection_activation_pending = collection_was_pending;
-        return 0;
-    }
-    case WM_CLOSE:
-        DestroyWindow(window);
-        return 0;
-    case WM_DESTROY:
-        KillTimer(window, kProgressTimer);
-        g_build.stop();
-        PostQuitMessage(0);
-        return 0;
-    default:
-        break;
-    }
-    return DefWindowProcW(window, message, w_param, l_param);
-}
-
-int show_launcher(const fs::path& root) {
-    Gdiplus::GdiplusStartupInput startup_input;
-    ULONG_PTR gdiplus_token = 0;
-    if (Gdiplus::GdiplusStartup(&gdiplus_token, &startup_input, nullptr) !=
-        Gdiplus::Ok) {
-        MessageBoxW(nullptr, L"The splash screen could not start.",
-                    session_game().title_w, MB_OK | MB_ICONERROR);
-        return 1;
-    }
-
-    g_launcher_root = root;
-    open_launcher_log(root);
-    if (kReleaseLauncher) g_build_ready = game_code_ready(root);
-    g_audio_settings = kReleaseLauncher ? release_launch_settings(root)
-                                        : load_launcher_audio_settings(root);
-    g_strict_static_route = inherited_environment_truthy(
-        L"GBARECOMP_STRICT_STATIC");
-    // The logo is built into the launcher (launcher_logo.h). GDI+ wants the
-    // stream kept for an image's life, so it is copied into a plain bitmap.
-    if (IStream* stream = SHCreateMemStream(kLauncherLogoPng,
-                                            sizeof(kLauncherLogoPng))) {
-        std::unique_ptr<Gdiplus::Bitmap> decoded(
-            Gdiplus::Bitmap::FromStream(stream));
-        if (decoded && decoded->GetLastStatus() == Gdiplus::Ok) {
-            auto copy = std::make_unique<Gdiplus::Bitmap>(
-                static_cast<INT>(decoded->GetWidth()),
-                static_cast<INT>(decoded->GetHeight()), PixelFormat32bppPARGB);
-            {
-                Gdiplus::Graphics g(copy.get());
-                g.DrawImage(decoded.get(), 0, 0,
-                            static_cast<INT>(decoded->GetWidth()),
-                            static_cast<INT>(decoded->GetHeight()));
-            }
-            g_splash_image = std::move(copy);
-        }
-        decoded.reset();
-        stream->Release();
-    }
-    g_button_font = CreateFontW(22, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
-                                DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                                CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                                DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-    g_body_font = CreateFontW(15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-                              DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                              CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                              DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-
-    const wchar_t class_name[] = L"GoldenSunRecompiledLauncherWindow";
-    WNDCLASSW window_class{};
-    window_class.hInstance = GetModuleHandleW(nullptr);
-    window_class.lpfnWndProc = launcher_window_proc;
-    window_class.lpszClassName = class_name;
-    window_class.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    window_class.hbrBackground = nullptr;
-    RegisterClassW(&window_class);
-
-    // The developer window is tall enough for the logo above the 250 px panel
-    // (layout_buttons) and the Cancel button. The release launcher has no
-    // panel, so it only needs the artwork (which is square) and the button.
-    RECT desired{0, 0, 720, kReleaseLauncher ? 720 : 880};
-    AdjustWindowRectEx(&desired, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU |
-                                 WS_MINIMIZEBOX, FALSE, WS_EX_APPWINDOW);
-    // The player launcher's window leaves its button out of its own painting
-    // (WS_CLIPCHILDREN): each build update repaints the window, and painting
-    // over the button before it redrew made it flicker.
-    HWND window = CreateWindowExW(
-        WS_EX_APPWINDOW, class_name, session_game().title_w,
-        WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX |
-            (kReleaseLauncher ? WS_CLIPCHILDREN : 0),
-        CW_USEDEFAULT, CW_USEDEFAULT, desired.right - desired.left,
-        desired.bottom - desired.top, nullptr, nullptr,
-        GetModuleHandleW(nullptr), nullptr);
-    if (!window) {
-        if (g_button_font) DeleteObject(g_button_font);
-        g_button_font = nullptr;
-        if (g_body_font) DeleteObject(g_body_font);
-        g_body_font = nullptr;
-        g_splash_image.reset();
-        g_backdrop.bitmap.reset();
-        Gdiplus::GdiplusShutdown(gdiplus_token);
-        MessageBoxW(nullptr, L"The launcher window could not be created.",
-                    session_game().title_w, MB_OK | MB_ICONERROR);
-        return 1;
-    }
-
-    const int screen_width = GetSystemMetrics(SM_CXSCREEN);
-    const int screen_height = GetSystemMetrics(SM_CYSCREEN);
-    SetWindowPos(window, nullptr,
-                 (screen_width - (desired.right - desired.left)) / 2,
-                 (screen_height - (desired.bottom - desired.top)) / 2, 0, 0,
-                 SWP_NOSIZE | SWP_NOZORDER);
-    SetTimer(window, kProgressTimer, 33, nullptr);
-    check_for_update(window);
-    g_collection_activation_pending = true;
-
-    MSG message{};
-    while (GetMessageW(&message, nullptr, 0, 0) > 0) {
-        TranslateMessage(&message);
-        DispatchMessageW(&message);
-    }
-
-    if (g_button_font) DeleteObject(g_button_font);
-    g_button_font = nullptr;
-    if (g_body_font) DeleteObject(g_body_font);
-    g_body_font = nullptr;
-    g_splash_image.reset();
-    g_backdrop.bitmap.reset();
-    UnregisterClassW(class_name, GetModuleHandleW(nullptr));
-    Gdiplus::GdiplusShutdown(gdiplus_token);
-    return g_session_exit_code ? g_session_exit_code : static_cast<int>(message.wParam);
-}
-
 }  // namespace
 
 int gsr_session_main(int game, int, char**) {
@@ -2626,8 +1580,6 @@ int gsr_session_main(int game, int, char**) {
         for (int i = 1; i < argument_count; ++i) {
             if (std::wcscmp(arguments[i], L"--collection-play") == 0)
                 collection_play = true;
-            else if (std::wcscmp(arguments[i], L"--collection-update-checked") == 0)
-                g_collection_update_checked = true;
             else if (std::wcscmp(arguments[i], L"--seamless-slot") == 0) {
                 // Slot 0..2 of The Broken Seal's save, from the collection window.
                 if (++i < argument_count)
@@ -2685,8 +1637,8 @@ int gsr_session_main(int game, int, char**) {
             return 1;
         }
     }
-    // "Skip the ROM check" (any_rom.h): this session, the builder and the game
-    // all read it from here.
+    // "Skip the ROM check" (any_rom.h): this session and the game read it
+    // from here.
     _putenv_s(gbarecomp::kAnyRomEnv, load_launcher_audio_settings(root).any_rom ? "1" : "0");
     // The Lost Age's game inherits The Broken Seal's save (seamless.h).
     const fs::path gs_save = session_game_index == 1
@@ -2697,53 +1649,46 @@ int gsr_session_main(int game, int, char**) {
     fs::current_path(root);
     const std::string crash_root = root.string();
     gbarecomp::crash_handler_install(crash_root.c_str());
-    const bool developer_auto_launch = !kReleaseLauncher &&
-        inherited_environment_truthy(L"GBARECOMP_AUTO_LAUNCH");
-    if (developer_auto_launch) {
-        // This path is deliberately opt-in and uses the same cached ROM plus
-        // exact SHA-1 validation as the normal Pick ROM button. It exists so
-        // scripted replay can still enter through GoldenSunLauncher.exe.
-        const fs::path cached_path = root / L"local" / L"launcher-rom.txt";
-        const std::wstring cached_rom = read_cached_path(cached_path);
-        std::string error;
-        if (!cached_rom.empty() && validate_rom(cached_rom, &error)) {
-            g_audio_settings = load_launcher_audio_settings(root);
-            g_strict_static_route = inherited_environment_truthy(
-                L"GBARECOMP_STRICT_STATIC");
-            SetProcessDPIAware();
-            const int result = run_game(root, cached_rom, nullptr);
-            gbarecomp::crash_handler_mark_clean_exit();
-            return g_session_exit_code ? g_session_exit_code : result;
-        }
-    }
+    SetProcessDPIAware();
+    // Windows shows its "starting" mouse cursor until a new program opens a
+    // window or reads a message; this one only waits for the game.
+    MSG message{};
+    if (PostMessageW(nullptr, WM_NULL, 0, 0)) GetMessageW(&message, nullptr, 0, 0);
+    open_launcher_log(root);
+    g_audio_settings = kReleaseLauncher ? release_launch_settings(root)
+                                        : load_launcher_audio_settings(root);
+    std::wstring rom = remembered_rom(root);
     if (seamless_slot >= 0 && session_game_index == 1) {
-        // Seamless mode: The Broken Seal just saved its Clear Data. Start The
-        // Lost Age with the cached, validated ROM, without the launcher window.
-        // The game inherits the save (set above) and the slot from this process.
-        const fs::path cached_path = root / L"local" / L"launcher-rom.txt";
-        const std::wstring cached_rom = read_cached_path(cached_path);
-        std::string error;
-        if (!cached_rom.empty() && validate_rom(cached_rom, &error) && !gs_save.empty()) {
-            g_launcher_root = root;
-            open_launcher_log(root);
+        if (!rom.empty() && !gs_save.empty()) {
+            // Seamless mode: The Broken Seal just saved its Clear Data. The
+            // game inherits the save (set above) and the slot from this process.
             launcher_log(L"Seamless: starting The Lost Age with The Broken Seal's save, slot " +
                          std::to_wstring(seamless_slot + 1) + L".");
             SetEnvironmentVariableW(utf8_to_wide(gbarecomp::seamless::kSlotEnv).c_str(),
                                     std::to_wstring(seamless_slot + 1).c_str());
             g_handover_next = true;
-            g_audio_settings = kReleaseLauncher ? release_launch_settings(root)
-                                                : load_launcher_audio_settings(root);
-            g_strict_static_route = inherited_environment_truthy(L"GBARECOMP_STRICT_STATIC");
-            SetProcessDPIAware();
-            const int result = run_game(root, cached_rom, nullptr);
-            gbarecomp::handover::quit();  // run_game stopped before handing over
-            gbarecomp::crash_handler_mark_clean_exit();
-            return g_session_exit_code ? g_session_exit_code : result;
+        } else {
+            gbarecomp::handover::quit();  // release the waiting Broken Seal program
         }
-        gbarecomp::handover::quit();  // release the waiting Broken Seal program
     }
-    SetProcessDPIAware();
-    const int result = show_launcher(root);
+    if (rom.empty()) rom = choose_rom(root);
+    else launcher_log(L"Play: using the remembered ROM " + rom + L".");
+    int result = 0;
+    if (!rom.empty()) {
+        // The launcher only starts built games: the build went missing just
+        // now. A hand-over skips this check, which reads every game file.
+        if (kReleaseLauncher && !g_handover_next && !game_code_ready(root)) {
+            launcher_log(L"The game is not built.");
+            MessageBoxW(nullptr,
+                        L"This game's files are missing or have changed. Choose Rebuild game "
+                        L"in the launcher's settings, then play again.",
+                        session_game().title_w, MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
+        } else {
+            launcher_log(L"Starting the game.");
+            result = run_game(root, rom);
+        }
+    }
+    if (g_handover_next) gbarecomp::handover::quit();  // run_game stopped before handing over
     gbarecomp::crash_handler_mark_clean_exit();
-    return result;
+    return g_session_exit_code ? g_session_exit_code : result;
 }

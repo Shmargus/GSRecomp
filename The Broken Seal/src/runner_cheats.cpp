@@ -23,7 +23,6 @@
 #include "treasure_randomizer_tbs.h"
 #include "seamless_mode.h"
 #include "save_files_tbs.h"
-#include "walk_through_walls.h"
 #include "../../shared_game/auto_field_psynergy_labels.h"
 #include "../../shared_game/code_box.h"
 #include "../../shared_game/enemy_hp_bar.h"
@@ -425,7 +424,6 @@ void seamless_frame_end() {
     gbarecomp::request_exit(gbarecomp::seamless::kExitCodeBase + g_seamless_slot);
 }
 
-// Developer sessions also list the developer-only cheats after these.
 const gbarecomp::GameOptionSwitch kGameSwitches[] = {
     {gsr::auto_field_psynergy::kSwitchLabel, gsr::auto_field_psynergy::kSwitchCaption,
      gsr::auto_field_psynergy::kOptionKey},
@@ -444,10 +442,7 @@ const gbarecomp::GameOptionSwitch kGameSwitches[] = {
      gsr::treasure_tracker::kOptionKey},
 #endif
     {gsr::select_menu::kSwitchLabel, gsr::select_menu::kSwitchCaption,
-     gsr::select_menu::kOptionKey},
-    {gbarecomp::walk_through_walls::kSwitchLabel,
-     gbarecomp::walk_through_walls::kSwitchCaption,
-     gbarecomp::walk_through_walls::kOptionKey}};
+     gsr::select_menu::kOptionKey}};
 const int kGameSwitchCount = static_cast<int>(std::size(kGameSwitches));
 
 std::uint16_t cheat_menu_keyinput_filter(std::uint16_t keyinput) {

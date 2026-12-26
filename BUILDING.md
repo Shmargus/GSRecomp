@@ -304,6 +304,10 @@ keep using Build Studio's **Build app** (a debuggable APK).
 The release prints how long each part took when it ends (or stops).
 
 The tests prepare each game's code using the packaged tools and your ROM.
+`scripts/check_rom_versions.py` then translates every other supported ROM
+version found in `ROMs/` or `local/release-roms/` with the packaged tools and
+checks that the packaged engine offers everything their game code calls. It
+names the versions it could not check because their ROM is not there.
 The release flow also scans the output for protected game data. ROMs, BIOS
 files, saves, generated game code and compiled game libraries must not ship.
 Successful packaging does not replace a gameplay check of the release.
