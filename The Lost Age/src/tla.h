@@ -231,6 +231,7 @@ struct TlaValueCaption {
 void tla_install_widescreen(gbarecomp::RunOptions& options);
 // window_open: a game window (menu) is showing this frame.
 void tla_widescreen_frame(bool window_open);
+void tla_widescreen_on_savestate_load();
 // Function entries the expanded view watches (the camera follow).
 void tla_widescreen_on_entry(std::uint32_t pc);
 // Rows the expanded view's camera rule holds the camera from where the game
