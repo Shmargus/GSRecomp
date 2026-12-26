@@ -637,6 +637,57 @@ void test_save_extension() {
     std::filesystem::remove(path, ec);
 }
 
+// The host's own part of a state (snapshot.h HostSection).
+void test_host_section() {
+    namespace dbg = gbarecomp::debug;
+    gba::GbaBus bus;
+    gba::GbaPpu ppu;
+    dbg::SnapshotContext ctx;
+    ctx.bus = &bus;
+    ctx.ppu = &ppu;
+    const auto file = [](const char* name) {
+        return (std::filesystem::temp_directory_path() / name).string();
+    };
+    const std::string without = file("gba_host_none.state"), with = file("gba_host.state");
+    std::string err;
+    check_bool("host_section", "saved_without",
+               dbg::save_state(without.c_str(), ctx, &err), true);
+
+    uint32_t value = 0x12345678u, loaded = 0;
+    int absent = 0;
+    dbg::set_host_section({[&](dbg::SnapshotWriter& w) { w.u32(value); },
+                           [&](dbg::SnapshotReader* r) {
+                               if (!r) { ++absent; return; }
+                               loaded = r->u32();
+                           }});
+    check_bool("host_section", "saved", dbg::save_state(with.c_str(), ctx, &err), true);
+    value = 1;
+    check_bool("host_section", "loaded", dbg::load_state(with.c_str(), ctx, &err), true);
+    check_eq("host_section", "value", loaded, 0x12345678u);
+    check_eq("host_section", "not_absent", absent, 0);
+
+    // A state from before the section, and one read by a build without it.
+    check_bool("host_section", "older_loads",
+               dbg::load_state(without.c_str(), ctx, &err), true);
+    check_eq("host_section", "older_absent", absent, 1);
+    dbg::set_host_section({});
+    check_bool("host_section", "unknown_is_skipped",
+               dbg::load_state(with.c_str(), ctx, &err), true);
+
+    // One that ends early is the host's to notice; the state still loads.
+    bool whole = true;
+    dbg::set_host_section({[](dbg::SnapshotWriter& w) { w.u64(7); },
+                           [&](dbg::SnapshotReader* r) {
+                               if (r) { r->u64(); whole = r->ok(); }
+                           }});
+    check_bool("host_section", "short_loads",
+               dbg::load_state(with.c_str(), ctx, &err), true);
+    check_bool("host_section", "short_is_told", whole, false);
+    dbg::set_host_section({});
+    std::error_code ec;
+    for (const std::string& path : {without, with}) std::filesystem::remove(path, ec);
+}
+
 }  // namespace
 
 int main() {
@@ -648,6 +699,7 @@ int main() {
     test_sram_controller_and_snapshot();
     test_sram_snapshot_rejects_size_mismatch();
     test_save_extension();
+    test_host_section();
     test_audio_snapshot_rejects_ring_index();
     test_sram_bus_width_and_region_mirroring();
     test_bios_undocumented_io_write();

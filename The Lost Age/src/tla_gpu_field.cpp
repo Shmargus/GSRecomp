@@ -55,6 +55,7 @@
 #include "tla.h"
 #include "../../shared_game/quality_of_life.h"
 #include "../../shared_game/world_margin_live.h"
+#include "../../shared_game/room_behind_menu.h"
 #include "../../shared_game/gpu_field_context.h"
 #include "tla_world_map.h"
 #include "../../shared_game/autosave.h"
@@ -541,6 +542,100 @@ void check_against_console(const std::uint8_t* console, const std::uint8_t* gpu,
 // and render it into the renderer's margin target on menu frames.
 gsr::WorldMarginHold<Capture> g_world_hold;
 
+// The room or map behind an open menu goes into savestates
+// (shared_game/room_behind_menu.h): the copy build_room_vram keeps and, on the
+// world map, the held view.
+struct RoomBehindMenu {
+    std::vector<std::uint8_t> chars;
+    std::vector<std::uint16_t> palette;
+    int closed_frames = 0, map_frames = 0;
+    std::uint16_t map = 0;
+    std::vector<RoomTileImages> tile_images;
+    std::shared_ptr<Capture> world;
+};
+RoomBehindMenu g_loaded_room;
+
+bool window_open_now(gba::GbaBus* bus) {
+    return game_window_open(bus, std::vector<std::uint8_t>(bus->io().raw(),
+                                                           bus->io().raw() + gba::GbaIo::kIoSize));
+}
+
+void save_room_behind_menu(gbarecomp::debug::SnapshotWriter& w) {
+    namespace rb = gsr::room_behind_menu;
+    w.u32(rb::kVersion);
+    const bool room = g_room_char_copy.size() == kBgAreaBytes &&
+                      g_room_palette_copy.size() == kBgPaletteEntries;
+    w.boolean(room);
+    if (room) {
+        rb::write_tiles(w, g_room_char_copy);
+        rb::write_colours(w, g_room_palette_copy);
+        w.u32(static_cast<std::uint32_t>(g_room_copy_closed_frames));
+        w.u16(g_room_copy_map);
+        w.u32(static_cast<std::uint32_t>(g_room_copy_map_frames));
+        // The room's animated tiles, so they keep moving behind the menu.
+        w.u32(static_cast<std::uint32_t>(g_room_tile_images.size()));
+        for (const RoomTileImages& images : g_room_tile_images) {
+            w.boolean(images.not_animation);
+            w.u8(static_cast<std::uint8_t>(images.seen.size()));
+            for (std::uint64_t h : images.seen) w.u64(h);
+        }
+    }
+    // Without a menu the next frame draws the map afresh.
+    gba::GbaBus* bus = gbarecomp::active_bus();
+    const bool covered = bus && (window_open_now(bus) || (bus->io().raw()[0] & 7u) != 2u);
+    rb::write_world(w, covered ? g_world_hold.settled() : nullptr);
+}
+
+// Null: the state has none.
+void load_room_behind_menu(gbarecomp::debug::SnapshotReader* r) {
+    namespace rb = gsr::room_behind_menu;
+    g_loaded_room = {};
+    if (!r || r->u32() != rb::kVersion) return;
+    RoomBehindMenu in;
+    if (r->boolean()) {
+        rb::read_tiles(*r, &in.chars);
+        rb::read_colours(*r, &in.palette);
+        in.closed_frames = static_cast<int>(
+            std::min<std::uint32_t>(r->u32(), kRoomCopySettleFrames));
+        in.map = r->u16();
+        in.map_frames = static_cast<int>(
+            std::min<std::uint32_t>(r->u32(), kRoomCopySettleFrames));
+        const std::uint32_t slots = r->u32();
+        if (slots != 0 && slots != kBgAreaBytes / kTileBytes) r->fail();
+        if (!r->ok()) return;
+        in.tile_images.resize(slots);
+        for (RoomTileImages& images : in.tile_images) {
+            images.not_animation = r->boolean();
+            images.seen.resize(std::min<std::size_t>(r->u8(), kMaxAnimationImages));
+            for (std::uint64_t& h : images.seen) h = r->u64();
+        }
+    }
+    in.world = rb::read_world<Capture>(*r);
+    if (r->ok()) g_loaded_room = std::move(in);
+}
+
+// From the savestate-load hook: the loaded game is in memory.
+void take_loaded_room() {
+    RoomBehindMenu in = std::move(g_loaded_room);
+    g_loaded_room = {};
+    reset_room_copy();
+    g_world_hold.forget();
+    gba::GbaBus* bus = gbarecomp::active_bus();
+    if (!bus) return;
+    if (!in.chars.empty()) {
+        g_room_char_copy = std::move(in.chars);
+        g_room_palette_copy = std::move(in.palette);
+        g_room_copy_closed_frames = in.closed_frames;
+        g_room_copy_map = in.map;
+        g_room_copy_map_frames = in.map_frames;
+        g_room_tile_images = std::move(in.tile_images);
+    }
+    if (!in.world) return;
+    gsr::room_behind_menu::complete_world(*in.world, bus->ewram_ptr(), bus->iwram_ptr(),
+                                          bus->rom_ptr(), bus->rom_size());
+    g_world_hold.restore(in.world);
+}
+
 bool world_map_blocks(const std::vector<std::uint8_t>& io) {
     if (io.size() < 0x10) return false;
     const unsigned bg2 = io[0x0C] | (static_cast<unsigned>(io[0x0D]) << 8);
@@ -886,12 +981,12 @@ void tla_install_gpu_field() {
     g_check = g_enabled && gbarecomp::env_flag("TLA_GPU_FIELD_CHECK");
     // F12 captures hardware/room state even with the GPU renderer disabled.
     gbarecomp::set_scene_capture_hook(capture);
+    gbarecomp::debug::set_host_section({save_room_behind_menu, load_room_behind_menu});
     gbarecomp::set_savestate_load_hook([] {
         g_readback.invalidate();
         tla_rewind_reset();
-        reset_room_copy();
+        take_loaded_room();
         g_capture = {};
-        g_world_hold.forget();
         tla_local_music_on_savestate_load();
         tla_custom_battle_reset();
         tla_retreat_travel_reset();

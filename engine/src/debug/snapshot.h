@@ -22,6 +22,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -135,6 +136,18 @@ struct SnapshotContext {
     uint64_t* cycles_elapsed = nullptr;
     uint64_t* vblank_count   = nullptr;
 };
+
+// What the host keeps beside the machine and a state should bring back. An
+// optional section: a build without one skips it. `load` gets null for a state
+// that has none, and checks ok() itself: a short or unreadable section does not
+// fail the load. It only sets the data aside, because a state damaged elsewhere
+// puts the running game back; the savestate-load hook, which runs after a good
+// load only, puts it in place.
+struct HostSection {
+    std::function<void(SnapshotWriter&)> save;
+    std::function<void(SnapshotReader*)> load;
+};
+void set_host_section(HostSection section);
 
 // Serialize the full machine state. Call only at a clean dispatch boundary.
 std::vector<uint8_t> capture_state(const SnapshotContext& ctx);
