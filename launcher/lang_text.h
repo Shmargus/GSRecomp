@@ -21,7 +21,7 @@ inline UiLanguage g_language = UiLanguage::System;
 struct Translation { const char* key; const char* text; };
 
 inline constexpr Translation kChineseTexts[] = {
-    {"Ready to play", "可以开始"},
+    {"Ready to play", "开始游戏"},
     {"Building...", "构建中…"},
     {"Building", "正在构建"},
     {"Starting your adventure...", "正在开始冒险…"},
@@ -123,7 +123,7 @@ inline constexpr Translation kChineseTexts[] = {
     {"%s is ready.", "%s 已准备好。"},
     {"Allow", "允许"},
     {"Android will ask you to confirm the installation.", "Android 会请你确认安装。"},
-    {"Build The Lost Age before you finish The Broken Seal: Seamless mode can only go on to The Lost Age when it is ready to play.", "请在通关《开启的封印》之前构建《失落的时代》：只有《失落的时代》可以游玩时，无缝模式才能继续进入。"},
+    {"Build The Lost Age before you finish The Broken Seal: Seamless mode can only go on to The Lost Age when it is ready to play.", "请在通关《开启的封印》之前构建《失落的时代》：只有《失落的时代》可以开始游戏时，无缝模式才能继续进入。"},
     {"Choose ROM", "选择 ROM"},
     {"Esc / B to return", "Esc / B 返回"},
     {"Fullscreen launcher", "启动器全屏"},

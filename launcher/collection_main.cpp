@@ -388,7 +388,7 @@ public:
 };
 
 const char* build_label(const fs::path& game, int choice, bool built) {
-    if (built) return "Ready to play";
+    if (built) return gsr_launcher::lt("Ready to play");
     std::error_code ec;
     const auto engine = gsr_session::engine(game, choice);
     return fs::exists(engine, ec) ||
@@ -1968,7 +1968,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 if (gsr_launcher::rom_in_romhack_menu(identity, rom_language[i]))
                     label = std::string(identity.rom_names[rom_language[i]]) + " - " + label;
                 const ImU32 label_color = built[i] ? IM_COL32(188, 218, 195, 255) : IM_COL32(241, 194, 78, 255);
-                centered_text(draw, body, 16 * scale, x, 463 * scale, label_color, label.c_str());
+                centered_text(draw, body, 20 * scale, x, 460 * scale, label_color, label.c_str());
                 // Hidden during a build, whose progress line runs across here.
                 if (!build.running) {
                     // The language flags under the build status, in rows, one button each,
