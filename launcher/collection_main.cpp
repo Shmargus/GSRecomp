@@ -2432,11 +2432,17 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             ImGui::TextWrapped("%s", gsr_launcher::lt("Use the track choices saved under F1 > Music for each area. Works with original music and the Music Mod. Off keeps your choices for later."));
             ImGui::Separator();
             auto& view = view_settings[settings_game];
+            const char* view_mode_labels[gbarecomp::kViewModeCount];
+            for (int i = 0; i < gbarecomp::kViewModeCount; ++i)
+                view_mode_labels[i] = gsr_launcher::lt(gbarecomp::kViewModeLabels[i]);
+            const char* aspect_labels[gbarecomp::kViewAspectCount];
+            for (int i = 0; i < gbarecomp::kViewAspectCount; ++i)
+                aspect_labels[i] = gsr_launcher::lt(gbarecomp::kViewAspectLabels[i]);
             bool view_changed = ImGui::Combo(gsr_launcher::lt("View"), &view.mode,
-                gbarecomp::kViewModeLabels, gbarecomp::kViewModeCount);
+                view_mode_labels, gbarecomp::kViewModeCount);
             ImGui::BeginDisabled(view.mode == 0);
             view_changed |= ImGui::Combo(gsr_launcher::lt("Aspect ratio"), &view.aspect,
-                gbarecomp::kViewAspectLabels, gbarecomp::kViewAspectCount);
+                aspect_labels, gbarecomp::kViewAspectCount);
             ImGui::EndDisabled();
             if (view.mode != 0 && view.aspect == gbarecomp::ViewAspectMinimalSharpPixels) view.sharp_pixels = true;
             ImGui::BeginDisabled(view.mode != 0 && view.aspect == gbarecomp::ViewAspectMinimalSharpPixels);
