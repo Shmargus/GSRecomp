@@ -123,7 +123,19 @@ inline bool line(std::span<const std::uint8_t> rom, std::uint32_t number, std::s
     const std::size_t value = half(rom, entry) | (std::size_t(half(rom, entry + 2u)) << 16);
     const std::size_t start = layout->pairs ? value - 0x08000000u : layout->text + value * 2u;
     if (start >= rom.size()) return false;
-    return read([&](std::size_t at) { return start + at < rom.size() ? unsigned(rom[start + at]) : 0u; },
+    // The patch stores lines one after another; a line ends at its own 0
+    // or, where the patch uses another control code instead, at the start
+    // of the next table entry. The Broken Seal line table's absolute
+    // addresses, and The Lost Age's halfword offsets, are in line order.
+    std::size_t end = rom.size();
+    if (entry + 8u <= rom.size()) {
+        const std::size_t next_value =
+            half(rom, entry + 4u) | (std::size_t(half(rom, entry + 6u)) << 16);
+        const std::size_t next_start =
+            layout->pairs ? next_value - 0x08000000u : layout->text + next_value * 2u;
+        if (next_start > start && next_start <= rom.size()) end = next_start;
+    }
+    return read([&](std::size_t at) { return start + at < end ? unsigned(rom[start + at]) : 0u; },
                 max_codes, out);
 }
 
