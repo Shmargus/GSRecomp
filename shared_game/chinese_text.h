@@ -37,6 +37,8 @@ inline constexpr Layout kLostAge{0xF7A000u, 0xF86800u, 0x60000u + 0xE0u * 32u + 
 // Its Perfect Edition: the same, with letters drawn one row higher (2381 of
 // 2455 have ink in the row at +4, none in v1.0).
 inline constexpr Layout kPerfectEdition{0xF7A000u, 0xF86800u, 0x60000u + 0xE0u * 32u + 4u, 32u, 0xA96u, false};
+// Its small-font Perfect Edition keeps v1.0's letter pictures (the rows at
+// +6) and its own text; it uses kLostAge.
 
 constexpr unsigned kLetters = 0xE000u;   // the private-use point of code 0
 constexpr unsigned kFirst = 0x100u;

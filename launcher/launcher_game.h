@@ -9,10 +9,10 @@
 namespace gsr_launcher {
 
 // Revisions a game may list: six languages, the Brazilian Portuguese, Polish
-// Arabic and (The Lost Age, two) Chinese translations and the supported romhacks
-// (Reloaded; The Broken Seal also Dawn of Djinn Casual and Veteran and Jenna
-// Edition; The Lost Age Maheo Hack and Balance Age).
-inline constexpr int kMaxRevisions = 14;
+// Arabic and (The Lost Age, three) Chinese translations and the supported
+// romhacks (Reloaded; The Broken Seal also Dawn of Djinn Casual and Veteran
+// and Jenna Edition; The Lost Age Maheo Hack and Balance Age).
+inline constexpr int kMaxRevisions = 15;
 
 struct GameIdentity {
     const char* stem;            // the game's folder in the collection
@@ -83,11 +83,12 @@ inline bool rom_is_romhack(const GameIdentity& game, int revision) {
 }
 
 // A revision the launcher draws as its own flag: every one that is not a
-// gameplay romhack. Both Chinese ROMs of The Lost Age share one flag, the
-// first one's ("cn"; "dcd" is the perfect edition).
+// gameplay romhack. The Chinese ROMs of The Lost Age share one flag, the
+// first one's ("cn"; "dcd" is the perfect edition, "dcs" its small font).
 inline bool rom_has_flag(const GameIdentity& game, int revision) {
     return revision >= 0 && revision < rom_revision_count(game) &&
-           std::string(game.rom_codes[revision]) != "dcd" && !game.rom_romhacks[revision];
+           std::string(game.rom_codes[revision]) != "dcd" &&
+           std::string(game.rom_codes[revision]) != "dcs" && !game.rom_romhacks[revision];
 }
 
 // The flags in the order the launcher shows them: the original games'
@@ -101,14 +102,15 @@ inline std::vector<int> flag_revisions(const GameIdentity& game) {
     return list;
 }
 
-// Revisions the launcher draws as one flag: the Chinese patch and its
-// perfect edition share the Chinese flag, so either ROM fits it.
+// Revisions the launcher draws as one flag: the Chinese patch, its perfect
+// edition and its small-font perfect edition share the Chinese flag, so any
+// of the ROMs fits it.
 inline bool rom_same_flag(const GameIdentity& game, int a, int b) {
     if (a == b) return true;
     if (a < 0 || b < 0 || a >= rom_revision_count(game) || b >= rom_revision_count(game)) return false;
     const auto is_cn = [&](int i) {
         const std::string code = game.rom_codes[i];
-        return code == "cn" || code == "dcd";
+        return code == "cn" || code == "dcd" || code == "dcs";
     };
     return is_cn(a) && is_cn(b);
 }
@@ -161,8 +163,8 @@ inline constexpr GameIdentity kGames[2] = {
 #undef GSR_ROM_REVISION
     {"The Lost Age", "Golden Sun: The Lost Age Recompiled",
      L"Golden Sun: The Lost Age Recompiled",
-     "Select the Golden Sun: The Lost Age ROM (USA/Europe, Spain, Italy, France, Germany, Japan, Reloaded 1.83, Portuguese Beta 1, Polish 1.1c, Maheo Hack 2.0, Balance Age 1.34hf, Chinese v1.0, Chinese Perfect Edition or Arabic)",
-     L"Select the Golden Sun: The Lost Age ROM (USA/Europe, Spain, Italy, France, Germany, Japan, Reloaded 1.83, Portuguese Beta 1, Polish 1.1c, Maheo Hack 2.0, Balance Age 1.34hf, Chinese v1.0, Chinese Perfect Edition or Arabic)",
+     "Select the Golden Sun: The Lost Age ROM (USA/Europe, Spain, Italy, France, Germany, Japan, Reloaded 1.83, Portuguese Beta 1, Polish 1.1c, Maheo Hack 2.0, Balance Age 1.34hf, Chinese v1.0, Chinese Perfect Edition, Chinese Perfect Edition small font or Arabic)",
+     L"Select the Golden Sun: The Lost Age ROM (USA/Europe, Spain, Italy, France, Germany, Japan, Reloaded 1.83, Portuguese Beta 1, Polish 1.1c, Maheo Hack 2.0, Balance Age 1.34hf, Chinese v1.0, Chinese Perfect Edition, Chinese Perfect Edition small font or Arabic)",
      GSR_GAME_BINARIES("TLARecomp", "TLAGame", "TLAEngine", "tla_engine"),
      "TLAGame.build.txt", L"TLAGame.build.txt",
      "TLAGame.release.txt", "AGF",

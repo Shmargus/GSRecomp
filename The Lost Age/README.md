@@ -16,9 +16,10 @@ Age (USA/Europe) ROM, SHA-1 `b500663220cb9bf56b9f8e8c0c544f1d6fa3a824`.
 The Japanese ROM (SHA-1 `4c79e60962299654981628ccd99b122ef27043f7`) has its own
 flag, saves and Japanese menus.
 
-The Chinese fan translations v1.0 and Perfect Edition (SHA-1
-`63cea176cb7ad80b08cf5d2689e4f5939cdf6c42` and
-`f10e2d4cc6346783322b0de4e3607e67b086dbf7`) share the Chinese flag. The
+The Chinese fan translations v1.0, Perfect Edition and Perfect Edition
+(small font) (SHA-1 `63cea176cb7ad80b08cf5d2689e4f5939cdf6c42`,
+`f10e2d4cc6346783322b0de4e3607e67b086dbf7` and
+`8af9d8d754ffd13e892396f1aa52981892b32b41`) share the Chinese flag. The
 launcher identifies the edition by SHA-1 and keeps each edition's saves.
 The in-game menus are in Chinese. The port skips the patches' bitmap splash
 and boots to the game's Nintendo screen and intro.

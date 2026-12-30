@@ -829,7 +829,7 @@ bool make_flag(SDL_Renderer* renderer, const std::string& code, Texture& flag) {
             const bool ink = bowl(156, 66, 24, -0.75f, 1.35f) || bowl(162, 127, 38, -1.75f, 0.95f);
             return ink ? Rgb{255, 255, 255} : Rgb{0, 122, 61};
         }
-        if (code == "cn" || code == "dcd") {
+        if (code == "cn" || code == "dcd" || code == "dcs") {
             // Red field, one large and four small five-pointed stars.
             const auto star = [](float px, float py, float cx, float cy, float radius) {
                 float vx[10], vy[10];
