@@ -2111,7 +2111,8 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             const float text_width = width - 72 * scale;
             const std::string title = std::string(gsr_launcher::lt("Building")) + " " + gsr_launcher::lt(gsr_launcher::kGames[building_choice].stem);
             wrapped_centered_text(draw, body, 18 * scale, center, height - 103 * scale, text_width, 1,
-                                  IM_COL32(241, 194, 78, 255), title + (build.stage.empty() ? "..." : ": " + build.stage));
+                                  IM_COL32(241, 194, 78, 255),
+                                  title + (build.stage.empty() ? "..." : ": " + gsr_collection::build_stage_text(build.stage)));
             wrapped_centered_text(draw, body, 16 * scale, center, height - 80 * scale, text_width, 1,
                                   IM_COL32(240, 232, 210, 255), feedback.summary);
             const float left = 36 * scale, right = width - left;
