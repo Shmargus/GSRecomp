@@ -206,12 +206,28 @@ inline void paint(const Widget& widget, Draw& draw, Width& width, int x, int y) 
             }
             int shift = settings_help::Line::offset(
                 width(footer) - room, time - widget.help_started);
+            // Slide by whole letters. The UTF-8 bytes of one CJK letter have
+            // no width on their own, so measuring each byte would drop the
+            // first letter even when the line has not started to scroll.
             std::size_t dropped = 0;
-            while (dropped < footer.size() && width(footer.substr(0, dropped + 1)) <= shift)
-                ++dropped;
+            while (dropped < footer.size()) {
+                std::size_t next = dropped;
+                gsr::next_letter(footer, next);
+                if (next <= dropped || width(footer.substr(0, next)) > shift) break;
+                dropped = next;
+            }
             shift -= dropped ? width(footer.substr(0, dropped)) : 0;
             footer.erase(0, dropped);
-            while (!footer.empty() && width(footer) - shift > room + 8) footer.pop_back();
+            while (!footer.empty() && width(footer) - shift > room + 8) {
+                std::size_t at = 0, last = 0;
+                while (at < footer.size()) {
+                    last = at;
+                    gsr::next_letter(footer, at);
+                    if (at <= last) break;
+                }
+                if (at <= last || last >= footer.size()) { footer.clear(); break; }
+                footer.erase(last);
+            }
             draw(footer, left - shift, y + (kRows - 2) * 8 - 8);
         }
     }
