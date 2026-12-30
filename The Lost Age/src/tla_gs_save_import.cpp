@@ -13,6 +13,7 @@
 #include "tla_save_update.h"
 #include "../../shared_game/field_character.h"
 #include "../../shared_game/menu_text.h"
+#include "../../shared_game/chinese_text.h"
 #include "../../shared_game/save_files.h"
 #include "../../shared_game/party_window_fade.h"
 
@@ -775,6 +776,17 @@ void tla_install_gs_save_import(gbarecomp::RunOptions& options, bool headless) {
 }
 bool tla_gs_save_import_text(std::uint32_t id, std::string& out) {
     if (!g_enabled || id != kQuestionText) return false;
+    if (tla_rom::chinese()) {
+        // The Chinese patches' own 12x12 letters: "读取黄金太阳存档？"
+        // (the same wording as the port's Chinese menu for this question).
+        static constexpr std::uint16_t kChinese[] = {
+            0x288u, 0x66Cu, 0x3B2u, 0x446u, 0x76Bu,
+            0x8C0u, 0x225u, 0x241u, 0x10Fu,
+        };
+        out.clear();
+        for (const std::uint16_t code : kChinese) gsr::chinese_text::append(out, code);
+        return true;
+    }
     out = "Load a Golden Sun save file?";
     return true;
 }

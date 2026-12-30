@@ -208,8 +208,9 @@ inline const CollectionPopupText& build_popup_text() {
 // The save conversion speaks the language it converts to: its text names it.
 inline const CollectionPopupText& save_popup_text(int game, int revision) {
     const std::string code = gsr_launcher::kGames[game].rom_codes[revision];
-    const auto language = code == "cn" || code == "dcd" ? gsr_launcher::UiLanguage::Chinese
-                                                        : gsr_launcher::language_from_code(code);
+    const auto language = code == "cn" || code == "dcd" || code == "dcs"
+                              ? gsr_launcher::UiLanguage::Chinese
+                              : gsr_launcher::language_from_code(code);
     return popup_text_in(language == gsr_launcher::UiLanguage::System ? gsr_launcher::UiLanguage::English : language);
 }
 

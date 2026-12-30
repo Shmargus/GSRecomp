@@ -27,27 +27,27 @@ constexpr unsigned kColumns = std::size(kRevisions) - 1;
 using Row = rr::RowN<kColumns>;
 using OverlayRow = rr::OverlayRowN<kColumns>;
 constexpr Row addresses[] = {
-#define TLA_ROM_ADDR(en, es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd, ja, ar) {en, {es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd, ja, ar}},
-#define TLA_OVERLAY_ADDR(image, en, es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd, ja, ar)
-#define TLA_TEXT_ID(en, es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd, ja, ar)
+#define TLA_ROM_ADDR(en, es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd, ja, ar, dcs) {en, {es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd, ja, ar, dcs}},
+#define TLA_OVERLAY_ADDR(image, en, es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd, ja, ar, dcs)
+#define TLA_TEXT_ID(en, es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd, ja, ar, dcs)
 #include "tla_rom_addresses.inc"
 #undef TLA_ROM_ADDR
 #undef TLA_OVERLAY_ADDR
 #undef TLA_TEXT_ID
 };
 constexpr OverlayRow overlays[] = {
-#define TLA_ROM_ADDR(en, es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd, ja, ar)
-#define TLA_OVERLAY_ADDR(image, en, es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd, ja, ar) {#image, en, {es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd, ja, ar}},
-#define TLA_TEXT_ID(en, es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd, ja, ar)
+#define TLA_ROM_ADDR(en, es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd, ja, ar, dcs)
+#define TLA_OVERLAY_ADDR(image, en, es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd, ja, ar, dcs) {#image, en, {es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd, ja, ar, dcs}},
+#define TLA_TEXT_ID(en, es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd, ja, ar, dcs)
 #include "tla_rom_addresses.inc"
 #undef TLA_ROM_ADDR
 #undef TLA_OVERLAY_ADDR
 #undef TLA_TEXT_ID
 };
 constexpr Row texts[] = {
-#define TLA_ROM_ADDR(en, es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd, ja, ar)
-#define TLA_OVERLAY_ADDR(image, en, es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd, ja, ar)
-#define TLA_TEXT_ID(en, es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd, ja, ar) {en, {es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd, ja, ar}},
+#define TLA_ROM_ADDR(en, es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd, ja, ar, dcs)
+#define TLA_OVERLAY_ADDR(image, en, es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd, ja, ar, dcs)
+#define TLA_TEXT_ID(en, es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd, ja, ar, dcs) {en, {es, it, fr, de, rl, pt, mh, pl, ba, cn, dcd, ja, ar, dcs}},
 #include "tla_rom_addresses.inc"
 #undef TLA_ROM_ADDR
 #undef TLA_OVERLAY_ADDR
@@ -76,7 +76,10 @@ Version version() { return static_cast<Version>(language_row()); }
 bool romhack() { return kRomhacks[revision()]; }
 bool portuguese() { return std::strcmp(kRevisions[revision()].code, "pt") == 0; }
 bool chinese_perfect_edition() { return std::strcmp(kRevisions[revision()].code, "dcd") == 0; }
-bool chinese() { return std::strcmp(kRevisions[revision()].code, "cn") == 0 || chinese_perfect_edition(); }
+bool chinese() {
+    const char* code = kRevisions[revision()].code;
+    return std::strcmp(code, "cn") == 0 || chinese_perfect_edition() || std::strcmp(code, "dcs") == 0;
+}
 bool japanese() { return std::strcmp(kRevisions[revision()].code, "ja") == 0; }
 bool arabic() { return std::strcmp(kRevisions[revision()].code, "ar") == 0; }
 bool japanese_code() { return version() == Version::Japanese; }

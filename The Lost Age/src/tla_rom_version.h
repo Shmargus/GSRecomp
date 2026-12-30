@@ -26,6 +26,8 @@ bool portuguese();
 bool polish();
 // The Chinese patch (built on English; menus in Chinese, game text its own).
 bool chinese();
+// The Perfect Edition's glyphs are drawn one row higher than v1.0's; the
+// small-font Perfect Edition keeps the v1.0 rows.
 bool chinese_perfect_edition();
 // The original Japanese game, not a patch of it.
 bool japanese();

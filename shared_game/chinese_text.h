@@ -37,6 +37,8 @@ inline constexpr Layout kLostAge{0xF7A000u, 0xF86800u, 0x60000u + 0xE0u * 32u + 
 // Its Perfect Edition: the same, with letters drawn one row higher (2381 of
 // 2455 have ink in the row at +4, none in v1.0).
 inline constexpr Layout kPerfectEdition{0xF7A000u, 0xF86800u, 0x60000u + 0xE0u * 32u + 4u, 32u, 0xA96u, false};
+// Its small-font Perfect Edition keeps v1.0's letter pictures (the rows at
+// +6) and its own text; it uses kLostAge.
 
 constexpr unsigned kLetters = 0xE000u;   // the private-use point of code 0
 constexpr unsigned kFirst = 0x100u;
@@ -121,7 +123,19 @@ inline bool line(std::span<const std::uint8_t> rom, std::uint32_t number, std::s
     const std::size_t value = half(rom, entry) | (std::size_t(half(rom, entry + 2u)) << 16);
     const std::size_t start = layout->pairs ? value - 0x08000000u : layout->text + value * 2u;
     if (start >= rom.size()) return false;
-    return read([&](std::size_t at) { return start + at < rom.size() ? unsigned(rom[start + at]) : 0u; },
+    // The patch stores lines one after another; a line ends at its own 0
+    // or, where the patch uses another control code instead, at the start
+    // of the next table entry. The Broken Seal line table's absolute
+    // addresses, and The Lost Age's halfword offsets, are in line order.
+    std::size_t end = rom.size();
+    if (entry + 8u <= rom.size()) {
+        const std::size_t next_value =
+            half(rom, entry + 4u) | (std::size_t(half(rom, entry + 6u)) << 16);
+        const std::size_t next_start =
+            layout->pairs ? next_value - 0x08000000u : layout->text + next_value * 2u;
+        if (next_start > start && next_start <= rom.size()) end = next_start;
+    }
+    return read([&](std::size_t at) { return start + at < end ? unsigned(rom[start + at]) : 0u; },
                 max_codes, out);
 }
 

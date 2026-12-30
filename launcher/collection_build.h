@@ -107,6 +107,24 @@ inline std::string build_clock(double seconds) {
     return text;
 }
 
+// The build tool's @stage protocol is English and its names are also timing
+// keys, so keep the snapshot value intact and translate only what is shown.
+inline std::string build_stage_text(const std::string& stage) {
+    if (stage.empty()) return stage;
+    const std::string translated = gsr_launcher::lt(stage.c_str());
+    if (translated != stage) return translated;
+    const std::string compiling = "Compiling the game (";
+    const std::string files = " files)";
+    if (stage.rfind(compiling, 0) == 0 && stage.size() > compiling.size() + files.size() &&
+        stage.compare(stage.size() - files.size(), files.size(), files) == 0)
+        return gsr_launcher::trf("Compiling the game (%s files)",
+            stage.substr(compiling.size(), stage.size() - compiling.size() - files.size()).c_str());
+    const std::string linking = "Linking ";
+    if (stage.rfind(linking, 0) == 0)
+        return gsr_launcher::trf("Linking %s", stage.substr(linking.size()).c_str());
+    return stage;
+}
+
 // One wording for every launcher, plain enough for a player.
 // `summary`: the time so far against the last build here. `detail`: what it
 // is doing now or, after a pause longer than any before, a verdict first
@@ -116,10 +134,12 @@ inline std::string build_clock(double seconds) {
 struct BuildFeedback { std::string summary, detail; int level = 0; };
 inline BuildFeedback build_feedback(const BuildSnapshot& b) {
     BuildFeedback out;
-    out.summary = "Building for " + build_clock(b.elapsed);
-    if (b.last_total > 0) out.summary += " (last time: " + build_clock(b.last_total) + " in total)";
+    out.summary = gsr_launcher::trf("Building for %s", build_clock(b.elapsed).c_str());
+    if (b.last_total > 0)
+        out.summary += gsr_launcher::trf(" (last time: %s in total)", build_clock(b.last_total).c_str());
     if (b.last_step > 0)
-        out.summary += ". This step: " + build_clock(b.step_elapsed) + " (last time: " + build_clock(b.last_step) + ")";
+        out.summary += gsr_launcher::trf(". This step: %s (last time: %s)",
+            build_clock(b.step_elapsed).c_str(), build_clock(b.last_step).c_str());
     // A pause counts as long once it beats every pause of this build so far
     // and this step's longest pause in the last build. The one-minute floor
     // is NOT measured: it keeps the first pauses of a build (before any
@@ -128,36 +148,40 @@ inline BuildFeedback build_feedback(const BuildSnapshot& b) {
     constexpr double unmeasured_floor = 60;
     const double usual = std::max({b.longest_quiet, b.last_step_quiet, unmeasured_floor});
     if (b.quiet <= usual) {
-        if (!b.activity.empty()) out.detail = "Now: " + b.activity;
+        if (!b.activity.empty()) out.detail = gsr_launcher::trf("Now: %s", b.activity.c_str());
         return out;
     }
     const std::string quiet = build_clock(b.quiet);
     const std::string other = b.other_build.empty() ? "" :
-        " Another build is running at the same time (" + b.other_build + "), which slows both down.";
-    char memory[64] = "";
+        gsr_launcher::trf(" Another build is running at the same time (%s), which slows both down.",
+                          b.other_build.c_str());
+    std::string memory;
     if (b.total_ram)
-        std::snprintf(memory, sizeof(memory), " Free memory: %.1f of %.1f GB.",
-                      b.free_ram / 1073741824.0, b.total_ram / 1073741824.0);
+        memory = gsr_launcher::trf(" Free memory: %.1f of %.1f GB.",
+            b.free_ram / 1073741824.0, b.total_ram / 1073741824.0);
     if (b.idle >= 0 && b.idle > usual) {
         out.level = 2;
-        out.detail = "Looks stuck: nothing has happened for " + quiet +
-                     " and the build is not using the processor." + other + memory +
-                     " Click here to see the build log, or cancel and build again.";
+        out.detail = gsr_launcher::trf(
+            "Looks stuck: nothing has happened for %s and the build is not using the processor.",
+            quiet.c_str()) + other + memory +
+            gsr_launcher::lt(" Click here to see the build log, or cancel and build again.");
         return out;
     }
     const std::string working = b.cpu_percent >= 0
-        ? "the processor is " + std::to_string(b.cpu_percent) + "% busy with it"
-        : std::string("it is still running");
+        ? gsr_launcher::trf("the processor is %d%% busy with it", b.cpu_percent)
+        : std::string(gsr_launcher::lt("it is still running"));
     if (b.last_step_quiet >= 1 && b.quiet > b.last_step_quiet) {
         out.level = 1;
-        out.detail = "Slower than last time: no news for " + quiet + " (last time at most " +
-                     build_clock(b.last_step_quiet) + "), but " + working + ", so let it run." +
-                     other + memory + " Click here to see the build log.";
+        out.detail = gsr_launcher::trf(
+            "Slower than last time: no news for %s (last time at most %s), but %s, so let it run.",
+            quiet.c_str(), build_clock(b.last_step_quiet).c_str(), working.c_str()) +
+            other + memory + gsr_launcher::lt(" Click here to see the build log.");
         return out;
     }
-    out.detail = "Still working: no news for " + quiet + ", but " + working +
-                 ". Some steps run quietly; let it run." + other;
-    if (!b.activity.empty()) out.detail += " Last: " + b.activity;
+    out.detail = gsr_launcher::trf(
+        "Still working: no news for %s, but %s. Some steps run quietly; let it run.",
+        quiet.c_str(), working.c_str()) + other;
+    if (!b.activity.empty()) out.detail += gsr_launcher::trf(" Last: %s", b.activity.c_str());
     return out;
 }
 
@@ -444,7 +468,7 @@ class CollectionBuild {
             const int percent = total > 0 ? static_cast<int>(100LL * std::min(done, total) / total) : -1;
             if (stage == noted_stage && percent == noted_percent) return;
             noted_stage = stage; noted_percent = percent;
-            gsr_android::build_progress(stage, done, total);
+            gsr_android::build_progress(build_stage_text(stage), done, total);
         };
 #endif
         bool discarding = false;

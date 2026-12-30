@@ -349,8 +349,9 @@ bool runtime_saves_in_saves(const fs::path& root, int choice, std::string& error
             if (tail.find(marker) != std::string::npos) return true;
             if (tail.size() >= marker.size()) tail.erase(0, tail.size() - marker.size() + 1);
         }
-        error = std::string(gsr_launcher::kGames[choice].stem) +
-            " needs an updated game build before playing. Rebuild it so savestates are written only into Saves.";
+        error = gsr_launcher::trf(
+            "%s needs an updated game build before playing. Rebuild it so savestates are written only into Saves.",
+            gsr_launcher::lt(gsr_launcher::kGames[choice].stem));
         return false;
     }
     return true; // Missing games retain their normal preparation flow.
@@ -388,7 +389,7 @@ public:
 };
 
 const char* build_label(const fs::path& game, int choice, bool built) {
-    if (built) return "Ready to play";
+    if (built) return gsr_launcher::lt("Ready to play");
     std::error_code ec;
     const auto engine = gsr_session::engine(game, choice);
     return fs::exists(engine, ec) ||
@@ -829,7 +830,7 @@ bool make_flag(SDL_Renderer* renderer, const std::string& code, Texture& flag) {
             const bool ink = bowl(156, 66, 24, -0.75f, 1.35f) || bowl(162, 127, 38, -1.75f, 0.95f);
             return ink ? Rgb{255, 255, 255} : Rgb{0, 122, 61};
         }
-        if (code == "cn" || code == "dcd") {
+        if (code == "cn" || code == "dcd" || code == "dcs") {
             // Red field, one large and four small five-pointed stars.
             const auto star = [](float px, float py, float cx, float cy, float radius) {
                 float vx[10], vy[10];
@@ -1838,7 +1839,9 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                     insertion_started = double(SDL_GetPerformanceCounter() - start) / SDL_GetPerformanceFrequency();
                     insertion_scale = gbarecomp::cartridge_art::pulse(insertion_started);
                 }
-                if (!error.empty()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Game preparation", error.c_str(), window);
+                if (!error.empty())
+                    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,
+                        gsr_launcher::lt("Game preparation"), error.c_str(), window);
             }
         }
         if (!downloading_update && build_choice >= 0 && !build.running && building_choice < 0 && preview.empty()) {
@@ -1968,7 +1971,7 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                 if (gsr_launcher::rom_in_romhack_menu(identity, rom_language[i]))
                     label = std::string(identity.rom_names[rom_language[i]]) + " - " + label;
                 const ImU32 label_color = built[i] ? IM_COL32(188, 218, 195, 255) : IM_COL32(241, 194, 78, 255);
-                centered_text(draw, body, 16 * scale, x, 463 * scale, label_color, label.c_str());
+                centered_text(draw, body, 20 * scale, x, 460 * scale, label_color, label.c_str());
                 // Hidden during a build, whose progress line runs across here.
                 if (!build.running) {
                     // The language flags under the build status, in rows, one button each,
@@ -2108,7 +2111,8 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             const float text_width = width - 72 * scale;
             const std::string title = std::string(gsr_launcher::lt("Building")) + " " + gsr_launcher::lt(gsr_launcher::kGames[building_choice].stem);
             wrapped_centered_text(draw, body, 18 * scale, center, height - 103 * scale, text_width, 1,
-                                  IM_COL32(241, 194, 78, 255), title + (build.stage.empty() ? "..." : ": " + build.stage));
+                                  IM_COL32(241, 194, 78, 255),
+                                  title + (build.stage.empty() ? "..." : ": " + gsr_collection::build_stage_text(build.stage)));
             wrapped_centered_text(draw, body, 16 * scale, center, height - 80 * scale, text_width, 1,
                                   IM_COL32(240, 232, 210, 255), feedback.summary);
             const float left = 36 * scale, right = width - left;
@@ -2432,11 +2436,17 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
             ImGui::TextWrapped("%s", gsr_launcher::lt("Use the track choices saved under F1 > Music for each area. Works with original music and the Music Mod. Off keeps your choices for later."));
             ImGui::Separator();
             auto& view = view_settings[settings_game];
+            const char* view_mode_labels[gbarecomp::kViewModeCount];
+            for (int i = 0; i < gbarecomp::kViewModeCount; ++i)
+                view_mode_labels[i] = gsr_launcher::lt(gbarecomp::kViewModeLabels[i]);
+            const char* aspect_labels[gbarecomp::kViewAspectCount];
+            for (int i = 0; i < gbarecomp::kViewAspectCount; ++i)
+                aspect_labels[i] = gsr_launcher::lt(gbarecomp::kViewAspectLabels[i]);
             bool view_changed = ImGui::Combo(gsr_launcher::lt("View"), &view.mode,
-                gbarecomp::kViewModeLabels, gbarecomp::kViewModeCount);
+                view_mode_labels, gbarecomp::kViewModeCount);
             ImGui::BeginDisabled(view.mode == 0);
             view_changed |= ImGui::Combo(gsr_launcher::lt("Aspect ratio"), &view.aspect,
-                gbarecomp::kViewAspectLabels, gbarecomp::kViewAspectCount);
+                aspect_labels, gbarecomp::kViewAspectCount);
             ImGui::EndDisabled();
             if (view.mode != 0 && view.aspect == gbarecomp::ViewAspectMinimalSharpPixels) view.sharp_pixels = true;
             ImGui::BeginDisabled(view.mode != 0 && view.aspect == gbarecomp::ViewAspectMinimalSharpPixels);
