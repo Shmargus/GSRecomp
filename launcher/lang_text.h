@@ -22,6 +22,8 @@ struct Translation { const char* key; const char* text; };
 
 inline constexpr Translation kChineseTexts[] = {
     {"Ready to play", "开始游戏"},
+    {"Game preparation", "游戏准备"},
+    {"%s needs an updated game build before playing. Rebuild it so savestates are written only into Saves.", "%s需要更新游戏构建后才能游玩。请重新构建，让即时存档只写入 Saves。"},
     {"Building...", "构建中…"},
     {"Building", "正在构建"},
     {"Starting your adventure...", "正在开始冒险…"},

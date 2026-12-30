@@ -349,8 +349,9 @@ bool runtime_saves_in_saves(const fs::path& root, int choice, std::string& error
             if (tail.find(marker) != std::string::npos) return true;
             if (tail.size() >= marker.size()) tail.erase(0, tail.size() - marker.size() + 1);
         }
-        error = std::string(gsr_launcher::kGames[choice].stem) +
-            " needs an updated game build before playing. Rebuild it so savestates are written only into Saves.";
+        error = gsr_launcher::trf(
+            "%s needs an updated game build before playing. Rebuild it so savestates are written only into Saves.",
+            gsr_launcher::lt(gsr_launcher::kGames[choice].stem));
         return false;
     }
     return true; // Missing games retain their normal preparation flow.
@@ -1838,7 +1839,9 @@ int run(SDL_Window* window, SDL_Renderer* renderer, const fs::path& root, const 
                     insertion_started = double(SDL_GetPerformanceCounter() - start) / SDL_GetPerformanceFrequency();
                     insertion_scale = gbarecomp::cartridge_art::pulse(insertion_started);
                 }
-                if (!error.empty()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Game preparation", error.c_str(), window);
+                if (!error.empty())
+                    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,
+                        gsr_launcher::lt("Game preparation"), error.c_str(), window);
             }
         }
         if (!downloading_update && build_choice >= 0 && !build.running && building_choice < 0 && preview.empty()) {
